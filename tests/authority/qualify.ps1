@@ -1350,7 +1350,7 @@ try {
         $omittedGrantOutOfScope.decision -eq 'NEED_AUTHORITY' -and $omittedGrantProhibited.decision -eq 'DENY' -and
         $kael -match '(?is)confirmed-ALLOW.*?AUTHORITY_GRANT.*?absent heading as `NONE`.*?effective native ALLOW.*?ownership evidence.*?WRITE_SCOPE.*?GIT_SCOPE.*?DO_NOT_TOUCH' -and
         $kovan -match '(?is)heading is\s+absent.*?CONTEXT.*?effective native ALLOW.*?ownership evidence.*?WRITE_SCOPE.*?GIT_SCOPE.*?DO_NOT_TOUCH' -and
-        $kovan -match '(?is)exception never applies to\s+`NATIVE_ASK`.*?exact current-task grant')
+        $kovan -match '(?is)exception never applies to\s+`EFFECT_ONLY`.*?also never applies to\s+`NATIVE_ASK`.*?exact current-task grant with\s+`permission_mode: NATIVE_ASK`')
 
     $need = Decide 'kovan' $operation 'docs/release.md' 'src/**' $rootPath $null
     Check 'AUTH2_OUT_OF_SCOPE_NEED_AUTHORITY' ($need.decision -eq 'NEED_AUTHORITY' -and
@@ -1806,11 +1806,21 @@ try {
         $kael -match 'Do not ask when native ASK can obtain the exact required human\s+consent' -and
         $kael -match 'do not send a duplicate Kael\s+QUESTION')
 
+    $auth19NativeAskScope = '(?is)agent with exact operation and applicable task scope \(`WRITE_SCOPE`,\s+`GIT_SCOPE`, or `EFFECT_SCOPE` only as the matching `TASK_TYPE` specifies\),\s+canonical repository/root,\s+`permission_mode: NATIVE_ASK`, current task identity,\s+and\s+`lifetime: current_task`'
+    $auth19FileScopeBinding = '(?is)For FILE_WRITE/MIXED source edits,\s+`scope` remains the same exact\s+scope in WRITE_SCOPE; existing GIT_ONLY/MIXED Git bindings remain unchanged\.'
+    $auth19EffectScopeBinding = '(?is)For EFFECT_ONLY,\s+`scope` must exactly equal the complete\s+`EFFECT_SCOPE`, including its effect, target, repository/worktree context, and\s+applicable native permission; it does not populate or replace WRITE_SCOPE or\s+GIT_SCOPE\.'
+    $auth19EffectGrantBinding = '(?is)The exact current-task `AUTHORITY_GRANT` is mandatory\s+even when native permission is ALLOW; its operation and repository root must\s+match the operation and root in `EFFECT_SCOPE`, its permission mode must match\s+the native permission there, and its `scope` must exactly equal the complete\s+`EFFECT_SCOPE`\.'
+    $auth19UnboundFileScope = $kael -replace '(?is)`scope` remains the same exact\s+scope in WRITE_SCOPE', '`scope` may extend beyond WRITE_SCOPE'
+    $auth19MismatchedEffectGrant = $kael -replace '(?is)its operation and repository root must\s+match the operation and root in `EFFECT_SCOPE`, its permission mode must match\s+the native permission there, and its `scope` must exactly equal the complete\s+`EFFECT_SCOPE`', 'its operation or scope may differ from EFFECT_SCOPE'
     Check 'AUTH19_NATIVE_ASK_EXACT_SCOPE_AND_TASK_LIFETIME' ($grant.agent -ceq 'kovan' -and
         $grant.operation -ceq $operation -and $grant.scope -ceq $assignedAskPath -and
         $grant.repository_root -ceq $rootPath -and $grant.permission_mode -ceq 'NATIVE_ASK' -and
         $grant.lifetime -ceq 'current_task' -and $grant.task_id -ceq 'task-7' -and
-        $kael -match 'same exact scope in WRITE_SCOPE' -and $kael -match 'current task identity')
+        $kael -match $auth19NativeAskScope -and $kael -match $auth19FileScopeBinding -and
+        $kael -match $auth19EffectScopeBinding -and $kael -match $auth19EffectGrantBinding -and
+        $kael -match 'current task identity' -and
+        $auth19UnboundFileScope -notmatch $auth19FileScopeBinding -and
+        $auth19MismatchedEffectGrant -notmatch $auth19EffectGrantBinding)
 
     $deniedFlow = Synthetic-ToolFlow 'NATIVE_ASK' 'REJECT'
     Check 'AUTH20_NATIVE_DENIAL_NO_FALLBACK_OR_BYPASS' ($deniedFlow.attempted -and

@@ -74,9 +74,12 @@ try {
         $preflight -match 'Check whether native delegation is actually available to this session' -and
         $preflight -match 'allowlist or role definition alone does not prove' -and
         $preflight -match 'exact scope, and\s+child-result reconciliation lifecycle')
+    $ultra = Section $routing 'Ultra admission and writer ownership'
     Check WRITER_BOUNDARY ($kael -match 'Every known exact small source edit uses\s+\*\*one Kovan writer\*\*' -and
-        $kael -match 'one mutative writer per worktree' -and
-        $kael -match 'Parallel writers require\s+isolated worktrees plus non-conflicting refs and shared resources')
+        $ultra -match 'one mutative writer per worktree' -and
+        $ultra -match 'Parallel writers require isolated worktrees and non-conflicting refs/shared resources' -and
+        $ultra -match 'disjoint file paths in one worktree do not permit concurrent mutation' -and
+        $kael -match 'as well\s+as DISJOINT file scopes')
     Check DELEGATION_BLOCKERS ($preflight -match 'BLOCKED_DELEGATION_UNAVAILABLE' -and
         $preflight -match 'Do not claim an\s+attempt that did not happen' -and
         $preflight -match 'A user prohibition or effective native DENY means\s+do not invoke' -and

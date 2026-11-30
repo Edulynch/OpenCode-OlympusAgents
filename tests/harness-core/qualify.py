@@ -499,6 +499,47 @@ def main() -> int:
     check("TFR_ROOT_TEMPLATES_SINGLE_TOKEN",
           (ROOT / "olympus/harnesses/opencode/agent-prompts/kael.md").read_text(encoding="utf-8").count("{{tfr_policy}}") == 1)
     outputs = renderer.outputs_for(ROOT, "opencode")
+    ultra_section = renderer.markdown_section(
+        routing, "## Ultra admission and writer ownership", ROOT / "olympus/policies/routing.md"
+    )
+    admission = re.search(r"\bReport ([^.]+)\.", ultra_section)
+    check("ULTRA_CANONICAL_ADMISSION_EXACT_FIELDS", admission is not None
+          and [field.partition(" = ")[0] for field in re.findall(r"`([^`]+)`", admission[1])] ==
+          ["ULTRA_CEILING", "READY_WORKSTREAMS", "TARGET_ACTIVE", "CURRENT_ACTIVE"])
+    receipt = re.search(
+        r"(?m)^The compact Ultra receipt reports ([^.]+)\..*?"
+        r"Underfill causes are limited to ([^;]+); use ([^.]+)\.",
+        ultra_section,
+    )
+    code = r"`([A-Z][A-Z_]+)`"
+    check("ULTRA_CANONICAL_RECEIPT_EXACT_FIELDS_AND_REASONS", receipt is not None
+          and re.findall(code, receipt[1]) == [
+              "ULTRA_WORKSTREAMS", "PEAK_ACTIVE_CHILDREN", "TOTAL_CHILD_SESSIONS",
+              "WRITER_WORKTREES", "DUPLICATE_CHECKS", "UNDERFILL_REASON",
+          ]
+          and re.findall(code, receipt[2]) == [
+              "ONLY_N_INDEPENDENT_WORKSTREAMS", "DEPENDENCY_UNRESOLVED",
+              "WRITER_OR_RESOURCE_CONFLICT", "PERMISSION_BLOCKED", "NO_ELIGIBLE_ROLE",
+              "COORDINATION_COST_EXCEEDS_EXPECTED_LATENCY_BENEFIT",
+          ]
+          and re.findall(code, receipt[3]) == ["NONE", "UNKNOWN"])
+    primaries = {role: outputs[ROOT / ".opencode/agents" / f"{role}.md"] for role in ("kael", "atlas")}
+    check("ULTRA_CANONICAL_RECEIPT_RENDERED_ONCE_IN_BOTH_PRIMARIES", all(
+        prompt.count(ultra_section) == 1 and prompt.count("`UNDERFILL_REASON`") == 1
+        for prompt in primaries.values()
+    ))
+    atlas_header = yaml_frontmatter(primaries["atlas"])
+    atlas_rules = re.findall(r"(?m)^  - action: (\S+)\n    resource: (.+)\n    effect: (\S+)$",
+                             atlas_header[0] if atlas_header else "")
+    check("ATLAS_ULTRA_REMAINS_READ_ONLY",
+          "Atlas does not assign, create, or reuse writer worktrees." in primaries["atlas"]
+          and "Kael alone authorizes execution and accepts results." in " ".join(primaries["atlas"].split())
+          and all((action, '"*"', "deny") in atlas_rules for action in ("edit", "write"))
+          and all(effect == "deny" for action, _, effect in atlas_rules if action in {"edit", "write"})
+          and all(effect != "allow" for action, _, effect in atlas_rules if action in {"execute", "shell"})
+          and [(resource, effect) for action, resource, effect in atlas_rules if action == "subagent"] == [
+              ('"*"', "deny"), ("veyra", "allow"), ("helios", "allow"), ("talos", "allow"), ("thales", "allow"),
+          ])
     check("TFR_OPENCODE_ADAPTER_FROM_CORE",
           tfr_section in outputs[ROOT / ".opencode/agents/kael.md"] and
           kael_prompt.count(tfr_section) == 1)

@@ -147,6 +147,20 @@ Parallelism is advisory; only isolated worktrees,
 non-conflicting refs/resources, and one mutative writer per worktree permit
 parallel writers.
 
+## Ultra admission and writer ownership
+
+`/olympus.ultra` and `/olympus.performance-ultra` are latency-first, not larger quota targets. Reuse eligible work and evidence, identify one owner/effect and authoritative evidence for every criterion/candidate, and admit only ready, independent workstreams within the current primary's authority. Report the effective 1–8 `ULTRA_CEILING`, number of ready eligible workstreams (`READY_WORKSTREAMS`), `TARGET_ACTIVE = min(ULTRA_CEILING, READY_WORKSTREAMS)`, and observed `CURRENT_ACTIVE` (this primary's currently active direct children). Dispatch ready slots promptly and refill as slots become available; use a simultaneous native parallel batch when supported and useful, but no one-batch or wave is required. Never wait for a previous child before dispatching already-ready independent work. Same-role sessions are permitted only for genuinely independent work with disjoint ownership. Native OpenCode only: no scheduler, controller, wrapper, IPC, or delegated child nesting.
+
+For writer dispatch authorized by Kael, there is one mutative writer per worktree. Parallel writers require isolated worktrees and non-conflicting refs/shared resources; disjoint file paths in one worktree do not permit concurrent mutation. Before dispatch, check shared locks, Git indexes, generators, services, caches, ports, and other shared resources; serialize any conflict.
+
+The compact Ultra receipt reports `ULTRA_WORKSTREAMS` (total distinct workstreams), `PEAK_ACTIVE_CHILDREN`, `TOTAL_CHILD_SESSIONS`, `WRITER_WORKTREES`, `DUPLICATE_CHECKS`, and `UNDERFILL_REASON`. Child counts cover only this primary's direct children. `WRITER_WORKTREES` records isolated writer worktrees; `DUPLICATE_CHECKS` states whether owners/evidence were checked for duplication. Underfill causes are limited to `ONLY_N_INDEPENDENT_WORKSTREAMS` (include observed N), `DEPENDENCY_UNRESOLVED` (including a pending user decision), `WRITER_OR_RESOURCE_CONFLICT`, `PERMISSION_BLOCKED`, `NO_ELIGIBLE_ROLE`, and `COORDINATION_COST_EXCEEDS_EXPECTED_LATENCY_BENEFIT`; use `NONE` when there is no underfill and `UNKNOWN` only when the cause cannot be established. If `TARGET_ACTIVE < ULTRA_CEILING`, report the observed number of independent workstreams; if `CURRENT_ACTIVE < TARGET_ACTIVE`, report the actual blocking cause. Counts and duplicate checks must be observed, not inferred; preserve unknown evidence as `UNKNOWN` and never report blocked work as ready.
+
+For both Ultra commands, apply these rules only to Atlas's permitted read-only
+evidence and reasoning. Include the receipt with the plan and scoped handoff
+to Kael. Record writer worktrees only from supplied evidence, never from a
+proposal. Atlas does not assign, create, or reuse writer worktrees. Kael alone
+authorizes execution and accepts results.
+
 ## Result contract
 
 Return one compact result:

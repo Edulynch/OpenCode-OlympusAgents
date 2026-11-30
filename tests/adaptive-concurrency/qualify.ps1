@@ -22,8 +22,8 @@ try {
         $kael.Contains('MAX_ACTIVE_CHILDREN = {{max_children}}'))
     Check AC2 ($kael -match 'never a target' -and $kael -match 'effective ceiling may be 1–8 per root')
     Check AC3 ($routing -match 'TARGET_ACTIVE = min\(ULTRA_CEILING, READY_WORKSTREAMS\)' -and
-        $kael -match 'TARGET_ACTIVE = min\(ULTRA_CEILING, READY_WORKSTREAMS\)' -and
-        $kael -match 'Dispatch ready slots promptly and\s+refill as soon as slots become available')
+        $routing.Contains('observed `CURRENT_ACTIVE` (this primary''s currently active direct children)') -and
+        $kael -match '(?ms)^### Exact OpenCode task commands\r?\n(?:(?!^### ).)*^\{\{ultra_policy\}\}\r?$')
     Check AC4 ($kael -match 'Exact OpenCode task commands' -and
         $kael -match '(?s)only the namespaced `/olympus\.ultra <prompt>`.*?/olympus\.performance-ultra <prompt>`' -and
         $kael -notmatch 'FAST is an explicit user-selected|fast-mode|long-mode|surgical-mode|FAST:')
@@ -35,20 +35,20 @@ try {
         $ultra -match 'If it is neither Kael nor Atlas')
     Check AC6 ($ultra -match 'ULTRA_CEILING' -and $ultra -match 'READY_WORKSTREAMS' -and
         $ultra -match 'TARGET_ACTIVE' -and $ultra -match 'CURRENT_ACTIVE' -and
-        $ultra -match 'UNDERFILL_REASON' -and $kael -match 'PEAK_ACTIVE_CHILDREN')
+        @($ultra, $performanceUltra).Where({
+            $_.Contains('exact `UNDERFILL_REASON` categories in the canonical routing policy') -and
+            $_.Contains('Finish with the canonical compact Ultra receipt')
+        }).Count -eq 2)
     Check 'ADAPTIVE_READY_SLOT_DISPATCH' (
         $routing -match 'Dispatch ready slots promptly and refill as slots become available' -and
         $routing -match 'no one-batch or wave is required' -and
-        $kael -match 'Dispatch ready slots promptly and\s+refill as soon as slots become available' -and
-        $kael -match 'there is no one-batch or wave\s+obligation' -and
-        $kael -match 'Never wait for a previous child before dispatching already-ready\s+independent work' -and
+        $routing -match 'Never wait for a previous child before dispatching already-ready independent work' -and
         $ultra -match 'keep filling available slots as work becomes ready' -and
         $ultra -match 'Do not wait for a whole wave')
     Check 'ULTRA_WRITER_OWNERSHIP_AND_RECONCILIATION' (
         $routing -match 'one mutative writer per worktree' -and
         $routing -match 'isolated worktrees and non-conflicting refs/shared resources' -and
-        $kael -match 'one mutative writer per worktree' -and
-        $kael -match 'disjoint file\s+paths in the same worktree are not enough' -and
+        $routing -match 'disjoint file paths in one worktree do not permit concurrent mutation' -and
         $kael -match 'consume each result' -and
         $kael -match 'reconciles its\s+original result' -and
         $ultra -match 'one-mutative-writer-per-worktree' -and

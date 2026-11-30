@@ -268,6 +268,7 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
     # renderer inputs in the already-packaged canonical routing policy.
     routing_path = maintenance_policy_path.with_name("routing.md")
     routing = read_text(routing_path)
+    ultra_policy = markdown_section(routing, "## Ultra admission and writer ownership", routing_path)
     shared_prompt_sections = {
         "mission_readiness_policy": "## Mission Readiness",
         "initial_mission_authority_policy": "## Initial mission authority",
@@ -351,6 +352,8 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
         prompt_sections = {}
         if role == "kael":
             prompt_sections = {**kael_sections, "tfr_policy": tfr_policy}
+        if role in {"kael", "atlas"}:
+            prompt_sections["ultra_policy"] = "##" + ultra_policy if role == "kael" else ultra_policy
         if role in coding_roles:
             prompt_sections["coding_behavior_policy"] = coding_policy
         if role == "kovan":

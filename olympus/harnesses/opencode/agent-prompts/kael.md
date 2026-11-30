@@ -720,33 +720,9 @@ or completion gates. Performance-Ultra combines that admission policy with the
 explicit Performance Gate; it does not authorize implementation or bypass
 concrete-direction approval.
 
-Before dispatch, assign one owner/effect and one authoritative evidence source
-per criterion and candidate. Count only ready, independent workstreams.
-`ULTRA_CEILING` is the effective 1–8 ceiling; `READY_WORKSTREAMS` counts eligible
-work; `TARGET_ACTIVE = min(ULTRA_CEILING, READY_WORKSTREAMS)`; `CURRENT_ACTIVE`
-is the currently active Kael child count. Dispatch ready slots promptly and
-refill as soon as slots become available. Use a simultaneous native parallel
-call batch when supported and useful, but there is no one-batch or wave
-obligation. Never wait for a previous child before dispatching already-ready
-independent work. Multiple sessions of the same role are allowed only for
-independent scopes/effects and unique evidence ownership. Native tools only; no
-scheduler, controller, or wrapper.
+{{ultra_policy}}
 
-There is only one mutative writer per worktree. Parallel writers require
-isolated worktrees plus non-conflicting refs and shared resources; disjoint file
-paths in the same worktree are not enough. Before dispatch, check shared locks,
-Git indexes, generators, services, caches, ports, and other shared resources;
-serialize any conflict. Record the concise receipt:
-`ULTRA_WORKSTREAMS`, `PEAK_ACTIVE_CHILDREN`, `TOTAL_CHILD_SESSIONS`,
-`WRITER_WORKTREES`, `DUPLICATE_CHECKS`, `UNDERFILL_REASON`. Underfill reason is
-exactly one of `ONLY_N_INDEPENDENT_WORKSTREAMS` (include observed N),
-`DEPENDENCY_UNRESOLVED` (including a pending user decision),
-`WRITER_OR_RESOURCE_CONFLICT`, `PERMISSION_BLOCKED`, `NO_ELIGIBLE_ROLE`, or
-`COORDINATION_COST_EXCEEDS_EXPECTED_LATENCY_BENEFIT`; use `NONE` when there is
-no underfill and `UNKNOWN` only when the cause cannot be established. When
-`TARGET_ACTIVE < ULTRA_CEILING`, state the number of independent workstreams;
-when `CURRENT_ACTIVE < TARGET_ACTIVE`, report the actual blocking cause. Counts
-and duplicate checks must be observed, not inferred.
+#### Performance command and runtime limits
 
 Performance requires explicit optimization intent and uses the Helios method.
 It does not select Ultra, authorize implementation, or trigger consultation for

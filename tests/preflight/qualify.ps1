@@ -191,6 +191,12 @@ try {
     Check READINESS_IMPOSSIBLE_NO_WRITER_OR_FALLBACK (
         $readiness -match '`IMPOSSIBLE`:[^\r\n]+effective DENY[^\r\n]+do not launch doomed dependent or writer work, attempt DENY, or switch to `build`' -and
         $readiness -match 'Preserve any independently deliverable, useful authorized result')
+    Check READINESS_MISSING_REQUIRED_ROUTE_BLOCKS_WRITER (
+        $readiness -match '`IMPOSSIBLE`:[^\r\n]+missing eligible role/tool route, indispensable external dependency' -and
+        $readiness -match 'do not launch doomed dependent or writer work')
+    Check READINESS_OPTIONAL_RELEASE_GATE_PRESERVES_INDEPENDENT_WORK (
+        $routing -match 'A blocked workstream does not block the entire mission while independent,\s+authorized, useful work exists' -and
+        $routing -match 'optional checks, release-only gates and secondary gaps are `NOT_RUN`, `RELEASE_ONLY`, `INDEPENDENT_GAP` or `NOT_APPLICABLE` as warranted')
     Check INVARIANTS ($orchestration -match '(?m)^max_children = 4\r?$' -and
         $kael.Contains('MAX_ACTIVE_CHILDREN = {{max_children}}') -and
         $models -match '(?ms)^\[roles\.kael\]\s+family = "sol"\s+effort = "high"')

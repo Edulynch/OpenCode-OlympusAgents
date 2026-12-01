@@ -15,6 +15,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $SourceRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $Utf8NoBom = [Text.UTF8Encoding]::new($false)
+# One notice per exact model ID per installer invocation; all validation still runs.
+$script:WarnedCatalogModels = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $ManifestRelative = 'olympus/orchestrator-install.json'
 $OpenCodeConfigRelative = 'opencode.jsonc'
 $DefaultAgentReceiptProperty = 'default_agent_receipt'
@@ -295,7 +297,9 @@ function Apply-OpenCodeUserOverrides([System.Collections.IDictionary]$Outputs) {
         $modelInfo = $catalog.models[$model]
         if ($null -eq $modelInfo) {
             # Honor an explicit provider/model pair without claiming catalog support.
-            Write-Warning "Models.dev does not list $model; model and effort compatibility are unverified."
+            if ($script:WarnedCatalogModels.Add($model)) {
+                Write-Warning "Models.dev does not list $model; model and effort compatibility are unverified."
+            }
         } elseif ($modelInfo.tool_call -ne $true -or $modelInfo.reasoning -ne $true -or
                   $effort -notin @($modelInfo.efforts)) {
             Fail 'USER_CONFIG_INVALID' "Models.dev does not declare tool, reasoning, and '$effort' support for '$model'."

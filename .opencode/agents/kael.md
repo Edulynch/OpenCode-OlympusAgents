@@ -1039,9 +1039,9 @@ For an ordinary Kovan FILE_WRITE, use the shared compact assignment below
 instead of copying the read-only template and adding redundant headings.
 For the extended or legacy contract, use the read-only headings plus the
 applicable explicit TASK_TYPE, WRITE_SCOPE, GIT_SCOPE and AUTHORITY_GRANT;
-GIT_ONLY uses the explicit no-source-file-write marker below. EFFECT_ONLY
-requires its exact EFFECT_SCOPE heading and uses the separate no-source/no-Git
-contract below. Use the worker's required field labels when a worker contract
+GIT_ONLY uses the explicit no-source-file-write marker below.
+EFFECT_ONLY requires its exact EFFECT_SCOPE heading and uses the separate
+no-source/no-Git contract below. Use the worker's required field labels when a worker contract
 is more specific. ROLE must match the selected child. Extended DO_NOT_TOUCH
 must cover edits, creation, deletion, shell, subdelegation, global
 configuration, external paths, and paths outside the scope.

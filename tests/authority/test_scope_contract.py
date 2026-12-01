@@ -132,7 +132,7 @@ class ScopeContractTests(unittest.TestCase):
         self.assertEqual(1, routing.count(heading))
         # The renderer stops at the next Markdown heading.
         policy = routing.split(heading + "\n", 1)[1].split("\n## Coding behavior", 1)[0].strip()
-        fields = re.findall(r"(?m)^([A-Z_]+):", policy.split("The compact form", 1)[0])
+        fields = re.findall(r"(?m)^([A-Z_]+):", policy.split("Only this explicit ordinary form", 1)[0])
         self.assertEqual(
             ["TASK_ID", "TARGET", "OBJECTIVE", "WRITE_SCOPE", "CONSTRAINTS", "ACCEPTANCE"],
             fields,
@@ -148,9 +148,9 @@ class ScopeContractTests(unittest.TestCase):
         self.assertIn("TASK_TYPE to FILE_WRITE and GIT_SCOPE to NONE", policy)
         self.assertIn("No Git mutation", policy)
         self.assertIn("Accept a complete legacy FILE_WRITE contract", policy)
-        self.assertIn("add the exact AUTHORITY_GRANT", policy)
+        self.assertRegex(policy, r"add the exact\s+AUTHORITY_GRANT")
         self.assertIn("Use the extended contract for Git", policy)
-        self.assertIn("Missing or conflicting\\nscope, ownership or authority", policy)
+        self.assertRegex(policy, r"Missing or conflicting\s+scope, ownership or authority")
 
     def test_assignment_loss_does_not_grant_authority_or_allow_blind_retry(self) -> None:
         routing = read("olympus/policies/routing.md")

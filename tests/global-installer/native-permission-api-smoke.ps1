@@ -66,12 +66,27 @@ function PermissionOutcome($Response, [string]$Label) {
 }
 
 function Get-ProcessIdentity($Process) {
+    $field = 'Process'
     try {
+        if ($null -eq $Process) {
+            throw 'PROCESS_IDENTITY_UNREADABLE: process handle is null'
+        }
+        if ($null -eq $Process.PSObject.Properties['Id'] -or $null -eq $Process.Id) {
+            throw 'PROCESS_IDENTITY_UNREADABLE: PID is unavailable'
+        }
         $id = [int]$Process.Id
         if ($null -ne $Process.PSObject.Properties['StartTicks']) {
             $startTicks = [long]$Process.StartTicks
         } else {
-            $startTicks = $Process.StartTime.ToUniversalTime().Ticks
+            $field = 'StartTime'
+            $startTime = $Process.StartTime
+            if ($null -eq $startTime) { throw 'StartTime is null' }
+            if ($startTime -isnot [DateTime]) { throw "StartTime has unsupported type '$($startTime.GetType().FullName)'" }
+            $startTicks = $startTime.ToUniversalTime().Ticks
+        }
+        $field = 'HasExited'
+        if ($null -eq $Process.PSObject.Properties['HasExited'] -or $null -eq $Process.HasExited) {
+            throw 'HasExited is unavailable'
         }
         $hasExited = [bool]$Process.HasExited
         $exitTicks = 0L
@@ -79,20 +94,26 @@ function Get-ProcessIdentity($Process) {
             if ($null -ne $Process.PSObject.Properties['ExitTicks']) {
                 $exitTicks = [long]$Process.ExitTicks
             } else {
-                $exitTicks = $Process.ExitTime.ToUniversalTime().Ticks
+                $field = 'ExitTime'
+                $exitTime = $Process.ExitTime
+                if ($null -eq $exitTime) { throw 'ExitTime is null' }
+                if ($exitTime -isnot [DateTime]) { throw "ExitTime has unsupported type '$($exitTime.GetType().FullName)'" }
+                $exitTicks = $exitTime.ToUniversalTime().Ticks
             }
         }
         if ($id -lt 0 -or $startTicks -le 0 -or ($hasExited -and $exitTicks -lt $startTicks)) {
-            throw 'invalid process identity fields'
+            throw 'process identity fields are invalid'
         }
         return [pscustomobject]@{
             Id = $id
             StartTicks = $startTicks
             HasExited = $hasExited
             ExitTicks = $exitTicks
+            State = if ($hasExited) { 'ABSENT' } else { 'PRESENT' }
         }
     } catch {
-        throw "Process identity could not be read: $($_.Exception.Message)"
+        if ($_.Exception.Message -match '^PROCESS_IDENTITY_(?:UNREADABLE|MISMATCH|ABSENT):') { throw }
+        throw "PROCESS_IDENTITY_UNREADABLE: $field`: $($_.Exception.Message)"
     }
 }
 
@@ -147,6 +168,7 @@ function New-ProcessNode($Process, $Identity, [int]$Depth, [string]$ParentKey) {
         StartTicks = [long]$Identity.StartTicks
         HasExited = [bool]$Identity.HasExited
         ExitTicks = [long]$Identity.ExitTicks
+        State = [string]$Identity.State
         Process = $Process
         Depth = $Depth
         ParentKey = $ParentKey
@@ -158,17 +180,19 @@ function Update-ProcessNode($Node) {
     $identity = Get-ProcessIdentity $Node.Process
     if ($identity.Id -ne $Node.Id -or
         -not (Test-ProcessCreationMatch $identity.StartTicks $Node.StartTicks)) {
-        throw "Process identity changed while tracking PID $($Node.Id)."
+        throw "PROCESS_IDENTITY_MISMATCH: process handle changed while tracking PID $($Node.Id)."
     }
     $Node.HasExited = $identity.HasExited
     $Node.ExitTicks = $identity.ExitTicks
+    $Node.State = $identity.State
     return $identity
 }
 
 function Add-VerifiedProcessDescendants(
     [System.Collections.Generic.List[object]]$Nodes,
     [object[]]$Snapshot,
-    [scriptblock]$OpenProcessProvider
+    [scriptblock]$OpenProcessProvider,
+    [System.Collections.Generic.List[int]]$AbsentPids
 ) {
     if ($Snapshot.Count -eq 0) { throw 'process enumeration returned no rows' }
     $rows = [System.Collections.Generic.List[object]]::new()
@@ -209,7 +233,7 @@ function Add-VerifiedProcessDescendants(
             [decimal]$row.CreationTicks -gt ([decimal]$rootIdentity.ExitTicks + 10)) {
             continue
         }
-        throw 'the server PID is absent or has been reused with an unverified identity'
+        throw 'PROCESS_IDENTITY_MISMATCH: the server PID was reused with a different creation identity'
     }
     if (-not $rootIdentity.HasExited -and $rootRows.Count -ne 1) {
         throw 'the live server process is missing from the complete process snapshot'
@@ -264,10 +288,22 @@ function Add-VerifiedProcessDescendants(
             $process = $null
             try {
                 $process = & $OpenProcessProvider $row.Id
+                if ($null -eq $process) {
+                    throw "PROCESS_IDENTITY_UNREADABLE: opener returned null for PID $($row.Id) without absence proof"
+                }
+                if ($null -ne $process.PSObject.Properties['IdentityState'] -and
+                    $process.IdentityState -ceq 'ABSENT') {
+                    if ([int]$process.Id -ne $row.Id) {
+                        throw "PROCESS_IDENTITY_MISMATCH: absent-process result names a different PID than $($row.Id)"
+                    }
+                    $AbsentPids.Add([int]$row.Id) | Out-Null
+                    $process = $null
+                    continue
+                }
                 $identity = Get-ProcessIdentity $process
                 if ($identity.Id -ne $row.Id -or
                     -not (Test-ProcessCreationMatch $identity.StartTicks $row.CreationTicks)) {
-                    throw "PID $($row.Id) was reused or its creation identity disagrees with the snapshot"
+                    throw "PROCESS_IDENTITY_MISMATCH: PID $($row.Id) was reused or its creation identity disagrees with the snapshot"
                 }
                 $parentIdentity = Update-ProcessNode $parent
                 if (-not (Test-ProcessCreationWithinLifetime $row.CreationTicks $parentIdentity)) {
@@ -287,13 +323,14 @@ function Add-VerifiedProcessDescendants(
 
     foreach ($row in $rows) {
         if ($row.ParentId -eq 0) { continue }
+        if ($AbsentPids.Contains([int]$row.Id)) { continue }
         $tracked = @($Nodes | Where-Object {
             $_.Id -eq $row.Id -and $null -ne $row.CreationTicks -and
             (Test-ProcessCreationMatch $_.StartTicks $row.CreationTicks)
         })
         if ($tracked.Count -gt 0) { continue }
         $parentRows = @($rows | Where-Object { $_.Id -eq $row.ParentId })
-        $parentMissing = $parentRows.Count -eq 0
+        $parentMissing = $parentRows.Count -eq 0 -or $AbsentPids.Contains([int]$row.ParentId)
         $parentGenerationUnclear = $false
         if ($parentRows.Count -eq 1) {
             $parentGenerationUnclear = $null -eq $parentRows[0].CreationTicks -or
@@ -312,11 +349,21 @@ function Add-VerifiedProcessDescendants(
     }
 }
 
+function Open-ProcessById([int]$Id) {
+    try {
+        return [Diagnostics.Process]::GetProcessById($Id)
+    } catch [ArgumentException] {
+        return [pscustomobject]@{ IdentityState = 'ABSENT'; Id = $Id }
+    } catch {
+        throw "PROCESS_IDENTITY_UNREADABLE: unable to open PID $Id`: $($_.Exception.Message)"
+    }
+}
+
 function Invoke-OwnedProcessTreeCleanup(
     $RootProcess,
     [int]$TimeoutMilliseconds = 8000,
     [scriptblock]$SnapshotProvider = { Get-ProcessSnapshot },
-    [scriptblock]$OpenProcessProvider = { param($Id) [Diagnostics.Process]::GetProcessById([int]$Id) },
+    [scriptblock]$OpenProcessProvider = { param($Id) Open-ProcessById ([int]$Id) },
     [scriptblock]$StopProcessProvider = { param($Process) $Process.Kill() },
     [scriptblock]$WaitProcessProvider = { param($Process, $Milliseconds) $Process.WaitForExit([int]$Milliseconds) }
 ) {
@@ -326,6 +373,7 @@ function Invoke-OwnedProcessTreeCleanup(
         if ($TimeoutMilliseconds -lt 1) { throw 'cleanup timeout must be positive' }
         $rootIdentity = Get-ProcessIdentity $RootProcess
         $rootNode = New-ProcessNode $RootProcess $rootIdentity 0 ''
+        $rootNode.State = $rootIdentity.State
         $null = $nodes.Add($rootNode)
         $stopRequested = @{}
         $cleanScans = 0
@@ -335,7 +383,8 @@ function Invoke-OwnedProcessTreeCleanup(
             if ($watch.ElapsedMilliseconds -ge $TimeoutMilliseconds) {
                 throw 'process enumeration exceeded the cleanup deadline'
             }
-            Add-VerifiedProcessDescendants $nodes $snapshot $OpenProcessProvider
+            $absentPids = [System.Collections.Generic.List[int]]::new()
+            Add-VerifiedProcessDescendants $nodes $snapshot $OpenProcessProvider $absentPids
 
             $active = @()
             foreach ($node in $nodes) {
@@ -474,6 +523,96 @@ function Assert-CleanupRegression([bool]$Condition, [string]$Label) {
 function Invoke-CleanupRegressions {
     $passed = [System.Collections.Generic.List[string]]::new()
     $system = @{ Id=1; ParentId=0; StartTicks=50; HasExited=$false; ExitTicks=0 }
+
+    $currentProcess = $null
+    try {
+        $currentProcess = [Diagnostics.Process]::GetCurrentProcess()
+        $currentIdentity = Get-ProcessIdentity $currentProcess
+        Assert-CleanupRegression ($currentIdentity.Id -eq $PID -and
+            $currentIdentity.State -ceq 'PRESENT' -and $currentIdentity.StartTicks -gt 0) `
+            'System.Diagnostics.Process live identity shape'
+    } finally {
+        if ($null -ne $currentProcess) { $currentProcess.Dispose() }
+    }
+    $passed.Add('real Process.StartTime interop shape') | Out-Null
+
+    $shapeStart = [DateTime]::SpecifyKind([DateTime]::new(2026, 12, 1, 12, 0, 0), [DateTimeKind]::Utc)
+    $exitedShape = [pscustomobject]@{
+        Id = 11; StartTime = $shapeStart; HasExited = $true; ExitTime = $shapeStart.AddSeconds(2)
+    }
+    $exitedIdentity = Get-ProcessIdentity $exitedShape
+    Assert-CleanupRegression ($exitedIdentity.State -ceq 'ABSENT' -and
+        $exitedIdentity.StartTicks -eq $shapeStart.Ticks -and
+        $exitedIdentity.ExitTicks -eq $shapeStart.AddSeconds(2).Ticks) 'DateTime-backed exited identity shape'
+    $passed.Add('DateTime-backed ExitTime interop shape') | Out-Null
+
+    $unreadableMessage = ''
+    try {
+        $null = Get-ProcessIdentity ([pscustomobject]@{ Id=12; StartTime=$null; HasExited=$false })
+    } catch {
+        $unreadableMessage = $_.Exception.Message
+    }
+    Assert-CleanupRegression ($unreadableMessage.StartsWith('PROCESS_IDENTITY_UNREADABLE: StartTime:')) `
+        'null StartTime remains unreadable rather than being treated as absence'
+    $passed.Add('null timestamp remains unreadable') | Out-Null
+
+    $unreadableMessage = ''
+    try {
+        $null = Get-ProcessIdentity ([pscustomobject]@{
+            Id=13; StartTime=$shapeStart; HasExited=$true; ExitTime=$null
+        })
+    } catch {
+        $unreadableMessage = $_.Exception.Message
+    }
+    Assert-CleanupRegression ($unreadableMessage.StartsWith('PROCESS_IDENTITY_UNREADABLE: ExitTime:')) `
+        'null ExitTime remains unreadable rather than being treated as absence'
+    $passed.Add('null exit time remains unreadable') | Out-Null
+
+    $unreadableMessage = ''
+    try {
+        $null = Get-ProcessIdentity $null
+    } catch {
+        $unreadableMessage = $_.Exception.Message
+    }
+    Assert-CleanupRegression ($unreadableMessage -ceq 'PROCESS_IDENTITY_UNREADABLE: process handle is null') `
+        'null process handle remains unreadable rather than being treated as absence'
+    $passed.Add('null process handle remains unreadable') | Out-Null
+
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=35; ParentId=1; StartTicks=100; HasExited=$true; ExitTicks=200 },
+        @{ Id=36; ParentId=35; StartTicks=150; HasExited=$false; ExitTicks=0 }
+    )
+    $confirmedAbsentOpener = {
+        param($Id)
+        $fixture.Processes['36:150'].HasExited = $true
+        $fixture.Processes['36:150'].ExitTicks = 170
+        return [pscustomobject]@{ IdentityState='ABSENT'; Id=[int]$Id }
+    }.GetNewClosure()
+    $result = Invoke-OwnedProcessTreeCleanup $fixture.Processes['35:100'] 400 `
+        $fixture.Snapshot $confirmedAbsentOpener $fixture.Stop $fixture.Wait
+    Assert-CleanupRegression ($result.Success -and $fixture.Processes['36:150'].HasExited -and
+        $fixture.Processes['36:150'].StopCalls -eq 0) 'definitely absent process is not signaled'
+    $passed.Add('confirmed absence distinguished from unreadable identity') | Out-Null
+
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=37; ParentId=1; StartTicks=100; HasExited=$true; ExitTicks=200 },
+        @{ Id=38; ParentId=37; StartTicks=150; HasExited=$false; ExitTicks=0 },
+        @{ Id=39; ParentId=38; StartTicks=160; HasExited=$false; ExitTicks=0 }
+    )
+    $confirmedAbsentOpener = {
+        param($Id)
+        $fixture.Processes['38:150'].HasExited = $true
+        $fixture.Processes['38:150'].ExitTicks = 170
+        return [pscustomobject]@{ IdentityState='ABSENT'; Id=[int]$Id }
+    }.GetNewClosure()
+    $result = Invoke-OwnedProcessTreeCleanup $fixture.Processes['37:100'] 400 `
+        $fixture.Snapshot $confirmedAbsentOpener $fixture.Stop $fixture.Wait
+    Assert-CleanupRegression (-not $result.Success -and -not $fixture.Processes['39:160'].HasExited -and
+        $fixture.Processes['39:160'].StopCalls -eq 0) `
+        'a descendant below an absent intermediate remains un-signaled and unconfirmed'
+    $passed.Add('absent intermediary with live descendant retains fixture') | Out-Null
 
     $fixture = New-CleanupTestFixture @(
         $system,

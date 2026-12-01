@@ -321,7 +321,7 @@ function Invoke-OA242FastCase([bool]$Guarded) {
             if ($owned.Count -eq 1) { $observedID = $owned[0].id }
         }
         if ($null -ne $observedID) {
-            $info = (Get-Json $Client "$Base/api/shell/$observedID?$locationQuery").data
+            $info = (Get-Json $Client "$Base/api/shell/$($observedID)?$locationQuery").data
             Require-OA242 ($info.id -ceq $observedID -and
                 (Get-Field $info.metadata 'sessionID') -ceq $session.id) "C3 shell identity: $caseName"
             if ($info.status -ne 'running') {

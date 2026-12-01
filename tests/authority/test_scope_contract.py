@@ -63,6 +63,67 @@ class ScopeContractTests(unittest.TestCase):
                 metadata = path.read_text(encoding="utf-8")
                 self.assertNotRegex(metadata, r"(?m)^\s+- action:\s*external_directory\b")
 
+    def test_effect_only_contract_is_disjoint_and_exact(self) -> None:
+        for role in ("kael", "kovan"):
+            prompts = (
+                read(f"olympus/harnesses/opencode/agent-prompts/{role}.md"),
+                read(f".opencode/agents/{role}.md"),
+            )
+            for prompt in prompts:
+                with self.subTest(role=role):
+                    self.assertIn("TASK_TYPE: EFFECT_ONLY", prompt)
+                    self.assertIn("NOT_APPLICABLE (no source-file edits)", prompt)
+                    self.assertIn("GIT_SCOPE: NONE", prompt)
+                    self.assertIn("EFFECT_SCOPE", prompt)
+                    self.assertIn(
+                        "neither a source edit nor a Git operation", prompt
+                    )
+                    self.assertRegex(prompt, r"Do not use\s+placeholders")
+                    self.assertIn("otherwise-role-eligible", prompt)
+                    self.assertRegex(
+                        prompt,
+                        r"EFFECT_ONLY does not\s+authorize\s+RENDER_GENERATED_OUTPUTS",
+                    )
+
+    def test_effect_only_requires_explicit_scope_bound_grant(self) -> None:
+        for role in ("kael", "kovan"):
+            prompts = (
+                read(f"olympus/harnesses/opencode/agent-prompts/{role}.md"),
+                read(f".opencode/agents/{role}.md"),
+            )
+            for prompt in prompts:
+                with self.subTest(role=role):
+                    self.assertIn("AUTHORITY_GRANT` is mandatory", prompt)
+                    self.assertIn("scope` must exactly equal", prompt)
+                    self.assertRegex(prompt, r"(?i)native\s+DENY")
+                    self.assertRegex(
+                        prompt,
+                        r"A missing,\s+ambiguous, or mismatched EFFECT_SCOPE/AUTHORITY_GRANT",
+                    )
+                    self.assertRegex(
+                        prompt,
+                        r"source\s+edit or Git operation\s+under EFFECT_ONLY",
+                    )
+
+    def test_effect_only_does_not_replace_existing_file_or_git_contracts(self) -> None:
+        self.assertIn(
+            "TASK_TYPE: FILE_WRITE | GIT_ONLY | MIXED | EFFECT_ONLY", self.kovan
+        )
+        self.assertIn("For GIT_ONLY, WRITE_SCOPE must be exactly", self.kovan)
+        self.assertRegex(
+            self.kovan,
+            r"MIXED requires both\s+valid WRITE_SCOPE and exact GIT_SCOPE",
+        )
+        self.assertIn(
+            "use the existing FILE_WRITE, GIT_ONLY, or MIXED contract",
+            self.kael,
+        )
+        self.assertIn("EFFECT_ONLY requires its exact EFFECT_SCOPE heading", self.kael)
+        self.assertRegex(
+            self.kovan,
+            r"NATIVE_ASK`\s+authorizes a tool attempt only; it is not evidence",
+        )
+
     def test_generated_agents_contain_the_contract(self) -> None:
         # Source edits are only effective after the harness outputs are rendered.
         for role in ("kael", "kovan"):

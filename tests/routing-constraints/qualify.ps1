@@ -78,8 +78,8 @@ try {
     $nativeConfig = Text 'opencode.jsonc'
     Check 'POLICY_NATIVE_AUTHORITY_ASK' ($nativeConfig -match '(?s)"action":\s*"edit"\s*,\s*"resource":\s*"\*"\s*,\s*"effect":\s*"ask"' -and
         $nativeConfig -match '(?s)"action":\s*"external_directory"\s*,\s*"resource":\s*"\*"\s*,\s*"effect":\s*"ask"' -and
-        $kovan -match '\.opencode/plugins/\*\*"\s+effect: ask' -and
-        $kovan -match '\.opencode/agents/\*\*"\s+effect: deny' -and
+        $kovan -match '\.opencode/plugins/\*\*"\s+effect: allow' -and
+        $kovan -match '(?s)\.opencode/agents/\*\*"\s+effect: allow.*?\.opencode/agents/kovan\.md"\s+effect: deny' -and
         $kovan -notmatch '(?m)^  - action: external_directory\b')
 
     $normalCommit = Route 'user-project' 'commit'
@@ -121,7 +121,10 @@ try {
 
     $determined = Question-Decision $true $false
     $ambiguous = Question-Decision $false $true
+    $routineSafeDefault = Question-Decision $false $false
     Check 'QUESTION_DETERMINISTIC_ZERO' ($determined.count -eq 0 -and -not $determined.allowed)
+    Check 'QUESTION_LOW_RISK_SAFE_DEFAULT_ZERO' ($routineSafeDefault.count -eq 0 -and
+        -not $routineSafeDefault.allowed -and $kael -match 'Do not ask about routine, low-risk choices')
     Check 'QUESTION_MATERIAL_AMBIGUITY_ALLOWED' ($ambiguous.count -eq 1 -and $ambiguous.allowed)
 
     Write-Output 'ROUTING / CONSTRAINT QUALIFICATION: PASS (static contracts + deterministic policy cases)'

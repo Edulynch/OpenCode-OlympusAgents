@@ -156,5 +156,68 @@ do {
     }
     if (-not ($delivered -and $parentResumed)) { Start-Sleep -Milliseconds 200 }
 } while (-not ($delivered -and $parentResumed) -and $clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
-Require-OA242 ($delivered -and $parentResumed) 'native child notification or parent resumption missing'
+# Report independent gates and, on failure, bounded lifecycle evidence only.
+# Never print the model transcript, shell command, output, or credentials.
+Write-Output "OA242_CHILD_SHELL_NOTICE_COUNT: $($shellNotice.Count)"
+Write-Output "OA242_PARENT_COMPLETED_NOTICE_COUNT: $($parentNotice.Count)"
+Write-Output "OA242_PARENT_RESUMED: $parentResumed"
+if (-not ($delivered -and $parentResumed)) {
+    function Get-LifecycleRows($Records, [bool]$Pending = $false) {
+        foreach ($record in @($Records)) {
+            if ($null -eq $record) { continue }
+            $item = if ($Pending) { Get-Field $record 'payload' } else { $record }
+            $metadata = Get-Field $item 'metadata'
+            $errorValue = Get-Field $record 'error'
+            $messageTime = Get-Field $record 'time'
+            $textValue = Get-Field $item 'text'
+            $reportState = $null
+            if ($textValue -is [string]) {
+                $match = [regex]::Match($textValue, '^<background-result [^>\r\n]*\bstate="(running|completed|cancelled|error)"')
+                if ($match.Success) { $reportState = $match.Groups[1].Value }
+            }
+            [ordered]@{
+                type = Get-Field $record 'type'
+                created = Get-Field $messageTime 'created'
+                completed = Get-Field $messageTime 'completed'
+                source = Get-Field $metadata 'source'
+                state = Get-Field $metadata 'state'
+                reportState = $reportState
+                timeout = Get-Field $metadata 'timeout'
+                guardedShellMatch = ((Get-Field $metadata 'shellID') -ceq $ids.GUARDED)
+                childMatch = ((Get-Field $metadata 'childID') -ceq $child.id)
+                agent = Get-Field $record 'agent'
+                finish = Get-Field $record 'finish'
+                outcome = Get-Field $record 'outcome'
+                errorTag = Get-Field $errorValue '_tag'
+                hasError = ($null -ne $errorValue)
+            }
+        }
+    }
+    $diagnostic = [ordered]@{
+        childMessages = @(Get-LifecycleRows $childMessages)
+        parentMessages = @(Get-LifecycleRows $parentMessages)
+    }
+    # The inbox and promoted message history are separate native stores.
+    # A missing history row may be queued rather than lost.
+    foreach ($role in @('child', 'parent')) {
+        $sessionKey = if ($role -eq 'child') { $child.id } else { $RootSessionID }
+        try {
+            $pending = (Get-Json $Client "$Base/api/session/$sessionKey/inbox").data
+            $state = (Get-Json $Client "$Base/api/session/$sessionKey").data
+            $diagnostic[$role + 'Inbox'] = @(Get-LifecycleRows $pending $true)
+            $diagnostic[$role + 'State'] = [ordered]@{
+                agent = Get-Field $state 'agent'
+                outcome = Get-Field $state 'outcome'
+                time = Get-Field $state 'time'
+            }
+        } catch {
+            # Diagnostics must not replace the original failed assertion.
+            $diagnostic[$role + 'Diagnostic'] = 'unavailable'
+        }
+    }
+    Write-Output ('OA242_LIFECYCLE_EVIDENCE: ' + ($diagnostic | ConvertTo-Json -Depth 12 -Compress))
+}
+Require-OA242 ($shellNotice.Count -eq 1) 'exact native child shell timeout notification missing or duplicated'
+Require-OA242 ($parentNotice.Count -ge 1) 'native completed child report not delivered to parent'
+Require-OA242 $parentResumed 'parent assistant response after completed child report missing'
 Write-Output 'OA242_NATIVE_DEADLINE_C2: PASS (local deterministic provider; identified processes; not full tree or production qualification)'

@@ -3,7 +3,8 @@ param(
     [string]$SourceRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..')),
     [int]$TimeoutSeconds = 45,
     [switch]$NativeToolRead,
-    [switch]$NativeDeadline
+    [switch]$NativeDeadline,
+    [switch]$CleanupSelfTest
 )
 
 # The default smoke validates V2's permission engine without a model or GUI.
@@ -64,6 +65,495 @@ function PermissionOutcome($Response, [string]$Label) {
     return $outcome
 }
 
+function Get-ProcessIdentity($Process) {
+    try {
+        $id = [int]$Process.Id
+        if ($null -ne $Process.PSObject.Properties['StartTicks']) {
+            $startTicks = [long]$Process.StartTicks
+        } else {
+            $startTicks = $Process.StartTime.ToUniversalTime().Ticks
+        }
+        $hasExited = [bool]$Process.HasExited
+        $exitTicks = 0L
+        if ($hasExited) {
+            if ($null -ne $Process.PSObject.Properties['ExitTicks']) {
+                $exitTicks = [long]$Process.ExitTicks
+            } else {
+                $exitTicks = $Process.ExitTime.ToUniversalTime().Ticks
+            }
+        }
+        if ($id -lt 0 -or $startTicks -le 0 -or ($hasExited -and $exitTicks -lt $startTicks)) {
+            throw 'invalid process identity fields'
+        }
+        return [pscustomobject]@{
+            Id = $id
+            StartTicks = $startTicks
+            HasExited = $hasExited
+            ExitTicks = $exitTicks
+        }
+    } catch {
+        throw "Process identity could not be read: $($_.Exception.Message)"
+    }
+}
+
+function Test-ProcessCreationMatch([long]$Left, [long]$Right) {
+    # CIM rounds DMTF creation times to microseconds; Process.StartTime can retain 100 ns ticks.
+    $delta = [decimal]$Left - [decimal]$Right
+    return $delta -ge -10 -and $delta -le 10
+}
+
+function Test-ProcessCreationWithinLifetime([long]$CreatedTicks, $ParentIdentity) {
+    if ([decimal]$CreatedTicks -lt ([decimal]$ParentIdentity.StartTicks - 10)) { return $false }
+    if ($ParentIdentity.HasExited) {
+        return [decimal]$CreatedTicks -le ([decimal]$ParentIdentity.ExitTicks + 10)
+    }
+    return [decimal]$CreatedTicks -le ([decimal][DateTime]::UtcNow.Ticks + 10)
+}
+
+function Get-ProcessSnapshot {
+    $rows = @(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec 2 `
+        -Property ProcessId, ParentProcessId, CreationDate -ErrorAction Stop)
+    $snapshot = foreach ($row in $rows) {
+        if ($null -eq $row.ProcessId -or $null -eq $row.ParentProcessId) {
+            throw 'process enumeration returned a row without PID/parent identity'
+        }
+        $createdTicks = $null
+        if ($null -ne $row.CreationDate) {
+            try {
+                $created = if ($row.CreationDate -is [DateTime]) {
+                    $row.CreationDate
+                } else {
+                    [Management.ManagementDateTimeConverter]::ToDateTime([string]$row.CreationDate)
+                }
+                $createdTicks = $created.ToUniversalTime().Ticks
+            } catch {
+                # Creation time is required only for a row whose parent may be
+                # an owned process. Such a row fails closed during tree proof.
+                $createdTicks = $null
+            }
+        }
+        [pscustomobject]@{
+            Id = [int]$row.ProcessId
+            ParentId = [int]$row.ParentProcessId
+            CreationTicks = $createdTicks
+        }
+    }
+    return @($snapshot)
+}
+
+function New-ProcessNode($Process, $Identity, [int]$Depth, [string]$ParentKey) {
+    return [pscustomobject]@{
+        Id = [int]$Identity.Id
+        StartTicks = [long]$Identity.StartTicks
+        HasExited = [bool]$Identity.HasExited
+        ExitTicks = [long]$Identity.ExitTicks
+        Process = $Process
+        Depth = $Depth
+        ParentKey = $ParentKey
+        Key = "$($Identity.Id):$($Identity.StartTicks)"
+    }
+}
+
+function Update-ProcessNode($Node) {
+    $identity = Get-ProcessIdentity $Node.Process
+    if ($identity.Id -ne $Node.Id -or
+        -not (Test-ProcessCreationMatch $identity.StartTicks $Node.StartTicks)) {
+        throw "Process identity changed while tracking PID $($Node.Id)."
+    }
+    $Node.HasExited = $identity.HasExited
+    $Node.ExitTicks = $identity.ExitTicks
+    return $identity
+}
+
+function Add-VerifiedProcessDescendants(
+    [System.Collections.Generic.List[object]]$Nodes,
+    [object[]]$Snapshot,
+    [scriptblock]$OpenProcessProvider
+) {
+    if ($Snapshot.Count -eq 0) { throw 'process enumeration returned no rows' }
+    $rows = [System.Collections.Generic.List[object]]::new()
+    $seenIds = @{}
+    foreach ($item in $Snapshot) {
+        if ($null -eq $item -or
+            $null -eq $item.PSObject.Properties['Id'] -or
+            $null -eq $item.PSObject.Properties['ParentId']) {
+            throw 'process enumeration returned an incomplete row'
+        }
+        $id = [int]$item.Id
+        $parentId = [int]$item.ParentId
+        if ($id -lt 0 -or $parentId -lt 0 -or $seenIds.ContainsKey($id)) {
+            throw 'process enumeration returned an invalid or duplicate PID'
+        }
+        $seenIds[$id] = $true
+        $createdTicks = $null
+        if ($null -ne $item.PSObject.Properties['CreationTicks'] -and
+            $null -ne $item.CreationTicks) {
+            $createdTicks = [long]$item.CreationTicks
+        }
+        $null = $rows.Add([pscustomobject]@{
+            Id = $id
+            ParentId = $parentId
+            CreationTicks = $createdTicks
+        })
+    }
+
+    $root = $Nodes[0]
+    $rootIdentity = Update-ProcessNode $root
+    $rootRows = @($rows | Where-Object { $_.Id -eq $root.Id })
+    foreach ($row in $rootRows) {
+        if ($null -eq $row.CreationTicks) {
+            throw 'the server PID has no verifiable creation time'
+        }
+        if (Test-ProcessCreationMatch $row.CreationTicks $root.StartTicks) { continue }
+        if ($rootIdentity.HasExited -and
+            [decimal]$row.CreationTicks -gt ([decimal]$rootIdentity.ExitTicks + 10)) {
+            continue
+        }
+        throw 'the server PID is absent or has been reused with an unverified identity'
+    }
+    if (-not $rootIdentity.HasExited -and $rootRows.Count -ne 1) {
+        throw 'the live server process is missing from the complete process snapshot'
+    }
+
+    $queue = [System.Collections.Generic.Queue[object]]::new()
+    foreach ($node in $Nodes) { $queue.Enqueue($node) }
+    $visited = @{}
+    while ($queue.Count -gt 0) {
+        $parent = $queue.Dequeue()
+        if ($visited.ContainsKey($parent.Key)) { continue }
+        $visited[$parent.Key] = $true
+        $null = Update-ProcessNode $parent
+        foreach ($row in @($rows | Where-Object { $_.ParentId -eq $parent.Id })) {
+            if ($null -eq $row.CreationTicks) {
+                throw "a possible child of PID $($parent.Id) has no verifiable creation time"
+            }
+            if ([decimal]$row.CreationTicks -gt ([decimal][DateTime]::UtcNow.Ticks + 10)) {
+                throw 'process enumeration returned a future creation time'
+            }
+            if ($row.Id -eq $parent.Id) { throw 'process enumeration returned a self-parented process' }
+
+            $matchingParents = @()
+            foreach ($candidateParent in $Nodes) {
+                if ($candidateParent.Id -ne $row.ParentId) { continue }
+                $candidateParentIdentity = Update-ProcessNode $candidateParent
+                if (Test-ProcessCreationWithinLifetime $row.CreationTicks $candidateParentIdentity) {
+                    $matchingParents += $candidateParent
+                }
+            }
+            if ($matchingParents.Count -eq 0) { continue }
+            if ($matchingParents.Count -ne 1) {
+                throw 'a child PID maps to multiple parent process generations'
+            }
+            $matchedParent = $matchingParents[0]
+            if ($matchedParent.Key -ne $parent.Key) { continue }
+
+            $existing = @($Nodes | Where-Object {
+                $_.Id -eq $row.Id -and (Test-ProcessCreationMatch $_.StartTicks $row.CreationTicks)
+            })
+            if ($existing.Count -gt 1) { throw 'multiple tracked generations match one process row' }
+            if ($existing.Count -eq 1) {
+                $child = $existing[0]
+                if ($child.ParentKey -cne $parent.Key) {
+                    throw 'a tracked process has conflicting parent identity'
+                }
+                $null = Update-ProcessNode $child
+                $queue.Enqueue($child)
+                continue
+            }
+
+            $process = $null
+            try {
+                $process = & $OpenProcessProvider $row.Id
+                $identity = Get-ProcessIdentity $process
+                if ($identity.Id -ne $row.Id -or
+                    -not (Test-ProcessCreationMatch $identity.StartTicks $row.CreationTicks)) {
+                    throw "PID $($row.Id) was reused or its creation identity disagrees with the snapshot"
+                }
+                $parentIdentity = Update-ProcessNode $parent
+                if (-not (Test-ProcessCreationWithinLifetime $row.CreationTicks $parentIdentity)) {
+                    if ($process -is [IDisposable]) { $process.Dispose() }
+                    continue
+                }
+                $child = New-ProcessNode $process $identity ($parent.Depth + 1) $parent.Key
+                $null = $Nodes.Add($child)
+                $process = $null
+                $queue.Enqueue($child)
+            } catch {
+                if ($null -ne $process -and $process -is [IDisposable]) { $process.Dispose() }
+                throw
+            }
+        }
+    }
+
+    foreach ($row in $rows) {
+        if ($row.ParentId -eq 0) { continue }
+        $tracked = @($Nodes | Where-Object {
+            $_.Id -eq $row.Id -and $null -ne $row.CreationTicks -and
+            (Test-ProcessCreationMatch $_.StartTicks $row.CreationTicks)
+        })
+        if ($tracked.Count -gt 0) { continue }
+        $parentRows = @($rows | Where-Object { $_.Id -eq $row.ParentId })
+        $parentMissing = $parentRows.Count -eq 0
+        $parentGenerationUnclear = $false
+        if ($parentRows.Count -eq 1) {
+            $parentGenerationUnclear = $null -eq $parentRows[0].CreationTicks -or
+                ($null -ne $row.CreationTicks -and
+                    [decimal]$parentRows[0].CreationTicks -gt ([decimal]$row.CreationTicks + 10))
+        }
+        if (-not $parentMissing -and -not $parentGenerationUnclear) { continue }
+        if ($null -eq $row.CreationTicks) {
+            throw 'an orphaned process has no creation time to exclude it from the owned tree'
+        }
+        # A child may outlive the server and create another process afterward.
+        # Without an intact parent chain, only pre-server processes can be ruled out.
+        if ([decimal]$row.CreationTicks -ge ([decimal]$root.StartTicks - 10)) {
+            throw 'an orphaned process may descend from an exited owned process; ancestry is unprovable'
+        }
+    }
+}
+
+function Invoke-OwnedProcessTreeCleanup(
+    $RootProcess,
+    [int]$TimeoutMilliseconds = 8000,
+    [scriptblock]$SnapshotProvider = { Get-ProcessSnapshot },
+    [scriptblock]$OpenProcessProvider = { param($Id) [Diagnostics.Process]::GetProcessById([int]$Id) },
+    [scriptblock]$StopProcessProvider = { param($Process) $Process.Kill() },
+    [scriptblock]$WaitProcessProvider = { param($Process, $Milliseconds) $Process.WaitForExit([int]$Milliseconds) }
+) {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $nodes = [System.Collections.Generic.List[object]]::new()
+    try {
+        if ($TimeoutMilliseconds -lt 1) { throw 'cleanup timeout must be positive' }
+        $rootIdentity = Get-ProcessIdentity $RootProcess
+        $rootNode = New-ProcessNode $RootProcess $rootIdentity 0 ''
+        $null = $nodes.Add($rootNode)
+        $stopRequested = @{}
+        $cleanScans = 0
+
+        while ($watch.ElapsedMilliseconds -lt $TimeoutMilliseconds) {
+            $snapshot = @(& $SnapshotProvider)
+            if ($watch.ElapsedMilliseconds -ge $TimeoutMilliseconds) {
+                throw 'process enumeration exceeded the cleanup deadline'
+            }
+            Add-VerifiedProcessDescendants $nodes $snapshot $OpenProcessProvider
+
+            $active = @()
+            foreach ($node in $nodes) {
+                $identity = Update-ProcessNode $node
+                if (-not $identity.HasExited) { $active += $node }
+            }
+            if ($active.Count -eq 0) {
+                $cleanScans++
+                if ($cleanScans -ge 2) {
+                    return [pscustomobject]@{ Success = $true; Reason = ''; ProcessCount = $nodes.Count }
+                }
+                $remaining = [int]($TimeoutMilliseconds - $watch.ElapsedMilliseconds)
+                if ($remaining -gt 0) { Start-Sleep -Milliseconds ([Math]::Min(75, $remaining)) }
+                continue
+            }
+            $cleanScans = 0
+
+            foreach ($node in @($active | Sort-Object Depth, StartTicks)) {
+                $identity = Update-ProcessNode $node
+                if ($identity.HasExited -or $stopRequested.ContainsKey($node.Key)) { continue }
+                try {
+                    $null = & $StopProcessProvider $node.Process
+                    $stopRequested[$node.Key] = $true
+                } catch {
+                    $afterStop = Update-ProcessNode $node
+                    if (-not $afterStop.HasExited) {
+                        throw "termination request failed for an identified process: $($_.Exception.Message)"
+                    }
+                    $stopRequested[$node.Key] = $true
+                }
+            }
+
+            foreach ($node in @($active | Sort-Object Depth, StartTicks)) {
+                $identity = Update-ProcessNode $node
+                if ($identity.HasExited) { continue }
+                $remaining = [int]($TimeoutMilliseconds - $watch.ElapsedMilliseconds)
+                if ($remaining -le 0) { break }
+                $waitMilliseconds = [Math]::Min(250, $remaining)
+                $null = & $WaitProcessProvider $node.Process $waitMilliseconds
+                $null = Update-ProcessNode $node
+            }
+            $remaining = [int]($TimeoutMilliseconds - $watch.ElapsedMilliseconds)
+            if ($remaining -gt 0) { Start-Sleep -Milliseconds ([Math]::Min(25, $remaining)) }
+        }
+        return [pscustomobject]@{
+            Success = $false
+            Reason = 'the identified server process tree did not terminate before the bounded deadline'
+            ProcessCount = $nodes.Count
+        }
+    } catch {
+        return [pscustomobject]@{
+            Success = $false
+            Reason = $_.Exception.Message
+            ProcessCount = $nodes.Count
+        }
+    } finally {
+        foreach ($node in $nodes) {
+            if ($node.Key -ceq "$($RootProcess.Id):$($node.StartTicks)") { continue }
+            if ($node.Process -is [IDisposable]) { $node.Process.Dispose() }
+        }
+    }
+}
+
+function New-CleanupTestFixture(
+    [object[]]$Specifications,
+    [scriptblock]$StopBehavior = $null,
+    [int]$FailSnapshotCall = 0
+) {
+    $processes = @{}
+    foreach ($specification in $Specifications) {
+        $reportedTicks = if ($specification.ContainsKey('ReportedTicks')) {
+            [long]$specification['ReportedTicks']
+        } else {
+            [long]$specification.StartTicks
+        }
+        $process = [pscustomobject]@{
+            Id = [int]$specification.Id
+            ParentId = [int]$specification.ParentId
+            StartTicks = [long]$specification.StartTicks
+            ReportedTicks = $reportedTicks
+            HasExited = [bool]$specification.HasExited
+            ExitTicks = [long]$specification.ExitTicks
+            StopCalls = 0
+        }
+        $processes["$($process.Id):$($process.StartTicks)"] = $process
+    }
+    $snapshotCalls = 0
+    $snapshot = {
+        $snapshotCalls++
+        if ($FailSnapshotCall -gt 0 -and $snapshotCalls -eq $FailSnapshotCall) {
+            throw 'fixture enumeration failure'
+        }
+        $rows = foreach ($process in $processes.Values) {
+            if (-not $process.HasExited) {
+                [pscustomobject]@{
+                    Id = $process.Id
+                    ParentId = $process.ParentId
+                    CreationTicks = $process.ReportedTicks
+                }
+            }
+        }
+        return @($rows)
+    }.GetNewClosure()
+    $open = {
+        param($Id)
+        $matches = @($processes.Values | Where-Object {
+            $_.Id -eq [int]$Id -and -not $_.HasExited
+        })
+        if ($matches.Count -ne 1) { throw "fixture PID $Id is unavailable" }
+        return $matches[0]
+    }.GetNewClosure()
+    $stop = {
+        param($Process)
+        $Process.StopCalls = [int]$Process.StopCalls + 1
+        if ($null -ne $StopBehavior) {
+            & $StopBehavior $Process
+        } else {
+            $Process.HasExited = $true
+            $Process.ExitTicks = [Math]::Max([long]$Process.StartTicks + 1, 1000000L)
+        }
+    }.GetNewClosure()
+    $wait = { param($Process, $Milliseconds) return [bool]$Process.HasExited }.GetNewClosure()
+    return [pscustomobject]@{
+        Processes = $processes
+        Snapshot = $snapshot
+        Open = $open
+        Stop = $stop
+        Wait = $wait
+    }
+}
+
+function Assert-CleanupRegression([bool]$Condition, [string]$Label) {
+    if (-not $Condition) { throw "PROCESS_CLEANUP_REGRESSION_FAIL: $Label" }
+}
+
+function Invoke-CleanupRegressions {
+    $passed = [System.Collections.Generic.List[string]]::new()
+    $system = @{ Id=1; ParentId=0; StartTicks=50; HasExited=$false; ExitTicks=0 }
+
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=20; ParentId=1; StartTicks=100; HasExited=$true; ExitTicks=200 },
+        @{ Id=21; ParentId=20; StartTicks=150; HasExited=$false; ExitTicks=0 },
+        @{ Id=22; ParentId=21; StartTicks=160; HasExited=$false; ExitTicks=0 }
+    )
+    $root = $fixture.Processes['20:100']
+    $result = Invoke-OwnedProcessTreeCleanup $root 600 $fixture.Snapshot $fixture.Open $fixture.Stop $fixture.Wait
+    Assert-CleanupRegression ($result.Success -and $fixture.Processes['21:150'].HasExited -and
+        $fixture.Processes['22:160'].HasExited -and $result.ProcessCount -eq 3) 'identified descendants survive an exited wrapper'
+    $passed.Add('wrapper-exited descendant tree') | Out-Null
+
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=30; ParentId=1; StartTicks=100; HasExited=$true; ExitTicks=200 },
+        @{ Id=30; ParentId=1; StartTicks=250; HasExited=$false; ExitTicks=0 }
+    )
+    $result = Invoke-OwnedProcessTreeCleanup $fixture.Processes['30:100'] 400 $fixture.Snapshot $fixture.Open $fixture.Stop $fixture.Wait
+    Assert-CleanupRegression ($result.Success -and -not $fixture.Processes['30:250'].HasExited -and
+        $fixture.Processes['30:250'].StopCalls -eq 0) 'reused root PID is never signaled'
+    $passed.Add('reused PID ignored') | Out-Null
+
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=80; ParentId=1; StartTicks=100; HasExited=$true; ExitTicks=200 },
+        @{ Id=81; ParentId=99; StartTicks=250; HasExited=$false; ExitTicks=0 }
+    )
+    $result = Invoke-OwnedProcessTreeCleanup $fixture.Processes['80:100'] 400 $fixture.Snapshot $fixture.Open $fixture.Stop $fixture.Wait
+    Assert-CleanupRegression (-not $result.Success -and -not $fixture.Processes['81:250'].HasExited -and
+        $fixture.Processes['81:250'].StopCalls -eq 0) 'orphaned process with ambiguous ownership is untouched'
+    $passed.Add('ambiguous orphan ancestry retains fixture') | Out-Null
+
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=40; ParentId=1; StartTicks=100; HasExited=$false; ExitTicks=0 },
+        @{ Id=41; ParentId=40; StartTicks=151; ReportedTicks=130; HasExited=$false; ExitTicks=0 }
+    )
+    $result = Invoke-OwnedProcessTreeCleanup $fixture.Processes['40:100'] 400 $fixture.Snapshot $fixture.Open $fixture.Stop $fixture.Wait
+    Assert-CleanupRegression (-not $result.Success -and $fixture.Processes['40:100'].StopCalls -eq 0 -and
+        $fixture.Processes['41:151'].StopCalls -eq 0) "unverifiable child identity prevents all termination ($($result.Reason))"
+    $passed.Add('identity mismatch fails closed') | Out-Null
+
+    $leaveRunning = { param($Process) if ($Process.Id -ne 51) {
+        $Process.HasExited = $true
+        $Process.ExitTicks = [Math]::Max([long]$Process.StartTicks + 1, 1000000L)
+    } }
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=50; ParentId=1; StartTicks=100; HasExited=$true; ExitTicks=200 },
+        @{ Id=51; ParentId=50; StartTicks=150; HasExited=$false; ExitTicks=0 }
+    ) $leaveRunning
+    $result = Invoke-OwnedProcessTreeCleanup $fixture.Processes['50:100'] 80 $fixture.Snapshot $fixture.Open $fixture.Stop $fixture.Wait
+    Assert-CleanupRegression (-not $result.Success -and -not $fixture.Processes['51:150'].HasExited -and
+        $fixture.Processes['51:150'].StopCalls -eq 1) 'still-running identified descendant retains fixture'
+    $passed.Add('descendant timeout retains fixture') | Out-Null
+
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=60; ParentId=1; StartTicks=100; HasExited=$false; ExitTicks=0 }
+    ) $null 1
+    $result = Invoke-OwnedProcessTreeCleanup $fixture.Processes['60:100'] 400 $fixture.Snapshot $fixture.Open $fixture.Stop $fixture.Wait
+    Assert-CleanupRegression (-not $result.Success -and $fixture.Processes['60:100'].StopCalls -eq 0) `
+        'enumeration failure prevents termination'
+    $passed.Add('enumeration failure fails closed') | Out-Null
+
+    $failStop = { param($Process) throw 'fixture stop failure' }
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=70; ParentId=1; StartTicks=100; HasExited=$true; ExitTicks=200 },
+        @{ Id=71; ParentId=70; StartTicks=150; HasExited=$false; ExitTicks=0 }
+    ) $failStop
+    $result = Invoke-OwnedProcessTreeCleanup $fixture.Processes['70:100'] 400 $fixture.Snapshot $fixture.Open $fixture.Stop $fixture.Wait
+    Assert-CleanupRegression (-not $result.Success -and -not $fixture.Processes['71:150'].HasExited) `
+        'stop failure retains fixture'
+    $passed.Add('stop failure retains fixture') | Out-Null
+
+    Write-Output "NATIVE_PROCESS_CLEANUP_REGRESSIONS: PASS ($($passed.Count) cases: $($passed -join '; '))"
+}
+
 function Post-Json([Net.Http.HttpClient]$Client, [string]$Uri, $Body) {
     $reply = $Client.PostAsync($Uri, (JsonContent $Body)).GetAwaiter().GetResult()
     if (-not $reply.IsSuccessStatusCode) { Fail "POST $Uri returned HTTP $([int]$reply.StatusCode)." }
@@ -71,6 +561,9 @@ function Post-Json([Net.Http.HttpClient]$Client, [string]$Uri, $Body) {
     if ([string]::IsNullOrWhiteSpace($text)) { return $null }
     return ConvertFrom-Json -InputObject $text -Depth 40
 }
+
+Invoke-CleanupRegressions
+if ($CleanupSelfTest) { return }
 
 try {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { Fail 'Windows V2 runtime is required.' }
@@ -506,41 +999,53 @@ Write-Output '__CASE___DONE'
     }
     $completed = $true
 } finally {
+    $completedBeforeCleanup = $completed
+    $cleanupProblems = [System.Collections.Generic.List[string]]::new()
     if ($null -ne $client) { $client.Dispose() }
     if ($null -ne $modelJob) {
-        if ($modelJob.State -eq 'Running') {
-            $shutdown = $null
-            try {
-                $shutdown = [Net.Http.HttpClient]::new()
-                $shutdown.Timeout = [TimeSpan]::FromSeconds(2)
-                $null = $shutdown.GetAsync("http://127.0.0.1:$modelPort/shutdown").GetAwaiter().GetResult()
-            } catch { } finally {
-                if ($null -ne $shutdown) { $shutdown.Dispose() }
+        try {
+            if ($modelJob.State -eq 'Running') {
+                $shutdown = $null
+                try {
+                    $shutdown = [Net.Http.HttpClient]::new()
+                    $shutdown.Timeout = [TimeSpan]::FromSeconds(2)
+                    $null = $shutdown.GetAsync("http://127.0.0.1:$modelPort/shutdown").GetAwaiter().GetResult()
+                } catch { } finally {
+                    if ($null -ne $shutdown) { $shutdown.Dispose() }
+                }
+                $null = Wait-Job -Job $modelJob -Timeout 3
+                if ($modelJob.State -eq 'Running') {
+                    Stop-Job -Job $modelJob -ErrorAction Stop
+                    $null = Wait-Job -Job $modelJob -Timeout 3
+                }
             }
-            $null = Wait-Job -Job $modelJob -Timeout 3
-            if ($modelJob.State -eq 'Running') { Stop-Job -Job $modelJob -ErrorAction SilentlyContinue }
+            if ($modelJob.State -notin @('Completed', 'Failed', 'Stopped')) {
+                throw "model fixture job remains in state '$($modelJob.State)'"
+            }
+            Remove-Job -Job $modelJob -Force -ErrorAction Stop
+        } catch {
+            $cleanupProblems.Add("model fixture job cleanup was not confirmed: $($_.Exception.Message)") | Out-Null
         }
-        Remove-Job -Job $modelJob -Force -ErrorAction SilentlyContinue
     }
     if ($null -ne $serverProcess) {
-        if (-not $serverProcess.HasExited) {
-            # The launched PowerShell hosts a child opencode.exe. Stopping only
-            # its shell leaves that child holding the temporary Git directory.
-            # Terminate this invocation's exact process tree, never a broad name.
-            $null = & taskkill.exe /PID $serverProcess.Id /T /F 2>&1
-            if ($LASTEXITCODE -ne 0 -and -not $serverProcess.HasExited) {
-                Stop-Process -Id $serverProcess.Id -Force -ErrorAction SilentlyContinue
-            }
+        $treeCleanup = Invoke-OwnedProcessTreeCleanup $serverProcess
+        if ($treeCleanup.Success) {
+            Write-Output "NATIVE_SERVER_TREE_CLEANUP: CONFIRMED (exact process identities=$($treeCleanup.ProcessCount))"
+        } else {
+            $cleanupProblems.Add("server tree cleanup was not confirmed: $($treeCleanup.Reason)") | Out-Null
+            Write-Output "NATIVE_SERVER_TREE_CLEANUP: NOT_CONFIRMED (temporary fixture retained; reason=$($treeCleanup.Reason))"
         }
-        $null = $serverProcess.WaitForExit(5000)
-        $serverProcess.Dispose()
+        try {
+            $serverProcess.Dispose()
+        } catch {
+            $cleanupProblems.Add("server process handle disposal failed: $($_.Exception.Message)") | Out-Null
+        }
     }
     foreach ($name in $envNames) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
-    # Delete only this invocation's GUID-named fixture after success. Failed
-    # fixtures remain available for debugging and are never promoted to global.
+    if ($cleanupProblems.Count -gt 0) { $completed = $false }
+    # Delete only this invocation's GUID-named fixture after the smoke and every
+    # owned process/job have completed with confirmed cleanup.
     if ($completed -and (Test-Path -LiteralPath $run)) {
-        # Windows can release child process handles shortly after taskkill
-        # returns. Retry only this known GUID fixture for a bounded interval.
         for ($attempt = 0; $attempt -lt 10; $attempt++) {
             try {
                 Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction Stop
@@ -552,5 +1057,8 @@ Write-Output '__CASE___DONE'
             }
         }
         if (Test-Path -LiteralPath $run) { Fail 'Native test passed, but temporary fixture cleanup remains locked.' }
+    }
+    if ($completedBeforeCleanup -and $cleanupProblems.Count -gt 0) {
+        Fail "Native test passed, but owned cleanup was not confirmed; fixture retained: $($cleanupProblems -join '; ')"
     }
 }

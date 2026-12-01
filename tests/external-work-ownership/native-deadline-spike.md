@@ -120,24 +120,41 @@ ship an active-call timer as a durable guard.
 **Decision:** no fully qualified foreground-preserving solution using the
 examined public contract. Do not implement another speculative watchdog. Use
 the already demonstrated explicit-background hard deadline as the conservative
-candidate for product design, pending C3 short-command comparison and C4+
-permission/provenance, scope, policy and recovery gates. A future supported
-native hard-deadline feature can reopen the decision.
+candidate for product design. C3 has since produced historical one-sample
+lifecycle evidence; C4+ permission/provenance, scope, policy and recovery gates
+remain open. A future supported native hard-deadline feature can reopen the
+decision.
 
-### C3 comparison
+### C3 comparison — historical evidence
 
-Extend the existing CI harness after the C2 gates. Two fresh Kovan sessions
-run the same finite 1500 ms sleep with a 10000 ms requested budget; one is an
-independent native foreground control and one is the guarded child of the
-fixture parent. Require natural exit 0, the exact owned shell, terminal output
-marker in the direct result vs the native notification, final assistant response,
-successful idle and identified process termination. Report observed shell and
-reconciliation duration, completed assistant messages, and shell notifications.
-The single sample per mode is directional lifecycle evidence, not a statistically
-valid latency benchmark, exact provider request count, or measured token cost.
-The control is top-level; parent traffic is not included in the comparison.
+Hosted run [46693919946](https://github.com/Edulynch/OpenCode-OlympusAgents/actions/runs/46693919946)
+passed the C1 hook contract, C2 native experiment, and C3 comparison on PR #243 at revision
+`dfb0c21a3f608c0b184f38bbca8f1a6459e3cdf3`. This is historical evidence for
+that exact revision, not qualification of a later head.
+
+The C3 portion ran one fresh Kovan foreground control and one fresh guarded
+child, each issuing the same finite 1500 ms sleep with a 10000 ms requested
+budget against the deterministic local provider. The assertions covered natural
+exit 0, exact session/shell identity, the foreground output marker versus the
+guarded shell notification, a final assistant response, successful idle, and
+the marker process no longer matching its recorded PID/start time. The harness
+reported shell duration, reconciliation duration, completed assistant
+transcript-message counts, and shell-notification counts. A completed-message
+count is not an inference count, provider-request count, or token-savings
+measurement.
+
+One sample per mode is directional lifecycle evidence only: it is not a
+statistically valid latency benchmark or a measured performance advantage.
+The foreground control was top-level; parent traffic is excluded. The native
+ASK/DENY probes in this workflow concern `external_directory`, not shell
+authorization. This run does not establish interactive UI behavior, hosted
+provider performance, general process-tree termination, production provenance,
+or qualification of the current changed head.
 
 NativeLab #3/#4 are independent research backlog, not a gate for OlympusAgents.
 Use the existing ephemeral Windows CI harness. No changes to production prompts,
 permissions, installed plugins, configuration, releases or NativeLab. C3
-comparison is NOT_RUN until the new head has native CI evidence.
+comparison is recorded above only for the historical revision; rerun FAST,
+Security, and the isolated native workflow on the exact candidate that is
+published. Do not treat the prior run or an unchanged-retry FAST pass as fresh
+evidence for that candidate.

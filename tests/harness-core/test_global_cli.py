@@ -950,7 +950,7 @@ print("DONE", flush=True)
                 result = self._project_update(project, answer=answer)
                 output = result.stdout + result.stderr
                 self.assertEqual(0 if accepted else 1, result.returncode, output)
-                self.assertIn("Hay 2 agentes de Olympus modificados en este proyecto", output)
+                self.assertIn("The following 2 Olympus agents have been modified in this project", output)
                 self.assertIn("- Kael", output)
                 self.assertIn("- Thales", output)
                 self.assertEqual(1, output.count("OLYMPUS_TEST_PROMPT"))
@@ -3060,7 +3060,7 @@ else:
     def test_update_without_managed_changes_does_not_prompt(self):
         result = self._engine(update=True)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertNotIn("¿Quieres sobrescribirlos", result.stdout)
+        self.assertNotIn("Overwrite them with the new version? [y/N]", result.stdout)
         self.assertIn("OLYMPUS_GLOBAL_INSTALL:", result.stdout)
 
     def test_global_installer_refuses_a_pending_python_apply_journal(self):
@@ -3113,9 +3113,10 @@ else:
         result = self._engine(update=True, answer="y")
         output = result.stdout + result.stderr
         self.assertEqual(0, result.returncode, output)
-        self.assertIn("Hay 2 agentes de Olympus modificados", output)
+        self.assertIn("The following 2 globally managed Olympus agents have been modified:", output)
         self.assertIn("- Kael", output)
         self.assertIn("- Thales", output)
+        self.assertIn("Overwrite them with the new version? [y/N]", output)
         self.assertEqual(1, output.count("OLYMPUS_TEST_PROMPT"))
         for role, content in originals.items():
             self.assertEqual(content, self._agent(role).read_bytes())

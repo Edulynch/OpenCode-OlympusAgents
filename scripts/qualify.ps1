@@ -71,6 +71,11 @@ function Invoke-PythonCheck([string]$Name, [string]$RelativePath, [string[]]$Ext
 
 function Invoke-FastSlice {
     Write-Output "`n######## FAST — offline-only qualification ########"
+    # FULL runs this gate inside the release qualifier; standalone FAST must
+    # catch documentation drift before the candidate reaches master.
+    if ($Profile -eq 'FAST') {
+        Invoke-PwshCheck 'Tag transition stability' 'tests/release/tag-transition-stability.ps1'
+    }
     Invoke-Check 'Local pre-push gate' $script:Python @('-B','-m','unittest','discover','-s','tests/pre-push','-p','test_pre_push.py','-v')
     Invoke-PythonCheck 'Harness Core (read-only root)' 'tests/harness-core/qualify.py'
     Invoke-Check 'Renderer candidates (isolated)' $script:Python @('-B','-m','unittest','discover','-s','tests/harness-core','-p','test_renderer.py','-v')

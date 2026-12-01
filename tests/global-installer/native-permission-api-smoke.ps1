@@ -65,43 +65,87 @@ function PermissionOutcome($Response, [string]$Label) {
     return $outcome
 }
 
+function Get-ProcessIdentityValue($Process, [string]$Name) {
+    $getter = "get_$Name"
+    if ($null -ne $Process.PSObject.Methods[$getter]) {
+        return $Process.$getter()
+    }
+    return $Process.$Name
+}
+
+function Get-IdentityRootException($Exception) {
+    while ($null -ne $Exception.InnerException) {
+        $Exception = $Exception.InnerException
+    }
+    return $Exception
+}
+
 function Get-ProcessIdentity($Process) {
     $field = 'Process'
     try {
         if ($null -eq $Process) {
             throw 'PROCESS_IDENTITY_UNREADABLE: process handle is null'
         }
-        if ($null -eq $Process.PSObject.Properties['Id'] -or $null -eq $Process.Id) {
+        $field = 'Id'
+        $idValue = Get-ProcessIdentityValue $Process 'Id'
+        if ($null -eq $idValue) {
             throw 'PROCESS_IDENTITY_UNREADABLE: PID is unavailable'
         }
-        $id = [int]$Process.Id
+        $id = [int]$idValue
         if ($null -ne $Process.PSObject.Properties['StartTicks']) {
             $startTicks = [long]$Process.StartTicks
         } else {
             $field = 'StartTime'
-            $startTime = $Process.StartTime
+            $startTime = Get-ProcessIdentityValue $Process 'StartTime'
             if ($null -eq $startTime) { throw 'StartTime is null' }
             if ($startTime -isnot [DateTime]) { throw "StartTime has unsupported type '$($startTime.GetType().FullName)'" }
             $startTicks = $startTime.ToUniversalTime().Ticks
         }
         $field = 'HasExited'
-        if ($null -eq $Process.PSObject.Properties['HasExited'] -or $null -eq $Process.HasExited) {
+        $hasExitedValue = Get-ProcessIdentityValue $Process 'HasExited'
+        if ($null -eq $hasExitedValue) {
             throw 'HasExited is unavailable'
         }
-        $hasExited = [bool]$Process.HasExited
-        $exitTicks = 0L
+        $hasExited = [bool]$hasExitedValue
+        $exitTicks = $null
+        $exitTimeKnown = $false
+        $exitTimeError = ''
         if ($hasExited) {
             if ($null -ne $Process.PSObject.Properties['ExitTicks']) {
-                $exitTicks = [long]$Process.ExitTicks
+                if ($null -ne $Process.ExitTicks) {
+                    $candidateExitTicks = [long]$Process.ExitTicks
+                    if ($candidateExitTicks -gt 0) {
+                        $exitTicks = $candidateExitTicks
+                        $exitTimeKnown = $true
+                    } else {
+                        $exitTimeError = 'ExitTicks is not positive'
+                    }
+                } else {
+                    $exitTimeError = 'ExitTicks is null'
+                }
             } else {
                 $field = 'ExitTime'
-                $exitTime = $Process.ExitTime
-                if ($null -eq $exitTime) { throw 'ExitTime is null' }
-                if ($exitTime -isnot [DateTime]) { throw "ExitTime has unsupported type '$($exitTime.GetType().FullName)'" }
-                $exitTicks = $exitTime.ToUniversalTime().Ticks
+                try {
+                    $exitTime = Get-ProcessIdentityValue $Process 'ExitTime'
+                    if ($null -eq $exitTime) {
+                        $exitTimeError = 'ExitTime getter returned null'
+                    } elseif ($exitTime -isnot [DateTime]) {
+                        $exitTimeError = "ExitTime has unsupported type '$($exitTime.GetType().FullName)'"
+                    } else {
+                        $exitTicks = $exitTime.ToUniversalTime().Ticks
+                        $exitTimeKnown = $true
+                    }
+                } catch {
+                    $exitFailure = Get-IdentityRootException $_.Exception
+                    if ($exitFailure -isnot [InvalidOperationException]) {
+                        throw "PROCESS_IDENTITY_UNREADABLE: ExitTime: $($exitFailure.GetType().FullName): $($exitFailure.Message)"
+                    }
+                    $exitTimeError = "$($exitFailure.GetType().Name): $($exitFailure.Message)"
+                }
             }
         }
-        if ($id -lt 0 -or $startTicks -le 0 -or ($hasExited -and $exitTicks -lt $startTicks)) {
+        if ($id -lt 0 -or $startTicks -le 0 -or
+            ($hasExited -and $exitTimeKnown -and $exitTicks -lt $startTicks)) {
             throw 'process identity fields are invalid'
         }
         return [pscustomobject]@{
@@ -109,11 +153,14 @@ function Get-ProcessIdentity($Process) {
             StartTicks = $startTicks
             HasExited = $hasExited
             ExitTicks = $exitTicks
+            ExitTimeKnown = $exitTimeKnown
+            ExitTimeError = $exitTimeError
             State = if ($hasExited) { 'ABSENT' } else { 'PRESENT' }
         }
     } catch {
-        if ($_.Exception.Message -match '^PROCESS_IDENTITY_(?:UNREADABLE|MISMATCH|ABSENT):') { throw }
-        throw "PROCESS_IDENTITY_UNREADABLE: $field`: $($_.Exception.Message)"
+        $failure = Get-IdentityRootException $_.Exception
+        if ($failure.Message -match '^PROCESS_IDENTITY_(?:UNREADABLE|MISMATCH|ABSENT):') { throw }
+        throw "PROCESS_IDENTITY_UNREADABLE: $field`: $($failure.GetType().FullName): $($failure.Message)"
     }
 }
 
@@ -126,9 +173,13 @@ function Test-ProcessCreationMatch([long]$Left, [long]$Right) {
 function Test-ProcessCreationWithinLifetime([long]$CreatedTicks, $ParentIdentity) {
     if ([decimal]$CreatedTicks -lt ([decimal]$ParentIdentity.StartTicks - 10)) { return $false }
     if ($ParentIdentity.HasExited) {
+        if (-not $ParentIdentity.ExitTimeKnown) {
+            throw "PROCESS_ANCESTRY_UNPROVABLE: exited PID $($ParentIdentity.Id) has no exact ExitTime ($($ParentIdentity.ExitTimeError))"
+        }
         return [decimal]$CreatedTicks -le ([decimal]$ParentIdentity.ExitTicks + 10)
     }
-    return [decimal]$CreatedTicks -le ([decimal][DateTime]::UtcNow.Ticks + 10)
+    # The row was captured before this later exact-parent check while the parent is live.
+    return $true
 }
 
 function Get-ProcessSnapshot {
@@ -167,7 +218,9 @@ function New-ProcessNode($Process, $Identity, [int]$Depth, [string]$ParentKey) {
         Id = [int]$Identity.Id
         StartTicks = [long]$Identity.StartTicks
         HasExited = [bool]$Identity.HasExited
-        ExitTicks = [long]$Identity.ExitTicks
+        ExitTicks = $Identity.ExitTicks
+        ExitTimeKnown = [bool]$Identity.ExitTimeKnown
+        ExitTimeError = [string]$Identity.ExitTimeError
         State = [string]$Identity.State
         Process = $Process
         Depth = $Depth
@@ -184,6 +237,8 @@ function Update-ProcessNode($Node) {
     }
     $Node.HasExited = $identity.HasExited
     $Node.ExitTicks = $identity.ExitTicks
+    $Node.ExitTimeKnown = $identity.ExitTimeKnown
+    $Node.ExitTimeError = $identity.ExitTimeError
     $Node.State = $identity.State
     return $identity
 }
@@ -229,9 +284,12 @@ function Add-VerifiedProcessDescendants(
             throw 'the server PID has no verifiable creation time'
         }
         if (Test-ProcessCreationMatch $row.CreationTicks $root.StartTicks) { continue }
-        if ($rootIdentity.HasExited -and
+        if ($rootIdentity.HasExited -and $rootIdentity.ExitTimeKnown -and
             [decimal]$row.CreationTicks -gt ([decimal]$rootIdentity.ExitTicks + 10)) {
             continue
+        }
+        if ($rootIdentity.HasExited -and -not $rootIdentity.ExitTimeKnown) {
+            throw "PROCESS_IDENTITY_UNREADABLE: root PID $($root.Id) has no exact ExitTime to distinguish PID reuse ($($rootIdentity.ExitTimeError))"
         }
         throw 'PROCESS_IDENTITY_MISMATCH: the server PID was reused with a different creation identity'
     }
@@ -256,6 +314,23 @@ function Add-VerifiedProcessDescendants(
             }
             if ($row.Id -eq $parent.Id) { throw 'process enumeration returned a self-parented process' }
 
+            $existing = @($Nodes | Where-Object {
+                $_.Id -eq $row.Id -and (Test-ProcessCreationMatch $_.StartTicks $row.CreationTicks)
+            })
+            if ($existing.Count -gt 1) { throw 'multiple tracked generations match one process row' }
+            if ($existing.Count -eq 1) {
+                $child = $existing[0]
+                # ParentKey retains the ancestry proof established before this parent exited.
+                if ($child.ParentKey -ceq $parent.Key) {
+                    $null = Update-ProcessNode $child
+                    $queue.Enqueue($child)
+                    continue
+                }
+                $knownParent = @($Nodes | Where-Object { $_.Key -ceq $child.ParentKey })
+                if ($knownParent.Count -eq 1 -and $knownParent[0].Id -eq $row.ParentId) { continue }
+                throw 'a tracked process has conflicting parent identity'
+            }
+
             $matchingParents = @()
             foreach ($candidateParent in $Nodes) {
                 if ($candidateParent.Id -ne $row.ParentId) { continue }
@@ -270,20 +345,6 @@ function Add-VerifiedProcessDescendants(
             }
             $matchedParent = $matchingParents[0]
             if ($matchedParent.Key -ne $parent.Key) { continue }
-
-            $existing = @($Nodes | Where-Object {
-                $_.Id -eq $row.Id -and (Test-ProcessCreationMatch $_.StartTicks $row.CreationTicks)
-            })
-            if ($existing.Count -gt 1) { throw 'multiple tracked generations match one process row' }
-            if ($existing.Count -eq 1) {
-                $child = $existing[0]
-                if ($child.ParentKey -cne $parent.Key) {
-                    throw 'a tracked process has conflicting parent identity'
-                }
-                $null = Update-ProcessNode $child
-                $queue.Enqueue($child)
-                continue
-            }
 
             $process = $null
             try {
@@ -516,6 +577,33 @@ function New-CleanupTestFixture(
     }
 }
 
+function New-ExitTimeGetterFixture(
+    [int]$Id,
+    [int]$ParentId,
+    [DateTime]$StartTime,
+    [bool]$HasExited,
+    $ExitTimeEvidence
+) {
+    $process = [pscustomobject]@{
+        Id = $Id
+        ParentId = $ParentId
+        StartTime = $StartTime
+        HasExited = $HasExited
+        ExitTime = $null
+        ExitTimeEvidence = $ExitTimeEvidence
+        StopCalls = 0
+    }
+    $process | Add-Member -MemberType ScriptMethod -Name get_StartTime -Value { return $this.StartTime }
+    $process | Add-Member -MemberType ScriptMethod -Name get_HasExited -Value { return $this.HasExited }
+    $process | Add-Member -MemberType ScriptMethod -Name get_ExitTime -Value {
+        if ($null -eq $this.ExitTimeEvidence) {
+            throw [InvalidOperationException]::new('fixture process handle has no retained exit time')
+        }
+        return [DateTime]$this.ExitTimeEvidence
+    }
+    return $process
+}
+
 function Assert-CleanupRegression([bool]$Condition, [string]$Label) {
     if (-not $Condition) { throw "PROCESS_CLEANUP_REGRESSION_FAIL: $Label" }
 }
@@ -528,13 +616,22 @@ function Invoke-CleanupRegressions {
     try {
         $currentProcess = [Diagnostics.Process]::GetCurrentProcess()
         $currentIdentity = Get-ProcessIdentity $currentProcess
+        $currentExitProperty = $currentProcess.ExitTime
+        $currentExitFailure = $null
+        try {
+            $null = Get-ProcessIdentityValue $currentProcess 'ExitTime'
+        } catch {
+            $currentExitFailure = Get-IdentityRootException $_.Exception
+        }
         Assert-CleanupRegression ($currentIdentity.Id -eq $PID -and
-            $currentIdentity.State -ceq 'PRESENT' -and $currentIdentity.StartTicks -gt 0) `
-            'System.Diagnostics.Process live identity shape'
+            $currentIdentity.State -ceq 'PRESENT' -and $currentIdentity.StartTicks -gt 0 -and
+            -not $currentIdentity.HasExited -and $null -eq $currentExitProperty -and
+            $currentExitFailure -is [InvalidOperationException]) `
+            'System.Diagnostics.Process getter error is hidden by a null adapted ExitTime property'
     } finally {
         if ($null -ne $currentProcess) { $currentProcess.Dispose() }
     }
-    $passed.Add('real Process.StartTime interop shape') | Out-Null
+    $passed.Add('real Process getter and suppressed ExitTime property shape') | Out-Null
 
     $shapeStart = [DateTime]::SpecifyKind([DateTime]::new(2026, 12, 1, 12, 0, 0), [DateTimeKind]::Utc)
     $exitedShape = [pscustomobject]@{
@@ -556,17 +653,15 @@ function Invoke-CleanupRegressions {
         'null StartTime remains unreadable rather than being treated as absence'
     $passed.Add('null timestamp remains unreadable') | Out-Null
 
-    $unreadableMessage = ''
-    try {
-        $null = Get-ProcessIdentity ([pscustomobject]@{
-            Id=13; StartTime=$shapeStart; HasExited=$true; ExitTime=$null
-        })
-    } catch {
-        $unreadableMessage = $_.Exception.Message
-    }
-    Assert-CleanupRegression ($unreadableMessage.StartsWith('PROCESS_IDENTITY_UNREADABLE: ExitTime:')) `
-        'null ExitTime remains unreadable rather than being treated as absence'
-    $passed.Add('null exit time remains unreadable') | Out-Null
+    $unknownExitIdentity = Get-ProcessIdentity ([pscustomobject]@{
+        Id=13; StartTime=$shapeStart; HasExited=$true; ExitTime=$null
+    })
+    Assert-CleanupRegression ($unknownExitIdentity.HasExited -and
+        $unknownExitIdentity.State -ceq 'ABSENT' -and -not $unknownExitIdentity.ExitTimeKnown -and
+        $null -eq $unknownExitIdentity.ExitTicks -and
+        $unknownExitIdentity.ExitTimeError -ceq 'ExitTime getter returned null') `
+        'known exit is distinct from unavailable exact ExitTime'
+    $passed.Add('exit observed but exact ExitTime unavailable') | Out-Null
 
     $unreadableMessage = ''
     try {
@@ -577,6 +672,82 @@ function Invoke-CleanupRegressions {
     Assert-CleanupRegression ($unreadableMessage -ceq 'PROCESS_IDENTITY_UNREADABLE: process handle is null') `
         'null process handle remains unreadable rather than being treated as absence'
     $passed.Add('null process handle remains unreadable') | Out-Null
+
+    $rootStart = $shapeStart
+    $childStartTicks = $rootStart.AddSeconds(2).Ticks
+    $ownedRoot = New-ExitTimeGetterFixture 35 1 $rootStart $false $null
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=36; ParentId=35; StartTicks=$childStartTicks; HasExited=$false; ExitTicks=0 }
+    )
+    $ownedSnapshot = {
+        $rows = @(& $fixture.Snapshot)
+        if (-not $ownedRoot.HasExited) {
+            $rows += [pscustomobject]@{
+                Id = $ownedRoot.Id
+                ParentId = $ownedRoot.ParentId
+                CreationTicks = $ownedRoot.StartTime.ToUniversalTime().Ticks
+            }
+        }
+        return @($rows)
+    }.GetNewClosure()
+    $ownedStop = {
+        param($Process)
+        if ($Process.Id -eq $ownedRoot.Id) {
+            $ownedRoot.StopCalls++
+            $ownedRoot.HasExited = $true
+            $ownedRoot.ExitTimeEvidence = $null
+        } else {
+            & $fixture.Stop $Process
+        }
+    }.GetNewClosure()
+    $result = Invoke-OwnedProcessTreeCleanup $ownedRoot 400 `
+        $ownedSnapshot $fixture.Open $ownedStop $fixture.Wait
+    $ownedChild = $fixture.Processes["36:$childStartTicks"]
+    $finalOwnedIdentity = Get-ProcessIdentity $ownedRoot
+    $oldPropertyFailure = ''
+    try {
+        $null = $ownedRoot.ExitTime.ToUniversalTime().Ticks
+    } catch {
+        $oldPropertyFailure = $_.Exception.Message
+    }
+    Assert-CleanupRegression ($result.Success -and $result.ProcessCount -eq 2 -and
+        $ownedRoot.HasExited -and $ownedRoot.StopCalls -eq 1 -and
+        $ownedChild.HasExited -and $ownedChild.StopCalls -eq 1 -and
+        -not $finalOwnedIdentity.ExitTimeKnown -and
+        -not [string]::IsNullOrWhiteSpace($oldPropertyFailure)) `
+        'a child proven while its exact parent was live remains safely cleanable after parent ExitTime becomes unavailable'
+    $passed.Add('tracked child cleaned after exited parent loses ExitTime') | Out-Null
+
+    $unknownRoot = New-ExitTimeGetterFixture 37 1 $rootStart $true $null
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=38; ParentId=37; StartTicks=$childStartTicks; HasExited=$false; ExitTicks=0 }
+    )
+    $result = Invoke-OwnedProcessTreeCleanup $unknownRoot 400 `
+        $fixture.Snapshot $fixture.Open $fixture.Stop $fixture.Wait
+    $unknownChild = $fixture.Processes["38:$childStartTicks"]
+    Assert-CleanupRegression (-not $result.Success -and
+        $result.Reason.StartsWith('PROCESS_ANCESTRY_UNPROVABLE:') -and
+        -not $unknownChild.HasExited -and $unknownChild.StopCalls -eq 0 -and
+        $unknownRoot.StopCalls -eq 0) `
+        'an untracked child below an exited parent without exact ExitTime is not signaled'
+    $passed.Add('unknown exited-parent lifetime rejects new ancestry') | Out-Null
+
+    $unknownRoot = New-ExitTimeGetterFixture 39 1 $rootStart $true $null
+    $reusedStartTicks = $rootStart.AddSeconds(20).Ticks
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=39; ParentId=1; StartTicks=$reusedStartTicks; HasExited=$false; ExitTicks=0 }
+    )
+    $result = Invoke-OwnedProcessTreeCleanup $unknownRoot 400 `
+        $fixture.Snapshot $fixture.Open $fixture.Stop $fixture.Wait
+    $reusedProcess = $fixture.Processes["39:$reusedStartTicks"]
+    Assert-CleanupRegression (-not $result.Success -and
+        $result.Reason.StartsWith('PROCESS_IDENTITY_UNREADABLE: root PID 39') -and
+        -not $reusedProcess.HasExited -and $reusedProcess.StopCalls -eq 0) `
+        'a reused root PID is not ignored without exact exit evidence'
+    $passed.Add('unknown root ExitTime blocks PID-generation ambiguity') | Out-Null
 
     $fixture = New-CleanupTestFixture @(
         $system,

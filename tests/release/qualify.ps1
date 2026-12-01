@@ -535,7 +535,10 @@ try {
     Check 'R11_NAMESPACED_PARALLEL_POLICY' ($kaelText -match 'MAX_ACTIVE_CHILDREN = 4' -and
         $kaelText -match 'minimum useful parallelism' -and
         $kaelText -match '/olympus\.ultra <prompt>' -and $kaelText -match '/olympus\.performance <prompt>' -and
-        $kaelText -match '/olympus\.performance-ultra <prompt>' -and $kaelText -match 'there is no one-batch or wave' -and
+        $kaelText -match '/olympus\.performance-ultra <prompt>' -and
+        $kaelText -match 'no one-batch or wave is required' -and
+        $kaelText -match 'Dispatch ready slots promptly and refill as slots become available' -and
+        $kaelText.Contains('TARGET_ACTIVE = min(ULTRA_CEILING, READY_WORKSTREAMS)') -and
         $kaelText -notmatch 'FAST is an explicit user-selected|fast-mode|long-mode|surgical-mode')
 
     # Prerelease identifiers are accepted end-to-end for current source archives.

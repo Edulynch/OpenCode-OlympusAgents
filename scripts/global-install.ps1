@@ -1321,7 +1321,7 @@ function Confirm-ModifiedManagedAgents {
         $parts = $_ -split '[-_]'
         ($parts | ForEach-Object { if ($_.Length) { $_.Substring(0,1).ToUpperInvariant() + $_.Substring(1) } }) -join ' '
     })
-    Write-Host "The following $($names.Count) Olympus agents have been modified in this project:"
+    Write-Host "The following $($names.Count) globally managed Olympus agents have been modified:"
     foreach ($name in $names) { Write-Host "- $name" }
     $readHost = Get-Command Read-Host -ErrorAction SilentlyContinue
     $mockedPrompt = $null -ne $readHost -and $readHost.CommandType -eq 'Function'

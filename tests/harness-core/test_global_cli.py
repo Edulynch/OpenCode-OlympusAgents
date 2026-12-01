@@ -3113,9 +3113,10 @@ else:
         result = self._engine(update=True, answer="y")
         output = result.stdout + result.stderr
         self.assertEqual(0, result.returncode, output)
-        self.assertIn("The following 2 Olympus agents have been modified", output)
+        self.assertIn("The following 2 globally managed Olympus agents have been modified:", output)
         self.assertIn("- Kael", output)
         self.assertIn("- Thales", output)
+        self.assertIn("Overwrite them with the new version? [y/N]", output)
         self.assertEqual(1, output.count("OLYMPUS_TEST_PROMPT"))
         for role, content in originals.items():
             self.assertEqual(content, self._agent(role).read_bytes())

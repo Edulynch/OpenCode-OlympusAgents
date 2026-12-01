@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Report unknown Models.dev model IDs once per CLI command or native installer invocation, while retaining capability validation and read-only diagnostic behavior.
+
 ## v0.13.1
 
 ### Highlights

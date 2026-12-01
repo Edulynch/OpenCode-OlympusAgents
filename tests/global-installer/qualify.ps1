@@ -243,6 +243,25 @@ try {
     $previousCapRoot = $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT
     $previousConfigFile = $env:OLYMPUS_CONFIG_FILE
     try {
+        # A fresh preview checks repeated unknown IDs without modifying the target.
+        $warningRoot = Join-Path $run 'catalog-warning-global'
+        [IO.Directory]::CreateDirectory($warningRoot) | Out-Null
+        $warningConfig = Join-Path $run 'catalog-warning-global.json'
+        $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $warningRoot
+        $env:OLYMPUS_CONFIG_FILE = $warningConfig
+        $warningPreferences = '{"schema_version":1,"overrides":{"kael":{"model":"fixture/warning-shared","effort":"high"},"atlas":{"model":"fixture/warning-shared","effort":"max"},"nox":{"model":"fixture/warning-distinct","effort":"high"}}}'
+        [IO.File]::WriteAllText($warningConfig, $warningPreferences, $utf8)
+        $warningBefore = Snapshot $warningRoot
+        for ($invocation = 1; $invocation -le 2; $invocation++) {
+            $preview = Run-Installer $project @('-Scope','global','-Harness','opencode','-DryRun')
+            Check "GLOBAL_CATALOG_WARNINGS_ONCE_$invocation" (
+                $preview.Code -eq 0 -and $preview.Text -match 'GLOBAL_INSTALL_DRY_RUN: opencode' -and
+                [regex]::Matches($preview.Text, 'Models\.dev does not list fixture/warning-shared;').Count -eq 1 -and
+                [regex]::Matches($preview.Text, 'Models\.dev does not list fixture/warning-distinct;').Count -eq 1 -and
+                (Snapshot $warningRoot) -ceq $warningBefore -and
+                [IO.File]::ReadAllText($warningConfig) -ceq $warningPreferences
+            ) $preview.Text
+        }
         $capRegressionFailures = [System.Collections.Generic.List[string]]::new()
         foreach ($value in @(1, 6, 8)) {
             $existingCapRoot = Join-Path $run "existing-cap-$value"

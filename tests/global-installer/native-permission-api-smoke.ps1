@@ -251,6 +251,11 @@ Start-Sleep -Seconds 16
             }
         }
         if ($NativeDeadline) {
+            # Kael carries a larger system prompt and tool catalog than Kovan.
+            # The tiny reader window is appropriate for OA121 but can force
+            # premature compaction before OA242's first ordinary model turn.
+            # Widen only this canned provider; keep real auto-compaction intact.
+            $fixtureConfig.providers.oa121local.models.reader.limit.context = 262144
             $fixtureConfig.plugins = @(@{
                 package=$oaDeadlinePlugin
                 options=@{

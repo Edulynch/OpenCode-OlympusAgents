@@ -73,6 +73,41 @@ foreach ($session in @($root, $control, $child)) {
     Require-OA242 ($session.location.directory -ceq $AppRoot -and
         $session.model.providerID -ceq 'oa121local' -and $session.model.id -ceq 'reader') 'session location or model mismatch'
 }
+# The parent must be capable of ordinary model execution before a child is
+# launched. This synthetic warm-up does not request any tool or retry a job.
+$null = Post-Json $Client "$Base/api/session/$RootSessionID/prompt" @{
+    text='OA242 parent readiness: acknowledge the isolated fixture and wait.'
+}
+$clock.Restart()
+$parentReady = $false
+do {
+    $initialMessages = @((Get-Json $Client "$Base/api/session/$RootSessionID/message").data)
+    $initialState = (Get-Json $Client "$Base/api/session/$RootSessionID").data
+    $parentReady = @($initialMessages | Where-Object {
+        $_.type -ceq 'assistant' -and $_.agent -ceq 'kael' -and
+        (Get-Field $_ 'finish') -ceq 'stop' -and
+        (Get-Field $_.time 'completed') -and
+        -not (Get-Field $_ 'error') -and
+        @($_.content | Where-Object {
+            $_.type -ceq 'text' -and $_.text -ceq 'OA242 synthetic fixture acknowledgement.'
+        }).Count -ge 1
+    }).Count -ge 1
+    $initialIdle = @($initialMessages | Where-Object { $_.type -ceq 'idle' }) |
+        Sort-Object { $_.time.created } | Select-Object -Last 1
+    $parentReady = $parentReady -and $null -ne $initialIdle -and
+        $initialIdle.outcome -ceq 'succeeded' -and
+        (Get-Field $initialState 'outcome') -ceq 'succeeded' -and
+        (Get-Field $initialState.time 'idle') -ge (Get-Field $initialState.time 'busy')
+    if ($null -ne $initialIdle -and $initialIdle.outcome -eq 'failed') {
+        $errorType = Get-Field (Get-Field $initialIdle 'error') 'type'
+        throw "OA242_PARENT_PREFLIGHT_FAIL: error_type=$errorType"
+    }
+    if (-not $parentReady) { Start-Sleep -Milliseconds 150 }
+} while (-not $parentReady -and $clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
+Require-OA242 $parentReady 'parent local model readiness not established'
+Require-OA242 (@((Get-Json $Client "$Base/api/shell?$locationQuery").data).Count -eq 0) 'unexpected shell during parent readiness'
+Write-Output 'OA242_PARENT_PREFLIGHT: PASS (local provider, completed idle turn)'
+
 $cases = @{ CONTROL=$control.id; GUARDED=$child.id }
 foreach ($name in @('CONTROL','GUARDED')) {
     $null = Post-Json $Client "$Base/api/session/$($cases[$name])/prompt" @{
@@ -133,6 +168,7 @@ Write-Output 'OA242_NATIVE_MARKER_PROCESSES: NOT_RUNNING'
 # child report, not merely the first partial report that says work is running.
 $clock.Restart()
 $delivered = $false
+$childResumed = $false
 $parentResumed = $false
 do {
     $childMessages = @((Get-Json $Client "$Base/api/session/$($child.id)/message").data)
@@ -148,20 +184,43 @@ do {
         $_.text -match 'state="completed"'
     })
     $delivered = $shellNotice.Count -eq 1 -and $parentNotice.Count -ge 1
+    if ($shellNotice.Count -eq 1) {
+        $shellNoticeTime = $shellNotice[0].time.created
+        $childResumed = @($childMessages | Where-Object {
+            $_.type -ceq 'assistant' -and $_.agent -ceq 'kovan' -and
+            $_.time.created -ge $shellNoticeTime -and
+            (Get-Field $_.time 'completed') -and
+            (Get-Field $_ 'finish') -ceq 'stop' -and
+            -not (Get-Field $_ 'error')
+        }).Count -ge 1
+    }
     if ($delivered) {
         $lastNotice = ($parentNotice | Sort-Object { $_.time.created } | Select-Object -Last 1).time.created
         $parentResumed = @($parentMessages | Where-Object {
-            $_.type -eq 'assistant' -and $_.time.created -gt $lastNotice
+            $_.type -ceq 'assistant' -and $_.agent -ceq 'kael' -and
+            $_.time.created -ge $lastNotice -and
+            (Get-Field $_.time 'completed') -and
+            (Get-Field $_ 'finish') -ceq 'stop' -and
+            -not (Get-Field $_ 'error') -and
+            @($_.content | Where-Object {
+                $_.type -ceq 'text' -and $_.text -ceq 'OA242 synthetic fixture acknowledgement.'
+            }).Count -ge 1
         }).Count -ge 1
+        $parentIdle = @($parentMessages | Where-Object {
+            $_.type -ceq 'idle' -and $_.time.created -ge $lastNotice
+        }) | Sort-Object { $_.time.created } | Select-Object -Last 1
+        $parentResumed = $parentResumed -and $null -ne $parentIdle -and
+            $parentIdle.outcome -ceq 'succeeded'
     }
-    if (-not ($delivered -and $parentResumed)) { Start-Sleep -Milliseconds 200 }
-} while (-not ($delivered -and $parentResumed) -and $clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
+    if (-not ($delivered -and $childResumed -and $parentResumed)) { Start-Sleep -Milliseconds 200 }
+} while (-not ($delivered -and $childResumed -and $parentResumed) -and $clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
 # Report independent gates and, on failure, bounded lifecycle evidence only.
 # Never print the model transcript, shell command, output, or credentials.
 Write-Output "OA242_CHILD_SHELL_NOTICE_COUNT: $($shellNotice.Count)"
 Write-Output "OA242_PARENT_COMPLETED_NOTICE_COUNT: $($parentNotice.Count)"
+Write-Output "OA242_CHILD_RESUMED: $childResumed"
 Write-Output "OA242_PARENT_RESUMED: $parentResumed"
-if (-not ($delivered -and $parentResumed)) {
+if (-not ($delivered -and $childResumed -and $parentResumed)) {
     function Get-LifecycleRows($Records, [bool]$Pending = $false) {
         foreach ($record in @($Records)) {
             if ($null -eq $record) { continue }
@@ -189,6 +248,7 @@ if (-not ($delivered -and $parentResumed)) {
                 finish = Get-Field $record 'finish'
                 outcome = Get-Field $record 'outcome'
                 errorTag = Get-Field $errorValue '_tag'
+                errorType = Get-Field $errorValue 'type'
                 hasError = ($null -ne $errorValue)
             }
         }
@@ -218,6 +278,7 @@ if (-not ($delivered -and $parentResumed)) {
     Write-Output ('OA242_LIFECYCLE_EVIDENCE: ' + ($diagnostic | ConvertTo-Json -Depth 12 -Compress))
 }
 Require-OA242 ($shellNotice.Count -eq 1) 'exact native child shell timeout notification missing or duplicated'
+Require-OA242 $childResumed 'child completed assistant response after shell timeout missing'
 Require-OA242 ($parentNotice.Count -ge 1) 'native completed child report not delivered to parent'
 Require-OA242 $parentResumed 'parent assistant response after completed child report missing'
 Write-Output 'OA242_NATIVE_DEADLINE_C2: PASS (local deterministic provider; identified processes; not full tree or production qualification)'

@@ -124,63 +124,143 @@ def yaml_frontmatter(text: str) -> tuple[str, int] | None:
     return text[4 : 4 + closing.start()], 4 + closing.end()
 
 
-def kael_compact_contract_checks(prompt_text: str) -> dict[str, bool]:
-    marker = "#### Kovan example (illustrative only; not authority)"
+def kael_compact_contract_checks(
+    prompt_text: str, kovan_prompt: str, routing_text: str,
+) -> dict[str, bool]:
+    """Qualify the illustrative assignment and policy, not native admission."""
+    marker = "#### Kovan compact example (illustrative only; not authority)"
     compaction_rule = (
         "Compact by omitting redundancy, never by merging words in natural prose; "
         "preserve natural spacing, fields, code and identifiers, evidence, scope, "
         "conditions, and security constraints."
     )
     match = re.search(
-        r"(?ms)^#### Kovan example \(illustrative only; not authority\)[ \t]*\n.*?^```text[ \t]*\n(.*?)^```[ \t]*(?:\n|$)",
+        rf"(?ms)^{re.escape(marker)}[ \t]*\n.*?^```text[ \t]*\n(.*?)^```[ \t]*(?:\n|$)",
         prompt_text,
     )
     names = (
         "KAEL_KOVAN_EXAMPLE_COMPLETE",
         "KAEL_KOVAN_EXAMPLE_REJECTS_MISSING_FIELD",
-        "KAEL_KOVAN_EXAMPLE_REJECTS_MISSING_GRANT",
         "KAEL_KOVAN_EXAMPLE_REJECTS_MISSING_SCOPE",
+        "KAEL_KOVAN_EXAMPLE_REJECTS_INVALID_FIELD",
+        "KAEL_KOVAN_EXAMPLE_REQUIRES_ALLOW_EVIDENCE",
+        "KAEL_KOVAN_ASK_EXAMPLE_REJECTS_MISSING_GRANT",
+        "KAEL_KOVAN_ASK_EXAMPLE_REJECTS_MISMATCHED_GRANT",
+        "KAEL_KOVAN_EXTENDED_CONTRACT_PRESERVED",
+        "KAEL_KOVAN_SHARED_ASSIGNMENT_POLICY",
         "KAEL_COMPACTION_PRESERVES_NATURAL_SPACING",
     )
     if prompt_text.count(marker) != 1 or match is None:
         return dict.fromkeys(names, False)
 
-    example = match.group(1)
-    required = {
+    example = match.group(1).strip()
+    required = {"TASK_ID", "TARGET", "OBJECTIVE", "WRITE_SCOPE", "CONSTRAINTS", "ACCEPTANCE"}
+    allow_constraints = "Illustrative confirmed native ALLOW for this edit; read its unit test; no other writes."
+    ask_constraints = allow_constraints.replace("confirmed native ALLOW", "eligible native ASK")
+    grant = {
+        "agent=kovan", "operation=edit src/example.py", "scope=src/example.py",
+        "repository_root=/example/repository", "permission_mode=NATIVE_ASK",
+        "lifetime=current_task", "task_id=example-kael-task",
+    }
+
+    def complete(text: str, *, ask: bool = False) -> bool:
+        # This checks a fixed documentation fixture, not actual native permission.
+        lines = [line.partition(":") for line in text.splitlines()]
+        fields = {key: value.strip() for key, separator, value in lines if separator}
+        expected = required | ({"AUTHORITY_GRANT"} if ask else set())
+        if not (len(lines) == len(expected) and set(fields) == expected
+                and all(separator for _, separator, _ in lines) and all(fields.values())):
+            return False
+        if not (fields["TASK_ID"] == "example-kael-task"
+                and fields["TARGET"] == "/example/repository; same worktree; tracked project-owned src/example.py"
+                and fields["WRITE_SCOPE"] == "FILE_WRITE; update src/example.py only"
+                and fields["CONSTRAINTS"] == (ask_constraints if ask else allow_constraints)):
+            return False
+        if not ask:
+            return True
+        parts = [part.strip() for part in fields["AUTHORITY_GRANT"].split(";")]
+        return len(parts) == len(grant) and set(parts) == grant
+
+    def without(text: str, field: str) -> str:
+        return "\n".join(line for line in text.splitlines() if not line.startswith(f"{field}:"))
+
+    # The real example demonstrates confirmed ALLOW. Exercise the separate
+    # grant-required rule with a synthetic ASK variant and mismatched bindings.
+    ask_example = example.replace(allow_constraints, ask_constraints)
+    ask_example += "\nAUTHORITY_GRANT: " + "; ".join(sorted(grant))
+    ask_valid = complete(ask_example, ask=True)
+    bad_grants = (
+        ("agent=kovan", "agent=nox"),
+        ("operation=edit src/example.py", "operation=delete src/example.py"),
+        ("scope=src/example.py", "scope=src/other.py"),
+        ("repository_root=/example/repository", "repository_root=/other/repository"),
+        ("permission_mode=NATIVE_ASK", "permission_mode=ALLOW"),
+        ("lifetime=current_task", "lifetime=other_task"),
+        ("task_id=example-kael-task", "task_id=other-task"),
+    )
+
+    # Check the real shared policy and extended receiver contract as well as
+    # the synthetic mutations, retaining the special-operation boundaries.
+    heading = "## Ordinary file-write assignment and continuity"
+    policy = routing_text.partition(heading + "\n")[2].split("\n## ", 1)[0].strip()
+    normalized = " ".join(policy.split())
+    legacy = re.search(
+        r"(?ms)^For extended or legacy tasks, require the existing concrete headings below\..*?"
+        r"^(TASK_ID:\n.*?)^TASK_TYPE and GIT_SCOPE are required",
+        kovan_prompt,
+    )
+    extended_fields = {
         "TASK_ID", "ROLE", "TASK_TYPE", "TASK", "CONTEXT", "OBJECTIVE",
-        "WRITE_SCOPE", "AUTHORITY_GRANT", "GIT_SCOPE", "READ_SCOPE",
+        "WRITE_SCOPE", "AUTHORITY_GRANT", "GIT_SCOPE", "EFFECT_SCOPE", "READ_SCOPE",
         "DO_NOT_TOUCH", "DEPENDENCIES", "CONSTRAINTS", "ACCEPTANCE_CRITERIA",
         "VALIDATION", "EXPECTED_OUTPUT",
     }
-
-    def complete(text: str) -> bool:
-        lines = [line.partition(":") for line in text.splitlines()]
-        fields = {key: value.strip() for key, separator, value in lines if separator}
-        grant_parts = {part.strip() for part in fields.get("AUTHORITY_GRANT", "").split(";")}
-        return (
-            len(lines) == len(required)
-            and all(separator for _, separator, _ in lines)
-            and set(fields) == required
-            and all(fields.values())
-            and {
-                "agent=kovan", "operation=edit src/example.py", "scope=src/example.py",
-                "repository_root=/example/repository", "permission_mode=ALLOW",
-                "lifetime=current_task", "task_id=example-kael-task",
-            } <= grant_parts
-        )
-
-    if not complete(example):
-        return dict.fromkeys(names, False)
-
-    def without(field: str) -> str:
-        return "\n".join(line for line in example.splitlines() if not line.startswith(f"{field}:"))
-
+    extended = " ".join(kovan_prompt.split())
     return {
-        names[0]: True,
-        names[1]: not complete(without("READ_SCOPE")),
-        names[2]: not complete(without("AUTHORITY_GRANT")),
-        names[3]: not complete(without("WRITE_SCOPE")),
-        names[4]: prompt_text.count(compaction_rule) == 1,
+        names[0]: complete(example),
+        names[1]: all(not complete(without(example, field)) for field in required),
+        names[2]: not complete(without(example, "WRITE_SCOPE")),
+        names[3]: all(not complete(candidate) for candidate in (
+            example + "\nTASK_ID: duplicate",
+            re.sub(r"(?m)^OBJECTIVE:.*$", "OBJECTIVE:", example),
+            example.replace("update src/example.py only", "update ../other.py only"),
+            example.replace("FILE_WRITE;", "GIT_ONLY;"),
+            example.replace("tracked project-owned", "ownership unknown"),
+        )),
+        names[4]: not complete(example.replace(allow_constraints, "No permission evidence."))
+        and not complete(example.replace(allow_constraints, ask_constraints)),
+        names[5]: ask_valid and not complete(without(ask_example, "AUTHORITY_GRANT"), ask=True),
+        names[6]: ask_valid and all(
+            not complete(ask_example.replace(old, new), ask=True) for old, new in bad_grants
+        ),
+        names[7]: legacy is not None
+        and set(re.findall(r"(?m)^([A-Z_]+):", legacy.group(1))) == extended_fields
+        and all(term in extended for term in (
+            "never apply it to a special task to avoid that task's requirements",
+            "`AUTHORITY_GRANT` is mandatory even when native permission is ALLOW",
+            "This exception never applies to `EFFECT_ONLY`",
+            "`NATIVE_ASK`, which still requires an exact current-task grant",
+            "`NATIVE_ASK` authorizes a tool attempt only; it is not evidence that the user approved it",
+            "DO_NOT_TOUCH always overrides WRITE_SCOPE",
+        )),
+        names[8]: bool(policy) and routing_text.count(heading) == 1
+        and all(
+            prompt.count(heading) == 1 and heading + "\n\n" + policy in prompt
+            for prompt in (prompt_text, kovan_prompt)
+        )
+        and set(re.findall(r"(?m)^([A-Z_]+):", policy.split("Only this explicit ordinary form", 1)[0])) == required
+        and all(term in normalized for term in (
+            "TASK_TYPE to FILE_WRITE and GIT_SCOPE to NONE",
+            "No Git mutation, deletion, rename, external effect, generated output, restricted configuration or installation mutation is implied",
+            "ownership and effective native ALLOW for every exact operation and target",
+            "existing confirmed-ALLOW exception to omit AUTHORITY_GRANT only then",
+            "For eligible native ASK or another grant-required case, add the exact AUTHORITY_GRANT with existing agent, operation, scope, repository_root, permission_mode, lifetime and task_id bindings; native consent still applies",
+            "Use the extended contract for Git, external effects, renderer, configuration and other special operations",
+            "Accept a complete legacy FILE_WRITE contract",
+            "Never recast incomplete special/legacy work as ordinary",
+            "Respect native ALLOW/ASK/DENY",
+        )),
+        names[9]: prompt_text.count(compaction_rule) == 1,
     }
 
 
@@ -286,7 +366,9 @@ def main() -> int:
         f'{role}: "{identity}"' in (ROOT / ".opencode/plugins/olympus-activity/activity.ts").read_text(encoding="utf-8")
         for role, identity in identities.items()))
     kael_prompt = opencode_files["kael"].read_text(encoding="utf-8")
-    for name, result in kael_compact_contract_checks(kael_prompt).items():
+    kovan_prompt = opencode_files["kovan"].read_text(encoding="utf-8")
+    routing_text = (ROOT / "olympus" / "policies" / "routing.md").read_text(encoding="utf-8")
+    for name, result in kael_compact_contract_checks(kael_prompt, kovan_prompt, routing_text).items():
         check(name, result)
     workflows = (ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     kovan_template = (ROOT / "olympus" / "harnesses" / "opencode" / "agent-prompts" / "kovan.md").read_text(encoding="utf-8")

@@ -27,6 +27,7 @@ jobs:
       - default-agent-shard-1
       - default-agent-shard-2
       - permission-guard-windows
+      - release-qualification-windows
     if: ${{ always() }}
     timeout-minutes: 20
     steps:
@@ -41,6 +42,8 @@ jobs:
           DEFAULT_AGENT_SHARD_1_RESULT: ${{ needs.default-agent-shard-1.result }}
           DEFAULT_AGENT_SHARD_2_RESULT: ${{ needs.default-agent-shard-2.result }}
           PERMISSION_GUARD_RESULT: ${{ needs.permission-guard-windows.result }}
+          RELEASE_QUALIFICATION_REQUIRED: ${{ github.event_name == 'pull_request' && (github.base_ref == 'master' || startsWith(github.head_ref, 'release/')) }}
+          RELEASE_QUALIFICATION_RESULT: ${{ needs.release-qualification-windows.result }}
         run: |
           set -euo pipefail
           failed=0
@@ -76,7 +79,55 @@ jobs:
             printf 'Permission guard lane result was %q; expected success.\n' "$PERMISSION_GUARD_RESULT" >&2
             failed=1
           fi
+          if [[ "$RELEASE_QUALIFICATION_REQUIRED" == true ]]; then
+            if [[ "$RELEASE_QUALIFICATION_RESULT" != success ]]; then
+              printf 'Required release qualification result was %q; expected success.\n' "$RELEASE_QUALIFICATION_RESULT" >&2
+              failed=1
+            fi
+          elif [[ "$RELEASE_QUALIFICATION_REQUIRED" != false || "$RELEASE_QUALIFICATION_RESULT" != skipped ]]; then
+            printf 'Unexpected release qualification selection/result: %q / %q\n' "$RELEASE_QUALIFICATION_REQUIRED" "$RELEASE_QUALIFICATION_RESULT" >&2
+            failed=1
+          fi
           exit "$failed"
+
+  release-qualification-windows:
+    name: Release qualification / Windows (mocked)
+    if: ${{ github.event_name == 'pull_request' && (github.base_ref == 'master' || startsWith(github.head_ref, 'release/')) }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact PR merge candidate (read-only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Qualify release candidate before merge (mocked OpenCode)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $head = (git rev-parse HEAD | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'PR candidate checkout mismatch' }
+          $version = python -B -c 'import sys; from pathlib import Path; sys.path.insert(0, ".github"); import release; version = release.extract_release_version(Path("install.ps1").read_text(encoding="utf-8-sig"), "candidate"); release.extract_release_notes(Path("CHANGELOG.md").read_text(encoding="utf-8-sig"), version); print(version)'
+          if ($LASTEXITCODE -ne 0 -or $version -isnot [string] -or $version -notmatch '^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$') { throw 'Invalid release candidate identity or notes' }
+          pwsh -NoProfile -File ./tests/release/qualify.ps1 -MockOpenCode -ExpectedVersion $version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Confirm source checkout unchanged
+        shell: pwsh
+        run: |
+          $changes = @(git status --porcelain)
+          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
+          if ($changes.Count -gt 0) {
+            $changes | Out-Host
+            throw 'Release qualification modified the source checkout'
+          }
 
   global-cli-windows:
     name: Global CLI and smoke / Windows

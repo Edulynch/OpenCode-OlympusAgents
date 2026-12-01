@@ -7,7 +7,14 @@ For Olympus maintainers, contributors, installation debugging, qualification, an
 Contributor work targets `develop`; only a human manually merges a canonical
 same-repository `develop` → `master` PR. There is no automatic merge, PAT, or
 release dispatch. CI covers PRs to both branches while retaining the exact
-required `FAST / Windows` name. On 2026-11-23, the observed `master` ruleset
+required `FAST / Windows` name. Standalone FAST includes the offline
+tag-transition documentation gate. PRs into master and PRs from
+`release/` branches also run the complete mocked Windows release qualifier
+against the exact PR merge candidate. The required FAST aggregate fails
+unless that selected lane succeeds; an unexpected skip is not a pass.
+Ordinary contributor PRs do not run the full release qualifier by default.
+The master-push release workflow still requalifies the exact promoted SHA
+before writing a tag or release. On 2026-11-23, the observed `master` ruleset
 required a PR and `FAST / Windows`, required zero independent approvals, and
 blocked branch deletion and force pushes. Recheck the live ruleset before
 rollout; this source change does not alter GitHub settings. The observed
@@ -494,7 +501,7 @@ The profile selections are defined in
 [`scripts/qualify.ps1`](../scripts/qualify.ps1); CI can add checks outside those
 profiles.
 
-**FAST** is offline-only: the pre-push unittest suite; Harness Core's
+**FAST** is offline-only: tag-transition documentation stability; the pre-push unittest suite; Harness Core's
 read-only checkout validation and disposable fixture renders; bootstrap,
 orchestration, and role-contract
 qualifiers; contextual-maintenance and structured-output checks; and
@@ -504,7 +511,7 @@ slice, and does not render generated outputs in the checkout. The historical
 handoff-fidelity suite and the nine installer/history selectors reserved for
 FULL are not included. Direct qualifier defaults remain unchanged.
 
-**FULL** runs FAST exactly once, then the offline global OpenCode API-query
+**FULL** runs the FAST checks once, with tag-transition stability covered only inside the nested release qualifier, then the offline global OpenCode API-query
 contract, the Windows global-installer fixture, the release qualifier with
 `-MockOpenCode`, installer compatibility, and dirty-worktree checks, followed by the Offline
 slices of Authority, Activity HUD, roster retirement, Atlas, Helios, Talos, Thales, Phase 4C,
@@ -525,11 +532,12 @@ retained as evidence, not executed as current contract tests by these profiles.
 
 | CI check | What it verifies |
 | --- | --- |
-| [`FAST / Windows`](../.github/workflows/fast.yml) | Required for `master`; contributor PR CI runs on both `develop` and `master`. Runs offline FAST, release policy tests, authority checks, the packaged CLI lifecycle with mocked release downloads, native PowerShell completion, and isolated installer and worktree fixtures. The post-install fixture uses mocked OpenCode. |
+| [`FAST / Windows`](../.github/workflows/fast.yml) | Required for `master`; contributor PR CI runs on both `develop` and `master`. Runs offline FAST (including tag-transition stability), release policy tests, authority checks, the packaged CLI lifecycle with mocked release downloads, native PowerShell completion, and isolated installer and worktree fixtures. Requires the separate mocked release qualification lane for PRs into master and from `release/` branches. The post-install fixture uses mocked OpenCode. |
 | [`Read-only and integrated CLI coverage / Linux`](../.github/workflows/fast.yml) | Read-only CLI without TOML Kit, followed by integrated CLI tests in a dedicated environment. |
 | [`Project manifest, writer-lock, and CLI safety`](../.github/workflows/fast.yml) | Shared Python manifest and lock tests on Windows and Linux. Windows retains PowerShell-specific coverage; Linux checks the POSIX launcher, global install, packaged CLI, and release routing without PowerShell. No macOS runner. |
 | [`Secret and link gates`](../.github/workflows/secrets.yml) | Secret scanning and documentation links on Windows and Linux. |
 | [`Global-only ASK/DENY / Windows V2 API`](../.github/workflows/native-permission-api.yml) | Real OpenCode V2 permission handling with a local model stub. The assertion rejects ASK through the API; it does not test the interactive permission UI or a hosted model. |
+| `Release qualification / Windows (mocked)` | Read-only full release qualification of the exact PR merge candidate on promotion and release-preparation PRs; required through the FAST aggregate. No tag, draft, publication, provider inference, or live permission evidence. |
 | [`Promotion source`](../.github/workflows/promotion-guard.yml) | Base-owned PR metadata check that writes a distinct status to the exact PR head. Hosted source-app attribution and ruleset association still require platform verification. |
 | [`Release / immutable master promotion`](../.github/workflows/release.yml) | Opt-in exact-SHA provenance, read-only candidate/tag qualification, isolated tag/draft/publish jobs, and public metadata/asset-byte checks. Real public installer lifecycle remains a separate pending gate. |
 

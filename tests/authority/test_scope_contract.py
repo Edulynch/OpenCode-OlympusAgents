@@ -145,34 +145,34 @@ class ScopeContractTests(unittest.TestCase):
                 self.assertEqual(1, generated.count(heading))
                 self.assertIn(heading + "\n\n" + policy, generated)
                 self.assertNotIn("{{ordinary_write_policy}}", generated)
-        self.assertIn("GIT_SCOPE is NONE only in this explicit ordinary form", policy)
+        self.assertIn("TASK_TYPE to FILE_WRITE and GIT_SCOPE to NONE", policy)
         self.assertIn("No Git mutation", policy)
-        self.assertIn("A complete\nlegacy FILE_WRITE assignment is still accepted", policy)
+        self.assertIn("Accept a complete legacy FILE_WRITE contract", policy)
         self.assertIn("add the exact AUTHORITY_GRANT", policy)
-        self.assertIn("use the\napplicable extended contract", policy)
-        self.assertIn("Missing or conflicting authority", policy)
+        self.assertIn("Use the extended contract for Git", policy)
+        self.assertIn("Missing or conflicting\\nscope, ownership or authority", policy)
 
     def test_assignment_loss_does_not_grant_authority_or_allow_blind_retry(self) -> None:
         routing = read("olympus/policies/routing.md")
         policy = routing.split("## Ordinary file-write assignment and continuity\n", 1)[1]
         policy = policy.split("\n## Coding behavior", 1)[0]
         for required in (
-            "compaction summary can preserve progress, but is not authority",
-            "A checkpoint alone cannot establish",
+            "compaction summary preserves progress, not",
+            "A checkpoint alone cannot prove",
             "ASSIGNMENT_UNAVAILABLE",
             "INVALID_ASSIGNMENT",
             "specific missing/invalid field",
             "terminal result and effects first",
-            "same child via the native",
-            "sessionID, at most once",
-            "Do not retry a live, unknown, unreconciled, denied or rejected operation",
-            "reconstruct a grant from a summary",
+            "same child's native",
+            "at most one corrective re-delivery per unchanged task and child",
+            "No retry of live, unknown,",
+            "never reconstruct a grant from summarized context",
             "including after parent compaction",
             "A partial configuration listing is not evidence of effective",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, policy)
-        self.assertIn("The existing Question and Completion Barriers", policy)
+        self.assertIn("Preserve the Question and Completion Barriers", policy)
         self.assertIn("not a native continuity PASS", self.docs)
 
     def test_generated_agents_contain_the_contract(self) -> None:

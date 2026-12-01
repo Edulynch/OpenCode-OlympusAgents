@@ -247,82 +247,63 @@ Establish which configuration the executor is using before the first write. Buil
 
 ## Ordinary file-write assignment and continuity
 
-Use the following six blocks for an ordinary, scoped Kovan FILE_WRITE assignment.
-Only the current native Kael-to-Kovan delegation supplies task authority. The
-example format is a convenience, not a parser or a permission grant.
+Use six blocks for ordinary scoped Kovan FILE_WRITE. Authority comes from the
+current native Kael-to-Kovan assignment, not the example or its headings.
 
-TASK_ID: stable current task identity
-TARGET: verified canonical repository root and current worktree; positive ownership evidence
+TASK_ID: stable task identity
+TARGET: verified repository root/worktree and positive ownership evidence
 OBJECTIVE: requested outcome
-WRITE_SCOPE: FILE_WRITE; exact create/update operations and repository-relative paths
-CONSTRAINTS: effective native permission evidence and applicable authority; exclusions and material limits
+WRITE_SCOPE: FILE_WRITE; exact create/update operations and relative paths
+CONSTRAINTS: effective native permission evidence, applicable authority, exclusions and limits
 ACCEPTANCE: observable outcome and focused checks
 
-The compact form is only for ordinary source create/update in a single verified
-worktree. ROLE is bound to the native Kovan recipient; TASK_TYPE is FILE_WRITE
-and GIT_SCOPE is NONE only in this explicit ordinary form. No Git mutation,
-deletion, rename, external effect, generated output, protected configuration,
-installation mutation, or separately restricted operation is implied. Read the
-assigned files, their applicable instructions and necessary immediate
-dependencies, and run assigned focused checks inside the existing task boundary.
-All other mutations are excluded; user prohibitions and protected paths always
-win. State any material read/check limits, dependencies, and additional exclusions
-in CONSTRAINTS. Do not invent defaults for ambiguous authority or ownership.
+Only this explicit ordinary form binds ROLE to the native Kovan recipient,
+TASK_TYPE to FILE_WRITE and GIT_SCOPE to NONE. No Git mutation, deletion,
+rename, external effect, generated output, restricted configuration or
+installation mutation is implied. Read assigned files, applicable instructions
+and necessary immediate dependencies; run assigned focused checks within the
+same repository and native/task boundaries. Other mutations are excluded;
+user prohibitions and protected paths prevail. Put material dependencies and
+read/check limits in CONSTRAINTS.
 
-For ordinary confirmed ALLOW, CONSTRAINTS must record effective native ALLOW for
-the exact operations and every target, and TARGET must contain positive ownership
-evidence. A separate AUTHORITY_GRANT is not required under the existing
-confirmed-ALLOW exception. For an otherwise eligible native ASK or other case
-requiring a grant, add the exact AUTHORITY_GRANT with its existing agent,
-operation, scope, repository_root, permission_mode, lifetime and task_id
-bindings; a grant never replaces native consent. If the task has a special Git,
-effect, renderer, configuration, or other restricted operation, use the
-applicable extended contract and all of its requirements instead. A complete
-legacy FILE_WRITE assignment is still accepted. Do not reinterpret an incomplete
-special/legacy contract as ordinary work. Missing or conflicting authority,
-ownership or scope still blocks the affected operation.
+For ordinary confirmed ALLOW, TARGET and CONSTRAINTS must establish ownership
+and effective native ALLOW for every exact operation and target. Use the
+existing confirmed-ALLOW exception to omit AUTHORITY_GRANT only then.
+For eligible native ASK or another grant-required case, add the exact
+AUTHORITY_GRANT with existing agent, operation, scope, repository_root,
+permission_mode, lifetime and task_id bindings; native consent still applies.
+Use the extended contract for Git, external effects, renderer, configuration
+and other special operations. Accept a complete legacy FILE_WRITE contract.
+Never recast incomplete special/legacy work as ordinary. Missing or conflicting
+scope, ownership or authority blocks the affected operation.
 
-Distinguish base configuration, agent-specific rules, session rules, and actual
-native tool results. A partial configuration listing is not evidence of effective
-DENY or ALLOW. Do not attempt a denied operation to test permission. For eligible,
-exactly assigned work follow the applicable native ALLOW/ASK decision; do not
-replace native permission decisions with a textual guess or approval.
+A partial configuration listing is not evidence of effective DENY or ALLOW.
+Distinguish base, agent and session rules from observed native tool outcomes;
+never test a denied operation or infer approval. Respect native ALLOW/ASK/DENY.
 
-**Assignment continuity.**
+**Assignment continuity.** A compaction summary preserves progress, not
+authority. Keep an exact reference to the current native assignment separate
+from the checkpoint; never reconstruct a grant from summarized context.
+A checkpoint alone cannot prove the assignment is current and unmodified.
 
-The current assignment and the working checkpoint are different records. A
-compaction summary can preserve progress, but is not authority to create, widen,
-renew, or reconstruct a task grant. Use the exact current native assignment when
-available, not merely the fact that its headings are mentioned in a summary.
-Keep task identity, target, scope, exclusions and any exact grant together; when
-writing a checkpoint, preserve an exact reference to the assignment separately
-from summarized progress. A checkpoint alone cannot establish that the assignment
-is still current or unmodified.
+If the current assignment cannot be established, Kovan returns STATUS: BLOCKED
+with BLOCKERS naming ASSIGNMENT_UNAVAILABLE or INVALID_ASSIGNMENT, the known
+task ID (or UNKNOWN), affected operation, specific missing/invalid field or
+conflict, minimum correction, and observed prior effects/tool results.
+Do not misreport contract loss as native DENY. Valid tasks need no extra ACK.
 
-If the exact current assignment is unavailable, incomplete, or contradictory,
-Kovan must not guess the missing scope or grant. Return the existing STATUS:
-BLOCKED result with BLOCKERS naming ASSIGNMENT_UNAVAILABLE (only a checkpoint or
-no current assignment) or INVALID_ASSIGNMENT (specific missing/invalid field or
-conflict), the known task identity or UNKNOWN, the affected operation, the exact
-missing evidence, and the minimum correction needed. Include observed prior
-effects and tool-attempt/result evidence. Do not describe a contract defect as a
-native DENY. No extra acknowledgement or permission probe is needed for a valid
-ordinary task.
-
-Kael reconciles that original child's terminal result and effects first. If the
-exact still-current assignment is available from the native delegation record
-or retained exact context, and its identity, scope and permission evidence remain
-applicable, re-deliver the exact assignment to the same child via the native
-subagent sessionID, at most once for this contract-loss incident. A corrected
-invalid contract must resolve the named defect without inventing or widening
-authority. Do not repeat applied effects; continue only reconciled unfinished
-work. Do not retry a live, unknown, unreconciled, denied or rejected operation,
-launch a replacement writer, reconstruct a grant from a summary, or access
-history by a route prohibited to the role. If exact evidence is not available
-(including after parent compaction), or the recovery fails, report the specific
-blocker and stop that workstream. The existing Question and Completion Barriers
-remain in force. A new session, a launch acknowledgement, or a smaller prompt
-does not itself prove continuity.
+Kael reconciles the original child's terminal result and effects first. Only
+with the exact still-current native assignment, proven identity, scope and
+applicable permission evidence, re-deliver it via the same child's native
+sessionID. Allow at most one corrective re-delivery per unchanged task and child;
+if that budget cannot be established, stop. For INVALID_ASSIGNMENT correct the
+named defect without widening or inventing authority. Continue only unfinished
+reconciled work; never repeat applied effects. No retry of live, unknown,
+unreconciled, denied or rejected operations, replacement writer, reconstruction
+from a summary, or prohibited history access. If exact evidence is unavailable
+(including after parent compaction) or recovery fails, report the specific
+blocker. Preserve the Question and Completion Barriers. A smaller prompt,
+launch acknowledgement or new session is not continuity evidence.
 
 For extended or legacy tasks, require the existing concrete headings below.
 The compact ordinary FILE_WRITE form does not require duplicate headings;
@@ -406,7 +387,7 @@ Never move generated candidates into EFFECT_SCOPE or edit them directly.
   `permission_mode` (`ALLOW` or `NATIVE_ASK`), lifetime (`current_task`) and task
   identity all match the assignment. An explicit `AUTHORITY_GRANT: NONE` means
   no exact grant; never infer or create one. If the `AUTHORITY_GRANT` heading is
-  absent, treat it as `NONE` only when the assignment `CONTEXT` explicitly
+  absent in the extended/legacy form, treat it as `NONE` only when its `CONTEXT` explicitly
   confirms effective native ALLOW for the exact operation and every target,
   records positive project-ownership evidence, and the valid applicable
   `WRITE_SCOPE`/`GIT_SCOPE` covers the work under the `TASK_TYPE` rules above,

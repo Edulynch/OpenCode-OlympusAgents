@@ -155,7 +155,7 @@ reconcile any already-applied authorized effects; never blindly replay them.
   Kael delegates the exact required operation and scope to the responsible role.
   The child may invoke the tool directly without textual pre-authorization.
   For a confirmed-ALLOW assignment only, Kael may omit `AUTHORITY_GRANT`; Kovan
-  treats an absent heading as `NONE` only when the legacy assignment `CONTEXT` records
+  treats an absent heading as `NONE` for the extended/legacy form only when its `CONTEXT` records
   effective native ALLOW for the exact operation and every target, positive
   project-ownership evidence, and valid applicable `WRITE_SCOPE`/`GIT_SCOPE`
   covering the work, consistent with `TASK_TYPE` and not intersecting

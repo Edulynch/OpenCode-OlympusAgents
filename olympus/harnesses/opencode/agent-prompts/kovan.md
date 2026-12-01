@@ -101,7 +101,7 @@ Never move generated candidates into EFFECT_SCOPE or edit them directly.
   `permission_mode` (`ALLOW` or `NATIVE_ASK`), lifetime (`current_task`) and task
   identity all match the assignment. An explicit `AUTHORITY_GRANT: NONE` means
   no exact grant; never infer or create one. If the `AUTHORITY_GRANT` heading is
-  absent, treat it as `NONE` only when the assignment `CONTEXT` explicitly
+  absent in the extended/legacy form, treat it as `NONE` only when its `CONTEXT` explicitly
   confirms effective native ALLOW for the exact operation and every target,
   records positive project-ownership evidence, and the valid applicable
   `WRITE_SCOPE`/`GIT_SCOPE` covers the work under the `TASK_TYPE` rules above,

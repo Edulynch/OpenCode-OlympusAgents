@@ -2,7 +2,35 @@
 
 ## [Unreleased]
 
+## v0.13.1
+
+### Highlights
+
+- Repair the release documentation gate for the nine-role inventory and current fail-closed legacy-manifest policy. Run tag-transition stability in FAST and require mocked release qualification before promotion to master (and on release-preparation PRs), without changing release write permissions or the immutable publication workflow.
+- This version supersedes the unpublished v0.13.0 candidate, whose promotion failed pre-tag semantic qualification.
+- Consolidate OlympusAgents into nine roles: Kael remains the execution coordinator, Atlas becomes a distinct planning and analysis primary, and the responsibilities of retired Orin and Argus move into the retained roster. Helios remains the performance specialist (#227, #228).
+- Make `/olympus.ultra <prompt>`, `/olympus.performance <prompt>`, and the new `/olympus.performance-ultra <prompt>` respect the selected primary. Share the canonical Ultra admission and final receipt contract between Kael and Atlas, with useful independent workstreams, explicit underfill reasons, one writer per worktree, and improved Activity HUD reporting.
+- Clarify ownership and self-development: distinguish project-owned extensions, canonical source edits, generated candidates, and protected installations. Retain the official renderer and separate candidate generation from activation.
+- Strengthen configuration-apply recovery, writer-lock safety, manifest validation, and Windows archive rendering and diagnostic handling (#226, #228).
+- Add the disjoint `EFFECT_ONLY` task contract for authorized non-source, non-Git effects with exact task-bound grants (#232). Extend offline Mission Readiness regression coverage for safe defaults, missing indispensable capabilities, and independent work despite optional or release-only checks (#233).
+
+### Capability limits
+
+- This release is intended for practical evaluation of the revised architecture. Contributor CI, offline regressions, and static or mocked release checks do not establish complete native behavioral acceptance of the nine-role candidate. Live OpenCode qualification, including command behavior from both primaries, effective permissions, Ultra ceilings 6 and 8, HUD observation, and unattended continuity, remains unverified for this release line (see #227 and #231).
+- Ultra is a prompt-level strategy, not a scheduler or a hard runtime quota; no latency, token savings, or concurrency guarantee is claimed. Atlas remains read-only by contract, and task grants cannot override native DENY or replace native ASK consent.
+- No joint OlympusAgents/EvoSpec compatibility or comparative benchmark result is claimed. Public installation remains global and OpenCode-only; no new native Linux or macOS qualification is claimed.
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.13.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.13.1/docs/INSTALLATION.md). Public installation remains global and OpenCode-only.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.13.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
+
 ## v0.13.0
+
+Historical candidate: promotion failed before tag creation or publication. Superseded by v0.13.1.
 
 ### Highlights
 

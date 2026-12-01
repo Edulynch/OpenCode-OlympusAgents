@@ -540,7 +540,7 @@ function Confirm-ModifiedManagedAgents {
         $parts = $_ -split '[-_]'
         ($parts | ForEach-Object { if ($_.Length) { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) } }) -join ' '
     })
-    Write-Host "Hay $($names.Count) agentes de Olympus modificados en este proyecto:"
+    Write-Host "The following $($names.Count) Olympus agents have been modified in this project:"
     foreach ($name in $names) { Write-Host "- $name" }
     $readHost = Get-Command Read-Host -ErrorAction SilentlyContinue
     $mockedPrompt = $null -ne $readHost -and $readHost.CommandType -eq 'Function'
@@ -548,7 +548,7 @@ function Confirm-ModifiedManagedAgents {
     if ((-not [Environment]::UserInteractive -or [Console]::IsInputRedirected -or $nonInteractiveHost) -and -not $mockedPrompt) {
         Fail 'MODIFIED_AGENT_CONFIRMATION_REQUIRED' 'Managed agents changed; rerun olympus update in an interactive PowerShell 7 terminal to confirm.'
     }
-    $answer = Read-Host '¿Quieres sobrescribirlos con la versión nueva? [y/N]'
+    $answer = Read-Host 'Overwrite them with the new version? [y/N]'
     if ($answer -notmatch '^(?i:y|yes)$') {
         Fail 'MODIFIED_AGENT_UPDATE_DECLINED' 'Update cancelled; modified agents were preserved.'
     }

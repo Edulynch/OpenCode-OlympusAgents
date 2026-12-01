@@ -13,6 +13,7 @@ Thanks for helping keep the framework reliable and approachable. Small, focused 
 - Start from current `develop`; work on a topic branch and open contributor pull requests against `develop`. Do not commit directly to `master` or release tags.
 - For bugs, explain **expected versus observed** behavior, affected harness/version, a minimal reproduction, and what is still unknown.
 - For security issues, use [SECURITY.md](SECURITY.md) instead of sharing private details in public discussions.
+- Use English as the canonical language for new project-maintained prompts, documentation, code comments and diagnostics, tests, and technical Git/GitHub communication. Preserve intentional localization, end-user language, user content, machine-readable contracts, stable identifiers, externally defined names, and historical evidence; replies to end users may use their chosen language.
 
 ## Make a focused change
 

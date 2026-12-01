@@ -282,3 +282,126 @@ Require-OA242 $childResumed 'child completed assistant response after shell time
 Require-OA242 ($parentNotice.Count -ge 1) 'native completed child report not delivered to parent'
 Require-OA242 $parentResumed 'parent assistant response after completed child report missing'
 Write-Output 'OA242_NATIVE_DEADLINE_C2: PASS (local deterministic provider; identified processes; not full tree or production qualification)'
+
+# OA242.C3: compare short commands after the original C2 recovery gates.
+# Use fresh sessions to avoid attributing previous assistant turns to this case.
+# Count completed transcript messages, not billed tokens or all provider requests.
+function Invoke-OA242FastCase([bool]$Guarded) {
+    $caseName = if ($Guarded) { 'OA242_CASE_FAST_GUARDED' } else { 'OA242_CASE_FAST_CONTROL' }
+    $sessionInput = @{
+        agent='kovan'; title=$caseName; model=$model
+    }
+    if ($Guarded) { $sessionInput.parentID = $RootSessionID }
+    else { $sessionInput.location = @{ directory=$AppRoot } }
+    $session = (Post-Json $Client "$Base/api/session" $sessionInput).data
+    Require-OA242 ($session.agent -ceq 'kovan' -and
+        $session.location.directory -ceq $AppRoot -and
+        $session.model.providerID -ceq 'oa121local' -and $session.model.id -ceq 'reader') "C3 session identity: $caseName"
+    if ($Guarded) {
+        Require-OA242 ($session.parentID -ceq $RootSessionID) 'C3 guarded ownership'
+    } else {
+        Require-OA242 (-not (Get-Field $session 'parentID')) 'C3 independent control ownership'
+    }
+
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $null = Post-Json $Client "$Base/api/session/$($session.id)/prompt" @{ text=$caseName }
+    $info = $null
+    $observedID = $null
+    $ready = $false
+    $expectedNoticeCount = if ($Guarded) { 1 } else { 0 }
+    $expectedToolStatus = if ($Guarded) { 'running' } else { 'completed' }
+    do {
+        # Native terminal state and exact session ownership must agree with the
+        # returned tool metadata and the delivered result.
+        if ($null -eq $observedID) {
+            $owned = @((Get-Json $Client "$Base/api/shell?$locationQuery").data | Where-Object {
+                (Get-Field $_.metadata 'sessionID') -ceq $session.id
+            })
+            Require-OA242 ($owned.Count -le 1) "C3 duplicate shell: $caseName"
+            if ($owned.Count -eq 1) { $observedID = $owned[0].id }
+        }
+        if ($null -ne $observedID) {
+            $info = (Get-Json $Client "$Base/api/shell/$observedID?$locationQuery").data
+            Require-OA242 ($info.id -ceq $observedID -and
+                (Get-Field $info.metadata 'sessionID') -ceq $session.id) "C3 shell identity: $caseName"
+            if ($info.status -ne 'running') {
+                Require-OA242 ($info.status -ceq 'exited' -and (Get-Field $info 'exit') -eq 0) "C3 short shell did not exit naturally: $caseName"
+            }
+        }
+        $messages = @((Get-Json $Client "$Base/api/session/$($session.id)/message").data)
+        $shellCalls = @($messages | Where-Object { $_.type -ceq 'assistant' } |
+            ForEach-Object { $_.content } | Where-Object { $_.type -ceq 'tool' -and $_.name -ceq 'shell' })
+        Require-OA242 ($shellCalls.Count -le 1) "C3 duplicate tool call: $caseName"
+        $notices = @($messages | Where-Object {
+            $_.type -ceq 'synthetic' -and (Get-Field (Get-Field $_ 'metadata') 'source') -ceq 'shell'
+        })
+        Require-OA242 ($notices.Count -le $expectedNoticeCount) "C3 unexpected shell notices: $caseName"
+        $idle = @($messages | Where-Object { $_.type -ceq 'idle' }) |
+            Sort-Object { $_.time.created } | Select-Object -Last 1
+        $state = (Get-Json $Client "$Base/api/session/$($session.id)").data
+        if ($null -ne $idle -and $idle.outcome -ceq 'failed') {
+            throw "OA242_C3_FAIL: failed idle for $caseName"
+        }
+
+        $ready = $false
+        if ($null -ne $info -and $info.status -ceq 'exited' -and $shellCalls.Count -eq 1 -and
+            $shellCalls[0].state.status -ceq 'completed' -and $notices.Count -eq $expectedNoticeCount) {
+            $call = $shellCalls[0]
+            $metadata = Get-Field $call.state 'metadata'
+            Require-OA242 ((Get-Field $metadata 'status') -ceq $expectedToolStatus) "C3 unexpected return semantics: $caseName"
+            $resultTime = [long]$call.time.completed
+            $outputMarker = $caseName + '_DONE'
+            if ($Guarded) {
+                $notice = $notices[0]
+                Require-OA242 ((Get-Field $notice.metadata 'shellID') -ceq $observedID -and
+                    (Get-Field $notice.metadata 'exit') -eq 0 -and
+                    $notice.text.Contains($outputMarker)) 'C3 guarded output notice mismatch'
+                Require-OA242 ((Get-Field $metadata 'shellID') -ceq $observedID) 'C3 background acknowledgement identity mismatch'
+                $resultTime = [long]$notice.time.created
+            } else {
+                Require-OA242 (-not (Get-Field $metadata 'shellID')) 'C3 foreground unexpectedly returned a pending shell'
+                Require-OA242 (@($call.state.content | Where-Object {
+                    $_.type -ceq 'text' -and $_.text.Contains($outputMarker)
+                }).Count -ge 1) 'C3 foreground output missing from direct result'
+            }
+            $afterResult = @($messages | Where-Object {
+                $_.type -ceq 'assistant' -and $_.agent -ceq 'kovan' -and
+                $_.time.created -ge $resultTime -and (Get-Field $_.time 'completed') -and
+                (Get-Field $_ 'finish') -ceq 'stop' -and -not (Get-Field $_ 'error') -and
+                @($_.content | Where-Object {
+                    $_.type -ceq 'text' -and $_.text -ceq 'OA242 synthetic fixture acknowledgement.'
+                }).Count -ge 1
+            })
+            $ready = $afterResult.Count -ge 1 -and $null -ne $idle -and
+                $idle.outcome -ceq 'succeeded' -and $idle.time.created -ge $resultTime -and
+                (Get-Field $state 'outcome') -ceq 'succeeded' -and
+                (Get-Field $state.time 'idle') -ge (Get-Field $state.time 'busy')
+        }
+        if (-not $ready) { Start-Sleep -Milliseconds 150 }
+    } while (-not $ready -and $watch.Elapsed.TotalSeconds -lt $TimeoutSeconds)
+    Require-OA242 $ready "C3 final result/reconciliation missing: $caseName"
+
+    $marker = Join-Path $AppRoot ($caseName + '.json')
+    Require-OA242 (Test-Path -LiteralPath $marker -PathType Leaf) "C3 child identity missing: $caseName"
+    $identity = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
+    $process = Get-Process -Id $identity.pid -ErrorAction SilentlyContinue
+    Require-OA242 (-not ($null -ne $process -and
+        $process.StartTime.ToUniversalTime().Ticks -eq [long]$identity.started)) "C3 identified process survived: $caseName"
+    $assistants = @($messages | Where-Object {
+        $_.type -ceq 'assistant' -and (Get-Field $_.time 'completed') -and -not (Get-Field $_ 'error')
+    })
+    [ordered]@{
+        mode = if ($Guarded) { 'bounded_background' } else { 'foreground' }
+        shellDurationMs = [long]$info.time.completed - [long]$info.time.started
+        observedReconciliationMs = $watch.ElapsedMilliseconds
+        completedAssistantMessages = $assistants.Count
+        completedShellNotifications = $notices.Count
+        toolReturnStatus = $expectedToolStatus
+    }
+}
+
+$fastForeground = Invoke-OA242FastCase $false
+$fastBackground = Invoke-OA242FastCase $true
+Write-Output ('OA242_C3_SHORT_FOREGROUND: ' + ($fastForeground | ConvertTo-Json -Compress))
+Write-Output ('OA242_C3_SHORT_BACKGROUND: ' + ($fastBackground | ConvertTo-Json -Compress))
+Write-Output 'OA242_C3_SHORT_COMPARISON: PASS (one sample per mode; transcript counts, not token or provider-request benchmark)'

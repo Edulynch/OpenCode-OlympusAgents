@@ -89,3 +89,55 @@ notifications, handling other legitimate shell roles and job types, ownership
 across restart/reload, process-tree termination on Windows, and deciding whether
 a separate watchdog is necessary. This spike intentionally does not implement
 those mechanisms.
+
+## C2 evidence and C3 decision boundary (2026-12-01)
+
+[Native Windows CI at 619fb06](https://github.com/Edulynch/OpenCode-OlympusAgents/actions/runs/46689127660/job/142791306383)
+passed the real direct tool and fixture hook, positive deadline (4000 ms,
+observed 4069 ms), independent control, identified-process termination, and
+child/parent notification and resumption with a deterministic local provider.
+This supersedes the initial NOT_RUN description above only for those
+properties. Full process-tree, shell-specific permission negatives, restarts,
+Code Mode, and product provenance remain unqualified.
+
+### Foreground hard deadline feasibility
+
+Reviewed the exact v2.4.3 public
+[Effect tool transform](https://github.com/anomalyco/opencode/blob/v2.4.3/packages/plugin/src/effect/tool.ts),
+[Promise adapter](https://github.com/anomalyco/opencode/blob/v2.4.3/packages/plugin/src/promise/adapter.ts),
+[shell plugin domain](https://github.com/anomalyco/opencode/blob/v2.4.3/packages/plugin/src/effect/shell.ts),
+and [native shell executor](https://github.com/anomalyco/opencode/blob/v2.4.3/packages/core/src/tool/plugin/shell.ts).
+The executor clears the process timeout before spawning ordinary foreground
+calls and clears it again on background handoff. A transform could supply a
+cancellation signal while the original call remains active, but that is not a
+persistent deadline after manual/automatic handoff or reload. The public shell
+domain only registers create.before; no exact shell stop/retime/job-cancel
+capability is exposed by the public plugin context. Session interrupt is
+broader than cancelling one owned shell. Do not fake automation context, rewrite
+command strings to bypass shell permissions, obtain service credentials, or
+ship an active-call timer as a durable guard.
+
+**Decision:** no fully qualified foreground-preserving solution using the
+examined public contract. Do not implement another speculative watchdog. Use
+the already demonstrated explicit-background hard deadline as the conservative
+candidate for product design, pending C3 short-command comparison and C4+
+permission/provenance, scope, policy and recovery gates. A future supported
+native hard-deadline feature can reopen the decision.
+
+### C3 comparison
+
+Extend the existing CI harness after the C2 gates. Two fresh Kovan sessions
+run the same finite 1500 ms sleep with a 10000 ms requested budget; one is an
+independent native foreground control and one is the guarded child of the
+fixture parent. Require natural exit 0, the exact owned shell, terminal output
+marker in the direct result vs the native notification, final assistant response,
+successful idle and identified process termination. Report observed shell and
+reconciliation duration, completed assistant messages, and shell notifications.
+The single sample per mode is directional lifecycle evidence, not a statistically
+valid latency benchmark, exact provider request count, or measured token cost.
+The control is top-level; parent traffic is not included in the comparison.
+
+NativeLab #3/#4 are independent research backlog, not a gate for OlympusAgents.
+Use the existing ephemeral Windows CI harness. No changes to production prompts,
+permissions, installed plugins, configuration, releases or NativeLab. C3
+comparison is NOT_RUN until the new head has native CI evidence.

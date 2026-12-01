@@ -128,18 +128,24 @@ try {
                 Fail 'OA242 prototype copy does not match the candidate.'
             }
             $oaCases = @{}
-            foreach ($case in @('OA242_CASE_CONTROL', 'OA242_CASE_GUARDED')) {
+            foreach ($case in @('OA242_CASE_CONTROL', 'OA242_CASE_GUARDED',
+                'OA242_CASE_FAST_CONTROL', 'OA242_CASE_FAST_GUARDED')) {
                 $command = @'
 $process = Get-Process -Id $PID
 $identity = @{ pid = $PID; started = $process.StartTime.ToUniversalTime().Ticks }
 [IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE__.json'), ($identity | ConvertTo-Json -Compress))
-Start-Sleep -Seconds 16
+Start-Sleep -Milliseconds __DURATION__
+Write-Output '__CASE___DONE'
 '@
-                $command = $command.Replace('__CASE__', $case)
+                # Fast comparisons use the same finite command and budget in both modes.
+                $isFast = $case.StartsWith('OA242_CASE_FAST_', [StringComparison]::Ordinal)
+                $duration = if ($isFast) { '1500' } else { '16000' }
+                $budget = if ($isFast) { 10000 } else { 4000 }
+                $command = $command.Replace('__CASE__', $case).Replace('__DURATION__', $duration)
                 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
                 $oaCases[$case] = @{
                     command = "pwsh -NoProfile -NonInteractive -EncodedCommand $encoded"
-                    workdir = $appRoot; background = $false; timeout = 4000
+                    workdir = $appRoot; background = $false; timeout = $budget
                 }
             }
             $oaCaseJson = $oaCases | ConvertTo-Json -Depth 10 -Compress
@@ -152,7 +158,7 @@ Start-Sleep -Seconds 16
             try {
                 $http.Start()
                 $turn = 0
-                $limit = if ($DeadlineMode) { 32 } else { 2 }
+                $limit = if ($DeadlineMode) { 48 } else { 2 }
                 $issued = @{}
                 $cases = $CaseJson | ConvertFrom-Json -AsHashtable
                 while ($turn -lt $limit) {
@@ -183,7 +189,7 @@ Start-Sleep -Seconds 16
                     $turn++
                     $deadlineTool = $false
                     $delta = if ($DeadlineMode) {
-                        # Only the two synthetic prompts may launch one exact shell each.
+                        # Each of the four synthetic case prompts may launch one exact shell.
                         # A later notification or title request cannot launch another copy.
                         $request = $requestText | ConvertFrom-Json -AsHashtable -Depth 80
                         $hasShell = @($request.tools | Where-Object { $_.function.name -ceq 'shell' }).Count -gt 0

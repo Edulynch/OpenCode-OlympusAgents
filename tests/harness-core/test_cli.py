@@ -582,7 +582,7 @@ test ! -e "{sentinel}"
         # a warning permanently, or let warnings contaminate JSON stdout.
         for args in (("doctor", "--scope", "global", "--json"),
                      ("doctor", "--scope", "global"),
-                     ("config", "list", "--scope", "global", "--json"),
+                     ("config", "list", "--scope", "global"),
                      ("agents", "list", "--scope", "global", "--json")):
             with self.subTest(args=args):
                 code, stdout, stderr = self.call_main(*args)
@@ -591,8 +591,10 @@ test ! -e "{sentinel}"
                 self.assertCountEqual(expected, warnings)
                 if "--json" in args:
                     self.assertEqual("ok", json.loads(stdout)["result"])
-                else:
+                elif args[0] == "doctor":
                     self.assertIn("doctor: ok", stdout)
+                else:
+                    self.assertIn("config list: ok", stdout)
         self.assertEqual(before, self.snapshot(), "Read-only warning deduplication changed the fixture.")
         # A known model with an unsupported effort still fails validation.
         overrides["nox"] = {"model": "openai/gpt-6-luna", "effort": "unsupported-fixture"}

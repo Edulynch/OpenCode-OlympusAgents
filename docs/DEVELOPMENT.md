@@ -215,6 +215,43 @@ The same Kael workflow handles OlympusAgents development and ordinary project wo
 
 Continue independent authorized work while another workstream is blocked. Preserve evidence, reconcile children, and group any late material questions when useful progress is exhausted; never replay an indeterminate effect. `BLOCKED` means a required acceptance criterion cannot be met, not that an optional check, release-only gate, or independent gap is unrun. See the [execution blocker dispositions](../olympus/policies/routing.md#execution-blockers).
 
+### Ordinary assignments and context continuity
+
+For ordinary scoped Kovan source work, Kael uses the six-block
+[shared assignment policy](../olympus/policies/routing.md#ordinary-file-write-assignment-and-continuity):
+`TASK_ID`, `TARGET`, `OBJECTIVE`, `WRITE_SCOPE`, `CONSTRAINTS`, and
+`ACCEPTANCE`. The compact form binds FILE_WRITE and no Git mutation only for
+explicit ordinary create/update work in one verified repository/worktree.
+Ownership, effective native permission evidence, exact paths, exclusions, and
+any required exact grant still matter. Existing extended/legacy contracts
+retain their special requirements. No agent permission, installation inventory,
+or native consent rule changes.
+
+Compaction may remove original messages from the model context even though
+OpenCode retains them in session storage. A checkpoint is progress evidence,
+not a substitute for the exact current assignment. An unavailable or invalid
+assignment gets a specific BLOCKED reason; Kael may re-deliver the exact
+still-current contract to the original reconciled child once via native
+`sessionID`, only when that evidence is available. Do not reconstruct a grant
+from a summary or retry denied, rejected, active, or indeterminate operations.
+If the parent has also lost the exact assignment, stop instead of inventing
+authority. This is a bounded protocol, not a runtime guarantee that messages
+remain in context.
+
+For native qualification, use the disposable project in
+[First task in a plain Git project](WORKFLOWS.md#first-task-in-a-plain-git-project)
+with two scoped source files and a focused acceptance check. Record the exact
+candidate, OpenCode version and model, actual delegated payload, terminal
+results, scoped diff and tool outcomes. Compare an ordinary run with one in
+which native compaction is observed before remaining work. Use only supported
+compaction/session operations and isolated candidate configuration; do not
+change the user's profile or force retries. Verify no duplicate effects,
+authority expansion, or artificial intervention, and exercise a missing or
+conflicting assignment and an actual refusal in an isolated negative fixture.
+A static render or a mocked compaction is not a native continuity PASS; if
+exact-assignment recovery is unavailable, record that limitation and keep the
+native gate open. See the [OpenCode compaction documentation](https://opencode.ai/docs/compaction/).
+
 ### Authority Grants — beta.3
 
 Permission outcomes are explicit: **ALLOW** means an in-scope tool can run

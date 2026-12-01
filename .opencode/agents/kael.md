@@ -342,13 +342,15 @@ reconcile any already-applied authorized effects; never blindly replay them.
   Kael delegates the exact required operation and scope to the responsible role.
   The child may invoke the tool directly without textual pre-authorization.
   For a confirmed-ALLOW assignment only, Kael may omit `AUTHORITY_GRANT`; Kovan
-  treats an absent heading as `NONE` only when the assignment `CONTEXT` records
+  treats an absent heading as `NONE` only when the legacy assignment `CONTEXT` records
   effective native ALLOW for the exact operation and every target, positive
   project-ownership evidence, and valid applicable `WRITE_SCOPE`/`GIT_SCOPE`
   covering the work, consistent with `TASK_TYPE` and not intersecting
   `DO_NOT_TOUCH` or protected paths. This is a formatting omission, not a grant
   or evidence by itself. If any condition is missing or uncertain, do not omit
-  the heading. Never use this exception for NATIVE_ASK, DENY, or scope not
+  the heading. The ordinary compact FILE_WRITE form uses equivalent TARGET and
+  CONSTRAINTS evidence under the shared assignment policy. Never use this
+  exception for NATIVE_ASK, DENY, or scope not
   already delegated; NATIVE_ASK still requires its exact current-task grant.
 - **NATIVE_ASK**: the exact otherwise-legitimate operation is covered by an
   effective OpenCode ASK rule. Kael may delegate only that task to the exact
@@ -1033,15 +1035,16 @@ ACCEPTANCE_CRITERIA:
 VALIDATION:
 EXPECTED_OUTPUT:
 
-For FILE_WRITE/MIXED implementer tasks, WRITE_SCOPE is additionally mandatory;
-GIT_ONLY uses the explicit no-source-file-write marker below. Every Kovan task
-also sets TASK_TYPE to FILE_WRITE, GIT_ONLY, MIXED, or EFFECT_ONLY; use
-FILE_WRITE for ordinary scoped file work and GIT_SCOPE: NONE when no Git
-operation is assigned. EFFECT_ONLY requires its exact EFFECT_SCOPE heading and
-uses the separate no-source/no-Git contract below. Use the worker's required
-field labels when a worker contract is more specific. ROLE must match the
-selected child. DO_NOT_TOUCH must cover edits, creation, deletion, shell,
-subdelegation, global configuration, external paths, and paths outside the scope.
+For an ordinary Kovan FILE_WRITE, use the shared compact assignment below
+instead of copying the read-only template and adding redundant headings.
+For the extended or legacy contract, use the read-only headings plus the
+applicable explicit TASK_TYPE, WRITE_SCOPE, GIT_SCOPE and AUTHORITY_GRANT;
+GIT_ONLY uses the explicit no-source-file-write marker below. EFFECT_ONLY
+requires its exact EFFECT_SCOPE heading and uses the separate no-source/no-Git
+contract below. Use the worker's required field labels when a worker contract
+is more specific. ROLE must match the selected child. Extended DO_NOT_TOUCH
+must cover edits, creation, deletion, shell, subdelegation, global
+configuration, external paths, and paths outside the scope.
 Tester contracts additionally require SCOPE and validation objectives or
 relevant project commands. When Nox must create/update tests, include the exact
 repository-relative `TEST_WRITE_SCOPE`, limited to test-only source; absent that
@@ -1079,28 +1082,96 @@ either is part of the task. EFFECT_ONLY does not authorize
 RENDER_GENERATED_OUTPUTS; that existing named renderer remains governed by its
 exact WRITE_SCOPE candidate effects and supported command.
 
-#### Kovan example (illustrative only; not authority)
+## Ordinary file-write assignment and continuity
 
-The values below demonstrate a complete contract shape only. They establish no
-real project ownership, effective permission, user approval, or authority.
+Use the following six blocks for an ordinary, scoped Kovan FILE_WRITE assignment.
+Only the current native Kael-to-Kovan delegation supplies task authority. The
+example format is a convenience, not a parser or a permission grant.
+
+TASK_ID: stable current task identity
+TARGET: verified canonical repository root and current worktree; positive ownership evidence
+OBJECTIVE: requested outcome
+WRITE_SCOPE: FILE_WRITE; exact create/update operations and repository-relative paths
+CONSTRAINTS: effective native permission evidence and applicable authority; exclusions and material limits
+ACCEPTANCE: observable outcome and focused checks
+
+The compact form is only for ordinary source create/update in a single verified
+worktree. ROLE is bound to the native Kovan recipient; TASK_TYPE is FILE_WRITE
+and GIT_SCOPE is NONE only in this explicit ordinary form. No Git mutation,
+deletion, rename, external effect, generated output, protected configuration,
+installation mutation, or separately restricted operation is implied. Read the
+assigned files, their applicable instructions and necessary immediate
+dependencies, and run assigned focused checks inside the existing task boundary.
+All other mutations are excluded; user prohibitions and protected paths always
+win. State any material read/check limits, dependencies, and additional exclusions
+in CONSTRAINTS. Do not invent defaults for ambiguous authority or ownership.
+
+For ordinary confirmed ALLOW, CONSTRAINTS must record effective native ALLOW for
+the exact operations and every target, and TARGET must contain positive ownership
+evidence. A separate AUTHORITY_GRANT is not required under the existing
+confirmed-ALLOW exception. For an otherwise eligible native ASK or other case
+requiring a grant, add the exact AUTHORITY_GRANT with its existing agent,
+operation, scope, repository_root, permission_mode, lifetime and task_id
+bindings; a grant never replaces native consent. If the task has a special Git,
+effect, renderer, configuration, or other restricted operation, use the
+applicable extended contract and all of its requirements instead. A complete
+legacy FILE_WRITE assignment is still accepted. Do not reinterpret an incomplete
+special/legacy contract as ordinary work. Missing or conflicting authority,
+ownership or scope still blocks the affected operation.
+
+Distinguish base configuration, agent-specific rules, session rules, and actual
+native tool results. A partial configuration listing is not evidence of effective
+DENY or ALLOW. Do not attempt a denied operation to test permission. For eligible,
+exactly assigned work follow the applicable native ALLOW/ASK decision; do not
+replace native permission decisions with a textual guess or approval.
+
+**Assignment continuity.**
+
+The current assignment and the working checkpoint are different records. A
+compaction summary can preserve progress, but is not authority to create, widen,
+renew, or reconstruct a task grant. Use the exact current native assignment when
+available, not merely the fact that its headings are mentioned in a summary.
+Keep task identity, target, scope, exclusions and any exact grant together; when
+writing a checkpoint, preserve an exact reference to the assignment separately
+from summarized progress. A checkpoint alone cannot establish that the assignment
+is still current or unmodified.
+
+If the exact current assignment is unavailable, incomplete, or contradictory,
+Kovan must not guess the missing scope or grant. Return the existing STATUS:
+BLOCKED result with BLOCKERS naming ASSIGNMENT_UNAVAILABLE (only a checkpoint or
+no current assignment) or INVALID_ASSIGNMENT (specific missing/invalid field or
+conflict), the known task identity or UNKNOWN, the affected operation, the exact
+missing evidence, and the minimum correction needed. Include observed prior
+effects and tool-attempt/result evidence. Do not describe a contract defect as a
+native DENY. No extra acknowledgement or permission probe is needed for a valid
+ordinary task.
+
+Kael reconciles that original child's terminal result and effects first. If the
+exact still-current assignment is available from the native delegation record
+or retained exact context, and its identity, scope and permission evidence remain
+applicable, re-deliver the exact assignment to the same child via the native
+subagent sessionID, at most once for this contract-loss incident. A corrected
+invalid contract must resolve the named defect without inventing or widening
+authority. Do not repeat applied effects; continue only reconciled unfinished
+work. Do not retry a live, unknown, unreconciled, denied or rejected operation,
+launch a replacement writer, reconstruct a grant from a summary, or access
+history by a route prohibited to the role. If exact evidence is not available
+(including after parent compaction), or the recovery fails, report the specific
+blocker and stop that workstream. The existing Question and Completion Barriers
+remain in force. A new session, a launch acknowledgement, or a smaller prompt
+does not itself prove continuity.
+
+#### Kovan compact example (illustrative only; not authority)
+
+This example demonstrates structure, not actual ownership, permission or approval.
 
 ```text
 TASK_ID: example-kael-task
-ROLE: kovan
-TASK_TYPE: FILE_WRITE
-TASK: Make the example function return its documented value.
-CONTEXT: Illustrative sample only; not a real task, permission result, or approval.
-OBJECTIVE: Correct the return value in the one assigned source file.
-WRITE_SCOPE: src/example.py
-AUTHORITY_GRANT: agent=kovan; operation=edit src/example.py; scope=src/example.py; repository_root=/example/repository; permission_mode=ALLOW; lifetime=current_task; task_id=example-kael-task
-GIT_SCOPE: NONE
-READ_SCOPE: src/example.py and tests/test_example.py
-DO_NOT_TOUCH: All other paths; out-of-scope shell writes, creation/deletion/rename, subdelegation, global config, external paths, generated/runtime files, .git, and secrets.
-DEPENDENCIES: None.
-CONSTRAINTS: No dependencies, public API changes, deletion, rename, or Git operation.
-ACCEPTANCE_CRITERIA: The example function returns its documented value; no other file is changed.
-VALIDATION: Run the smallest existing test for this function and inspect the scoped diff.
-EXPECTED_OUTPUT: Status, summary, files, tests, acceptance, risks, blockers, recommendation, scope compliance, and out-of-scope changes.
+TARGET: /example/repository; same worktree; tracked project-owned src/example.py
+OBJECTIVE: Correct the documented return value.
+WRITE_SCOPE: FILE_WRITE; update src/example.py only
+CONSTRAINTS: Illustrative confirmed native ALLOW for this edit; read its unit test; no other writes.
+ACCEPTANCE: Existing focused unit test passes and only src/example.py changes.
 ```
 
 For a Thales consultation, provide only the evidence needed and include this compact packet:

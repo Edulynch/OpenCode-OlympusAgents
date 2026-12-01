@@ -60,6 +60,85 @@ Classify the impediment, not the entire mission by default. These are dispositio
 
 A blocked workstream does not block the entire mission while independent, authorized, useful work exists. Do not start work the pending decision would inevitably invalidate. Continue eligible work, preserve blocked state and original outcomes, reconcile children, and use the existing Question Barrier to present one grouped request when independent progress is exhausted. Never blindly retry an indeterminate effect. Reserve root `BLOCKED` for a genuine acceptance blocker; optional checks, release-only gates and secondary gaps are `NOT_RUN`, `RELEASE_ONLY`, `INDEPENDENT_GAP` or `NOT_APPLICABLE` as warranted. Never downgrade a required acceptance gate or present any of these as PASS.
 
+## Ordinary file-write assignment and continuity
+
+Use the following six blocks for an ordinary, scoped Kovan FILE_WRITE assignment.
+Only the current native Kael-to-Kovan delegation supplies task authority. The
+example format is a convenience, not a parser or a permission grant.
+
+TASK_ID: stable current task identity
+TARGET: verified canonical repository root and current worktree; positive ownership evidence
+OBJECTIVE: requested outcome
+WRITE_SCOPE: FILE_WRITE; exact create/update operations and repository-relative paths
+CONSTRAINTS: effective native permission evidence and applicable authority; exclusions and material limits
+ACCEPTANCE: observable outcome and focused checks
+
+The compact form is only for ordinary source create/update in a single verified
+worktree. ROLE is bound to the native Kovan recipient; TASK_TYPE is FILE_WRITE
+and GIT_SCOPE is NONE only in this explicit ordinary form. No Git mutation,
+deletion, rename, external effect, generated output, protected configuration,
+installation mutation, or separately restricted operation is implied. Read the
+assigned files, their applicable instructions and necessary immediate
+dependencies, and run assigned focused checks inside the existing task boundary.
+All other mutations are excluded; user prohibitions and protected paths always
+win. State any material read/check limits, dependencies, and additional exclusions
+in CONSTRAINTS. Do not invent defaults for ambiguous authority or ownership.
+
+For ordinary confirmed ALLOW, CONSTRAINTS must record effective native ALLOW for
+the exact operations and every target, and TARGET must contain positive ownership
+evidence. A separate AUTHORITY_GRANT is not required under the existing
+confirmed-ALLOW exception. For an otherwise eligible native ASK or other case
+requiring a grant, add the exact AUTHORITY_GRANT with its existing agent,
+operation, scope, repository_root, permission_mode, lifetime and task_id
+bindings; a grant never replaces native consent. If the task has a special Git,
+effect, renderer, configuration, or other restricted operation, use the
+applicable extended contract and all of its requirements instead. A complete
+legacy FILE_WRITE assignment is still accepted. Do not reinterpret an incomplete
+special/legacy contract as ordinary work. Missing or conflicting authority,
+ownership or scope still blocks the affected operation.
+
+Distinguish base configuration, agent-specific rules, session rules, and actual
+native tool results. A partial configuration listing is not evidence of effective
+DENY or ALLOW. Do not attempt a denied operation to test permission. For eligible,
+exactly assigned work follow the applicable native ALLOW/ASK decision; do not
+replace native permission decisions with a textual guess or approval.
+
+**Assignment continuity.**
+
+The current assignment and the working checkpoint are different records. A
+compaction summary can preserve progress, but is not authority to create, widen,
+renew, or reconstruct a task grant. Use the exact current native assignment when
+available, not merely the fact that its headings are mentioned in a summary.
+Keep task identity, target, scope, exclusions and any exact grant together; when
+writing a checkpoint, preserve an exact reference to the assignment separately
+from summarized progress. A checkpoint alone cannot establish that the assignment
+is still current or unmodified.
+
+If the exact current assignment is unavailable, incomplete, or contradictory,
+Kovan must not guess the missing scope or grant. Return the existing STATUS:
+BLOCKED result with BLOCKERS naming ASSIGNMENT_UNAVAILABLE (only a checkpoint or
+no current assignment) or INVALID_ASSIGNMENT (specific missing/invalid field or
+conflict), the known task identity or UNKNOWN, the affected operation, the exact
+missing evidence, and the minimum correction needed. Include observed prior
+effects and tool-attempt/result evidence. Do not describe a contract defect as a
+native DENY. No extra acknowledgement or permission probe is needed for a valid
+ordinary task.
+
+Kael reconciles that original child's terminal result and effects first. If the
+exact still-current assignment is available from the native delegation record
+or retained exact context, and its identity, scope and permission evidence remain
+applicable, re-deliver the exact assignment to the same child via the native
+subagent sessionID, at most once for this contract-loss incident. A corrected
+invalid contract must resolve the named defect without inventing or widening
+authority. Do not repeat applied effects; continue only reconciled unfinished
+work. Do not retry a live, unknown, unreconciled, denied or rejected operation,
+launch a replacement writer, reconstruct a grant from a summary, or access
+history by a route prohibited to the role. If exact evidence is not available
+(including after parent compaction), or the recovery fails, report the specific
+blocker and stop that workstream. The existing Question and Completion Barriers
+remain in force. A new session, a launch acknowledgement, or a smaller prompt
+does not itself prove continuity.
+
 ## Coding behavior
 
 Adapted from [Karpathy's Guidelines](https://github.com/multica-ai/andrej-karpathy-skills/blob/main/skills/karpathy-guidelines/SKILL.md) (MIT), using Olympus's existing contracts:

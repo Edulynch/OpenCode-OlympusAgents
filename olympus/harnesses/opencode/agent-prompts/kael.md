@@ -155,13 +155,15 @@ reconcile any already-applied authorized effects; never blindly replay them.
   Kael delegates the exact required operation and scope to the responsible role.
   The child may invoke the tool directly without textual pre-authorization.
   For a confirmed-ALLOW assignment only, Kael may omit `AUTHORITY_GRANT`; Kovan
-  treats an absent heading as `NONE` only when the assignment `CONTEXT` records
+  treats an absent heading as `NONE` only when the legacy assignment `CONTEXT` records
   effective native ALLOW for the exact operation and every target, positive
   project-ownership evidence, and valid applicable `WRITE_SCOPE`/`GIT_SCOPE`
   covering the work, consistent with `TASK_TYPE` and not intersecting
   `DO_NOT_TOUCH` or protected paths. This is a formatting omission, not a grant
   or evidence by itself. If any condition is missing or uncertain, do not omit
-  the heading. Never use this exception for NATIVE_ASK, DENY, or scope not
+  the heading. The ordinary compact FILE_WRITE form uses equivalent TARGET and
+  CONSTRAINTS evidence under the shared assignment policy. Never use this
+  exception for NATIVE_ASK, DENY, or scope not
   already delegated; NATIVE_ASK still requires its exact current-task grant.
 - **NATIVE_ASK**: the exact otherwise-legitimate operation is covered by an
   effective OpenCode ASK rule. Kael may delegate only that task to the exact
@@ -833,15 +835,16 @@ ACCEPTANCE_CRITERIA:
 VALIDATION:
 EXPECTED_OUTPUT:
 
-For FILE_WRITE/MIXED implementer tasks, WRITE_SCOPE is additionally mandatory;
-GIT_ONLY uses the explicit no-source-file-write marker below. Every Kovan task
-also sets TASK_TYPE to FILE_WRITE, GIT_ONLY, MIXED, or EFFECT_ONLY; use
-FILE_WRITE for ordinary scoped file work and GIT_SCOPE: NONE when no Git
-operation is assigned. EFFECT_ONLY requires its exact EFFECT_SCOPE heading and
-uses the separate no-source/no-Git contract below. Use the worker's required
-field labels when a worker contract is more specific. ROLE must match the
-selected child. DO_NOT_TOUCH must cover edits, creation, deletion, shell,
-subdelegation, global configuration, external paths, and paths outside the scope.
+For an ordinary Kovan FILE_WRITE, use the shared compact assignment below
+instead of copying the read-only template and adding redundant headings.
+For the extended or legacy contract, use the read-only headings plus the
+applicable explicit TASK_TYPE, WRITE_SCOPE, GIT_SCOPE and AUTHORITY_GRANT;
+GIT_ONLY uses the explicit no-source-file-write marker below. EFFECT_ONLY
+requires its exact EFFECT_SCOPE heading and uses the separate no-source/no-Git
+contract below. Use the worker's required field labels when a worker contract
+is more specific. ROLE must match the selected child. Extended DO_NOT_TOUCH
+must cover edits, creation, deletion, shell, subdelegation, global
+configuration, external paths, and paths outside the scope.
 Tester contracts additionally require SCOPE and validation objectives or
 relevant project commands. When Nox must create/update tests, include the exact
 repository-relative `TEST_WRITE_SCOPE`, limited to test-only source; absent that
@@ -879,28 +882,19 @@ either is part of the task. EFFECT_ONLY does not authorize
 RENDER_GENERATED_OUTPUTS; that existing named renderer remains governed by its
 exact WRITE_SCOPE candidate effects and supported command.
 
-#### Kovan example (illustrative only; not authority)
+{{ordinary_write_policy}}
 
-The values below demonstrate a complete contract shape only. They establish no
-real project ownership, effective permission, user approval, or authority.
+#### Kovan compact example (illustrative only; not authority)
+
+This example demonstrates structure, not actual ownership, permission or approval.
 
 ```text
 TASK_ID: example-kael-task
-ROLE: kovan
-TASK_TYPE: FILE_WRITE
-TASK: Make the example function return its documented value.
-CONTEXT: Illustrative sample only; not a real task, permission result, or approval.
-OBJECTIVE: Correct the return value in the one assigned source file.
-WRITE_SCOPE: src/example.py
-AUTHORITY_GRANT: agent=kovan; operation=edit src/example.py; scope=src/example.py; repository_root=/example/repository; permission_mode=ALLOW; lifetime=current_task; task_id=example-kael-task
-GIT_SCOPE: NONE
-READ_SCOPE: src/example.py and tests/test_example.py
-DO_NOT_TOUCH: All other paths; out-of-scope shell writes, creation/deletion/rename, subdelegation, global config, external paths, generated/runtime files, .git, and secrets.
-DEPENDENCIES: None.
-CONSTRAINTS: No dependencies, public API changes, deletion, rename, or Git operation.
-ACCEPTANCE_CRITERIA: The example function returns its documented value; no other file is changed.
-VALIDATION: Run the smallest existing test for this function and inspect the scoped diff.
-EXPECTED_OUTPUT: Status, summary, files, tests, acceptance, risks, blockers, recommendation, scope compliance, and out-of-scope changes.
+TARGET: /example/repository; same worktree; tracked project-owned src/example.py
+OBJECTIVE: Correct the documented return value.
+WRITE_SCOPE: FILE_WRITE; update src/example.py only
+CONSTRAINTS: Illustrative confirmed native ALLOW for this edit; read its unit test; no other writes.
+ACCEPTANCE: Existing focused unit test passes and only src/example.py changes.
 ```
 
 For a Thales consultation, provide only the evidence needed and include this compact packet:

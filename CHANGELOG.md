@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Share a compact six-block ordinary Kovan assignment contract and a bounded same-session recovery protocol for lost assignment context, preserving native permission and ownership boundaries (#240). Native compaction continuity requires separate qualification.
+
 ## v0.13.1
 
 ### Highlights

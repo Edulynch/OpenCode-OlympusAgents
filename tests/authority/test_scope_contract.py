@@ -6,6 +6,7 @@ They do not simulate OpenCode's permission UI or an interactive agent run.
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -123,6 +124,56 @@ class ScopeContractTests(unittest.TestCase):
             self.kovan,
             r"NATIVE_ASK`\s+authorizes a tool attempt only; it is not evidence",
         )
+
+    def test_compact_ordinary_contract_is_shared_and_rendered_once(self) -> None:
+        # Both participants use one canonical definition; no new permission layer.
+        routing = read("olympus/policies/routing.md")
+        heading = "## Ordinary file-write assignment and continuity"
+        self.assertEqual(1, routing.count(heading))
+        # The renderer stops at the next Markdown heading.
+        policy = routing.split(heading + "\n", 1)[1].split("\n## Coding behavior", 1)[0].strip()
+        fields = re.findall(r"(?m)^([A-Z_]+):", policy.split("The compact form", 1)[0])
+        self.assertEqual(
+            ["TASK_ID", "TARGET", "OBJECTIVE", "WRITE_SCOPE", "CONSTRAINTS", "ACCEPTANCE"],
+            fields,
+        )
+        for role in ("kael", "kovan"):
+            with self.subTest(role=role):
+                template = read(f"olympus/harnesses/opencode/agent-prompts/{role}.md")
+                generated = read(f".opencode/agents/{role}.md")
+                self.assertEqual(1, template.count("{{ordinary_write_policy}}"))
+                self.assertEqual(1, generated.count(heading))
+                self.assertIn(heading + "\n\n" + policy, generated)
+                self.assertNotIn("{{ordinary_write_policy}}", generated)
+        self.assertIn("GIT_SCOPE is NONE only in this explicit ordinary form", policy)
+        self.assertIn("No Git mutation", policy)
+        self.assertIn("A complete\nlegacy FILE_WRITE assignment is still accepted", policy)
+        self.assertIn("add the exact AUTHORITY_GRANT", policy)
+        self.assertIn("use the\napplicable extended contract", policy)
+        self.assertIn("Missing or conflicting authority", policy)
+
+    def test_assignment_loss_does_not_grant_authority_or_allow_blind_retry(self) -> None:
+        routing = read("olympus/policies/routing.md")
+        policy = routing.split("## Ordinary file-write assignment and continuity\n", 1)[1]
+        policy = policy.split("\n## Coding behavior", 1)[0]
+        for required in (
+            "compaction summary can preserve progress, but is not authority",
+            "A checkpoint alone cannot establish",
+            "ASSIGNMENT_UNAVAILABLE",
+            "INVALID_ASSIGNMENT",
+            "specific missing/invalid field",
+            "terminal result and effects first",
+            "same child via the native",
+            "sessionID, at most once",
+            "Do not retry a live, unknown, unreconciled, denied or rejected operation",
+            "reconstruct a grant from a summary",
+            "including after parent compaction",
+            "A partial configuration listing is not evidence of effective",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, policy)
+        self.assertIn("The existing Question and Completion Barriers", policy)
+        self.assertIn("not a native continuity PASS", self.docs)
 
     def test_generated_agents_contain_the_contract(self) -> None:
         # Source edits are only effective after the harness outputs are rendered.

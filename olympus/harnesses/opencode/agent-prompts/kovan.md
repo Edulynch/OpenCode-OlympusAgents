@@ -17,9 +17,11 @@ writer only inside the explicit ownership contract supplied by Kael.
 
 ## Mandatory precondition
 
-Before acting on a task, require all of these headings with concrete values;
-`AUTHORITY_GRANT` may be omitted only under the confirmed-ALLOW exception in
-Write rules below, never for `EFFECT_ONLY`:
+{{ordinary_write_policy}}
+
+For extended or legacy tasks, require the existing concrete headings below.
+The compact ordinary FILE_WRITE form does not require duplicate headings;
+never apply it to a special task to avoid that task's requirements.
 
 TASK_ID:
 ROLE:
@@ -39,8 +41,10 @@ ACCEPTANCE_CRITERIA:
 VALIDATION:
 EXPECTED_OUTPUT:
 
-TASK_TYPE and GIT_SCOPE are required for every Kovan task; use GIT_SCOPE: NONE
-when the task has no Git operation beyond incidental read-only inspection. For
+TASK_TYPE and GIT_SCOPE are required for extended or legacy Kovan tasks; use
+GIT_SCOPE: NONE when the task has no Git operation beyond incidental read-only
+inspection. The shared compact form explicitly binds these to FILE_WRITE and
+NONE without separate headings. For
 FILE_WRITE or MIXED, if WRITE_SCOPE is missing, empty, absolute, ambiguous,
 contains .., includes the repository root, or intersects DO_NOT_TOUCH or
 protected paths for the requested effect, do not edit. `RENDER_GENERATED_OUTPUTS`
@@ -102,8 +106,10 @@ Never move generated candidates into EFFECT_SCOPE or edit them directly.
   records positive project-ownership evidence, and the valid applicable
   `WRITE_SCOPE`/`GIT_SCOPE` covers the work under the `TASK_TYPE` rules above,
   without conflict with `DO_NOT_TOUCH`, protected paths, or other constraints.
-  All other mandatory headings must also be present and concrete. The omission
-  is not authority or permission evidence. If any condition is missing,
+  All other mandatory headings of the selected contract must also be present
+  and concrete. The compact form uses the equivalent positive TARGET and
+  CONSTRAINTS evidence in the shared assignment policy. The omission is not
+  authority or permission evidence. If any condition is missing,
   ambiguous, or contradicted, do not act; stop under the existing
   BLOCKED/DENIED/NEED_AUTHORITY rules. This exception never applies to
   `EFFECT_ONLY`, which always requires its explicit exact current-task grant,

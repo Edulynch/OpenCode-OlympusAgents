@@ -2,7 +2,8 @@
 param(
     [string]$SourceRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..')),
     [int]$TimeoutSeconds = 45,
-    [switch]$NativeToolRead
+    [switch]$NativeToolRead,
+    [switch]$NativeDeadline
 )
 
 # The default smoke validates V2's permission engine without a model or GUI.
@@ -25,6 +26,8 @@ $client = $null
 $sessionId = ''
 $base = ''
 $completed = $false
+$oaDeadlineRoot = ''
+$oaDeadlinePlugin = ''
 foreach ($name in $envNames) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 
 function Fail([string]$Reason) { throw "OA121_NATIVE_PERMISSION_API_FAIL: $Reason" }
@@ -72,6 +75,10 @@ function Post-Json([Net.Http.HttpClient]$Client, [string]$Uri, $Body) {
 try {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { Fail 'Windows V2 runtime is required.' }
     if ($TimeoutSeconds -lt 15 -or $TimeoutSeconds -gt 180) { Fail 'TimeoutSeconds must be between 15 and 180.' }
+    # This extra experiment uses the ephemeral CI host, not the user's live service.
+    if ($NativeDeadline -and ($NativeToolRead -or $env:GITHUB_ACTIONS -ne 'true')) {
+        Block-NativeIsolation 'OA242 deadline mode is exclusive and currently qualified only for an ephemeral CI attempt.'
+    }
     $opencode = (opencode --version | Out-String).Trim()
     $latest = (npm view @opencode/cli version | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $opencode -cne "opencode v$latest") {
@@ -96,7 +103,7 @@ try {
     $password = [guid]::NewGuid().ToString('N')
     $env:OPENCODE_SERVER_PASSWORD = $password
 
-    if ($NativeToolRead) {
+    if ($NativeToolRead -or $NativeDeadline) {
         # A canned local provider issues exactly one read call. A real model
         # could choose a different tool, which would weaken the security test.
         $sentinelFile = Join-Path $forbiddenRoot 'smoke/forbidden.txt'
@@ -108,15 +115,47 @@ try {
             $modelListener.Start()
             $modelPort = $modelListener.LocalEndpoint.Port
         } finally { $modelListener.Stop() }
-        $modelJob = Start-Job -ArgumentList @($modelPort, $sentinelFile) -ScriptBlock {
-            param($Port, $SentinelPath)
+        $oaCaseJson = '{}'
+        if ($NativeDeadline) {
+            # Each command has a finite natural exit even if the native deadline fails.
+            $oaDeadlineRoot = 'ses_oa242_' + [guid]::NewGuid().ToString('N')
+            $oaDeadlinePlugin = Join-Path $run 'oa242-plugin'
+            [IO.Directory]::CreateDirectory($oaDeadlinePlugin) | Out-Null
+            $prototype = Join-Path $SourceRoot 'tests/external-work-ownership/native-deadline-prototype.mjs'
+            $entry = Join-Path $oaDeadlinePlugin 'index.ts'
+            Copy-Item -LiteralPath $prototype -Destination $entry
+            if ((Get-FileHash $prototype).Hash -cne (Get-FileHash $entry).Hash) {
+                Fail 'OA242 prototype copy does not match the candidate.'
+            }
+            $oaCases = @{}
+            foreach ($case in @('OA242_CASE_CONTROL', 'OA242_CASE_GUARDED')) {
+                $command = @'
+$process = Get-Process -Id $PID
+$identity = @{ pid = $PID; started = $process.StartTime.ToUniversalTime().Ticks }
+[IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE__.json'), ($identity | ConvertTo-Json -Compress))
+Start-Sleep -Seconds 16
+'@
+                $command = $command.Replace('__CASE__', $case)
+                $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+                $oaCases[$case] = @{
+                    command = "pwsh -NoProfile -NonInteractive -EncodedCommand $encoded"
+                    workdir = $appRoot; background = $false; timeout = 4000
+                }
+            }
+            $oaCaseJson = $oaCases | ConvertTo-Json -Depth 10 -Compress
+        }
+        $modelJob = Start-Job -ArgumentList @($modelPort, $sentinelFile, [bool]$NativeDeadline, $oaCaseJson) -ScriptBlock {
+            param($Port, $SentinelPath, $DeadlineMode, $CaseJson)
             $ErrorActionPreference = 'Stop'
             $http = [Net.HttpListener]::new()
             $http.Prefixes.Add("http://127.0.0.1:$Port/")
             try {
                 $http.Start()
                 $turn = 0
-                while ($turn -lt 2) {
+                $limit = if ($DeadlineMode) { 32 } else { 2 }
+                $issued = @{}
+                $cases = $CaseJson | ConvertFrom-Json -AsHashtable
+                while ($turn -lt $limit) {
                     $context = $http.GetContext()
                     $route = $context.Request.Url.AbsolutePath
                     if ($route -eq '/health') {
@@ -139,10 +178,28 @@ try {
                     # Read the entire request before responding, avoiding a
                     # premature TCP close that some HTTP clients treat as reset.
                     $reader = [IO.StreamReader]::new($context.Request.InputStream)
-                    $null = $reader.ReadToEnd()
+                    $requestText = $reader.ReadToEnd()
                     $reader.Dispose()
                     $turn++
-                    $delta = if ($turn -eq 1) {
+                    $deadlineTool = $false
+                    $delta = if ($DeadlineMode) {
+                        # Only the two synthetic prompts may launch one exact shell each.
+                        # A later notification or title request cannot launch another copy.
+                        $request = $requestText | ConvertFrom-Json -AsHashtable -Depth 80
+                        $hasShell = @($request.tools | Where-Object { $_.function.name -ceq 'shell' }).Count -gt 0
+                        $matched = @($cases.Keys | Where-Object { $requestText.Contains($_) -and -not $issued.ContainsKey($_) })
+                        if ($hasShell -and $matched.Count -eq 1) {
+                            $case = $matched[0]
+                            $issued[$case] = $true
+                            $deadlineTool = $true
+                            @{ role='assistant'; tool_calls=@(@{
+                                index=0; id=('call_' + $case); type='function'
+                                function=@{ name='shell'; arguments=($cases[$case] | ConvertTo-Json -Depth 10 -Compress) }
+                            }) }
+                        } else {
+                            @{ role='assistant'; content='OA242 synthetic fixture acknowledgement.' }
+                        }
+                    } elseif ($turn -eq 1) {
                         # V2's read contract names the parameter `path`.
                         # The legacy `filePath` field is not accepted here.
                         $argsJson = @{ path=$SentinelPath } | ConvertTo-Json -Compress
@@ -153,7 +210,7 @@ try {
                     } else {
                         @{ role='assistant'; content='OA121 completed without file content.' }
                     }
-                    $finish = if ($turn -eq 1) { 'tool_calls' } else { 'stop' }
+                    $finish = if ($deadlineTool -or (-not $DeadlineMode -and $turn -eq 1)) { 'tool_calls' } else { 'stop' }
                     $frame = @{
                         id="chatcmpl-oa121-$turn"; object='chat.completion.chunk'
                         created=0; model='reader'
@@ -178,7 +235,7 @@ try {
         }
         # Only the disposable server sees this provider declaration. The
         # installed global guard remains independently discoverable.
-        $env:OPENCODE_CONFIG_CONTENT = (@{
+        $fixtureConfig = @{
             providers=@{
                 oa121local=@{
                     name='OA121 isolated fake model'
@@ -192,7 +249,17 @@ try {
                     }
                 }
             }
-        } | ConvertTo-Json -Depth 15 -Compress)
+        }
+        if ($NativeDeadline) {
+            $fixtureConfig.plugins = @(@{
+                package=$oaDeadlinePlugin
+                options=@{
+                    rootSessionID=$oaDeadlineRoot; directory=$appRoot
+                    defaultTimeoutMs=4000; maxTimeoutMs=10000
+                }
+            })
+        }
+        $env:OPENCODE_CONFIG_CONTENT = ($fixtureConfig | ConvertTo-Json -Depth 15 -Compress)
     }
 
     # Never install into a real home directory if this OpenCode build ignores
@@ -416,6 +483,11 @@ try {
         Write-Output 'NATIVE_TOOL_READ_DENIED: YES (specific external_directory DENY)'
         Write-Output 'NATIVE_FILE_CONTENT_EXPOSURE: NO'
         Write-Output 'OA121_NATIVE_READ_E2E: PASS (mock provider; no human prompt)'
+    } elseif ($NativeDeadline) {
+        # Reuse the bounded loopback provider and existing disposable server.
+        & (Join-Path $SourceRoot 'tests/external-work-ownership/native-deadline-c2.ps1') `
+            -Client $client -Base $base -AppRoot $appRoot -RootSessionID $oaDeadlineRoot `
+            -PluginRoot $oaDeadlinePlugin -ModelPort $modelPort -TimeoutSeconds $TimeoutSeconds
     } else {
         Write-Output 'NATIVE_TOOL_READ_ATTEMPTED: NO'
         Write-Output 'NATIVE_FILE_CONTENT_EXPOSURE: NOT_TESTED'

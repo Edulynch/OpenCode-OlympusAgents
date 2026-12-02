@@ -50,13 +50,26 @@ $plugins = (Get-Json $Client "$Base/api/plugin?$query").data
 Require-C5 (@($plugins | Where-Object { $_.id -ceq 'olympus.shell-deadline' }).Count -eq 0) 'C5 must not rely on C4 activation'
 
 function New-C5Session([string]$Agent, [string]$ParentId) {
-    $body = @{ agent=$Agent; title='OA242 C5 isolated fixture'; model=@{providerID='oa121local'; id='reader'} }
+    # Bind a fresh fixture-owned ID before creation, as in the qualified C2
+    # root. Never use a returned ID alone to establish the intended identity.
+    $expectedId = 'ses_oa242_c5_' + [guid]::NewGuid().ToString('N')
+    $body = @{ id=$expectedId; agent=$Agent; title='OA242 C5 isolated fixture'; model=@{providerID='oa121local'; id='reader'} }
     if ($ParentId) { $body.parentID = $ParentId } else { $body.location = @{directory=$AppRoot} }
     $session = (Post-Json $Client "$Base/api/session" $body).data
-    Require-C5 ($session.id -clike 'ses_*' -and $session.agent -ceq $Agent -and
-        [string](Get-C5Field $session 'parentID') -ceq $ParentId -and
-        $session.location.directory -ceq $AppRoot -and $session.model.providerID -ceq 'oa121local' -and
-        $session.model.id -ceq 'reader') 'native fixture session identity mismatch'
+    $role = if ($ParentId) { "$Agent child" } else { "$Agent root" }
+    Require-C5 ($null -ne $session) "fixture session response missing ($role)"
+    Require-C5 ((Get-C5Field $session 'id') -ceq $expectedId) "fixture session ID mismatch ($role)"
+    Require-C5 ((Get-C5Field $session 'agent') -ceq $Agent) "fixture agent mismatch ($role)"
+    $observedParent = Get-C5Field $session 'parentID'
+    if ($ParentId) {
+        Require-C5 ($observedParent -ceq $ParentId) "fixture parent identity mismatch ($role)"
+    } else {
+        Require-C5 (-not $observedParent) "fixture root unexpectedly has a parent ($role)"
+    }
+    Require-C5 ((Get-C5Field (Get-C5Field $session 'location') 'directory') -ceq $AppRoot) "fixture location mismatch ($role)"
+    $observedModel = Get-C5Field $session 'model'
+    Require-C5 ((Get-C5Field $observedModel 'providerID') -ceq 'oa121local') "fixture provider mismatch ($role)"
+    Require-C5 ((Get-C5Field $observedModel 'id') -ceq 'reader') "fixture model mismatch ($role)"
     return $session
 }
 

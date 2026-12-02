@@ -10,6 +10,7 @@ import io
 import json
 import os
 import queue
+import re
 import shutil
 import stat
 import subprocess
@@ -551,6 +552,59 @@ test ! -e "{sentinel}"
         self.assertEqual({"opencode"}, set(by_role["kael"]["models"]))
         self.assertEqual({"opencode"}, set(by_role["kael"]["representation"]))
         self.assertNotIn("aegis", by_role)
+
+    def test_slice_a_unknown_model_warnings_are_scoped_to_each_command(self):
+        # Reproduce a managed global install with multiple roles sharing a
+        # model that is absent from the bundled catalog.
+        self.create_global_managed_install()
+        overrides = {
+            "kael": {"model": "fixture/warning-shared", "effort": "high"},
+            "atlas": {"model": "fixture/warning-shared", "effort": "max"},
+            "nox": {"model": "fixture/warning-distinct", "effort": "high"},
+        }
+        preference = Path(self.env["OLYMPUS_CONFIG_FILE"])
+        preference.write_text(json.dumps({"schema_version": 1, "overrides": overrides}),
+                              encoding="utf-8")
+        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        for role, override in overrides.items():
+            relative = f"agents/{role}.md"
+            raw = (root / relative).read_bytes()
+            model_line = f'model: "{override["model"]}#{override["effort"]}"'.encode("utf-8")
+            raw, count = re.subn(rb"(?m)^model: [^\r\n]+", model_line, raw)
+            self.assertEqual(1, count)
+            self.update_global_managed_bytes("opencode", relative, raw)
+        expected = {
+            f"WARNING: {model} is not in bundled Models.dev; model and effort compatibility are unverified."
+            for model in ("fixture/warning-shared", "fixture/warning-distinct")
+        }
+        before = self.snapshot()
+        # The same Python process runs independent commands; do not suppress
+        # a warning permanently, or let warnings contaminate JSON stdout.
+        for args in (("doctor", "--scope", "global", "--json"),
+                     ("doctor", "--scope", "global"),
+                     ("config", "list", "--scope", "global"),
+                     ("agents", "list", "--scope", "global", "--json")):
+            with self.subTest(args=args):
+                code, stdout, stderr = self.call_main(*args)
+                self.assertEqual(0, code, stdout + stderr)
+                warnings = [line for line in stderr.splitlines() if "not in bundled Models.dev" in line]
+                self.assertCountEqual(expected, warnings)
+                if "--json" in args:
+                    self.assertEqual("ok", json.loads(stdout)["result"])
+                elif args[0] == "doctor":
+                    self.assertIn("doctor: ok", stdout)
+                else:
+                    self.assertIn("config list: ok", stdout)
+        self.assertEqual(before, self.snapshot(), "Read-only warning deduplication changed the fixture.")
+        # A known model with an unsupported effort still fails validation.
+        overrides["nox"] = {"model": "openai/gpt-6-luna", "effort": "unsupported-fixture"}
+        preference.write_text(json.dumps({"schema_version": 1, "overrides": overrides}),
+                              encoding="utf-8")
+        code, stdout, stderr = self.call_main("doctor", "--scope", "global", "--json")
+        self.assertNotEqual(0, code)
+        self.assertEqual("failed", json.loads(stdout)["result"])
+        self.assertIn("does not declare reasoning effort", stdout)
+        self.assertNotIn("WARNING: openai/gpt-6-luna is not in bundled", stderr)
 
     def test_slice_a_compact_verbose_and_json_output_contract(self):
         human = self.query("agents", "list")

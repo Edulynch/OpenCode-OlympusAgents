@@ -164,6 +164,17 @@ try {
     }
     Write-Output 'BOOTSTRAP_GLOBAL_PREFERENCES: PASS (Kael model override and shared Kael/Atlas orchestration)'
 
+    # Exercise both project override rendering and installed-agent validation
+    # against the same custom IDs in the existing deterministic OpenCode fixture.
+    [IO.File]::WriteAllText($globalConfigPath,
+        '{"schema_version":1,"overrides":{"kael":{"model":"fixture/warning-shared","effort":"high"},"atlas":{"model":"fixture/warning-shared","effort":"max"},"nox":{"model":"fixture/warning-distinct","effort":"high"}}}', $utf8)
+    $warningTarget = New-Target 'catalog-warning-project'
+    $warnings = Invoke-Bootstrap $validSource $warningTarget
+    Assert-Condition ($warnings.ExitCode -eq 0 -and $warnings.Text -match '(?m)^READY\s*$' -and
+        [regex]::Matches($warnings.Text, 'Models\.dev does not list fixture/warning-shared;').Count -eq 1 -and
+        [regex]::Matches($warnings.Text, 'Models\.dev does not list fixture/warning-distinct;').Count -eq 1) ('Unexpected catalog warnings: ' + $warnings.Text)
+    Write-Output 'BOOTSTRAP_CATALOG_WARNINGS_ONCE: PASS'
+
     $invalidGlobalConfigs = @(
         '{"schema_version":1,"overrides":{},"orchestration":{"max_children":0}}',
         '{"schema_version":1,"overrides":{},"orchestration":{"max_children":1.5}}',

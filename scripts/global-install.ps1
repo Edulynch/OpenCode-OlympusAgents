@@ -15,6 +15,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $SourceRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $Utf8NoBom = [Text.UTF8Encoding]::new($false)
+# One notice per exact model ID per installer invocation; all validation still runs.
+$script:WarnedCatalogModels = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $ManifestRelative = 'olympus/orchestrator-install.json'
 $OpenCodeConfigRelative = 'opencode.jsonc'
 $DefaultAgentReceiptProperty = 'default_agent_receipt'
@@ -295,7 +297,9 @@ function Apply-OpenCodeUserOverrides([System.Collections.IDictionary]$Outputs) {
         $modelInfo = $catalog.models[$model]
         if ($null -eq $modelInfo) {
             # Honor an explicit provider/model pair without claiming catalog support.
-            Write-Warning "Models.dev does not list $model; model and effort compatibility are unverified."
+            if ($script:WarnedCatalogModels.Add($model)) {
+                Write-Warning "Models.dev does not list $model; model and effort compatibility are unverified."
+            }
         } elseif ($modelInfo.tool_call -ne $true -or $modelInfo.reasoning -ne $true -or
                   $effort -notin @($modelInfo.efforts)) {
             Fail 'USER_CONFIG_INVALID' "Models.dev does not declare tool, reasoning, and '$effort' support for '$model'."
@@ -1317,7 +1321,7 @@ function Confirm-ModifiedManagedAgents {
         $parts = $_ -split '[-_]'
         ($parts | ForEach-Object { if ($_.Length) { $_.Substring(0,1).ToUpperInvariant() + $_.Substring(1) } }) -join ' '
     })
-    Write-Host "Hay $($names.Count) agentes de Olympus modificados en este proyecto:"
+    Write-Host "The following $($names.Count) globally managed Olympus agents have been modified:"
     foreach ($name in $names) { Write-Host "- $name" }
     $readHost = Get-Command Read-Host -ErrorAction SilentlyContinue
     $mockedPrompt = $null -ne $readHost -and $readHost.CommandType -eq 'Function'
@@ -1325,7 +1329,7 @@ function Confirm-ModifiedManagedAgents {
     if ((-not [Environment]::UserInteractive -or [Console]::IsInputRedirected -or $nonInteractiveHost) -and -not $mockedPrompt) {
         Fail 'MODIFIED_AGENT_CONFIRMATION_REQUIRED' 'Managed agents changed; rerun olympus update in an interactive PowerShell 7 terminal to confirm.'
     }
-    $answer = Read-Host '¿Quieres sobrescribirlos con la versión nueva? [y/N]'
+    $answer = Read-Host 'Overwrite them with the new version? [y/N]'
     if ($answer -notmatch '^(?i:y|yes)$') {
         Fail 'MODIFIED_AGENT_UPDATE_DECLINED' 'Update cancelled; modified agents were preserved.'
     }

@@ -6,6 +6,8 @@ import json
 import re
 import sys
 import tomllib
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
@@ -16,6 +18,31 @@ class CatalogError(ValueError):
 
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*/[A-Za-z0-9][A-Za-z0-9._:/-]*\Z")
 _EFFORT = re.compile(r"[A-Za-z][A-Za-z0-9_-]*\Z")
+
+
+# Track only notices, never validation results. A new command must report
+# unknown IDs again, even when main() is invoked twice in one Python process.
+_warned_models: ContextVar[set[str] | None] = ContextVar("warned_models", default=None)
+
+
+@contextmanager
+def warning_scope():
+    """Deduplicate unknown-model notices within one CLI invocation."""
+    token = _warned_models.set(set())
+    try:
+        yield
+    finally:
+        _warned_models.reset(token)
+
+
+def _warn_unverified(model_id: str) -> None:
+    seen = _warned_models.get()
+    if seen is not None:
+        if model_id in seen:
+            return
+        seen.add(model_id)
+    print(f"WARNING: {model_id} is not in bundled Models.dev; model and effort compatibility are unverified.",
+          file=sys.stderr)
 
 
 def catalog_path(source: Path | None = None) -> Path:
@@ -68,8 +95,7 @@ def validate_assignment(model_id: str, effort: str, source: Path) -> dict:
     if model is None:
         # A bundled snapshot may lag behind a custom provider or a newer model.
         # Preserve the explicit ID while making unverified capabilities visible.
-        print(f"WARNING: {model_id} is not in bundled Models.dev; model and effort compatibility are unverified.",
-              file=sys.stderr)
+        _warn_unverified(model_id)
         return {"catalog_status": "unverified", "model_id": model_id}
     if model.get("tool_call") is not True:
         raise CatalogError(f"{model_id} does not declare tool-call support in Models.dev.")

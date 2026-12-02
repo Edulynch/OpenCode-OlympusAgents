@@ -101,11 +101,11 @@ function Get-C4RawInput($Call, [string]$Root, [string]$Description) {
     return $inputValue
 }
 
-function Get-C4ShellRecord([string]$SessionId, [string]$Root, $Call, [string]$ShellId) {
+function Get-C4ShellRecord([string]$SessionId, [string]$Root, $Call, [string]$nativeShellId) {
     $query = 'location%5Bdirectory%5D=' + [Uri]::EscapeDataString($Root)
-    $shell = (Get-Json $Client "$Base/api/shell/$($ShellId)?$query").data
+    $shell = (Get-Json $Client "$Base/api/shell/$($nativeShellId)?$query").data
     $raw = Get-Field (Get-Field $Call 'state') 'input'
-    Require-OA242C4 ($shell.id -ceq $ShellId -and
+    Require-OA242C4 ($shell.id -ceq $nativeShellId -and
         (Get-Field $shell.metadata 'sessionID') -ceq $SessionId -and
         (Get-Field $shell.metadata 'callID') -ceq $Call.id -and
         $shell.command -ceq (Get-Field $raw 'command') -and
@@ -126,11 +126,11 @@ function Wait-C4Outcome([string]$SessionId, [string]$Root, [bool]$ExpectBackgrou
             if ($status -ceq 'completed') {
                 if (-not $ExpectBackgroundShell) { return @{ Call=$call; Shell=$null } }
                 $metadata = Get-Field $state 'metadata'
-                $shellId = [string](Get-Field $metadata 'shellID')
-                Require-OA242C4 ((Get-Field $metadata 'status') -ceq 'running' -and $shellId.StartsWith('sh_')) 'native background acknowledgement missing'
+                $nativeShellId = [string](Get-Field $metadata 'shellID')
+                Require-OA242C4 ((Get-Field $metadata 'status') -ceq 'running' -and $nativeShellId.StartsWith('sh_')) 'native background acknowledgement missing'
                 # The running-list route omits exited commands. Use the exact
                 # acknowledged ID, including for commands finishing between reads.
-                $shell = Get-C4ShellRecord $SessionId $Root $call $shellId
+                $shell = Get-C4ShellRecord $SessionId $Root $call $nativeShellId
                 if ($shell.status -ne 'running') { return @{ Call=$call; Shell=$shell } }
             }
         }

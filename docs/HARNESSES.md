@@ -108,6 +108,19 @@ plugin options, agent names, task/session IDs, prompt text, environment
 variables, user-global configuration, or project/repository IDs as consent.
 A disabled or unconfigured plugin registers no hook.
 
+Enrollment and budget options are evaluated during plugin setup, not watched
+on each shell invocation. Changing or removing the marker alone is not a
+guarantee that a running service has changed policy. Apply consent or budget
+changes only at an idle configuration boundary: complete outstanding work,
+then explicitly reload the OpenCode locations (V2 `POST /api/location/reload`)
+or start a fresh isolated service, and verify the intended worktree behavior
+before resuming. The V2 reload rebuilds all loaded locations and cancels
+pending permission requests and forms, so do not invoke it automatically
+during a mission. It is not a C4 cancellation or recovery mechanism for
+existing jobs. Native qualification covers idle reload with child consent
+removed and restored while retaining the parent's enrollment; live reload
+with running jobs, daemon handoff and restart recovery are outside this gate.
+
 For an enrolled physical worktree, the plugin applies project-wide to every
 eligible direct native `shell` execution; there is no per-agent bypass. An
 omitted timeout receives the default **120,000 ms**. The `defaultTimeoutMs` and

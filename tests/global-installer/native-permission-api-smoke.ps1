@@ -604,6 +604,10 @@ Write-Output '__CASE___DONE'
                     @{ Name='OA242_C4_DENY'; Root=$appRoot }
                     @{ Name='OA242_C4_INHERITED'; Root=$oaDeadlineInheritedRoot }
                     @{ Name='OA242_C4_ENROLLED_CHILD'; Root=$oaDeadlineEnrolledRoot }
+                    @{ Name='OA242_C4_REVOKED_CHILD'; Root=$oaDeadlineEnrolledRoot }
+                    @{ Name='OA242_C4_RETAINED_PARENT'; Root=$appRoot }
+                    @{ Name='OA242_C4_RESTORED_CHILD'; Root=$oaDeadlineEnrolledRoot }
+                    @{ Name='OA242_C4_UNENROLLED_AFTER_RELOAD'; Root=$oaDeadlineInheritedRoot }
                 )) {
                     $command = @'
 [IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE__.executed'), '__CASE__')
@@ -656,9 +660,11 @@ Write-Output '__CASE___DONE'
             try {
                 $http.Start()
                 $turn = 0
-                $limit = if ($DeadlineMode) { 48 } else { 2 }
                 $issued = @{}
                 $cases = $CaseJson | ConvertFrom-Json -AsHashtable
+                # Bound the local model fixture per case, including result resumption
+                # and the explicit idle-reload consent transitions in C4.
+                $limit = if ($DeadlineMode) { [Math]::Max(48, 5 * $cases.Count + 8) } else { 2 }
                 while ($turn -lt $limit) {
                     $context = $http.GetContext()
                     $route = $context.Request.Url.AbsolutePath

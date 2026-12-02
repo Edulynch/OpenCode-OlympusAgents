@@ -458,4 +458,78 @@ Require-OA242C4 (Test-Path -LiteralPath (Join-Path $EnrolledRoot 'OA242_C4_ENROL
 Assert-C4Delivery $enrolled 'OA242_C4_ENROLLED_CHILD' $true $false
 Write-Output 'OA242_C4_ENROLLED_CHILD: OWN_WORKTREE_CONSENT_APPLIED'
 
-Write-Output 'OA242_NATIVE_DEADLINE_C4: PASS (project-local registration; worktree-local consent; native allow/deny/programmatic ASK/timeout; identified descendant; independent project; reconciled delivery; Code Mode not tested)'
+
+# Enrollment is a setup-time decision. Exercise the supported explicit
+# location rebuild only after these disposable fixtures have finished.
+function Invoke-C4IdleReload {
+    foreach ($root in @($AppRoot, $InheritedRoot, $EnrolledRoot, $UnrelatedRoot)) {
+        $query = 'location%5Bdirectory%5D=' + [Uri]::EscapeDataString($root)
+        $activeShells = @((Get-Json $Client "$Base/api/shell?$query").data)
+        Require-OA242C4 ($activeShells.Count -eq 0) 'refusing reload with running fixture shells'
+    }
+    $request = [Net.Http.HttpRequestMessage]::new(
+        [Net.Http.HttpMethod]::Post, "$Base/api/location/reload")
+    try {
+        $reply = $Client.SendAsync($request).GetAwaiter().GetResult()
+        try { Require-OA242C4 ([int]$reply.StatusCode -eq 204) 'native location reload did not complete' }
+        finally { $reply.Dispose() }
+    } finally { $request.Dispose() }
+}
+
+function Assert-C4ReloadCase([string]$Root, [string]$Name, [bool]$Background) {
+    Assert-C4ProjectPlugin $Root
+    $result = Invoke-C4Case $Root $Name 'allow' $Background
+    $null = Get-C4RawInput $result.Outcome.Call $Root $Name
+    Require-OA242C4 (Test-Path -LiteralPath (Join-Path $Root ($Name + '.executed')) -PathType Leaf) "$Name action did not execute"
+    Assert-C4Delivery $result $Name $Background $false
+}
+
+# The parent and child markers are independent, and are written only by
+# the enclosing ephemeral CI fixture. Do not derive a mutable target from
+# a model call. Resolve the exact Git administrative directories.
+$childGit = @(& git -C $EnrolledRoot rev-parse --show-toplevel --absolute-git-dir)
+Require-OA242C4 ($LASTEXITCODE -eq 0 -and $childGit.Count -eq 2) 'cannot resolve enrolled fixture Git directory'
+$parentGit = @(& git -C $AppRoot rev-parse --show-toplevel --absolute-git-dir)
+Require-OA242C4 ($LASTEXITCODE -eq 0 -and $parentGit.Count -eq 2) 'cannot resolve parent fixture Git directory'
+$childGitRoot = [IO.Path]::GetFullPath(([string]$childGit[0]).Trim())
+$parentGitRoot = [IO.Path]::GetFullPath(([string]$parentGit[0]).Trim())
+$childGitDir = [IO.Path]::GetFullPath(([string]$childGit[1]).Trim())
+$parentGitDir = [IO.Path]::GetFullPath(([string]$parentGit[1]).Trim())
+$worktreesPrefix = (Join-Path $parentGitDir 'worktrees').TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
+Require-OA242C4 ($childGitRoot.Equals([IO.Path]::GetFullPath($EnrolledRoot), [StringComparison]::OrdinalIgnoreCase) -and
+    $parentGitRoot.Equals([IO.Path]::GetFullPath($AppRoot), [StringComparison]::OrdinalIgnoreCase) -and
+    $parentGitDir.Equals([IO.Path]::GetFullPath((Join-Path $AppRoot '.git')), [StringComparison]::OrdinalIgnoreCase) -and
+    $childGitDir.StartsWith($worktreesPrefix, [StringComparison]::OrdinalIgnoreCase)) 'reload marker target is not the isolated linked-worktree Git directory'
+$childMarker = Join-Path $childGitDir 'olympus-shell-deadline.json'
+$parentMarker = Join-Path $parentGitDir 'olympus-shell-deadline.json'
+foreach ($markerPath in @($childMarker, $parentMarker)) {
+    $markerItem = Get-Item -LiteralPath $markerPath -ErrorAction Stop
+    Require-OA242C4 (-not $markerItem.PSIsContainer -and -not ($markerItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+        $markerItem.Length -le 4096) 'invalid isolated reload marker'
+}
+$childMarkerBytes = [IO.File]::ReadAllBytes($childMarker)
+$parentMarkerBytes = [IO.File]::ReadAllBytes($parentMarker)
+$childConsent = [Text.Encoding]::UTF8.GetString($childMarkerBytes) | ConvertFrom-Json
+Require-OA242C4 ($childConsent.version -eq 1 -and $childConsent.enabled -eq $true -and
+    [IO.Path]::GetFullPath($childConsent.projectRoot).Equals($childGitRoot, [StringComparison]::OrdinalIgnoreCase)) 'unexpected child consent before reload'
+
+try {
+    [IO.File]::Delete($childMarker)
+    Require-OA242C4 (-not (Test-Path -LiteralPath $childMarker)) 'child consent removal failed'
+    Invoke-C4IdleReload
+    Assert-C4ReloadCase $EnrolledRoot 'OA242_C4_REVOKED_CHILD' $false
+    Assert-C4ReloadCase $AppRoot 'OA242_C4_RETAINED_PARENT' $true
+    Require-OA242C4 ([Convert]::ToBase64String([IO.File]::ReadAllBytes($parentMarker)) -ceq
+        [Convert]::ToBase64String($parentMarkerBytes)) 'parent consent changed with child revocation'
+    Write-Output 'OA242_C4_RELOAD_REVOKED: CHILD_FOREGROUND; PARENT_BACKGROUND'
+} finally {
+    [IO.File]::WriteAllBytes($childMarker, $childMarkerBytes)
+}
+Invoke-C4IdleReload
+Assert-C4ReloadCase $EnrolledRoot 'OA242_C4_RESTORED_CHILD' $true
+Assert-C4ReloadCase $InheritedRoot 'OA242_C4_UNENROLLED_AFTER_RELOAD' $false
+$otherPlugins = (Get-Json $Client "$Base/api/plugin?$otherQuery").data
+Require-OA242C4 (@($otherPlugins | Where-Object { $_.id -ceq 'olympus.shell-deadline' }).Count -eq 0) 'unrelated project acquired C4 registration after reload'
+Write-Output 'OA242_C4_RELOAD_RESTORED: CHILD_BACKGROUND; UNENROLLED_FOREGROUND; UNRELATED_PLUGIN_ABSENT'
+
+Write-Output 'OA242_NATIVE_DEADLINE_C4: PASS (project-local registration; worktree-local consent; idle location reload; native allow/deny/programmatic ASK/timeout; identified descendant; independent project; reconciled delivery; Code Mode not tested)'

@@ -1898,6 +1898,7 @@ try {
                 [pscustomobject]@{ action='edit'; resource='.opencode/plugins/**'; effect='allow' }
                 [pscustomobject]@{ action='edit'; resource='.opencode/commands/**'; effect='allow' }
                 [pscustomobject]@{ action='edit'; resource='.opencode/plugins/olympus-activity/**'; effect='deny' }
+                [pscustomobject]@{ action='edit'; resource='.opencode/scripts/olympus-shell-deadline/index.ts'; effect='deny' }
             ) + $runtimeCommandDenies
         }
     )

@@ -79,6 +79,7 @@ _STATIC_FILES = (
     "olympus/harnesses/opencode/activity.ts",
     "olympus/harnesses/opencode/tui.tsx",
     "olympus/harnesses/opencode/worktree-setup.ps1",
+    "olympus/harnesses/opencode/shell-deadline/index.ts",
     "olympus/harnesses/opencode/global-permissions.jsonc",
     "olympus/harnesses/opencode/commands/olympus.ultra.md",
     "olympus/harnesses/opencode/commands/olympus.performance.md",

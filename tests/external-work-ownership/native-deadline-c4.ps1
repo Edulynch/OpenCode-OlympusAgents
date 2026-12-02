@@ -196,6 +196,38 @@ do {
             $call = $calls[0]
             $input = Get-Field (Get-Field $call 'state') 'input'
             $askCommand = [string](Get-Field $input 'command')
+            $descriptionValue = Get-Field $input 'description'
+            $backgroundValue = Get-Field $input 'background'
+            $timeoutValue = Get-Field $input 'timeout'
+            $descriptionMatches = $descriptionValue -ceq 'OA242_C4_ASK'
+            $backgroundMatches = $backgroundValue -eq $true
+            $timeoutMatches = $timeoutValue -eq 1500
+            $commandPatternMatches = $askCommand -like $askPattern
+            $resourceMatchesCommand = $resources[0] -ceq $askCommand
+            if (-not ($descriptionMatches -and $backgroundMatches -and $timeoutMatches -and
+                $commandPatternMatches -and $resourceMatchesCommand)) {
+                $descriptionPresent = $false
+                $backgroundPresent = $false
+                $timeoutPresent = $false
+                $commandPresent = $false
+                if ($null -ne $input) {
+                    $descriptionPresent = $null -ne $input.PSObject.Properties['description']
+                    $backgroundPresent = $null -ne $input.PSObject.Properties['background']
+                    $timeoutPresent = $null -ne $input.PSObject.Properties['timeout']
+                    $commandPresent = $null -ne $input.PSObject.Properties['command']
+                }
+                $permissionAction = Get-Field $candidate 'action'
+                $permissionResources = Get-Field $candidate 'resources'
+                $permissionActionType = if ($null -eq $permissionAction) { 'null' } else { $permissionAction.GetType().Name }
+                $permissionResourcesType = if ($null -eq $permissionResources) { 'null' } else { $permissionResources.GetType().Name }
+                $messageInputType = if ($null -eq $input) { 'null' } else { $input.GetType().Name }
+                $descriptionType = if ($null -eq $descriptionValue) { 'null' } else { $descriptionValue.GetType().Name }
+                $backgroundType = if ($null -eq $backgroundValue) { 'null' } else { $backgroundValue.GetType().Name }
+                $timeoutType = if ($null -eq $timeoutValue) { 'null' } else { $timeoutValue.GetType().Name }
+                $commandValue = Get-Field $input 'command'
+                $commandType = if ($null -eq $commandValue) { 'null' } else { $commandValue.GetType().Name }
+                Write-Output "OA242_C4_ASK_DIAGNOSTIC stage=pending_permission_vs_recorded_message description_matches=$descriptionMatches background_is_true=$backgroundMatches timeout_matches_1500=$timeoutMatches command_matches_fixed_pattern=$commandPatternMatches permission_resource_matches_recorded_command=$resourceMatchesCommand pending_action_present=$($null -ne $candidate.PSObject.Properties['action']) pending_action_type=$permissionActionType pending_resources_present=$($null -ne $candidate.PSObject.Properties['resources']) pending_resources_type=$permissionResourcesType pending_resource_count_is_one=$($resources.Count -eq 1) message_input_present=$($null -ne $input) message_input_type=$messageInputType description_present=$descriptionPresent description_type=$descriptionType background_present=$backgroundPresent background_type=$backgroundType timeout_present=$timeoutPresent timeout_type=$timeoutType command_present=$commandPresent command_type=$commandType"
+            }
             Require-OA242C4 ((Get-Field $input 'description') -ceq 'OA242_C4_ASK' -and
                 (Get-Field $input 'background') -eq $true -and
                 (Get-Field $input 'timeout') -eq 1500 -and

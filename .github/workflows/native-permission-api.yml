@@ -66,6 +66,12 @@ jobs:
           pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -NativeDeadlineC4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Exercise exact native C5 shell job cancellation
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -NativeCancellationC5
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Confirm checkout unchanged
         if: ${{ always() }}
         shell: pwsh

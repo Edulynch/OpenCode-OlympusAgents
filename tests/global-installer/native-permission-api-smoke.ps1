@@ -5,6 +5,7 @@ param(
     [switch]$NativeToolRead,
     [switch]$NativeDeadline,
     [switch]$NativeDeadlineC4,
+    [switch]$NativeCancellationC5,
     [switch]$CleanupSelfTest
 )
 
@@ -442,9 +443,10 @@ try {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { Fail 'Windows V2 runtime is required.' }
     if ($TimeoutSeconds -lt 15 -or $TimeoutSeconds -gt 180) { Fail 'TimeoutSeconds must be between 15 and 180.' }
     # This extra experiment uses the ephemeral CI host, not the user's live service.
-    if (($NativeDeadline -or $NativeDeadlineC4) -and
-        ($NativeToolRead -or ($NativeDeadline -and $NativeDeadlineC4) -or $env:GITHUB_ACTIONS -ne 'true')) {
-        Block-NativeIsolation 'OA242 deadline modes are exclusive and qualified only for an ephemeral CI attempt.'
+    $oaModes = @(@($NativeDeadline, $NativeDeadlineC4, $NativeCancellationC5) | Where-Object { $_ })
+    if ($oaModes.Count -gt 0 -and
+        ($NativeToolRead -or $oaModes.Count -ne 1 -or $env:GITHUB_ACTIONS -ne 'true')) {
+        Block-NativeIsolation 'OA242 deadline/cancellation modes are exclusive and qualified only for an ephemeral CI attempt.'
     }
     $opencode = (opencode --version | Out-String).Trim()
     $latest = (npm view @opencode/cli version | Out-String).Trim()
@@ -470,7 +472,7 @@ try {
     $password = [guid]::NewGuid().ToString('N')
     $env:OPENCODE_SERVER_PASSWORD = $password
 
-    if ($NativeToolRead -or $NativeDeadline -or $NativeDeadlineC4) {
+    if ($NativeToolRead -or $NativeDeadline -or $NativeDeadlineC4 -or $NativeCancellationC5) {
         # The canned local provider issues only the exact fixture tool call;
         # a real model could choose a different tool and weaken these checks.
         $sentinelFile = Join-Path $forbiddenRoot 'smoke/forbidden.txt'
@@ -483,7 +485,7 @@ try {
             $modelPort = $modelListener.LocalEndpoint.Port
         } finally { $modelListener.Stop() }
         $oaCaseJson = '{}'
-        $deadlineMode = [bool]($NativeDeadline -or $NativeDeadlineC4)
+        $deadlineMode = [bool]($NativeDeadline -or $NativeDeadlineC4 -or $NativeCancellationC5)
         if ($deadlineMode) {
             # Each command has a finite natural exit even if the native deadline fails.
             $oaDeadlineRoot = if ($NativeDeadline) {
@@ -621,6 +623,53 @@ Start-Sleep -Milliseconds 500
                         workdir = $caseInfo.Root
                         background = $false
                         description = $caseInfo.Name
+                    }
+                }
+            } elseif ($NativeCancellationC5) {
+                # C5 has no deadline plugin. The native background shell is
+                # deliberately finite even if directed cancellation fails.
+                $childCommand = @'
+$ErrorActionPreference = 'Stop'
+$process = Get-Process -Id $PID
+$row = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $PID" -Property ProcessId, ParentProcessId
+if ($null -eq $row) { throw 'OA242_C5_DESCENDANT_PARENT_UNREADABLE' }
+$parent = Get-Process -Id ([int]$row.ParentProcessId) -ErrorAction Stop
+$identity = @{
+    pid = $PID
+    started = $process.StartTime.ToUniversalTime().Ticks
+    parentPid = [int]$row.ParentProcessId
+    parentStarted = $parent.StartTime.ToUniversalTime().Ticks
+}
+$marker = Join-Path (Get-Location).Path 'OA242_C5_TARGET_CHILD.json'
+[IO.File]::WriteAllText($marker + '.tmp', ($identity | ConvertTo-Json -Compress))
+[IO.File]::Move($marker + '.tmp', $marker)
+Start-Sleep -Milliseconds 35000
+'@
+                $childEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childCommand))
+                $launch = @'
+$child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand','__CHILD__') -WorkingDirectory (Get-Location).Path -PassThru
+if ($null -eq $child) { throw 'OA242_C5_DESCENDANT_START_FAILED' }
+'@
+                $launch = $launch.Replace('__CHILD__', $childEncoded)
+                $script = @'
+$ErrorActionPreference = 'Stop'
+$process = Get-Process -Id $PID
+$identity = @{ pid=$PID; started=$process.StartTime.ToUniversalTime().Ticks }
+$marker = Join-Path (Get-Location).Path '__CASE__.json'
+[IO.File]::WriteAllText($marker + '.tmp', ($identity | ConvertTo-Json -Compress))
+[IO.File]::Move($marker + '.tmp', $marker)
+__LAUNCH__
+Start-Sleep -Milliseconds __DURATION__
+[IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE__.finished'), '__CASE__')
+Write-Output '__CASE___DONE'
+'@
+                foreach ($case in @('OA242_C5_TARGET','OA242_C5_SIBLING','OA242_C5_FOREIGN')) {
+                    $isTarget = $case -ceq 'OA242_C5_TARGET'
+                    $command = $script.Replace('__CASE__', $case).Replace('__LAUNCH__', $(if ($isTarget) { $launch } else { '' })).Replace('__DURATION__', $(if ($isTarget) { '30000' } else { '35000' }))
+                    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+                    $oaCases[$case] = @{
+                        command = "pwsh -NoProfile -NonInteractive -EncodedCommand $encoded"
+                        workdir = $appRoot; background = $true; timeout = 60000; description = $case
                     }
                 }
             } else {
@@ -1013,6 +1062,10 @@ Write-Output '__CASE___DONE'
             -InheritedRoot $oaDeadlineInheritedRoot -EnrolledRoot $oaDeadlineEnrolledRoot -UnrelatedRoot $oaDeadlineUnrelatedRoot `
             -DeniedCommand $oaCases['OA242_C4_DENY'].command `
             -PluginRoot $oaDeadlinePlugin -ModelPort $modelPort -TimeoutSeconds $TimeoutSeconds
+    } elseif ($NativeCancellationC5) {
+        & (Join-Path $SourceRoot 'tests/external-work-ownership/native-job-cancellation-c5.ps1') `
+            -Client $client -Base $base -AppRoot $appRoot -Cases $oaCases `
+            -ModelPort $modelPort -TimeoutSeconds $TimeoutSeconds
     } else {
         Write-Output 'NATIVE_TOOL_READ_ATTEMPTED: NO'
         Write-Output 'NATIVE_FILE_CONTENT_EXPOSURE: NOT_TESTED'

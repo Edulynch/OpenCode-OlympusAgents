@@ -407,6 +407,26 @@ Both forms are current.
 
 The generated direct-shell deadline artifact is project-only and inert unless explicitly registered. Its native `execute.before` behavior is checked by the isolated C4 lane in the [native permission API workflow](../.github/workflows/native-permission-api.yml); local hook tests do not establish native OpenCode behavior. See the [harness guide](HARNESSES.md#optional-direct-native-shell-deadline) for option provenance, bounds, foreground semantics, and unsupported Code Mode/service use.
 
+The separate C5 native cancellation qualification in that workflow reuses the
+disposable authenticated service and deterministic loopback provider, with no
+C4 plugin registration. The fixture operator binds a task to a newly created
+session before its shell starts; actual native tool-call, shell and job
+records must agree before the fixture sends one exact job cancellation.
+A sibling task and an independent root must remain running and complete
+normally. Process termination is observed before harness cleanup using
+PID/start identities. Synthetic mismatches exercise only the fixture's
+fail-closed decision, not a native task-level authorization feature.
+The public V2 plugin SDK does not expose the exact job-cancel operation;
+the authenticated experimental endpoint accepts a job ID, not a task grant
+or compare-and-cancel receipt. This test-only increment must not be used as
+an agent tool or authority to obtain service credentials, cancel foreign
+jobs, or act on real profiles. Missing/stale/terminal evidence is not a
+reason to retry. Acknowledgement is not termination; termination is not
+rollback or task completion. Cancellation notification evidence is recorded
+separately for C6. The extra finite native lane adds one isolated service
+startup and approximately one control-command lifetime; compare hosted
+job duration after qualification.
+
 Overrides use `schema_version=1` and an `overrides` map; a missing override file
 means empty, with project values taking precedence over global overrides and Core
 defaults. Unsupported or incomplete installation formats fail closed without

@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][string]$EnrolledRoot,
     [Parameter(Mandatory)][string]$UnrelatedRoot,
     [Parameter(Mandatory)][string]$PluginRoot,
+    [Parameter(Mandatory)][string]$DeniedCommand,
     [Parameter(Mandatory)][int]$ModelPort,
     [Parameter(Mandatory)][int]$TimeoutSeconds
 )
@@ -40,9 +41,19 @@ function New-C4Session([string]$Root, [string]$Title) {
 }
 
 function Set-C4ShellPermission($Session, [string]$Effect) {
-    $content = JsonContent @{ permissions=@(@{
-        action='shell'; resource='*'; effect=$Effect
-    }) }
+    # A blanket DENY removes the shell definition from the model's tool
+    # inventory. Deny the exact fixture command instead, so this case exercises
+    # native execution-time permission enforcement with the deadline hook.
+    $resource = '*'
+    $rules = @(@{ action='shell'; resource='*'; effect='allow' })
+    if ($Effect -ceq 'deny') {
+        Require-OA242C4 ($DeniedCommand -cmatch '^pwsh -NoProfile -NonInteractive -EncodedCommand [A-Za-z0-9+/=]+$') 'invalid exact DENY fixture command'
+        $resource = $DeniedCommand
+        $rules += @{ action='shell'; resource=$resource; effect='deny' }
+    } elseif ($Effect -cne 'allow') {
+        throw 'OA242_C4_FAIL: unsupported shell permission fixture effect'
+    }
+    $content = JsonContent @{ permissions=$rules }
     $request = [Net.Http.HttpRequestMessage]::new(
         [Net.Http.HttpMethod]::Patch, "$Base/api/session/$($Session.id)")
     $request.Content = $content
@@ -53,10 +64,17 @@ function Set-C4ShellPermission($Session, [string]$Effect) {
     $response.Dispose()
 
     $outcome = PermissionOutcome (Post-Json $Client "$Base/api/session/$($Session.id)/permission" @{
-        agent='kovan'; action='shell'; resources=@('*'); save=@('*')
+        agent='kovan'; action='shell'; resources=@($resource); save=@($resource)
     }) "Native shell $Effect"
     Require-OA242C4 ($outcome.effect -ceq $Effect) `
         "native shell permission resolved to '$($outcome.effect)', expected '$Effect'"
+    if ($Effect -ceq 'deny') {
+        $other = PermissionOutcome (Post-Json $Client "$Base/api/session/$($Session.id)/permission" @{
+            agent='kovan'; action='shell'; resources=@('Write-Output OA242_C4_UNRELATED_PERMISSION_PROBE')
+        }) 'Native unrelated shell permission'
+        Require-OA242C4 ($other.effect -ceq 'allow') 'DENY fixture unexpectedly blocks the whole shell action'
+        Write-Output 'OA242_C4_DENY_POLICY: EXACT_FIXTURE_COMMAND_DENIED; OTHER_RESOURCE_ALLOWED'
+    }
     return $outcome
 }
 
@@ -136,6 +154,9 @@ function Wait-C4Outcome([string]$SessionId, [string]$Root, [bool]$ExpectBackgrou
         }
         Start-Sleep -Milliseconds 150
     } while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
+    $calls = Get-C4ShellCalls $SessionId
+    $observedStatus = if ($calls.Count -eq 1) { [string](Get-Field $calls[0].state 'status') } else { 'none' }
+    Write-Output "OA242_C4_OUTCOME_DIAGNOSTIC: shell_calls=$($calls.Count) last_tool_status=$observedStatus expected_background=$ExpectBackgroundShell"
     throw "OA242_C4_FAIL: native shell terminal result missing for $SessionId"
 }
 
@@ -414,7 +435,8 @@ Assert-C4Delivery $normal 'OA242_C4_ALLOW' $true $false
 Write-Output 'OA242_C4_NATIVE_ALLOW: EFFECT=ALLOW STATUS=EXITED EXIT=0 ACTION_EXECUTED'
 
 $denied = Invoke-C4Case $AppRoot 'OA242_C4_DENY' 'deny' $false
-$null = Get-C4RawInput $denied.Outcome.Call $AppRoot 'OA242_C4_DENY'
+$deniedInput = Get-C4RawInput $denied.Outcome.Call $AppRoot 'OA242_C4_DENY'
+Require-OA242C4 ($deniedInput.command -ceq $DeniedCommand) 'native DENY tool call does not match the exact denied resource'
 $deniedState = $denied.Outcome.Call.state
 # A policy DENY remains a distinct structured permission.rejected error.
 $deniedError = Get-Field $deniedState 'error'

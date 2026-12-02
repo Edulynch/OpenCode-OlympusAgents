@@ -1005,6 +1005,7 @@ Write-Output '__CASE___DONE'
         & (Join-Path $SourceRoot 'tests/external-work-ownership/native-deadline-c4.ps1') `
             -Client $client -Base $base -AppRoot $appRoot `
             -InheritedRoot $oaDeadlineInheritedRoot -EnrolledRoot $oaDeadlineEnrolledRoot -UnrelatedRoot $oaDeadlineUnrelatedRoot `
+            -DeniedCommand $oaCases['OA242_C4_DENY'].command `
             -PluginRoot $oaDeadlinePlugin -ModelPort $modelPort -TimeoutSeconds $TimeoutSeconds
     } else {
         Write-Output 'NATIVE_TOOL_READ_ATTEMPTED: NO'

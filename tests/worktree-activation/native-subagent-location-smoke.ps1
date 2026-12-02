@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
+. (Join-Path $PSScriptRoot '../owned-process-tree-cleanup.ps1')
 
 $run = Join-Path ([IO.Path]::GetFullPath([IO.Path]::GetTempPath())) ('opencode\oa245-subagent-location-' + [guid]::NewGuid().ToString('N'))
 $main = Join-Path $run 'main'
@@ -32,6 +33,15 @@ $port = 0
 $modelPort = 0
 $baseUrl = $null
 $runCreated = $false
+$modelJobLaunchAttempted = $false
+$serverLaunchAttempted = $false
+$modelJobCleanupConfirmed = $true
+$serverTreeCleanupConfirmed = $true
+$modelListenerClosed = $true
+$serverListenerClosed = $true
+$serverProcessCount = 0
+$modelJobTerminalState = 'NOT_STARTED'
+$fixtureRemoved = $false
 
 function Check([string]$Id, [bool]$Condition, [string]$Evidence = '') {
     if (-not $Condition) {
@@ -226,7 +236,10 @@ function Test-PortOpen([int]$Port) {
         $probe.Connect('127.0.0.1', $Port)
         return $true
     } catch [Net.Sockets.SocketException] {
-        return $false
+        if ($_.Exception.SocketErrorCode -eq [Net.Sockets.SocketError]::ConnectionRefused) {
+            return $false
+        }
+        throw
     } finally { $probe.Dispose() }
 }
 
@@ -289,6 +302,7 @@ try {
         $modelPort = $modelListener.LocalEndpoint.Port
     } finally { $modelListener.Stop() }
     $observationsPath = Join-Path $run 'model-observations.txt'
+    $modelJobLaunchAttempted = $true
     $modelJob = Start-Job -ArgumentList @($modelPort, $observationsPath) -ScriptBlock {
         param($Port, $ObservationPath)
         $ErrorActionPreference = 'Stop'
@@ -488,6 +502,7 @@ Return only the deterministic result from the prompt. Do not call tools.
     $auth = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("opencode:$serverPassword"))
     $client.DefaultRequestHeaders.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Basic', $auth)
     $script:client = $client
+    $serverLaunchAttempted = $true
     $serverProcess = Start-Process -FilePath $pwsh -WorkingDirectory $main `
         -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', "opencode serve --hostname 127.0.0.1 --port $port") `
         -RedirectStandardOutput (Join-Path $run 'server.out') -RedirectStandardError (Join-Path $run 'server.err') -PassThru
@@ -596,61 +611,144 @@ Return only the deterministic result from the prompt. Do not call tools.
         $providerObservations -match '(?m)^PARENT_B_SUBAGENT=1$' -and
         $providerObservations -match '(?m)^CHILD_B_TOOLS=0$'
     ) $providerObservations
-    Write-Output 'NATIVE SUBAGENT LOCATION SMOKE: PASS (Windows OpenCode V2.4.3; native subagent transport; deterministic loopback model; no real LLM or protected writes)'
 } catch {
     $failure = $_.Exception.Message
 } finally {
     if ($null -ne $client) {
-        try { $client.Dispose() } catch { $cleanupProblems.Add("HTTP client dispose failed: $($_.Exception.Message)") }
+        try { $client.Dispose() } catch { $cleanupProblems.Add("HTTP client dispose failed: $($_.Exception.Message)") | Out-Null }
     }
-    if ($null -ne $serverProcess) {
+    if ($serverLaunchAttempted -and $null -eq $serverProcess) {
+        $serverTreeCleanupConfirmed = $false
+        $cleanupProblems.Add('OpenCode server launch was attempted but no root process handle is available.') | Out-Null
+    } elseif ($null -ne $serverProcess) {
         try {
-            if (-not $serverProcess.HasExited) {
-                $serverProcess.Kill($true)
-                if (-not $serverProcess.WaitForExit(5000)) {
-                    $cleanupProblems.Add('OpenCode server process tree did not terminate within 5 seconds.')
-                }
+            $treeCleanup = Invoke-OwnedProcessTreeCleanup $serverProcess 5000
+            if ($null -ne $treeCleanup -and $treeCleanup.Success -eq $true -and
+                $null -ne $treeCleanup.ProcessCount -and [int]$treeCleanup.ProcessCount -gt 0) {
+                $serverTreeCleanupConfirmed = $true
+                $serverProcessCount = [int]$treeCleanup.ProcessCount
+                Write-Output "NATIVE_SERVER_TREE_CLEANUP: CONFIRMED (exact process identities=$serverProcessCount)"
+            } else {
+                $serverTreeCleanupConfirmed = $false
+                $reason = if ($null -ne $treeCleanup) { [string]$treeCleanup.Reason } else { 'cleanup returned no result' }
+                $cleanupProblems.Add("server process-tree cleanup was not confirmed: $reason") | Out-Null
             }
-        } catch { $cleanupProblems.Add("OpenCode server stop failed: $($_.Exception.Message)") }
-        try { $serverProcess.Dispose() } catch { }
+        } catch {
+            $serverTreeCleanupConfirmed = $false
+            $cleanupProblems.Add("server process-tree cleanup failed: $($_.Exception.Message)") | Out-Null
+        }
+        try { $serverProcess.Dispose() } catch { $cleanupProblems.Add("server process handle disposal failed: $($_.Exception.Message)") | Out-Null }
     }
-    if ($null -ne $modelJob) {
+    if ($modelJobLaunchAttempted -and $null -eq $modelJob) {
+        $modelJobCleanupConfirmed = $false
+        $cleanupProblems.Add('Loopback provider job launch was attempted but no job handle is available.') | Out-Null
+    } elseif ($null -ne $modelJob) {
         try {
             if ($modelJob.State -in @('Running', 'NotStarted')) {
+                $shutdownClient = $null
                 try {
                     $shutdownClient = [Net.Http.HttpClient]::new()
                     $shutdownClient.Timeout = [TimeSpan]::FromSeconds(2)
-                    $null = $shutdownClient.GetAsync("http://127.0.0.1:$modelPort/shutdown").GetAwaiter().GetResult()
-                    $shutdownClient.Dispose()
-                } catch { }
+                    $shutdownResponse = $shutdownClient.GetAsync("http://127.0.0.1:$modelPort/shutdown").GetAwaiter().GetResult()
+                    try {
+                        if (-not $shutdownResponse.IsSuccessStatusCode) {
+                            throw "loopback provider shutdown returned HTTP $([int]$shutdownResponse.StatusCode)"
+                        }
+                    } finally { $shutdownResponse.Dispose() }
+                } catch {
+                    $cleanupProblems.Add("loopback provider shutdown request failed: $($_.Exception.Message)") | Out-Null
+                } finally {
+                    if ($null -ne $shutdownClient) {
+                        try { $shutdownClient.Dispose() } catch {
+                            $cleanupProblems.Add("loopback provider shutdown client disposal failed: $($_.Exception.Message)") | Out-Null
+                        }
+                    }
+                }
             }
-            $null = Wait-Job -Job $modelJob -Timeout 3
+            $waitResult = Wait-Job -Job $modelJob -Timeout 3
             if ($modelJob.State -in @('Running', 'NotStarted')) {
                 Stop-Job -Job $modelJob -ErrorAction Stop
-                $null = Wait-Job -Job $modelJob -Timeout 5
+                $waitResult = Wait-Job -Job $modelJob -Timeout 5
             }
-            if ($modelJob.State -notin @('Completed', 'Failed', 'Stopped')) {
-                $cleanupProblems.Add("Loopback provider job did not terminate: state=$($modelJob.State)")
+            if ($null -eq $waitResult -or $modelJob.State -notin @('Completed', 'Failed', 'Stopped')) {
+                throw "loopback provider job termination was not confirmed (state=$($modelJob.State); waitResult=$($null -ne $waitResult))"
             }
+            $modelJobTerminalState = [string]$modelJob.State
+            $modelJobCleanupConfirmed = $true
+            Write-Output "LOOPBACK_PROVIDER_JOB_CLEANUP: CONFIRMED (state=$modelJobTerminalState)"
             Remove-Job -Job $modelJob -Force -ErrorAction Stop
-        } catch { $cleanupProblems.Add("Loopback provider cleanup failed: $($_.Exception.Message)") }
+        } catch {
+            $modelJobCleanupConfirmed = $false
+            $cleanupProblems.Add("loopback provider job cleanup was not confirmed: $($_.Exception.Message)") | Out-Null
+        }
     }
     foreach ($name in $environmentNames) {
         try {
             [Environment]::SetEnvironmentVariable($name, $originalEnvironment[$name], 'Process')
-        } catch { $cleanupProblems.Add("Environment restoration failed for $name.") }
+        } catch { $cleanupProblems.Add("Environment restoration failed for $name.") | Out-Null }
     }
-    if ($runCreated -and (Test-Path -LiteralPath $run)) {
-        if ($serverProcess -and $port -gt 0 -and (Test-PortOpen $port)) {
-            $cleanupProblems.Add("Owned OpenCode listener remains open on port $port; preserving fixture $run.")
+    if ($port -gt 0) {
+        try {
+            if (Test-PortOpen $port) {
+                $serverListenerClosed = $false
+                $cleanupProblems.Add("OpenCode listener remains open on port $port.") | Out-Null
+            } else {
+                $serverListenerClosed = $true
+                Write-Output 'NATIVE_SERVER_LISTENER_CLOSED: CONFIRMED'
+            }
+        } catch {
+            $serverListenerClosed = $false
+            $cleanupProblems.Add("OpenCode listener closure was not confirmed: $($_.Exception.Message)") | Out-Null
+        }
+    } elseif ($serverLaunchAttempted) {
+        $serverListenerClosed = $false
+        $cleanupProblems.Add('OpenCode server launch was attempted without a verifiable listener port.') | Out-Null
+    }
+    if ($modelPort -gt 0) {
+        try {
+            if (Test-PortOpen $modelPort) {
+                $modelListenerClosed = $false
+                $cleanupProblems.Add("Loopback provider listener remains open on port $modelPort.") | Out-Null
+            } else {
+                $modelListenerClosed = $true
+                Write-Output 'LOOPBACK_PROVIDER_LISTENER_CLOSED: CONFIRMED'
+            }
+        } catch {
+            $modelListenerClosed = $false
+            $cleanupProblems.Add("Loopback provider listener closure was not confirmed: $($_.Exception.Message)") | Out-Null
+        }
+    } elseif ($modelJobLaunchAttempted) {
+        $modelListenerClosed = $false
+        $cleanupProblems.Add('Loopback provider job was attempted without a verifiable listener port.') | Out-Null
+    }
+    if ($runCreated) {
+        if (-not (Test-Path -LiteralPath $run -PathType Container)) {
+            $cleanupProblems.Add("Owned fixture root disappeared before cleanup: $run") | Out-Null
+            Write-Output "FIXTURE_RETAINED: $run (fixture root is missing)"
         } else {
-            try {
-                if ((Test-Path -LiteralPath $main -PathType Container) -and
-                    (Test-Path -LiteralPath $worktree -PathType Container)) {
-                    Run-Git $main @('worktree', 'remove', '--force', $worktree) | Out-Null
+            $cleanupConfirmed = $serverTreeCleanupConfirmed -and $modelJobCleanupConfirmed -and
+                $serverListenerClosed -and $modelListenerClosed -and $cleanupProblems.Count -eq 0
+            if (-not $cleanupConfirmed) {
+                Write-Output "FIXTURE_RETAINED: $run (owned process, job, listener, or cleanup error is not confirmed clean)"
+            } else {
+                try {
+                    if (Test-Path -LiteralPath $worktree -PathType Container) {
+                        if (-not (Test-Path -LiteralPath $main -PathType Container)) {
+                            throw 'main fixture repository is missing; cannot safely unregister owned worktree'
+                        }
+                        Run-Git $main @('worktree', 'remove', '--force', $worktree) | Out-Null
+                        if (Test-Path -LiteralPath $worktree) {
+                            throw 'owned Git worktree remains after removal command'
+                        }
+                    }
+                    Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction Stop
+                    if (Test-Path -LiteralPath $run) { throw 'owned fixture root remains after removal command' }
+                    $fixtureRemoved = $true
+                } catch {
+                    $cleanupProblems.Add("owned fixture cleanup failed; retained path $run`: $($_.Exception.Message)") | Out-Null
+                    Write-Output "FIXTURE_RETAINED: $run"
                 }
-                Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction Stop
-            } catch { $cleanupProblems.Add("Owned fixture cleanup failed: $($_.Exception.Message)") }
+            }
         }
     }
 }
@@ -664,4 +762,11 @@ if ($failure) {
     Write-Output 'NATIVE SUBAGENT LOCATION SMOKE: FAIL'
     exit 1
 }
-Write-Output 'FIXTURE_CLEANUP: PASS (owned server and loopback job stopped; disposable Git worktree removed)'
+if ($runCreated -and -not $fixtureRemoved) {
+    Write-Output "FIXTURE_CLEANUP: NOT_CONFIRMED (run=$run)"
+    exit 1
+}
+Write-Output 'NATIVE SUBAGENT LOCATION SMOKE: PASS (Windows OpenCode V2.4.3; native subagent transport; deterministic loopback model; no real LLM or protected writes)'
+if ($fixtureRemoved) {
+    Write-Output "FIXTURE_CLEANUP: PASS (server tree identities=$serverProcessCount; provider job=$modelJobTerminalState; both listeners closed; owned Git worktree/root removed)"
+}

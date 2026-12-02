@@ -321,10 +321,14 @@ function Invoke-C4AskCase([string]$Name, [string]$Decision) {
     Require-OA242C4 ($outcome.Call.id -ceq $call.id -and $finalRaw.command -ceq $raw.command) "$Name terminal tool identity changed"
     if ($Decision -ceq 'reject') {
         $state = $outcome.Call.state
-        $errorText = Get-Field $state 'error' | ConvertTo-Json -Depth 20 -Compress
-        Require-OA242C4 ($state.status -ceq 'error' -and
-            $errorText -match '(?i)permission[._ ]?(rejected|denied)|(?:rejected|denied)[._ ]?permission' -and
-            -not (Test-Path -LiteralPath $marker)) "$Name native refusal or no-effects evidence missing"
+        # V2.4.3 session/runner/step.ts settles an explicit user decline as
+        # an aborted tool call, not a permission.rejected policy error.
+        $refusal = Get-Field $state 'error'
+        $declined = (Get-Field $refusal 'type') -ceq 'aborted' -and
+            (Get-Field $refusal 'message') -ceq 'The user declined this tool call'
+        $markerAbsent = -not (Test-Path -LiteralPath $marker)
+        Write-Output "OA242_C4_ASK_REFUSAL_EVIDENCE: status_error=$($state.status -ceq 'error') native_decline_matches=$declined sentinel_absent=$markerAbsent"
+        Require-OA242C4 ($state.status -ceq 'error' -and $declined -and $markerAbsent) "$Name native refusal or no-effects evidence missing"
         Write-Output 'OA242_C4_SHELL_ASK: ACTUAL_TOOL_PENDING; API_REJECTED; TOOL_REFUSED; SENTINEL_ABSENT (not interactive consent)'
     } else {
         Require-OA242C4 (Test-Path -LiteralPath $marker -PathType Leaf) "$Name approved shell did not execute"
@@ -412,9 +416,10 @@ Write-Output 'OA242_C4_NATIVE_ALLOW: EFFECT=ALLOW STATUS=EXITED EXIT=0 ACTION_EX
 $denied = Invoke-C4Case $AppRoot 'OA242_C4_DENY' 'deny' $false
 $null = Get-C4RawInput $denied.Outcome.Call $AppRoot 'OA242_C4_DENY'
 $deniedState = $denied.Outcome.Call.state
-$deniedError = Get-Field $deniedState 'error' | ConvertTo-Json -Depth 20 -Compress
+# A policy DENY remains a distinct structured permission.rejected error.
+$deniedError = Get-Field $deniedState 'error'
 Require-OA242C4 ($deniedState.status -ceq 'error' -and
-    $deniedError -match '(?i)permission[._ ]?(rejected|denied)|(?:rejected|denied)[._ ]?permission' -and
+    (Get-Field $deniedError 'type') -ceq 'permission.rejected' -and
     -not (Test-Path -LiteralPath (Join-Path $AppRoot 'OA242_C4_DENY.executed')) -and
     @(PermissionRecords (Get-Json $Client "$Base/api/session/$($denied.Session.id)/permission")).Count -eq 0) 'native DENY refusal/no-effects evidence missing'
 Write-Output 'OA242_C4_NATIVE_DENY: EFFECT=DENY STATUS=ERROR ACTION_NOT_EXECUTED'

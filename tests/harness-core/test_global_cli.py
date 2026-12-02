@@ -559,7 +559,7 @@ print("DONE", flush=True)
                 package_paths = {entry["path"] for entry in manifest["files"]}
                 self.assertTrue({".opencode/agents/kael.md", ".opencode/plugins/olympus-activity/activity.ts",
                                  ".opencode/scripts/worktree-setup.ps1", "opencode.jsonc"}.issubset(package_paths))
-                self.assertNotIn(".opencode/scripts/olympus-shell-deadline/index.ts", package_paths)
+                self.assertIn(".opencode/scripts/olympus-shell-deadline/index.ts", package_paths)
                 self.assertEqual(expected_cli_commands, {
                     path for path in package_paths if path.startswith(".opencode/commands/")
                 })
@@ -605,7 +605,8 @@ print("DONE", flush=True)
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(generated, encoding="utf-8")
         for relative in (".opencode/plugins/olympus-activity/activity.ts", ".opencode/plugins/olympus-activity/tui.tsx",
-                         ".opencode/scripts/worktree-setup.ps1", "opencode.jsonc"):
+                         ".opencode/scripts/worktree-setup.ps1",
+                         ".opencode/scripts/olympus-shell-deadline/index.ts", "opencode.jsonc"):
             destination = source / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(generated, encoding="utf-8")
@@ -624,7 +625,7 @@ print("DONE", flush=True)
         self.assertEqual(0, installed.returncode, installed.stdout + installed.stderr)
         manifest = json.loads((version_root / "olympus-cli-manifest.json").read_text(encoding="utf-8"))
         package_paths = {entry["path"] for entry in manifest["files"]}
-        self.assertNotIn(".opencode/scripts/olympus-shell-deadline/index.ts", package_paths)
+        self.assertIn(".opencode/scripts/olympus-shell-deadline/index.ts", package_paths)
         self.assertEqual(expected_cli_commands, {
             path for path in package_paths if path.startswith(".opencode/commands/")
         })

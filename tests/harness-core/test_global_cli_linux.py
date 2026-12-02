@@ -188,12 +188,14 @@ class LinuxGlobalCli(unittest.TestCase):
             {path for path in paths if path.startswith("olympus/") and path.endswith(".py")},
         )
         self.assertIn("scripts/launch-latest.py", paths)
-        self.assertEqual(16, len(generated), "generated renderer inventory must remain canonical")
-        self.assertNotIn(".opencode/scripts/olympus-shell-deadline/index.ts", generated)
+        self.assertEqual(17, len(generated), "packaged renderer inventory must remain canonical")
+        self.assertIn(".opencode/scripts/olympus-shell-deadline/index.ts", generated)
+        self.assertIn(".opencode/scripts/olympus-shell-deadline/index.ts", paths)
+        self.assertFalse((self.global_root / "scripts/olympus-shell-deadline/index.ts").exists())
         self.assertIn(
             "olympus/harnesses/opencode/shell-deadline/index.ts",
             global_cli._PACKAGE_INPUTS,
-            "the packaged renderer needs the project-only source but must not emit it globally",
+            "the versioned source package needs the project-only canonical source",
         )
         self.assertEqual(
             {".opencode/commands/olympus.ultra.md", ".opencode/commands/olympus.performance.md",

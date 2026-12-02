@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$AppRoot,
     [Parameter(Mandatory)][string]$InheritedRoot,
     [Parameter(Mandatory)][string]$EnrolledRoot,
+    [Parameter(Mandatory)][string]$UnrelatedRoot,
     [Parameter(Mandatory)][string]$PluginRoot,
     [Parameter(Mandatory)][int]$ModelPort,
     [Parameter(Mandatory)][int]$TimeoutSeconds
@@ -12,6 +13,7 @@ param(
 # Called only inside the disposable native permission harness; C1-C3 remain separate.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../owned-process-tree-cleanup.ps1')
 
 function Require-OA242C4([bool]$Condition, [string]$Label) {
     if (-not $Condition) { throw "OA242_C4_FAIL: $Label" }
@@ -84,11 +86,34 @@ function Get-C4ShellCalls([string]$SessionId) {
     return ,$calls
 }
 
-function Wait-C4Outcome(
-    [string]$SessionId,
-    [string]$Root,
-    [bool]$ExpectBackgroundShell
-) {
+
+# The persisted tool input is the original model request, published before
+# executeTool. It establishes identity and input intent, never post-hook values.
+function Get-C4RawInput($Call, [string]$Root, [string]$Description) {
+    $inputValue = Get-Field (Get-Field $Call 'state') 'input'
+    Require-OA242C4 ($null -ne $inputValue -and
+        (Get-Field $inputValue 'description') -ceq $Description -and
+        (Get-Field $inputValue 'workdir') -ceq $Root -and
+        (Get-Field $inputValue 'background') -is [bool] -and
+        (Get-Field $inputValue 'background') -eq $false -and
+        $null -eq $inputValue.PSObject.Properties['timeout'] -and
+        (Get-Field $inputValue 'command') -like 'pwsh -NoProfile -NonInteractive -EncodedCommand *') 'original fixture shell input does not match'
+    return $inputValue
+}
+
+function Get-C4ShellRecord([string]$SessionId, [string]$Root, $Call, [string]$ShellId) {
+    $query = 'location%5Bdirectory%5D=' + [Uri]::EscapeDataString($Root)
+    $shell = (Get-Json $Client "$Base/api/shell/$($ShellId)?$query").data
+    $raw = Get-Field (Get-Field $Call 'state') 'input'
+    Require-OA242C4 ($shell.id -ceq $ShellId -and
+        (Get-Field $shell.metadata 'sessionID') -ceq $SessionId -and
+        (Get-Field $shell.metadata 'callID') -ceq $Call.id -and
+        $shell.command -ceq (Get-Field $raw 'command') -and
+        [string]::Equals([IO.Path]::GetFullPath($shell.cwd), [IO.Path]::GetFullPath($Root), [StringComparison]::OrdinalIgnoreCase)) 'native executor shell identity or command/cwd mismatch'
+    return $shell
+}
+
+function Wait-C4Outcome([string]$SessionId, [string]$Root, [bool]$ExpectBackgroundShell) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     do {
         $calls = Get-C4ShellCalls $SessionId
@@ -97,23 +122,103 @@ function Wait-C4Outcome(
             $call = $calls[0]
             $state = Get-Field $call 'state'
             $status = [string](Get-Field $state 'status')
-            if ($ExpectBackgroundShell) {
-                $query = 'location%5Bdirectory%5D=' + [Uri]::EscapeDataString($Root)
-                $running = @((Get-Json $Client "$Base/api/shell?$query").data |
-                    Where-Object { (Get-Field $_.metadata 'sessionID') -ceq $SessionId })
-                Require-OA242C4 ($running.Count -le 1) "duplicate background shell in $SessionId"
-                if ($running.Count -eq 1) {
-                    $shell = (Get-Json $Client "$Base/api/shell/$($running[0].id)?$query").data
-                    if ($shell.status -ne 'running') { return @{ Call=$call; Shell=$shell } }
-                }
-                if ($status -ceq 'error') { return @{ Call=$call; Shell=$null } }
-            } elseif ($status -in @('completed', 'error')) {
-                return @{ Call=$call; Shell=$null }
+            if ($status -ceq 'error') { return @{ Call=$call; Shell=$null } }
+            if ($status -ceq 'completed') {
+                if (-not $ExpectBackgroundShell) { return @{ Call=$call; Shell=$null } }
+                $metadata = Get-Field $state 'metadata'
+                $shellId = [string](Get-Field $metadata 'shellID')
+                Require-OA242C4 ((Get-Field $metadata 'status') -ceq 'running' -and $shellId.StartsWith('sh_')) 'native background acknowledgement missing'
+                # The running-list route omits exited commands. Use the exact
+                # acknowledged ID, including for commands finishing between reads.
+                $shell = Get-C4ShellRecord $SessionId $Root $call $shellId
+                if ($shell.status -ne 'running') { return @{ Call=$call; Shell=$shell } }
             }
         }
         Start-Sleep -Milliseconds 150
     } while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
     throw "OA242_C4_FAIL: native shell terminal result missing for $SessionId"
+}
+
+function Assert-C4Delivery($Result, [string]$Case, [bool]$Background, [bool]$TimedOut) {
+    $sessionId = $Result.Session.id
+    $call = $Result.Outcome.Call
+    $state = Get-Field $call 'state'
+    Require-OA242C4 ($state.status -ceq 'completed') "$Case did not produce a successful tool acknowledgement/result"
+    $metadata = Get-Field $state 'metadata'
+    if (-not $Background) {
+        Require-OA242C4 ((Get-Field $metadata 'status') -ceq 'completed' -and
+            -not (Get-Field $metadata 'shellID') -and
+            @($state.content | Where-Object { $_.type -ceq 'text' -and $_.text.Contains($Case + '_DONE') }).Count -ge 1) "$Case missing direct foreground output"
+    } else {
+        Require-OA242C4 ($null -ne $Result.Outcome.Shell) "$Case missing exact native shell result"
+        $terminal = $Result.Outcome.Shell
+        if ($TimedOut) {
+            Require-OA242C4 ($terminal.status -ceq 'timeout') "$Case missing native timeout"
+        } else {
+            Require-OA242C4 ($terminal.status -ceq 'exited' -and $terminal.exit -eq 0) "$Case missing natural exit"
+        }
+    }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $ready = $false
+    do {
+        $messages = @((Get-Json $Client "$Base/api/session/$sessionId/message").data)
+        $notices = @($messages | Where-Object {
+            $_.type -ceq 'synthetic' -and (Get-Field (Get-Field $_ 'metadata') 'source') -ceq 'shell'
+        })
+        $expectedNotices = if ($Background) { 1 } else { 0 }
+        Require-OA242C4 ($notices.Count -le $expectedNotices) "$Case unexpected or duplicate shell notice"
+        $resultTime = $call.time.completed
+        if ($Background -and $notices.Count -eq 1) {
+            $notice = $notices[0]
+            Require-OA242C4 ((Get-Field $notice.metadata 'shellID') -ceq $terminal.id) "$Case shell notice identity mismatch"
+            if ($TimedOut) {
+                Require-OA242C4 ((Get-Field $notice.metadata 'timeout') -eq $true) "$Case timeout notification missing"
+            } else {
+                Require-OA242C4 ((Get-Field $notice.metadata 'exit') -eq 0 -and $notice.text.Contains($Case + '_DONE')) "$Case background output missing"
+            }
+            $resultTime = $notice.time.created
+        }
+        $idle = @($messages | Where-Object { $_.type -ceq 'idle' }) |
+            Sort-Object { $_.time.created } | Select-Object -Last 1
+        $after = @($messages | Where-Object {
+            $_.type -ceq 'assistant' -and $_.agent -ceq 'kovan' -and
+            $_.time.created -ge $resultTime -and (Get-Field $_.time 'completed') -and
+            (Get-Field $_ 'finish') -ceq 'stop' -and -not (Get-Field $_ 'error')
+        })
+        $ready = $notices.Count -eq $expectedNotices -and $after.Count -ge 1 -and
+            $null -ne $idle -and $idle.outcome -ceq 'succeeded' -and $idle.time.created -ge $resultTime
+        if (-not $ready) { Start-Sleep -Milliseconds 150 }
+    } while (-not $ready -and $clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
+    Require-OA242C4 $ready "$Case final notification/output and resumed response not reconciled"
+}
+
+function Read-C4ProcessMarker([string]$Path) {
+    Require-OA242C4 (Test-Path -LiteralPath $Path -PathType Leaf) 'identified process marker missing'
+    $identity = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    $pidValue = 0
+    $startValue = 0L
+    Require-OA242C4 ($null -ne $identity -and
+        [int]::TryParse([string](Get-Field $identity 'pid'), [ref]$pidValue) -and
+        [long]::TryParse([string](Get-Field $identity 'started'), [ref]$startValue) -and
+        $pidValue -gt 0 -and $startValue -gt 0) 'invalid fixture process identity'
+    return $identity
+}
+
+function Test-C4ProcessRunning($Expected) {
+    # Only the documented negative PID lookup proves absence here. All other
+    # lookup/handle/identity failures propagate rather than masquerade as exit.
+    $process = $null
+    try {
+        try { $process = [Diagnostics.Process]::GetProcessById([int]$Expected.pid) }
+        catch [ArgumentException] { return $false }
+        Require-OA242C4 ($null -ne $process) 'process lookup returned no handle'
+        $identity = Get-ProcessIdentity $process
+        Require-OA242C4 ($identity.Id -eq [int]$Expected.pid) 'process lookup returned a different PID'
+        if (-not (Test-ProcessCreationMatch $identity.StartTicks ([long]$Expected.started))) { return $false }
+        return (-not $identity.HasExited)
+    } finally {
+        if ($null -ne $process) { $process.Dispose() }
+    }
 }
 
 function Invoke-C4Case([string]$Root, [string]$Name, [string]$Effect, [bool]$Background) {
@@ -158,231 +263,172 @@ Require-OA242C4 ($plugin.source.type -eq 'local' -and
 Assert-C4ProjectPlugin $InheritedRoot
 Assert-C4ProjectPlugin $EnrolledRoot
 
-# Exercise an ASK raised by the real direct shell tool, then reject it through the
-# isolated API. This is scripted evidence, not interactive user consent.
-$askSession = New-C4Session $AppRoot 'OA242 C4 shell ASK'
-$askPattern = 'pwsh -NoProfile -NonInteractive -EncodedCommand *'
-$askMarker = Join-Path $AppRoot 'OA242_C4_ASK.executed'
-Require-OA242C4 (-not (Test-Path -LiteralPath $askMarker)) 'ASK sentinel existed before the shell request'
-$askContent = JsonContent @{ permissions=@(@{
-    action='shell'; resource=$askPattern; effect='ask'
-}) }
-$askUpdate = [Net.Http.HttpRequestMessage]::new(
-    [Net.Http.HttpMethod]::Patch, "$Base/api/session/$($askSession.id)")
-$askUpdate.Content = $askContent
-$askResponse = $Client.SendAsync($askUpdate).GetAwaiter().GetResult()
-if (-not $askResponse.IsSuccessStatusCode) { throw 'OA242_C4_FAIL: cannot set isolated shell ASK' }
-$askResponse.Dispose()
-$askPromptTask = $Client.PostAsync(
-    "$Base/api/session/$($askSession.id)/prompt",
-    (JsonContent @{ text='OA242_C4_ASK' }))
-$askClock = [Diagnostics.Stopwatch]::StartNew()
-$askPending = $null
-$askCall = $null
-$askCommand = ''
-do {
-    $calls = Get-C4ShellCalls $askSession.id
-    Require-OA242C4 ($calls.Count -le 1) 'duplicate shell call during ASK qualification'
-    $pending = @(PermissionRecords (Get-Json $Client "$Base/api/session/$($askSession.id)/permission"))
-    if ($pending.Count -gt 0) {
-        Require-OA242C4 ($pending.Count -eq 1) 'unrelated or duplicate native ASK appeared'
-        $candidate = $pending[0]
-        $resources = @($candidate.resources | ForEach-Object { [string]$_ })
-        Require-OA242C4 ($candidate.action -ceq 'shell') 'pending request is not a shell ASK'
-        Require-OA242C4 ($resources.Count -eq 1) 'shell ASK has ambiguous permission resources'
-        Require-OA242C4 ($resources[0] -like $askPattern) `
-            'pending request does not match the specific C4 shell ASK pattern'
-        if ($calls.Count -eq 1) {
+# The ASK route must still correlate the real tool request and exact command.
+# Only the executor outcome, not the pre-hook transcript, qualifies C4.
+function Invoke-C4AskCase([string]$Name, [string]$Decision) {
+    $session = New-C4Session $AppRoot "OA242 C4 $Name"
+    $pattern = 'pwsh -NoProfile -NonInteractive -EncodedCommand *'
+    $marker = Join-Path $AppRoot ($Name + '.executed')
+    Require-OA242C4 (-not (Test-Path -LiteralPath $marker)) "$Name sentinel already exists"
+    $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Patch, "$Base/api/session/$($session.id)")
+    $request.Content = JsonContent @{ permissions=@(@{ action='shell'; resource=$pattern; effect='ask' }) }
+    $reply = $Client.SendAsync($request).GetAwaiter().GetResult()
+    try { Require-OA242C4 $reply.IsSuccessStatusCode 'cannot set isolated shell ASK' }
+    finally { $reply.Dispose(); $request.Dispose() }
+    $prompt = $Client.PostAsync("$Base/api/session/$($session.id)/prompt", (JsonContent @{ text=$Name }))
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $ask = $null
+    $call = $null
+    $raw = $null
+    do {
+        $calls = Get-C4ShellCalls $session.id
+        Require-OA242C4 ($calls.Count -le 1) "$Name duplicate shell call"
+        $pending = @(PermissionRecords (Get-Json $Client "$Base/api/session/$($session.id)/permission"))
+        Require-OA242C4 ($pending.Count -le 1) "$Name unexpected permission requests"
+        if ($pending.Count -eq 1 -and $calls.Count -eq 1) {
             $call = $calls[0]
-            $input = Get-Field (Get-Field $call 'state') 'input'
-            $askCommand = [string](Get-Field $input 'command')
-            $descriptionValue = Get-Field $input 'description'
-            $backgroundValue = Get-Field $input 'background'
-            $timeoutValue = Get-Field $input 'timeout'
-            $descriptionMatches = $descriptionValue -ceq 'OA242_C4_ASK'
-            $backgroundMatches = $backgroundValue -eq $true
-            $timeoutMatches = $timeoutValue -eq 1500
-            $commandPatternMatches = $askCommand -like $askPattern
-            $resourceMatchesCommand = $resources[0] -ceq $askCommand
-            if (-not ($descriptionMatches -and $backgroundMatches -and $timeoutMatches -and
-                $commandPatternMatches -and $resourceMatchesCommand)) {
-                $descriptionPresent = $false
-                $backgroundPresent = $false
-                $timeoutPresent = $false
-                $commandPresent = $false
-                if ($null -ne $input) {
-                    $descriptionPresent = $null -ne $input.PSObject.Properties['description']
-                    $backgroundPresent = $null -ne $input.PSObject.Properties['background']
-                    $timeoutPresent = $null -ne $input.PSObject.Properties['timeout']
-                    $commandPresent = $null -ne $input.PSObject.Properties['command']
-                }
-                $permissionAction = Get-Field $candidate 'action'
-                $permissionResources = Get-Field $candidate 'resources'
-                $permissionActionType = if ($null -eq $permissionAction) { 'null' } else { $permissionAction.GetType().Name }
-                $permissionResourcesType = if ($null -eq $permissionResources) { 'null' } else { $permissionResources.GetType().Name }
-                $messageInputType = if ($null -eq $input) { 'null' } else { $input.GetType().Name }
-                $descriptionType = if ($null -eq $descriptionValue) { 'null' } else { $descriptionValue.GetType().Name }
-                $backgroundType = if ($null -eq $backgroundValue) { 'null' } else { $backgroundValue.GetType().Name }
-                $timeoutType = if ($null -eq $timeoutValue) { 'null' } else { $timeoutValue.GetType().Name }
-                $commandValue = Get-Field $input 'command'
-                $commandType = if ($null -eq $commandValue) { 'null' } else { $commandValue.GetType().Name }
-                Write-Output "OA242_C4_ASK_DIAGNOSTIC stage=pending_permission_vs_recorded_message description_matches=$descriptionMatches background_is_true=$backgroundMatches timeout_matches_1500=$timeoutMatches command_matches_fixed_pattern=$commandPatternMatches permission_resource_matches_recorded_command=$resourceMatchesCommand pending_action_present=$($null -ne $candidate.PSObject.Properties['action']) pending_action_type=$permissionActionType pending_resources_present=$($null -ne $candidate.PSObject.Properties['resources']) pending_resources_type=$permissionResourcesType pending_resource_count_is_one=$($resources.Count -eq 1) message_input_present=$($null -ne $input) message_input_type=$messageInputType description_present=$descriptionPresent description_type=$descriptionType background_present=$backgroundPresent background_type=$backgroundType timeout_present=$timeoutPresent timeout_type=$timeoutType command_present=$commandPresent command_type=$commandType"
-            }
-            Require-OA242C4 ((Get-Field $input 'description') -ceq 'OA242_C4_ASK' -and
-                (Get-Field $input 'background') -eq $true -and
-                (Get-Field $input 'timeout') -eq 1500 -and
-                $askCommand -like $askPattern -and
-                $resources[0] -ceq $askCommand) `
-                'pending ASK does not match the enabled C4 shell case and exact command'
-            $askPending = $candidate
-            $askCall = $call
+            $raw = Get-C4RawInput $call $AppRoot $Name
+            $ask = $pending[0]
+            $resources = @($ask.resources | ForEach-Object { [string]$_ })
+            $source = Get-Field $ask 'source'
+            Require-OA242C4 ($ask.action -ceq 'shell' -and $ask.sessionID -ceq $session.id -and
+                $resources.Count -eq 1 -and $resources[0] -ceq $raw.command -and
+                (Get-Field $source 'type') -ceq 'tool' -and (Get-Field $source 'id') -ceq $call.id -and
+                -not [string]::IsNullOrWhiteSpace([string](Get-Field $source 'messageID'))) "$Name native ASK does not match original command and tool identity"
+            $messages = @((Get-Json $Client "$Base/api/session/$($session.id)/message").data)
+            $owner = @($messages | Where-Object {
+                $_.type -ceq 'assistant' -and $_.id -ceq (Get-Field $source 'messageID') -and
+                @($_.content | Where-Object { $_.type -ceq 'tool' -and $_.id -ceq $call.id }).Count -eq 1
+            })
+            Require-OA242C4 ($owner.Count -eq 1) "$Name native ASK source message mismatch"
             break
         }
-    }
-    if ($askPromptTask.IsFaulted -or $askPromptTask.IsCanceled) {
-        throw 'OA242_C4_FAIL: shell ASK prompt request failed before a matching pending request'
-    }
-    if ($calls.Count -eq 1) {
-        $callState = Get-Field $calls[0] 'state'
-        if ((Get-Field $callState 'status') -in @('completed', 'error') -and $pending.Count -eq 0) {
-            throw 'OA242_C4_FAIL: shell case reached a terminal result without a native ASK'
+        Require-OA242C4 (-not ($prompt.IsFaulted -or $prompt.IsCanceled)) "$Name prompt failed before native ASK"
+        if ($calls.Count -eq 1 -and $pending.Count -eq 0) {
+            Require-OA242C4 ((Get-Field $calls[0].state 'status') -notin @('completed','error')) "$Name reached terminal state without ASK"
         }
+        Require-OA242C4 (-not (Test-Path -LiteralPath $marker)) "$Name executed before permission reply"
+        Start-Sleep -Milliseconds 100
+    } while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
+    Require-OA242C4 ($null -ne $ask -and $null -ne $call -and
+        -not [string]::IsNullOrWhiteSpace([string]$ask.id)) "$Name matching ASK missing"
+    Require-OA242C4 (-not (Test-Path -LiteralPath $marker)) "$Name executed before permission reply"
+    $null = Post-Json $Client "$Base/api/session/$($session.id)/permission/$($ask.id)/reply" @{ decision=$Decision }
+    $remaining = @(PermissionRecords (Get-Json $Client "$Base/api/session/$($session.id)/permission"))
+    Require-OA242C4 ($remaining.Count -eq 0) "$Name permission remains pending"
+    $outcome = Wait-C4Outcome $session.id $AppRoot ($Decision -ceq 'once')
+    $finalRaw = Get-C4RawInput $outcome.Call $AppRoot $Name
+    Require-OA242C4 ($outcome.Call.id -ceq $call.id -and $finalRaw.command -ceq $raw.command) "$Name terminal tool identity changed"
+    if ($Decision -ceq 'reject') {
+        $state = $outcome.Call.state
+        $errorText = Get-Field $state 'error' | ConvertTo-Json -Depth 20 -Compress
+        Require-OA242C4 ($state.status -ceq 'error' -and
+            $errorText -match '(?i)permission[._ ]?(rejected|denied)|(?:rejected|denied)[._ ]?permission' -and
+            -not (Test-Path -LiteralPath $marker)) "$Name native refusal or no-effects evidence missing"
+        Write-Output 'OA242_C4_SHELL_ASK: ACTUAL_TOOL_PENDING; API_REJECTED; TOOL_REFUSED; SENTINEL_ABSENT (not interactive consent)'
+    } else {
+        Require-OA242C4 (Test-Path -LiteralPath $marker -PathType Leaf) "$Name approved shell did not execute"
+        Assert-C4Delivery @{ Session=$session; Outcome=$outcome } $Name $true $false
+        Write-Output 'OA242_C4_SHELL_ASK_ONCE: ACTUAL_TOOL_PENDING; API_APPROVED_ONCE; BACKGROUND_RESULT_DELIVERED (not interactive consent)'
     }
-    Require-OA242C4 (-not (Test-Path -LiteralPath $askMarker)) `
-        'ASK sentinel executed before permission rejection'
-    Start-Sleep -Milliseconds 100
-} while ($askClock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
-Require-OA242C4 ($null -ne $askPending -and $null -ne $askCall) `
-    'no actual C4 shell call was bound to a pending native ASK'
-$askId = [string]$askPending.id
-Require-OA242C4 (-not [string]::IsNullOrWhiteSpace($askId)) 'native shell ASK has no request ID'
-$null = Post-Json $Client "$Base/api/session/$($askSession.id)/permission/$askId/reply" @{ decision='reject' }
-$remaining = @(PermissionRecords (Get-Json $Client "$Base/api/session/$($askSession.id)/permission"))
-Require-OA242C4 ($remaining.Count -eq 0) 'programmatically rejected shell ASK remains pending'
-$askOutcome = Wait-C4Outcome $askSession.id $AppRoot $false
-$askResult = $askOutcome.Call
-$askState = Get-Field $askResult 'state'
-$askError = $askState | ConvertTo-Json -Depth 20 -Compress
-$askResultInput = Get-Field $askState 'input'
-Require-OA242C4 ($askResult.name -ceq 'shell' -and
-    (Get-Field $askState 'status') -ceq 'error' -and
-    ($askError -match '(?i)permission[._ ]?(rejected|denied)|(?:rejected|denied)[._ ]?permission')) `
-    'rejected native shell ASK did not deliver a permission-refusal result'
-Require-OA242C4 ((Get-Field $askResultInput 'command') -ceq $askCommand -and
-    (Get-Field $askResultInput 'description') -ceq 'OA242_C4_ASK') `
-    'terminal refusal belongs to a different shell case'
-Require-OA242C4 (-not (Test-Path -LiteralPath $askMarker)) `
-    'shell command executed despite the native ASK rejection'
-try {
-    if (-not $askPromptTask.Wait([TimeSpan]::FromSeconds($TimeoutSeconds))) {
-        throw 'OA242_C4_FAIL: asynchronous ASK prompt did not reach a terminal response'
-    }
-    $askPromptResponse = $askPromptTask.GetAwaiter().GetResult()
-} catch {
-    throw "OA242_C4_FAIL: asynchronous ASK prompt response failed: $($_.Exception.GetType().Name)"
+    Require-OA242C4 ($prompt.Wait([TimeSpan]::FromSeconds($TimeoutSeconds))) "$Name prompt response remained pending"
+    $response = $prompt.GetAwaiter().GetResult()
+    try { Require-OA242C4 $response.IsSuccessStatusCode "$Name prompt not acknowledged" }
+    finally { $response.Dispose() }
 }
-Require-OA242C4 $askPromptResponse.IsSuccessStatusCode 'ASK prompt response was not acknowledged'
-$askPromptResponse.Dispose()
-Write-Output 'OA242_C4_SHELL_ASK: ACTUAL_TOOL_PENDING; API_REJECTED; TOOL_REFUSED; SENTINEL_ABSENT (not interactive consent)'
+
+Invoke-C4AskCase 'OA242_C4_ASK' 'reject'
+Invoke-C4AskCase 'OA242_C4_CONSENT_ONCE' 'once'
+
+# Launch a finite independent foreground control, then the enrolled command.
+# Confirm that the control really started before testing the guarded deadline.
+$control = New-C4Session $UnrelatedRoot 'OA242 C4 independent control'
+$null = Set-C4ShellPermission $control 'allow'
+$otherQuery = 'location%5Bdirectory%5D=' + [Uri]::EscapeDataString($UnrelatedRoot)
+$otherPlugins = (Get-Json $Client "$Base/api/plugin?$otherQuery").data
+Require-OA242C4 (@($otherPlugins | Where-Object { $_.id -ceq 'olympus.shell-deadline' }).Count -eq 0) 'unrelated project inherited the C4 plugin registration'
+$null = Post-Json $Client "$Base/api/session/$($control.id)/prompt" @{ text='OA242_C4_CONTROL' }
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$controlId = $null
+$controlIdentity = $null
+$controlMarker = Join-Path $UnrelatedRoot 'OA242_C4_CONTROL.json'
+do {
+    $calls = Get-C4ShellCalls $control.id
+    $running = @((Get-Json $Client "$Base/api/shell?$otherQuery").data |
+        Where-Object { (Get-Field $_.metadata 'sessionID') -ceq $control.id })
+    Require-OA242C4 ($calls.Count -le 1 -and $running.Count -le 1) 'ambiguous independent control'
+    if ($calls.Count -eq 1 -and $running.Count -eq 1 -and
+        (Test-Path -LiteralPath $controlMarker -PathType Leaf)) {
+        $null = Get-C4RawInput $calls[0] $UnrelatedRoot 'OA242_C4_CONTROL'
+        $controlId = $running[0].id
+        $controlShell = Get-C4ShellRecord $control.id $UnrelatedRoot $calls[0] $controlId
+        $controlIdentity = Read-C4ProcessMarker $controlMarker
+        Require-OA242C4 ($controlShell.status -ceq 'running' -and (Test-C4ProcessRunning $controlIdentity)) 'independent control did not start'
+        break
+    }
+    Start-Sleep -Milliseconds 100
+} while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
+Require-OA242C4 ($null -ne $controlId -and $null -ne $controlIdentity) 'independent control startup unconfirmed'
 
 $default = Invoke-C4Case $AppRoot 'OA242_C4_DEFAULT' 'allow' $true
-$normal = Invoke-C4Case $AppRoot 'OA242_C4_ALLOW' 'allow' $true
-$denied = Invoke-C4Case $AppRoot 'OA242_C4_DENY' 'deny' $false
-$inherited = Invoke-C4Case $InheritedRoot 'OA242_C4_INHERITED' 'allow' $false
-$enrolledChild = Invoke-C4Case $EnrolledRoot 'OA242_C4_ENROLLED_CHILD' 'allow' $true
-
-$defaultCall = $default.Outcome.Call
-$defaultInput = Get-Field (Get-Field $defaultCall 'state') 'input'
+$null = Get-C4RawInput $default.Outcome.Call $AppRoot 'OA242_C4_PRESERVED'
 $defaultShell = $default.Outcome.Shell
-Require-OA242C4 ($null -ne $defaultInput -and
-    (Get-Field $defaultInput 'background') -eq $true -and
-    (Get-Field $defaultInput 'timeout') -eq 1500 -and
-    (Get-Field $defaultInput 'workdir') -ceq $AppRoot -and
-    (Get-Field $defaultInput 'description') -ceq 'OA242_C4_PRESERVED') `
-    'native default input did not show the finite project budget and preserved fields'
-Require-OA242C4 ($defaultShell.status -ceq 'timeout') 'native timeout outcome was not delivered'
+Require-OA242C4 ($null -ne $defaultShell -and $defaultShell.status -ceq 'timeout') 'enrolled native deadline outcome missing'
 $durationMs = [long]$defaultShell.time.completed - [long]$defaultShell.time.started
-Require-OA242C4 ($durationMs -ge 1000 -and $durationMs -le 7000) `
-    "native timeout duration outside expected bounds ($durationMs ms)"
-Write-Output "OA242_C4_NATIVE_TIMEOUT: TIMEOUT duration_ms=$durationMs"
+Require-OA242C4 ($durationMs -ge 3500 -and $durationMs -le 9000) "native 4000 ms timeout outside observed tolerance ($durationMs ms)"
+$parentIdentity = Read-C4ProcessMarker (Join-Path $AppRoot 'OA242_C4_DEFAULT.json')
+$descendantIdentity = Read-C4ProcessMarker (Join-Path $AppRoot 'OA242_C4_DEFAULT_DESCENDANT.json')
+Require-OA242C4 ((Get-Field $descendantIdentity 'parentPid') -eq $parentIdentity.pid -and
+    (Test-ProcessCreationMatch ([long](Get-Field $descendantIdentity 'parentStarted')) ([long]$parentIdentity.started))) 'guarded descendant ancestry mismatch'
+$parentRunning = Test-C4ProcessRunning $parentIdentity
+$descendantRunning = Test-C4ProcessRunning $descendantIdentity
+$controlRunning = Test-C4ProcessRunning $controlIdentity
+$controlAtDeadline = (Get-Json $Client "$Base/api/shell/$($controlId)?$otherQuery").data
+$lag = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [long]$defaultShell.time.completed
+$age = [long](([DateTime]::UtcNow.Ticks - [long]$descendantIdentity.started) / [TimeSpan]::TicksPerMillisecond)
+Require-OA242C4 ($lag -ge 0 -and $lag -le 2000 -and $age -ge 0 -and $age -lt 14000) 'process observation too late to attribute to native deadline'
+Require-OA242C4 (-not $parentRunning -and -not $descendantRunning) 'guarded shell or identified descendant survived the native deadline'
+Require-OA242C4 ($controlRunning -and $controlAtDeadline.id -ceq $controlId -and
+    (Get-Field $controlAtDeadline.metadata 'sessionID') -ceq $control.id -and
+    $controlAtDeadline.status -ceq 'running') 'independent project control did not survive the guarded deadline'
+Write-Output "OA242_C4_NATIVE_TIMEOUT: TIMEOUT duration_ms=$durationMs observation_lag_ms=$lag"
+Write-Output 'OA242_C4_NATIVE_DESCENDANT: STOPPED_BEFORE_CLEANUP; INDEPENDENT_CONTROL_RUNNING'
+Assert-C4Delivery $default 'OA242_C4_DEFAULT' $true $true
 
-$normalInput = Get-Field (Get-Field $normal.Outcome.Call 'state') 'input'
-Require-OA242C4 ((Get-Field $normalInput 'background') -eq $true -and
-    (Get-Field $normalInput 'timeout') -eq 1500) 'allowed native shell missed the deadline hook'
-Require-OA242C4 ($normal.Outcome.Shell.status -ceq 'exited' -and $normal.Outcome.Shell.exit -eq 0) `
-    'allowed native shell did not deliver a normal successful result'
-$normalMarker = Join-Path $AppRoot 'OA242_C4_ALLOW.executed'
-Require-OA242C4 (Test-Path -LiteralPath $normalMarker -PathType Leaf) `
-    'explicitly allowed shell action did not execute'
+$controlOutcome = Wait-C4Outcome $control.id $UnrelatedRoot $false
+$controlShell = Get-C4ShellRecord $control.id $UnrelatedRoot $controlOutcome.Call $controlId
+Require-OA242C4 ($controlShell.status -ceq 'exited' -and $controlShell.exit -eq 0 -and
+    ([long]$controlShell.time.completed - [long]$controlShell.time.started) -ge 19000 -and
+    -not (Test-C4ProcessRunning $controlIdentity)) 'independent project control failed to exit naturally'
+Assert-C4Delivery @{ Session=$control; Outcome=$controlOutcome } 'OA242_C4_CONTROL' $false $false
+Write-Output 'OA242_C4_INDEPENDENT_PROJECT: UNENROLLED_FOREGROUND; NATURAL_EXIT; OUTPUT_DELIVERED'
+
+$normal = Invoke-C4Case $AppRoot 'OA242_C4_ALLOW' 'allow' $true
+$null = Get-C4RawInput $normal.Outcome.Call $AppRoot 'OA242_C4_ALLOW'
+Require-OA242C4 (Test-Path -LiteralPath (Join-Path $AppRoot 'OA242_C4_ALLOW.executed') -PathType Leaf) 'allowed action did not execute'
+Assert-C4Delivery $normal 'OA242_C4_ALLOW' $true $false
 Write-Output 'OA242_C4_NATIVE_ALLOW: EFFECT=ALLOW STATUS=EXITED EXIT=0 ACTION_EXECUTED'
 
-$deniedCall = $denied.Outcome.Call
-$deniedState = Get-Field $deniedCall 'state'
-$deniedMarker = Join-Path $AppRoot 'OA242_C4_DENY.executed'
-Require-OA242C4 ((Get-Field $deniedState 'status') -ceq 'error' -and
-    -not (Test-Path -LiteralPath $deniedMarker)) `
-    'specific native shell DENY did not block the harmless marker action'
+$denied = Invoke-C4Case $AppRoot 'OA242_C4_DENY' 'deny' $false
+$null = Get-C4RawInput $denied.Outcome.Call $AppRoot 'OA242_C4_DENY'
+$deniedState = $denied.Outcome.Call.state
+$deniedError = Get-Field $deniedState 'error' | ConvertTo-Json -Depth 20 -Compress
+Require-OA242C4 ($deniedState.status -ceq 'error' -and
+    $deniedError -match '(?i)permission[._ ]?(rejected|denied)|(?:rejected|denied)[._ ]?permission' -and
+    -not (Test-Path -LiteralPath (Join-Path $AppRoot 'OA242_C4_DENY.executed')) -and
+    @(PermissionRecords (Get-Json $Client "$Base/api/session/$($denied.Session.id)/permission")).Count -eq 0) 'native DENY refusal/no-effects evidence missing'
 Write-Output 'OA242_C4_NATIVE_DENY: EFFECT=DENY STATUS=ERROR ACTION_NOT_EXECUTED'
 
-$inheritedInput = Get-Field (Get-Field $inherited.Outcome.Call 'state') 'input'
-Require-OA242C4 ((Get-Field $inheritedInput 'background') -eq $false -and
-    (Get-Field $inheritedInput 'timeout') -ne 1500) `
-    'inherited project registration applied the deadline without worktree consent'
-Require-OA242C4 ((Get-Field (Get-Field $inherited.Outcome.Call 'state') 'status') -ceq 'completed' -and
-    (Test-Path -LiteralPath (Join-Path $InheritedRoot 'OA242_C4_INHERITED.executed') -PathType Leaf)) `
-    'unenrolled child worktree did not complete normally'
+$inherited = Invoke-C4Case $InheritedRoot 'OA242_C4_INHERITED' 'allow' $false
+$null = Get-C4RawInput $inherited.Outcome.Call $InheritedRoot 'OA242_C4_INHERITED'
+Require-OA242C4 (Test-Path -LiteralPath (Join-Path $InheritedRoot 'OA242_C4_INHERITED.executed') -PathType Leaf) 'unenrolled inherited worktree did not execute'
+Assert-C4Delivery $inherited 'OA242_C4_INHERITED' $false $false
 Write-Output 'OA242_C4_INHERITED: REGISTERED_BUT_UNENROLLED POLICY_NOT_APPLIED'
 
-$childInput = Get-Field (Get-Field $enrolledChild.Outcome.Call 'state') 'input'
-Require-OA242C4 ((Get-Field $childInput 'background') -eq $true -and
-    (Get-Field $childInput 'timeout') -eq 1500) `
-    'child worktree own consent did not enable inherited project registration'
-Require-OA242C4 ($enrolledChild.Outcome.Shell.status -ceq 'exited' -and
-    $enrolledChild.Outcome.Shell.exit -eq 0 -and
-    (Test-Path -LiteralPath (Join-Path $EnrolledRoot 'OA242_C4_ENROLLED_CHILD.executed') -PathType Leaf)) `
-    'enrolled child worktree did not deliver a normal native shell result'
+$enrolled = Invoke-C4Case $EnrolledRoot 'OA242_C4_ENROLLED_CHILD' 'allow' $true
+$null = Get-C4RawInput $enrolled.Outcome.Call $EnrolledRoot 'OA242_C4_ENROLLED_CHILD'
+Require-OA242C4 (Test-Path -LiteralPath (Join-Path $EnrolledRoot 'OA242_C4_ENROLLED_CHILD.executed') -PathType Leaf) 'enrolled child worktree action did not execute'
+Assert-C4Delivery $enrolled 'OA242_C4_ENROLLED_CHILD' $true $false
 Write-Output 'OA242_C4_ENROLLED_CHILD: OWN_WORKTREE_CONSENT_APPLIED'
 
-$marker = Join-Path $AppRoot 'OA242_C4_DEFAULT.json'
-Require-OA242C4 (Test-Path -LiteralPath $marker -PathType Leaf) 'identified command marker missing'
-$identity = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
-Require-OA242C4 ($null -ne $identity) 'command identity JSON is empty'
-$pidValue = 0
-$startedTicks = 0L
-Require-OA242C4 ([int]::TryParse([string]$identity.pid, [ref]$pidValue) -and
-    [long]::TryParse([string]$identity.started, [ref]$startedTicks) -and
-    $pidValue -gt 0 -and $startedTicks -gt 0) `
-    'initial own command PID/start identity was not positive and readable'
-
-$process = $null
-$observation = ''
-try {
-    try {
-        $process = [Diagnostics.Process]::GetProcessById($pidValue)
-    } catch [ArgumentException] {
-        $observation = 'SUCCESSFUL_NEGATIVE_LOOKUP'
-    }
-    if ($null -ne $process) {
-        try {
-            $observedStart = $process.StartTime.ToUniversalTime().Ticks
-            $hasExited = $process.HasExited
-        } catch {
-            throw "OA242_C4_FAIL: process handle identity/exit observation inconclusive: $($_.Exception.GetType().Name)"
-        }
-        if ($observedStart -ne $startedTicks) {
-            $observation = 'PID_REUSED_DIFFERENT_START_IDENTITY'
-        } elseif ($hasExited) {
-            $observation = 'PROCESS_HANDLE_EXIT_CONFIRMED'
-        } else {
-            throw 'OA242_C4_FAIL: identified command process remains alive after native timeout'
-        }
-    }
-} catch {
-    throw
-} finally {
-    if ($null -ne $process) { $process.Dispose() }
-}
-Require-OA242C4 (-not [string]::IsNullOrWhiteSpace($observation)) `
-    'process absence was not distinguished from a lookup/identity error'
-Write-Output "OA242_C4_PROCESS: $observation (own command only; descendants not asserted)"
-Write-Output 'OA242_NATIVE_DEADLINE_C4: PASS (project-local registration; worktree-local consent; native allow/deny/ASK/timeout; Code Mode not tested)'
+Write-Output 'OA242_NATIVE_DEADLINE_C4: PASS (project-local registration; worktree-local consent; native allow/deny/programmatic ASK/timeout; identified descendant; independent project; reconciled delivery; Code Mode not tested)'

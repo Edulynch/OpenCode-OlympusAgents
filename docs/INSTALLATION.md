@@ -120,7 +120,9 @@ version or its supported uninstall route cannot be established, stop and seek
 maintainer guidance rather than forcing or deleting resources.
 
 The project-only direct-shell deadline artifact is not registered by the
-installer and is not part of the public global inventory. Its explicit opt-in,
+installer and is not part of the public global runtime inventory. Versioned CLI
+source packages retain the inert generated artifact for renderer verification;
+packaging it does not install or register it in the global OpenCode runtime. Its explicit opt-in,
 limits, and native permission/Code Mode caveats are documented in the
 [harness guide](HARNESSES.md#optional-direct-native-shell-deadline).
 

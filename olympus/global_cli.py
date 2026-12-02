@@ -311,7 +311,9 @@ def _generated_paths(source: Path, renderer, roles: set[str]) -> dict[str, str]:
         actual[relative] = content
     if set(actual) != renderer_inventory or len(actual) != len(renderer_inventory):
         raise GlobalCliError("Renderer output inventory differs from the bounded Linux CLI package layout.")
-    return {relative: actual[relative] for relative in sorted(expected)}
+    # Versioned CLI source packages must contain every renderer output, including
+    # inert project-only assets. Global runtime installation has a separate inventory.
+    return {relative: actual[relative] for relative in sorted(renderer_inventory)}
 
 
 def _collect_payload_once(source: Path) -> tuple[dict[str, bytes], dict[str, tuple[int, ...]]]:
@@ -826,7 +828,7 @@ def _validate_package(package_root: Path, *, version: str | None = None,
 
 def _known_package_paths() -> set[str]:
     return (
-        set(_PACKAGE_INPUTS) | set(_OUTPUT_FIXED)
+        set(_PACKAGE_INPUTS) | set(_OUTPUT_FIXED) | set(_PROJECT_ONLY_OUTPUTS)
         | {f".opencode/agents/{role}.md" for role in _ROLE_NAMES}
     )
 

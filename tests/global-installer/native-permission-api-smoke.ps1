@@ -33,6 +33,7 @@ $oaDeadlineRoot = ''
 $oaDeadlinePlugin = ''
 $oaDeadlineInheritedRoot = ''
 $oaDeadlineEnrolledRoot = ''
+$oaDeadlineUnrelatedRoot = ''
 foreach ($name in $envNames) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 
 function Fail([string]$Reason) { throw "OA121_NATIVE_PERMISSION_API_FAIL: $Reason" }
@@ -511,6 +512,12 @@ try {
                     & git -C $appRoot worktree add --quiet --detach $worktree HEAD
                     if ($LASTEXITCODE -ne 0) { Fail "Cannot create the disposable worktree $worktree." }
                 }
+                $oaDeadlineUnrelatedRoot = Join-Path $run 'oa242-unrelated-project'
+                [IO.Directory]::CreateDirectory($oaDeadlineUnrelatedRoot) | Out-Null
+                & git -C $oaDeadlineUnrelatedRoot init --quiet
+                if ($LASTEXITCODE -ne 0) { Fail 'Cannot initialize independent C4 control project.' }
+                & git -C $oaDeadlineUnrelatedRoot -c user.name='OA242 fixture' -c user.email='oa242-fixture@example.invalid' commit --allow-empty --quiet -m 'OA242 independent control'
+                if ($LASTEXITCODE -ne 0) { Fail 'Cannot commit independent C4 control project.' }
                 foreach ($worktree in @($appRoot, $oaDeadlineEnrolledRoot)) {
                     $worktreeIdentity = @(& git -C $worktree rev-parse --show-toplevel --absolute-git-dir)
                     if ($LASTEXITCODE -ne 0 -or $worktreeIdentity.Count -ne 2) {
@@ -538,7 +545,7 @@ try {
                         package = $oaDeadlinePlugin
                         options = @{
                             enabled = $true
-                            defaultTimeoutMs = 1500
+                            defaultTimeoutMs = 4000
                             maxTimeoutMs = 5000
                         }
                     })
@@ -547,23 +554,52 @@ try {
                     (Join-Path $appRoot 'opencode.json'),
                     $projectConfig,
                     [Text.UTF8Encoding]::new($false))
+                # Both commands have a finite natural exit even if the policy fails.
+                # The guarded command creates one identifiable descendant; the
+                # independent project provides a live, unenrolled control.
+                $childCommand = @'
+$process = Get-Process -Id $PID
+$row = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $PID" -Property ProcessId, ParentProcessId
+if ($null -eq $row) { throw 'OA242_C4_DESCENDANT_PARENT_UNREADABLE' }
+$parent = Get-Process -Id ([int]$row.ParentProcessId) -ErrorAction Stop
+$identity = @{
+    pid = $PID
+    started = $process.StartTime.ToUniversalTime().Ticks
+    parentPid = [int]$row.ParentProcessId
+    parentStarted = $parent.StartTime.ToUniversalTime().Ticks
+}
+[IO.File]::WriteAllText((Join-Path (Get-Location).Path 'OA242_C4_DEFAULT_DESCENDANT.json'), ($identity | ConvertTo-Json -Compress))
+Start-Sleep -Milliseconds 16000
+'@
+                $childEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childCommand))
+                $descendantLaunch = @'
+$descendant = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList @('-NoProfile', '-NonInteractive', '-EncodedCommand', '__CHILD_ENCODED__') -WorkingDirectory (Get-Location).Path -PassThru
+if ($null -eq $descendant) { throw 'OA242_C4_DESCENDANT_START_FAILED' }
+'@
+                $descendantLaunch = $descendantLaunch.Replace('__CHILD_ENCODED__', $childEncoded)
                 $defaultCommand = @'
 $process = Get-Process -Id $PID
 $identity = @{ pid = $PID; started = $process.StartTime.ToUniversalTime().Ticks }
 [IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE__.json'), ($identity | ConvertTo-Json -Compress))
+__DESCENDANT_LAUNCH__
 Start-Sleep -Milliseconds __DURATION__
 Write-Output '__CASE___DONE'
 '@
-                $defaultCase = 'OA242_C4_DEFAULT'
-                $command = $defaultCommand.Replace('__CASE__', $defaultCase).Replace('__DURATION__', '12000')
-                $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
-                $oaCases[$defaultCase] = @{
-                    command = "pwsh -NoProfile -NonInteractive -EncodedCommand $encoded"
-                    workdir = $appRoot; background = $false
-                    description = 'OA242_C4_PRESERVED'
+                foreach ($caseInfo in @(
+                    @{ Name='OA242_C4_DEFAULT'; Root=$appRoot; Duration='16000'; Launch=$descendantLaunch; Description='OA242_C4_PRESERVED' }
+                    @{ Name='OA242_C4_CONTROL'; Root=$oaDeadlineUnrelatedRoot; Duration='20000'; Launch=''; Description='OA242_C4_CONTROL' }
+                )) {
+                    $command = $defaultCommand.Replace('__CASE__', $caseInfo.Name).Replace('__DURATION__', $caseInfo.Duration).Replace('__DESCENDANT_LAUNCH__', $caseInfo.Launch)
+                    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+                    $oaCases[$caseInfo.Name] = @{
+                        command = "pwsh -NoProfile -NonInteractive -EncodedCommand $encoded"
+                        workdir = $caseInfo.Root; background = $false
+                        description = $caseInfo.Description
+                    }
                 }
                 foreach ($caseInfo in @(
                     @{ Name='OA242_C4_ASK'; Root=$appRoot }
+                    @{ Name='OA242_C4_CONSENT_ONCE'; Root=$appRoot }
                     @{ Name='OA242_C4_ALLOW'; Root=$appRoot }
                     @{ Name='OA242_C4_DENY'; Root=$appRoot }
                     @{ Name='OA242_C4_INHERITED'; Root=$oaDeadlineInheritedRoot }
@@ -764,6 +800,10 @@ Write-Output '__CASE___DONE'
     if ($LASTEXITCODE -ne 0) { Fail "Isolated global installation failed: $installText" }
     $manifest = Get-Content -LiteralPath (Join-Path $configRoot 'olympus/orchestrator-install.json') -Raw | ConvertFrom-Json
     if (@($manifest.managed_files).Count -ne 15) { Fail 'Global-only manifest does not own 15 expected resources.' }
+    if (@($manifest.managed_files | Where-Object { $_.path -ceq 'scripts/olympus-shell-deadline/index.ts' }).Count -ne 0 -or
+        (Test-Path -LiteralPath (Join-Path $configRoot 'scripts/olympus-shell-deadline/index.ts'))) {
+        Fail 'Project-only deadline artifact was installed in the global runtime.'
+    }
 
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
     try {
@@ -964,7 +1004,7 @@ Write-Output '__CASE___DONE'
     } elseif ($NativeDeadlineC4) {
         & (Join-Path $SourceRoot 'tests/external-work-ownership/native-deadline-c4.ps1') `
             -Client $client -Base $base -AppRoot $appRoot `
-            -InheritedRoot $oaDeadlineInheritedRoot -EnrolledRoot $oaDeadlineEnrolledRoot `
+            -InheritedRoot $oaDeadlineInheritedRoot -EnrolledRoot $oaDeadlineEnrolledRoot -UnrelatedRoot $oaDeadlineUnrelatedRoot `
             -PluginRoot $oaDeadlinePlugin -ModelPort $modelPort -TimeoutSeconds $TimeoutSeconds
     } else {
         Write-Output 'NATIVE_TOOL_READ_ATTEMPTED: NO'

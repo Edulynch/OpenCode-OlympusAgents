@@ -583,8 +583,10 @@ if ($null -eq $descendant) { throw 'OA242_C4_DESCENDANT_START_FAILED' }
 $process = Get-Process -Id $PID
 $identity = @{ pid = $PID; started = $process.StartTime.ToUniversalTime().Ticks }
 [IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE__.json'), ($identity | ConvertTo-Json -Compress))
+Write-Output '__CASE___STARTED'
 __DESCENDANT_LAUNCH__
 Start-Sleep -Milliseconds __DURATION__
+[IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE__.finished'), '__CASE__')
 Write-Output '__CASE___DONE'
 '@
                 foreach ($caseInfo in @(

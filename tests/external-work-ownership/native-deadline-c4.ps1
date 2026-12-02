@@ -242,6 +242,106 @@ function Test-C4ProcessRunning($Expected) {
     }
 }
 
+# C6A is a fixture-owned, read-only recovery observer. It does not receive the
+# notification or the previously observed terminal status as input.
+function Get-C6AData([string]$Uri) {
+    $response = $Client.GetAsync($Uri).GetAwaiter().GetResult()
+    try {
+        if ([int]$response.StatusCode -eq 404) { return $null }
+        if (-not $response.IsSuccessStatusCode) { throw "OA242_C6A_FAIL: exact read HTTP $([int]$response.StatusCode)" }
+        $decoded = ConvertFrom-Json -InputObject ($response.Content.ReadAsStringAsync().GetAwaiter().GetResult()) -Depth 40
+        if ($null -eq (Get-Field $decoded 'data')) { throw 'OA242_C6A_FAIL: missing native response data' }
+        return $decoded.data
+    } finally { $response.Dispose() }
+}
+
+function Read-C6AOriginal($Receipt) {
+    if ($null -eq $Receipt) {
+        return @{ Disposition='COMPLETION_UNCONFIRMED'; Reason='MISSING_RECEIPT' }
+    }
+    $sid = [Uri]::EscapeDataString($Receipt.SessionID)
+    $session = Get-C6AData "$Base/api/session/$sid"
+    if ($null -eq $session) {
+        return @{ Disposition='COMPLETION_UNCONFIRMED'; Reason='SESSION_NOT_RETAINED' }
+    }
+    if ($session.id -cne $Receipt.SessionID -or $session.location.directory -cne $Receipt.Location) {
+        return @{ Disposition='COMPLETION_UNCONFIRMED'; Reason='IDENTITY_MISMATCH' }
+    }
+    $calls = Get-C4ShellCalls $Receipt.SessionID
+    if ($calls.Count -ne 1) {
+        return @{ Disposition='COMPLETION_UNCONFIRMED'; Reason='CALL_MISSING_OR_AMBIGUOUS' }
+    }
+    $call = $calls[0]
+    $raw = Get-Field $call.state 'input'
+    $metadata = Get-Field $call.state 'metadata'
+    if ($call.id -cne $Receipt.CallID -or $call.state.status -cne 'completed' -or
+        (Get-Field $metadata 'shellID') -cne $Receipt.ShellID -or
+        (Get-Field $metadata 'status') -cne 'running' -or
+        (Get-Field $raw 'command') -cne $Receipt.Command -or
+        (Get-Field $raw 'workdir') -cne $Receipt.Location) {
+        return @{ Disposition='COMPLETION_UNCONFIRMED'; Reason='IDENTITY_MISMATCH' }
+    }
+    $shellID = [Uri]::EscapeDataString($Receipt.ShellID)
+    $locationQuery = 'location%5Bdirectory%5D=' + [Uri]::EscapeDataString($Receipt.Location)
+    $record = Get-C6AData "$Base/api/shell/${shellID}?$locationQuery"
+    if ($null -eq $record) {
+        return @{ Disposition='COMPLETION_UNCONFIRMED'; Reason='SHELL_NOT_RETAINED' }
+    }
+    if ($record.id -cne $Receipt.ShellID -or
+        (Get-Field $record.metadata 'sessionID') -cne $Receipt.SessionID -or
+        (Get-Field $record.metadata 'callID') -cne $Receipt.CallID -or
+        $record.command -cne $Receipt.Command -or
+        [long]$record.time.started -ne $Receipt.Started -or
+        -not [string]::Equals([IO.Path]::GetFullPath($record.cwd),
+            [IO.Path]::GetFullPath($Receipt.Location), [StringComparison]::OrdinalIgnoreCase)) {
+        return @{ Disposition='COMPLETION_UNCONFIRMED'; Reason='IDENTITY_MISMATCH' }
+    }
+    if ($record.status -cnotin @('exited','timeout','killed') -or
+        [long](Get-Field $record.time 'completed') -lt $Receipt.Started) {
+        return @{ Disposition='COMPLETION_UNCONFIRMED'; Reason='NONTERMINAL_OR_UNKNOWN' }
+    }
+    # This small fixture must fit in one bounded native page. Missing,
+    # incomplete or truncated output cannot establish the original result.
+    $output = Get-C6AData "$Base/api/shell/$shellID/output?$locationQuery&cursor=0&limit=65536"
+    if ($null -eq $output) {
+        return @{ Disposition='COMPLETION_UNCONFIRMED'; Reason='OUTPUT_NOT_RETAINED' }
+    }
+    if ($output.truncated -ne $false -or $output.size -le 0 -or
+        $output.cursor -ne $output.size -or $output.size -gt 65536 -or
+        [string]::IsNullOrWhiteSpace($output.output)) {
+        return @{ Disposition='COMPLETION_UNCONFIRMED'; Reason='OUTPUT_INCOMPLETE' }
+    }
+    return @{ Disposition='TERMINAL_OBSERVED'; Shell=$record; Output=[string]$output.output }
+}
+
+function Assert-C6A([bool]$Condition, [string]$Reason) {
+    if (-not $Condition) { throw "OA242_C6A_FAIL: $Reason" }
+}
+
+function Assert-C6APartialEffects($Recovered, $Receipt, $ExpectedShell, $ExpectedOutput) {
+    Assert-C6A ($Recovered.Disposition -ceq 'TERMINAL_OBSERVED') 'original terminal result not recovered'
+    Assert-C6A ($Recovered.Shell.status -ceq 'timeout' -and
+        $Recovered.Shell.time.completed -eq $ExpectedShell.time.completed -and
+        $Recovered.Output -ceq $ExpectedOutput) 'recovered original result differs'
+    Assert-C6A ([regex]::Matches($Recovered.Output, 'OA242_C4_DEFAULT_STARTED').Count -eq 1 -and
+        -not $Recovered.Output.Contains('OA242_C4_DEFAULT_DONE')) 'partial output does not match expected timeout effects'
+    Assert-C6A ($Receipt.ShellID -ceq $Recovered.Shell.id) 'recovered shell identity differs'
+}
+
+function Get-C6ANoticeID($Receipt) {
+    # Independent delivery witness; never an input to Read-C6AOriginal.
+    $messages = @((Get-Json $Client "$Base/api/session/$($Receipt.SessionID)/message").data)
+    $notices = @($messages | Where-Object {
+        $_.type -ceq 'synthetic' -and
+        (Get-Field (Get-Field $_ 'metadata') 'source') -ceq 'shell' -and
+        (Get-Field (Get-Field $_ 'metadata') 'shellID') -ceq $Receipt.ShellID
+    })
+    Assert-C6A ($notices.Count -eq 1 -and
+        (Get-Field $notices[0].metadata 'timeout') -eq $true -and
+        -not [string]::IsNullOrWhiteSpace([string]$notices[0].id)) 'original timeout notice missing or duplicated'
+    return $notices[0].id
+}
+
 function Invoke-C4Case([string]$Root, [string]$Name, [string]$Effect, [bool]$Background) {
     $session = New-C4Session $Root "OA242 C4 $Name"
     $null = Set-C4ShellPermission $session $Effect
@@ -420,6 +520,32 @@ Write-Output "OA242_C4_NATIVE_TIMEOUT: TIMEOUT duration_ms=$durationMs observati
 Write-Output 'OA242_C4_NATIVE_DESCENDANT: STOPPED_BEFORE_CLEANUP; INDEPENDENT_CONTROL_RUNNING'
 Assert-C4Delivery $default 'OA242_C4_DEFAULT' $true $true
 
+# Retain only the exact fixture identity, not the timeout notice. The
+# observer obtains the terminal status and captured output independently.
+$c6Receipt = @{
+    SessionID=$default.Session.id; CallID=$default.Outcome.Call.id
+    ShellID=$defaultShell.id; Location=$AppRoot; Command=$defaultShell.command
+    Started=[long]$defaultShell.time.started
+}
+$c6MarkerPath = Join-Path $AppRoot 'OA242_C4_DEFAULT.json'
+$c6ChildMarkerPath = Join-Path $AppRoot 'OA242_C4_DEFAULT_DESCENDANT.json'
+$c6FinishPath = Join-Path $AppRoot 'OA242_C4_DEFAULT.finished'
+$c6Marker = [IO.File]::ReadAllText($c6MarkerPath)
+$c6ChildMarker = [IO.File]::ReadAllText($c6ChildMarkerPath)
+$c6Original = Read-C6AOriginal $c6Receipt
+Assert-C6A ($c6Original.Disposition -ceq 'TERMINAL_OBSERVED') 'same-service readback of original result failed'
+Assert-C6APartialEffects $c6Original $c6Receipt $defaultShell $c6Original.Output
+Assert-C6A (-not (Test-Path -LiteralPath $c6FinishPath)) 'post-deadline effect unexpectedly applied'
+Assert-C6A ((Read-C6AOriginal $null).Disposition -ceq 'COMPLETION_UNCONFIRMED') 'missing receipt accepted'
+$c6Stale = $c6Receipt.Clone()
+$c6Stale.Started++
+$c6StaleResult = Read-C6AOriginal $c6Stale
+Assert-C6A ($c6StaleResult.Disposition -ceq 'COMPLETION_UNCONFIRMED' -and
+    $c6StaleResult.Reason -ceq 'IDENTITY_MISMATCH') 'stale receipt accepted'
+$c6NoticeID = Get-C6ANoticeID $c6Receipt
+Assert-C6A ((Get-C4ShellCalls $c6Receipt.SessionID).Count -eq 1) 'original shell replayed'
+Write-Output 'OA242_C6A_SAME_SERVICE: PASS (original ID and output recovered without consulting notice; partial effects; no replay; fixture-only missing/stale receipt refusal)'
+
 $controlOutcome = Wait-C4Outcome $control.id $UnrelatedRoot $false
 $controlShell = Get-C4ShellRecord $control.id $UnrelatedRoot $controlOutcome.Call $controlId
 Require-OA242C4 ($controlShell.status -ceq 'exited' -and $controlShell.exit -eq 0 -and
@@ -533,3 +659,24 @@ Require-OA242C4 (@($otherPlugins | Where-Object { $_.id -ceq 'olympus.shell-dead
 Write-Output 'OA242_C4_RELOAD_RESTORED: CHILD_BACKGROUND; UNENROLLED_FOREGROUND; UNRELATED_PLUGIN_ABSENT'
 
 Write-Output 'OA242_NATIVE_DEADLINE_C4: PASS (project-local registration; worktree-local consent; idle location reload; native allow/deny/programmatic ASK/timeout; identified descendant; independent project; reconciled delivery; Code Mode not tested)'
+
+# The existing C4 idle reloads already completed; do not add another service
+# or rerun the original command. Verify that reads never replace ownership,
+# and distinguish retained results from a genuinely missing native record.
+$c6Reload = Read-C6AOriginal $c6Receipt
+Assert-C6A ((Get-C4ShellCalls $c6Receipt.SessionID).Count -eq 1 -and
+    (Get-C6ANoticeID $c6Receipt) -ceq $c6NoticeID) 'original call or notice changed across idle reload'
+Assert-C6A ([IO.File]::ReadAllText($c6MarkerPath) -ceq $c6Marker -and
+    [IO.File]::ReadAllText($c6ChildMarkerPath) -ceq $c6ChildMarker -and
+    -not (Test-Path -LiteralPath $c6FinishPath) -and
+    -not (Test-C4ProcessRunning $parentIdentity) -and
+    -not (Test-C4ProcessRunning $descendantIdentity)) 'partial effects or stopped process identities changed'
+if ($c6Reload.Disposition -ceq 'TERMINAL_OBSERVED') {
+    Assert-C6APartialEffects $c6Reload $c6Receipt $defaultShell $c6Original.Output
+    Write-Output 'OA242_C6A_IDLE_RELOAD: PASS (same terminal result, retained output, original notice and partial effects; no replay)'
+    Write-Output 'OA242_NATIVE_RECONCILIATION_C6A: PASS (fixture readback only; actual notification loss, active restart, and production recovery NOT_QUALIFIED)'
+} else {
+    Assert-C6A ($c6Reload.Reason -cin @('SHELL_NOT_RETAINED','OUTPUT_NOT_RETAINED','OUTPUT_INCOMPLETE')) 'unexpected recovery identity or lifecycle failure after idle reload'
+    Write-Output "OA242_C6A_IDLE_RELOAD: COMPLETION_UNCONFIRMED ($($c6Reload.Reason)); original call and notice retained; no retry or ownership release"
+    Write-Output 'OA242_NATIVE_RECONCILIATION_C6A: PARTIAL (same-service readback qualified; idle-reload exact result not retained or incomplete; production recovery NOT_QUALIFIED)'
+}

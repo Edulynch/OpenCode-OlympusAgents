@@ -318,9 +318,11 @@ function Inspect-EffectiveRules([object]$runtimeExit, [string]$runtimeJson,
                 $taskEditPath = 'src/authority-runtime-probe.txt'
                 $projectPluginPath = '.opencode/plugins/project-owned/authority-runtime-probe.ts'
                 $activityPath = '.opencode/plugins/olympus-activity/activity.ts'
+                $deadlinePath = '.opencode/scripts/olympus-shell-deadline/index.ts'
                 $taskEditDecision = Native-Decision $permissions 'edit' $taskEditPath
                 $pluginEditDecision = Native-Decision $permissions 'edit' $projectPluginPath
                 $activityEditDecision = Native-Decision $permissions 'edit' $activityPath
+                $deadlineEditDecision = Native-Decision $permissions 'edit' $deadlinePath
                 $taskEditRuleCount = @($permissions | Where-Object {
                     (Matches-Glob $_.action 'edit') -and (Matches-Glob $_.resource $taskEditPath)
                 }).Count
@@ -339,10 +341,11 @@ function Inspect-EffectiveRules([object]$runtimeExit, [string]$runtimeJson,
                 $externalAllow = @($permissions | Where-Object {
                     $_.action -eq 'external_directory' -and $_.resource -eq '*' -and $_.effect -eq 'allow'
                 }).Count
-                $permissionEvidence = "task_edit=$taskEditDecision/$taskEditRuleCount rules, project_plugin_edit=$pluginEditDecision, activity_edit=$activityEditDecision, edit_*_deny=$editWildcardDeny/0, edit_plugins_allow=$editPluginsAllow/1, activity_deny=$activityDeny/1, external_ask=$externalAsk/inherited, external_allow=$externalAllow/0"
+                $permissionEvidence = "task_edit=$taskEditDecision/$taskEditRuleCount rules, project_plugin_edit=$pluginEditDecision, activity_edit=$activityEditDecision, deadline_edit=$deadlineEditDecision, edit_*_deny=$editWildcardDeny/0, edit_plugins_allow=$editPluginsAllow/1, activity_deny=$activityDeny/1, external_ask=$externalAsk/inherited, external_allow=$externalAllow/0"
                 if ($editWildcardDeny -ne 0 -or $editPluginsAllow -ne 1 -or $activityDeny -ne 1 -or
                     $externalAllow -ne 0 -or $taskEditDecision -ne 'ALLOW' -or $taskEditRuleCount -eq 0 -or
-                    $pluginEditDecision -ne 'ALLOW' -or $activityEditDecision -ne 'DENY') {
+                    $pluginEditDecision -ne 'ALLOW' -or $activityEditDecision -ne 'DENY' -or
+                    $deadlineEditDecision -ne 'DENY') {
                     $failures.Add('effective_permission_rules_mismatch (' + $permissionEvidence + ')')
                 }
             } catch {

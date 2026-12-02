@@ -24,12 +24,18 @@ function New-SourceFixture([string]$Name) {
     $requiredGeneratedSources = @(
         '.opencode/plugins/olympus-activity/activity.ts',
         '.opencode/plugins/olympus-activity/tui.tsx',
+        '.opencode/scripts/olympus-shell-deadline/index.ts',
         '.opencode/scripts/worktree-setup.ps1'
     )
     if ($agentSources.Count -ne 9 -or
-        @($requiredGeneratedSources | Where-Object { $_ -notin $trackedOpenCodeFiles }).Count -ne 0) {
-        throw 'Current OpenCode source fixture does not contain the 13-resource project inventory.'
+        @($requiredGeneratedSources | Where-Object {
+            -not (Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Leaf)
+        }).Count -ne 0) {
+        throw 'Current OpenCode source fixture does not contain the 14-resource project inventory.'
     }
+    $trackedOpenCodeFiles = @($trackedOpenCodeFiles) + @(
+        $requiredGeneratedSources | Where-Object { $_ -notin $trackedOpenCodeFiles }
+    )
     foreach ($relative in $trackedOpenCodeFiles) {
         $sourcePath = Join-Path $repoRoot $relative
         if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {

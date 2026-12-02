@@ -405,6 +405,8 @@ user-owned global config, the 15 base resources are managed and the config
 remains unowned; when Olympus creates the config, all 16 resources are managed.
 Both forms are current.
 
+The generated direct-shell deadline artifact is project-only and inert unless explicitly registered. Its native `execute.before` behavior is checked by the isolated C4 lane in the [native permission API workflow](../.github/workflows/native-permission-api.yml); local hook tests do not establish native OpenCode behavior. See the [harness guide](HARNESSES.md#optional-direct-native-shell-deadline) for option provenance, bounds, foreground semantics, and unsupported Code Mode/service use.
+
 Overrides use `schema_version=1` and an `overrides` map; a missing override file
 means empty, with project values taking precedence over global overrides and Core
 defaults. Unsupported or incomplete installation formats fail closed without

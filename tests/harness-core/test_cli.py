@@ -1021,17 +1021,18 @@ test ! -e "{sentinel}"
         } | {
             ".opencode/plugins/olympus-activity/activity.ts",
             ".opencode/plugins/olympus-activity/tui.tsx",
+            ".opencode/scripts/olympus-shell-deadline/index.ts",
             ".opencode/scripts/worktree-setup.ps1",
             "opencode.jsonc",
         }
         self.assertEqual(9, len(roles))
-        self.assertEqual(13, len(expected))
+        self.assertEqual(14, len(expected))
         self.assertEqual(expected_inventory, set(expected))
         self.assertTrue(command_paths.isdisjoint(expected))
 
         manifest_path = self.create_managed_install()
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(13, len(manifest["managed_files"]))
+        self.assertEqual(14, len(manifest["managed_files"]))
         self.assertEqual(expected_inventory, {item["path"] for item in manifest["managed_files"]})
         self.assertTrue(command_paths.isdisjoint(
             {item["path"] for item in manifest["managed_files"]}

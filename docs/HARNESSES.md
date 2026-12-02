@@ -17,7 +17,7 @@ weaken or redefine Core policy.
 | `olympus/policies/authority.md` | Canonical ALLOW / ASK / DENY meaning. |
 | `olympus/policies/maintenance-context.md` | Repository identity, contextual maintenance routing, goal-first execution, and the external-project ownership boundary. |
 | `olympus/harnesses/capabilities.toml` | The OpenCode capability contract (`SUPPORTED`, `ADAPTABLE`, `PARTIAL`, `GAP`, `NOT_NEEDED`). |
-| `olympus/harnesses/opencode/` | OpenCode permission/frontmatter, native role-prompt representation, default config, and activity plugin sources. |
+| `olympus/harnesses/opencode/` | OpenCode permission/frontmatter, native role-prompt representation, default config, Activity plugin sources, and the opt-in direct-shell deadline source. |
 
 Adapter prompt files intentionally contain runtime-specific instructions, not
 second canonical role or model definitions. Changes to Olympus meaning start in
@@ -38,11 +38,11 @@ python tests/harness-core/qualify.py
 `render` is deterministic and idempotent. `check` is read-only: it compares
 the current generated inventory and reports missing, changed, or obsolete
 outputs without writing. `render` prunes obsolete regular files only in the
-managed agent, command, Activity plugin, and worktree-script namespaces, only
-when their generated header contains the exact renderer marker. Custom files,
-links, and files outside those namespaces are not pruned. Run this workflow on
-source candidates, never on an installed profile. **Edit Core/adapter source,
-not generated outputs**.
+managed agent, command, Activity plugin, worktree-script, and shell-deadline
+namespaces, only when their generated header contains the exact renderer
+marker. Custom files, links, and files outside those namespaces are not pruned.
+Run this workflow on source candidates, never on an installed profile.
+**Edit Core/adapter source, not generated outputs**.
 
 For detached candidate generation, `--output-root` relocates every managed
 output while `--root` (or the script checkout by default) remains the source:
@@ -63,18 +63,75 @@ remains read-only, and candidate files are not activated or installed.
 
 | Adapter | Managed/generated outputs |
 |---|---|
-| OpenCode | The nine canonical `.opencode/agents/<role>.md` files, `.opencode/commands/olympus.ultra.md`, `.opencode/commands/olympus.performance.md`, `.opencode/commands/olympus.performance-ultra.md`, the two files under `.opencode/plugins/olympus-activity/`, `.opencode/scripts/worktree-setup.ps1`, `opencode.jsonc` |
+| OpenCode | The nine canonical `.opencode/agents/<role>.md` files, `.opencode/commands/olympus.ultra.md`, `.opencode/commands/olympus.performance.md`, `.opencode/commands/olympus.performance-ultra.md`, the two files under `.opencode/plugins/olympus-activity/`, `.opencode/scripts/worktree-setup.ps1`, `.opencode/scripts/olympus-shell-deadline/index.ts`, `opencode.jsonc` |
 | Shared contract presentation | `docs/HARNESS-CAPABILITIES.md` |
 
-The renderer currently emits 16 OpenCode runtime outputs: nine role agents,
-three commands, two Activity plugin files, the worktree setup script, and
-`opencode.jsonc`. It renders the capability matrix separately. Verify the
+The renderer currently emits 17 OpenCode runtime outputs: nine role agents,
+three commands, two Activity plugin files, the worktree setup and shell-deadline
+scripts, and `opencode.jsonc`. It renders the capability matrix separately. Verify the
 current generated inventory with the read-only
 `python -B scripts/render_harnesses.py check --harness opencode`; renderer
 output membership is not itself an installer ownership declaration. Staged
 renderer outputs and manifest-owned installation resources are distinct
 inventories. A custom agent, skill, plugin or command in a consumer project
 is not an Olympus resource merely because it lives under `.opencode`.
+
+### Optional direct native shell deadline
+
+`.opencode/scripts/olympus-shell-deadline/index.ts` is a generated, inert
+project artifact. The renderer and public global installer do not register or
+activate it, and the canonical root `opencode.jsonc` is unchanged. To activate
+it, an operator must both register it in that project's local OpenCode config
+with `enabled: true` and create a worktree-local consent file named
+`olympus-shell-deadline.json` in the directory printed by
+`git rev-parse --absolute-git-dir`. The file must be a regular JSON file of at
+most 4 KiB containing exactly:
+
+```json
+{
+  "version": 1,
+  "enabled": true,
+  "projectRoot": "<canonical physical Git worktree root>"
+}
+```
+
+The runtime canonicalizes filesystem paths and checks the declared root against
+both `context.location.project.directory` and Git's actual worktree root.
+Windows path comparison is case-insensitive after filesystem canonicalization.
+The Git administrative directory is worktree-specific, so a linked worktree
+needs its own marker; inherited plugin registration or options alone do not
+enroll it. A copied marker naming another physical root, malformed or
+unsupported data, non-Git locations, and subdirectory/foreign-root mismatches
+leave the hook inactive. These setup problems produce a target-specific
+diagnostic and do not deny project startup. The plugin does not treat merged
+plugin options, agent names, task/session IDs, prompt text, environment
+variables, user-global configuration, or project/repository IDs as consent.
+A disabled or unconfigured plugin registers no hook.
+
+For an enrolled physical worktree, the plugin applies project-wide to every
+eligible direct native `shell` execution; there is no per-agent bypass. An
+omitted timeout receives the default **120,000 ms**. The `defaultTimeoutMs` and
+`maxTimeoutMs` registration options must be positive safe integers; the maximum
+defaults to **1,800,000 ms**, cannot exceed **86,400,000 ms**, and must be at
+least the default. Valid operator-selected finite budgets are preserved. An
+explicit shell timeout must also be a positive safe integer no greater than
+that maximum. Zero (the native unlimited value), fractions, malformed values,
+and over-budget requests are rejected rather than clamped. Other valid shell
+inputs are preserved while `background` is set to `true`.
+
+This changes direct-call return behavior: native shell may return a background
+job handle before the command finishes, and OpenCode remains responsible for
+the timeout result and normal result reconciliation. Only hook events explicitly
+marked as direct (`codemode: false`) are changed; Code Mode and unmarked events
+are refused, and Code Mode is not covered by this qualification. There is no
+service allowlist, unlimited setting, or long-running command exemption.
+Genuinely unbounded services must remain unopted-in and be managed explicitly
+outside this hook; otherwise use the finite operator budget. The hook does not
+grant shell permission, approve an ASK, bypass DENY, or turn shell into a
+filesystem sandbox. Native qualification distinguishes normal, timeout, allow,
+deny, and scripted ASK/rejection outcomes; scripted rejection is not interactive
+user consent. A native timeout outcome is not a general process-tree
+termination guarantee.
 
 ### Core-to-prompt synchronization
 
@@ -113,7 +170,7 @@ are separate CLI operations; they do not install a project. Current manifests
 use `schema_version=1`, explicit scope, and hash-own only declared resources.
 An existing current-format project manifest requires `scope=project`,
 `installed_harnesses=["opencode"]`, nonempty `installed_version` and
-`installed_from_commit`, and the current 13-path managed inventory. A current
+`installed_from_commit`, and the current 14-path managed inventory. A current
 global manifest requires `scope=global`, exactly OpenCode,
 `installed_version=local` or a release tag, nonempty `installed_from_commit`,
 and a valid `default_agent_receipt`.
@@ -124,8 +181,8 @@ managed and the config itself remains unowned; its
 `default_agent` field is reconciled using the receipt while preserving other
 bytes. If neither config file exists, Olympus creates a managed config and
 manages 15 resources. The global manifest excludes the generated worktree
-setup script. Both counts are current formats. All three command files
-are global-only and excluded from the 13-path project inventory; project
+setup and shell-deadline scripts. Both counts are current formats. All three command files
+are global-only and excluded from the 14-path project inventory; project
 `config apply` does not create duplicate command files. Old role/command
 inventories, unsupported legacy manifests, and receipt-less global manifests
 are rejected rather than migrated or adopted. `--force` does not bypass those

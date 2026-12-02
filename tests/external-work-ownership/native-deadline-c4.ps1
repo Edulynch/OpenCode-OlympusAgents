@@ -318,11 +318,10 @@ function Assert-C6A([bool]$Condition, [string]$Reason) {
     if (-not $Condition) { throw "OA242_C6A_FAIL: $Reason" }
 }
 
-function Assert-C6APartialEffects($Recovered, $Receipt, $ExpectedShell, $ExpectedOutput) {
+function Assert-C6APartialEffects($Recovered, $Receipt, $ExpectedShell) {
     Assert-C6A ($Recovered.Disposition -ceq 'TERMINAL_OBSERVED') 'original terminal result not recovered'
     Assert-C6A ($Recovered.Shell.status -ceq 'timeout' -and
-        $Recovered.Shell.time.completed -eq $ExpectedShell.time.completed -and
-        $Recovered.Output -ceq $ExpectedOutput) 'recovered original result differs'
+        $Recovered.Shell.time.completed -eq $ExpectedShell.time.completed) 'recovered original terminal status differs'
     Assert-C6A ([regex]::Matches($Recovered.Output, 'OA242_C4_DEFAULT_STARTED').Count -eq 1 -and
         -not $Recovered.Output.Contains('OA242_C4_DEFAULT_DONE')) 'partial output does not match expected timeout effects'
     Assert-C6A ($Receipt.ShellID -ceq $Recovered.Shell.id) 'recovered shell identity differs'
@@ -333,10 +332,10 @@ function Get-C6ANoticeID($Receipt) {
     $messages = @((Get-Json $Client "$Base/api/session/$($Receipt.SessionID)/message").data)
     $notices = @($messages | Where-Object {
         $_.type -ceq 'synthetic' -and
-        (Get-Field (Get-Field $_ 'metadata') 'source') -ceq 'shell' -and
-        (Get-Field (Get-Field $_ 'metadata') 'shellID') -ceq $Receipt.ShellID
+        (Get-Field (Get-Field $_ 'metadata') 'source') -ceq 'shell'
     })
     Assert-C6A ($notices.Count -eq 1 -and
+        (Get-Field $notices[0].metadata 'shellID') -ceq $Receipt.ShellID -and
         (Get-Field $notices[0].metadata 'timeout') -eq $true -and
         -not [string]::IsNullOrWhiteSpace([string]$notices[0].id)) 'original timeout notice missing or duplicated'
     return $notices[0].id
@@ -534,7 +533,7 @@ $c6Marker = [IO.File]::ReadAllText($c6MarkerPath)
 $c6ChildMarker = [IO.File]::ReadAllText($c6ChildMarkerPath)
 $c6Original = Read-C6AOriginal $c6Receipt
 Assert-C6A ($c6Original.Disposition -ceq 'TERMINAL_OBSERVED') 'same-service readback of original result failed'
-Assert-C6APartialEffects $c6Original $c6Receipt $defaultShell $c6Original.Output
+Assert-C6APartialEffects $c6Original $c6Receipt $defaultShell
 Assert-C6A (-not (Test-Path -LiteralPath $c6FinishPath)) 'post-deadline effect unexpectedly applied'
 Assert-C6A ((Read-C6AOriginal $null).Disposition -ceq 'COMPLETION_UNCONFIRMED') 'missing receipt accepted'
 $c6Stale = $c6Receipt.Clone()
@@ -672,7 +671,8 @@ Assert-C6A ([IO.File]::ReadAllText($c6MarkerPath) -ceq $c6Marker -and
     -not (Test-C4ProcessRunning $parentIdentity) -and
     -not (Test-C4ProcessRunning $descendantIdentity)) 'partial effects or stopped process identities changed'
 if ($c6Reload.Disposition -ceq 'TERMINAL_OBSERVED') {
-    Assert-C6APartialEffects $c6Reload $c6Receipt $defaultShell $c6Original.Output
+    Assert-C6APartialEffects $c6Reload $c6Receipt $defaultShell
+    Assert-C6A ($c6Reload.Output -ceq $c6Original.Output) 'captured output changed across idle reload'
     Write-Output 'OA242_C6A_IDLE_RELOAD: PASS (same terminal result, retained output, original notice and partial effects; no replay)'
     Write-Output 'OA242_NATIVE_RECONCILIATION_C6A: PASS (fixture readback only; actual notification loss, active restart, and production recovery NOT_QUALIFIED)'
 } else {

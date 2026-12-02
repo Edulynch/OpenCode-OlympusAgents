@@ -496,6 +496,7 @@ try {
 $process = Get-Process -Id $PID
 $identity = @{ pid = $PID; started = $process.StartTime.ToUniversalTime().Ticks }
 [IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE__.json'), ($identity | ConvertTo-Json -Compress))
+__DESCENDANT_LAUNCH__
 Start-Sleep -Milliseconds __DURATION__
 Write-Output '__CASE___DONE'
 '@
@@ -503,7 +504,35 @@ Write-Output '__CASE___DONE'
                 $isFast = $case.StartsWith('OA242_CASE_FAST_', [StringComparison]::Ordinal)
                 $duration = if ($isFast) { '1500' } else { '16000' }
                 $budget = if ($isFast) { 10000 } else { 4000 }
-                $command = $command.Replace('__CASE__', $case).Replace('__DURATION__', $duration)
+                $descendantLaunch = ''
+                if ($case -ceq 'OA242_CASE_GUARDED') {
+                    $childCommand = @'
+$process = Get-Process -Id $PID
+$processRow = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $PID" -Property ProcessId, ParentProcessId
+if ($null -eq $processRow) { throw 'OA242_DESCENDANT_PARENT_UNREADABLE' }
+$parent = Get-Process -Id ([int]$processRow.ParentProcessId) -ErrorAction Stop
+$identity = @{
+    pid = $PID
+    started = $process.StartTime.ToUniversalTime().Ticks
+    parentPid = [int]$processRow.ParentProcessId
+    parentStarted = $parent.StartTime.ToUniversalTime().Ticks
+}
+[IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE___DESCENDANT.json'), ($identity | ConvertTo-Json -Compress))
+Start-Sleep -Milliseconds __DURATION__
+'@
+                    $childCommand = $childCommand.Replace('__CASE__', $case).Replace('__DURATION__', $duration)
+                    $childEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childCommand))
+                    $descendantLaunch = @'
+$descendant = Start-Process -FilePath (Get-Process -Id $PID).Path `
+    -ArgumentList @('-NoProfile', '-NonInteractive', '-EncodedCommand', '__CHILD_ENCODED__') `
+    -WorkingDirectory (Get-Location).Path -PassThru
+if ($null -eq $descendant) { throw 'OA242_DESCENDANT_START_FAILED' }
+'@
+                    $descendantLaunch = $descendantLaunch.Replace('__CHILD_ENCODED__', $childEncoded)
+                }
+                $command = $command.Replace('__CASE__', $case)
+                $command = $command.Replace('__DURATION__', $duration)
+                $command = $command.Replace('__DESCENDANT_LAUNCH__', $descendantLaunch)
                 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
                 $oaCases[$case] = @{
                     command = "pwsh -NoProfile -NonInteractive -EncodedCommand $encoded"

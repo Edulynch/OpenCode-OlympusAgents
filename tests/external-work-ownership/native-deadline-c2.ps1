@@ -12,6 +12,7 @@ param(
 # Get-Json and Post-Json are its timeout-bound HTTP helpers.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../owned-process-tree-cleanup.ps1')
 function Require-OA242([bool]$Condition, [string]$Label) {
     if (-not $Condition) { throw "OA242_C2_FAIL: $Label" }
 }
@@ -20,6 +21,19 @@ function Get-Field($Object, [string]$Name) {
         $property = $Object.PSObject.Properties[$Name]
         if ($null -ne $property) { return $property.Value }
     }
+}
+function Get-OA242ProcessObservation($Expected) {
+    $process = Get-Process -Id ([int]$Expected.pid) -ErrorAction SilentlyContinue
+    if ($null -eq $process) {
+        return [pscustomobject]@{ Matching=$false; Process=$null; Identity=$null }
+    }
+    $identity = Get-ProcessIdentity $process
+    if ($identity.Id -ne [int]$Expected.pid -or
+        -not (Test-ProcessCreationMatch $identity.StartTicks ([long]$Expected.started))) {
+        $process.Dispose()
+        return [pscustomobject]@{ Matching=$false; Process=$null; Identity=$null }
+    }
+    return [pscustomobject]@{ Matching=$true; Process=$process; Identity=$identity }
 }
 Require-OA242 ($env:GITHUB_ACTIONS -eq 'true') 'ephemeral CI only'
 $locationQuery = 'location%5Bdirectory%5D=' + [Uri]::EscapeDataString($AppRoot)
@@ -119,6 +133,7 @@ foreach ($name in @('CONTROL','GUARDED')) {
 # This bounded observer runs in the test harness, never in an LLM.
 $ids = @{}
 $results = @{}
+$deadlineEvidence = $null
 $clock.Restart()
 do {
     if ($ids.Count -lt 2) {
@@ -139,9 +154,74 @@ do {
             (Get-Field $info.metadata 'sessionID') -ceq $cases[$name]) 'shell identity drift'
         if ($info.status -ne 'running') { $results[$name] = $info }
     }
+    if ($null -eq $deadlineEvidence -and $results.ContainsKey('GUARDED')) {
+        $guardedMarker = Join-Path $AppRoot 'OA242_CASE_GUARDED.json'
+        $descendantMarker = Join-Path $AppRoot 'OA242_CASE_GUARDED_DESCENDANT.json'
+        $controlMarker = Join-Path $AppRoot 'OA242_CASE_CONTROL.json'
+        Require-OA242 (Test-Path -LiteralPath $guardedMarker -PathType Leaf) 'guarded shell identity missing at native terminal result'
+        Require-OA242 (Test-Path -LiteralPath $descendantMarker -PathType Leaf) 'guarded descendant identity missing at native terminal result'
+        Require-OA242 (Test-Path -LiteralPath $controlMarker -PathType Leaf) 'independent control identity missing at native terminal result'
+        $guardedIdentity = Get-Content -LiteralPath $guardedMarker -Raw | ConvertFrom-Json
+        $descendantIdentity = Get-Content -LiteralPath $descendantMarker -Raw | ConvertFrom-Json
+        $controlIdentity = Get-Content -LiteralPath $controlMarker -Raw | ConvertFrom-Json
+        Require-OA242 ($descendantIdentity.parentPid -eq $guardedIdentity.pid -and
+            (Test-ProcessCreationMatch ([long]$descendantIdentity.parentStarted) ([long]$guardedIdentity.started))) `
+            'descendant parent PID/start identity does not match the guarded shell process'
+
+        $descendantObservation = Get-OA242ProcessObservation $descendantIdentity
+        $controlObservation = Get-OA242ProcessObservation $controlIdentity
+        $descendantRunningAtDeadline = $descendantObservation.Matching -and
+            -not $descendantObservation.Identity.HasExited
+        $controlRunningAtDeadline = $controlObservation.Matching -and
+            -not $controlObservation.Identity.HasExited
+        $guardedDurationAtObservation = [long]$results.GUARDED.time.completed -
+            [long]$results.GUARDED.time.started
+        $observationLagMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -
+            [long]$results.GUARDED.time.completed
+        $descendantAgeMs = [long](([DateTime]::UtcNow.Ticks -
+            [long]$descendantIdentity.started) / [TimeSpan]::TicksPerMillisecond)
+        $nativeTimeoutObserved = $results.GUARDED.status -ceq 'timeout' -and
+            $guardedDurationAtObservation -ge 3500 -and $guardedDurationAtObservation -le 9000 -and
+            $observationLagMs -ge 0 -and $observationLagMs -le 2000 -and $descendantAgeMs -lt 14000
+        $descendantStatus = if (-not $nativeTimeoutObserved) { 'NOT_QUALIFIED' }
+            elseif ($descendantRunningAtDeadline) { 'RUNNING' } else { 'STOPPED' }
+        $controlStatus = if (-not $nativeTimeoutObserved) { 'NOT_QUALIFIED' }
+            elseif ($controlRunningAtDeadline) { 'RUNNING' } else { 'STOPPED_OR_IDENTITY_CHANGED' }
+        $deadlineEvidence = [pscustomobject]@{
+            Descendant = $descendantIdentity
+            NativeTimeout = $nativeTimeoutObserved
+            DescendantRunningAtTimeout = if ($nativeTimeoutObserved) { $descendantRunningAtDeadline } else { $null }
+            ControlRunningAtTimeout = if ($nativeTimeoutObserved) { $controlRunningAtDeadline } else { $null }
+        }
+        Write-Output "OA242_NATIVE_GUARDED_TERMINAL_OBSERVATION_LAG_MS: $observationLagMs"
+        Write-Output "OA242_NATIVE_GUARDED_DESCENDANT_AGE_MS: $descendantAgeMs"
+        Write-Output "OA242_NATIVE_GUARDED_DESCENDANT_AT_DEADLINE: $descendantStatus"
+        Write-Output "OA242_NATIVE_CONTROL_AT_GUARDED_DEADLINE: $controlStatus"
+
+        try {
+            # The child has a finite 16-second self-exit. Wait for it on a
+            # failure path before using the shared exact-identity cleanup.
+            if ($descendantRunningAtDeadline) {
+                $null = $descendantObservation.Process.WaitForExit(12000)
+                $descendantObservation.Process.Refresh()
+                if (-not $descendantObservation.Process.HasExited) {
+                    $cleanup = Invoke-OwnedProcessTreeCleanup $descendantObservation.Process 8000
+                    Write-Output "OA242_NATIVE_DESCENDANT_FAILURE_CLEANUP: $($cleanup.Success) (identified processes=$($cleanup.ProcessCount))"
+                    Require-OA242 $cleanup.Success "fixture descendant cleanup unconfirmed: $($cleanup.Reason)"
+                }
+            }
+        } finally {
+            if ($null -ne $descendantObservation.Process) { $descendantObservation.Process.Dispose() }
+            if ($null -ne $controlObservation.Process) { $controlObservation.Process.Dispose() }
+        }
+    }
     if ($results.Count -lt 2) { Start-Sleep -Milliseconds 150 }
 } while ($results.Count -lt 2 -and $clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
 Require-OA242 ($results.Count -eq 2 -and $ids.CONTROL -cne $ids.GUARDED) 'both shell terminal results required'
+Require-OA242 ($null -ne $deadlineEvidence) 'guarded deadline process evidence missing'
+Require-OA242 $deadlineEvidence.NativeTimeout 'guarded command ended without the bounded native timeout needed to attribute descendant state'
+Require-OA242 (-not $deadlineEvidence.DescendantRunningAtTimeout) 'identified guarded descendant survived the native deadline'
+Require-OA242 $deadlineEvidence.ControlRunningAtTimeout 'unrelated control process did not survive the guarded deadline'
 $controlMs = [long]$results.CONTROL.time.completed - [long]$results.CONTROL.time.started
 $guardedMs = [long]$results.GUARDED.time.completed - [long]$results.GUARDED.time.started
 Require-OA242 ($results.CONTROL.status -ceq 'exited' -and $results.CONTROL.exit -eq 0 -and
@@ -157,12 +237,16 @@ foreach ($name in $cases.Keys) {
     $marker = Join-Path $AppRoot "OA242_CASE_$name.json"
     Require-OA242 (Test-Path -LiteralPath $marker -PathType Leaf) "child identity missing: $name"
     $identity = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
-    $process = Get-Process -Id $identity.pid -ErrorAction SilentlyContinue
-    $sameProcess = $null -ne $process -and
-        $process.StartTime.ToUniversalTime().Ticks -eq [long]$identity.started
+    $observation = Get-OA242ProcessObservation $identity
+    $sameProcess = $observation.Matching -and -not $observation.Identity.HasExited
+    if ($null -ne $observation.Process) { $observation.Process.Dispose() }
     Require-OA242 (-not $sameProcess) "identified process survived: $name"
 }
-Write-Output 'OA242_NATIVE_MARKER_PROCESSES: NOT_RUNNING'
+$descendantObservation = Get-OA242ProcessObservation $deadlineEvidence.Descendant
+$descendantStillRunning = $descendantObservation.Matching -and -not $descendantObservation.Identity.HasExited
+if ($null -ne $descendantObservation.Process) { $descendantObservation.Process.Dispose() }
+Require-OA242 (-not $descendantStillRunning) 'identified guarded descendant survived fixture observation'
+Write-Output 'OA242_NATIVE_MARKER_PROCESSES: NOT_RUNNING (shells and identified descendant)'
 
 # Require the native shell notification with timeout metadata and a completed
 # child report, not merely the first partial report that says work is running.
@@ -281,7 +365,7 @@ Require-OA242 ($shellNotice.Count -eq 1) 'exact native child shell timeout notif
 Require-OA242 $childResumed 'child completed assistant response after shell timeout missing'
 Require-OA242 ($parentNotice.Count -ge 1) 'native completed child report not delivered to parent'
 Require-OA242 $parentResumed 'parent assistant response after completed child report missing'
-Write-Output 'OA242_NATIVE_DEADLINE_C2: PASS (local deterministic provider; identified processes; not full tree or production qualification)'
+Write-Output 'OA242_NATIVE_DEADLINE_C2: PASS (local deterministic provider; deadline-stopped descendant and surviving independent control; not full tree or production qualification)'
 
 # OA242.C3: compare short commands after the original C2 recovery gates.
 # Use fresh sessions to avoid attributing previous assistant turns to this case.

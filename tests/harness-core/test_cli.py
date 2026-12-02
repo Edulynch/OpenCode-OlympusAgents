@@ -186,12 +186,14 @@ class SliceA(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
-    def create_managed_install(self, version="v0.4.11"):
+    def create_managed_install(self, version="v0.4.11", *, include_deadline=True):
         entries = []
         for path, content in self.renderer.outputs_for(self.source, "opencode").items():
             relative = path.relative_to(self.source).as_posix()
             if (not (relative.startswith(".opencode/") or relative == "opencode.jsonc")
                     or relative.startswith(".opencode/commands/")):
+                continue
+            if not include_deadline and relative == ".opencode/scripts/olympus-shell-deadline/index.ts":
                 continue
             raw = content.encode("utf-8")
             destination = self.target / Path(relative)
@@ -1021,17 +1023,18 @@ test ! -e "{sentinel}"
         } | {
             ".opencode/plugins/olympus-activity/activity.ts",
             ".opencode/plugins/olympus-activity/tui.tsx",
+            ".opencode/scripts/olympus-shell-deadline/index.ts",
             ".opencode/scripts/worktree-setup.ps1",
             "opencode.jsonc",
         }
         self.assertEqual(9, len(roles))
-        self.assertEqual(13, len(expected))
+        self.assertEqual(14, len(expected))
         self.assertEqual(expected_inventory, set(expected))
         self.assertTrue(command_paths.isdisjoint(expected))
 
         manifest_path = self.create_managed_install()
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(13, len(manifest["managed_files"]))
+        self.assertEqual(14, len(manifest["managed_files"]))
         self.assertEqual(expected_inventory, {item["path"] for item in manifest["managed_files"]})
         self.assertTrue(command_paths.isdisjoint(
             {item["path"] for item in manifest["managed_files"]}
@@ -2099,9 +2102,12 @@ test ! -e "{sentinel}"
         subprocess.run(["git", "init", "--quiet", str(bootstrap_target)], check=True, timeout=15,
                        capture_output=True, text=True, encoding="utf-8")
         self.target = bootstrap_target
-        manifest_path = self.create_managed_install(version="v0.10.0")
+        # The historical v0.10 fixture predates the project-only deadline artifact.
+        manifest_path = self.create_managed_install(version="v0.10.0", include_deadline=False)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertEqual(13, len(manifest["managed_files"]))
+        self.assertNotIn(".opencode/scripts/olympus-shell-deadline/index.ts", {item["path"] for item in manifest["managed_files"]})
+        self.assertFalse((self.target / ".opencode/scripts/olympus-shell-deadline/index.ts").exists())
         for entry in manifest["managed_files"]:
             managed_path = self.target / entry["path"]
             self.assertEqual(entry["sha256"], hashlib.sha256(managed_path.read_bytes()).hexdigest())

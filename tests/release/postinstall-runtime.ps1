@@ -71,6 +71,7 @@ function Copy-InvalidModelSource([string]$destination) {
     Copy-Item -LiteralPath (Join-Path $source '.opencode/agents') -Destination (Join-Path $destination '.opencode/agents') -Recurse
     Copy-Item -LiteralPath (Join-Path $source '.opencode/plugins/olympus-activity') -Destination (Join-Path $destination '.opencode/plugins/olympus-activity') -Recurse
     Copy-Item -LiteralPath (Join-Path $source '.opencode/scripts/worktree-setup.ps1') -Destination (Join-Path $destination '.opencode/scripts/worktree-setup.ps1')
+    Copy-Item -LiteralPath (Join-Path $source '.opencode/scripts/olympus-shell-deadline') -Destination (Join-Path $destination '.opencode/scripts/olympus-shell-deadline') -Recurse
     $agent = Join-Path $destination '.opencode/agents/kael.md'
     $text = [IO.File]::ReadAllText($agent)
     $changed = [regex]::new('(?m)^mode: primary\s*$').Replace($text, 'mode: invalid', 1)

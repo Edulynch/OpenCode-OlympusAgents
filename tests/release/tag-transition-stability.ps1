@@ -149,7 +149,7 @@ function Get-DocumentationErrors([hashtable]$Docs, [string]$Version) {
         '`scope=project`',
         '`installed_harnesses=["opencode"]`',
         'nonempty `installed_version` and `installed_from_commit`',
-        'current 13-path managed inventory',
+        'current 14-path managed inventory',
         '`scope=global`, exactly OpenCode',
         '`installed_version=local` or a release tag',
         'nonempty `installed_from_commit`',
@@ -166,7 +166,7 @@ function Get-DocumentationErrors([hashtable]$Docs, [string]$Version) {
     # must not mask stale counts or an unsafe migration claim in the first.
     $formatContracts = @{
         'docs/INSTALLATION.md' = @(
-            'current 13-path managed inventory',
+            'current 14-path managed inventory',
             '14 base resources (nine agents, three commands, and two Activity files) are managed',
             '15 resources are managed',
             'Both are valid current formats.',
@@ -176,11 +176,11 @@ function Get-DocumentationErrors([hashtable]$Docs, [string]$Version) {
             'For an unsupported older installation, use the Olympus version that created it to uninstall, then install the current version; never manually delete files or receipts.'
         )
         'docs/HARNESSES.md' = @(
-            'current 13-path managed inventory',
+            'current 14-path managed inventory',
             'the 14 base resources (nine agents, three commands, and two Activity files) are managed',
             'manages 15 resources',
             'Both counts are current formats.',
-            'All three command files are global-only and excluded from the 13-path project inventory',
+            'All three command files are global-only and excluded from the 14-path project inventory',
             'unsupported legacy manifests, and receipt-less global manifests are rejected rather than migrated or adopted.',
             '`--force` does not bypass those checks.',
             'Unsupported or incomplete formats fail closed without conversion, adoption, or deletion.',
@@ -345,12 +345,12 @@ Assert-Rejected $bad $version 'DOC_INSTALLATION_FORMAT_CONTRACT_INCOMPLETE'
 # Reject stale roster counts, missing global-only commands and weakened
 # legacy-manifest handling in either document, not just in their combined text.
 $formatMutations = @(
-    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'current 13-path managed inventory'; Replacement = 'current 15-path managed inventory' }
+    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'current 14-path managed inventory'; Replacement = 'current 15-path managed inventory' }
     @{ Path = 'docs/INSTALLATION.md'; Pattern = '14 base resources'; Replacement = '15 base resources' }
     @{ Path = 'docs/INSTALLATION.md'; Pattern = '15 resources are managed'; Replacement = '16 resources are managed' }
     @{ Path = 'docs/INSTALLATION.md'; Pattern = 'All three namespaced command files are global-only'; Replacement = 'The two namespaced command files are global-only' }
     @{ Path = 'docs/INSTALLATION.md'; Pattern = 'rejected rather than migrated or adopted'; Replacement = 'automatically migrated or adopted' }
-    @{ Path = 'docs/HARNESSES.md'; Pattern = 'current 13-path managed inventory'; Replacement = 'current 15-path managed inventory' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'current 14-path managed inventory'; Replacement = 'current 15-path managed inventory' }
     @{ Path = 'docs/HARNESSES.md'; Pattern = 'the 14\s+base resources'; Replacement = 'the 15 base resources' }
     @{ Path = 'docs/HARNESSES.md'; Pattern = 'manages 15 resources'; Replacement = 'manages 16 resources' }
     @{ Path = 'docs/HARNESSES.md'; Pattern = 'All three command files\s+are global-only'; Replacement = 'The two command files are global-only' }

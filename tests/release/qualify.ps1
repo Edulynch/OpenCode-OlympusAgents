@@ -472,7 +472,8 @@ try {
         Check 'R1_CANDIDATE_RESOLVED_CANDIDATE' $r1Pass
         $paths = @('opencode.jsonc', '.opencode/orchestrator-install.json',
             '.opencode/plugins/olympus-activity/activity.ts', '.opencode/plugins/olympus-activity/tui.tsx',
-            '.opencode/scripts/worktree-setup.ps1')
+            '.opencode/scripts/worktree-setup.ps1',
+            '.opencode/scripts/olympus-shell-deadline/index.ts')
         $currentRoles = @('kael','veyra','kovan','nox','vera','thales','atlas','talos','helios')
         $paths += @($currentRoles | ForEach-Object { ".opencode/agents/$_.md" })
         Check 'R2_CANDIDATE_ROSTER_FILES' (@($paths | Where-Object { -not (Test-Path -LiteralPath (Join-Path $target $_) -PathType Leaf) }).Count -eq 0 -and
@@ -481,7 +482,7 @@ try {
         $manifestPath = Join-Path $target '.opencode/orchestrator-install.json'
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
         Check 'R2_CANDIDATE_MANIFEST_VERSION_AND_OWNERSHIP' ($manifest.schema_version -eq 1 -and
-            $manifest.installed_version -eq $script:CandidateVersion -and $manifest.managed_files.Count -eq 13 -and
+            $manifest.installed_version -eq $script:CandidateVersion -and $manifest.managed_files.Count -eq 14 -and
             @($manifest.managed_files | Where-Object path -match '^\.opencode/(commands/|agents/(?:orin|argus|aegis|maintenance)\.md$)').Count -eq 0)
 
         $betaVerify = Verify $target $candidateArchive $script:CandidateVersion
@@ -831,7 +832,7 @@ try {
     $worktreeSetupHashMatches = ($worktreeSetupPresent -and $worktreeSetupEntry.Count -eq 1 -and
         $null -ne $worktreeHashProperty -and
         $worktreeHashProperty.Value -eq (Get-FileHash -LiteralPath $worktreeSetupPath -Algorithm SHA256).Hash.ToLowerInvariant())
-    $worktreeSetupPass = ($worktreeSetupPresent -and $currentManagedFiles.Count -eq 13 -and
+    $worktreeSetupPass = ($worktreeSetupPresent -and $currentManagedFiles.Count -eq 14 -and
         $worktreeSetupEntry.Count -eq 1 -and $worktreeSetupHashMatches)
     Check 'R2_CURRENT_WORKTREE_SETUP_INSTALLED_AND_OWNED' $worktreeSetupPass `
         ("installed_version=$($currentManifest.installed_version); helper_present=$worktreeSetupPresent; managed_count=$($currentManagedFiles.Count); helper_entries=$($worktreeSetupEntry.Count); hash_matches=$worktreeSetupHashMatches")

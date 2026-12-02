@@ -205,7 +205,8 @@ function Get-GeneratedHarnessOutputs([string]$Name) {
     $managedSourcePaths.AddRange([string[]]@(
         '.opencode/plugins/olympus-activity/activity.ts',
         '.opencode/plugins/olympus-activity/tui.tsx',
-        '.opencode/scripts/worktree-setup.ps1'
+        '.opencode/scripts/worktree-setup.ps1',
+        '.opencode/scripts/olympus-shell-deadline/index.ts'
     ))
 
     foreach ($managedRelative in $managedSourcePaths) {
@@ -231,7 +232,7 @@ function Get-GeneratedHarnessOutputs([string]$Name) {
         Fail 'SOURCE_INVALID' ("Harness root file is not a generated Harness Core output: $rootOutput")
     }
     $outputs[$rootOutput] = $rootText
-    if ($outputs.Count -ne 13) { Fail 'SOURCE_INVALID' "Unexpected OpenCode project output inventory: $($outputs.Count)." }
+    if ($outputs.Count -ne 14) { Fail 'SOURCE_INVALID' "Unexpected OpenCode project output inventory: $($outputs.Count)." }
     return ,$outputs
 }
 

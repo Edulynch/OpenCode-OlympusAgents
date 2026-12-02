@@ -166,6 +166,9 @@ permissions:
     resource: ".opencode/plugins/olympus-activity/tui.tsx"
     effect: deny
   - action: edit
+    resource: ".opencode/scripts/olympus-shell-deadline/index.ts"
+    effect: deny
+  - action: edit
     resource: ".opencode/scripts/worktree-setup.ps1"
     effect: deny
   - action: edit

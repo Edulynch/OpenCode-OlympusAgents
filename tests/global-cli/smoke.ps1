@@ -927,7 +927,9 @@ subprocess.run = _run
     $packagedSource = Join-Path $installRoot "versions/$sourceVersion"
     Assert 'PACKAGED_OPENCODE_GENERATED_ASSETS' ((Test-Path -LiteralPath (Join-Path $packagedSource '.opencode/agents/kael.md')) -and
         (Test-Path -LiteralPath (Join-Path $packagedSource '.opencode/plugins/olympus-activity/activity.ts')) -and
-        (Test-Path -LiteralPath (Join-Path $packagedSource '.opencode/scripts/worktree-setup.ps1')))
+        (Test-Path -LiteralPath (Join-Path $packagedSource '.opencode/scripts/worktree-setup.ps1')) -and
+        (Test-Path -LiteralPath (Join-Path $packagedSource '.opencode/scripts/olympus-shell-deadline/index.ts')))
+    Assert 'PROJECT_DEADLINE_NOT_INSTALLED_GLOBALLY' (-not (Test-Path -LiteralPath (Join-Path $opencodeRoot 'scripts/olympus-shell-deadline/index.ts')))
     Assert 'PACKAGED_SOURCE_HAS_NO_RETIRED_CODEX_OUTPUTS' (
         -not (Test-Path -LiteralPath (Join-Path $packagedSource '.codex')) -and
         -not (Test-Path -LiteralPath (Join-Path $packagedSource 'CODEX.md'))

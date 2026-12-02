@@ -24,6 +24,7 @@ $CurrentProjectInventory = @(
     '.opencode/plugins/olympus-activity/activity.ts',
     '.opencode/plugins/olympus-activity/tui.tsx',
     '.opencode/scripts/worktree-setup.ps1',
+    '.opencode/scripts/olympus-shell-deadline/index.ts',
     'opencode.jsonc'
 )
 $writerLock = $null

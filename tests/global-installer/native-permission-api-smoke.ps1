@@ -4,6 +4,7 @@ param(
     [int]$TimeoutSeconds = 45,
     [switch]$NativeToolRead,
     [switch]$NativeDeadline,
+    [switch]$NativeDeadlineC4,
     [switch]$CleanupSelfTest
 )
 
@@ -30,6 +31,9 @@ $base = ''
 $completed = $false
 $oaDeadlineRoot = ''
 $oaDeadlinePlugin = ''
+$oaDeadlineInheritedRoot = ''
+$oaDeadlineEnrolledRoot = ''
+$oaDeadlineUnrelatedRoot = ''
 foreach ($name in $envNames) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 
 function Fail([string]$Reason) { throw "OA121_NATIVE_PERMISSION_API_FAIL: $Reason" }
@@ -438,8 +442,9 @@ try {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { Fail 'Windows V2 runtime is required.' }
     if ($TimeoutSeconds -lt 15 -or $TimeoutSeconds -gt 180) { Fail 'TimeoutSeconds must be between 15 and 180.' }
     # This extra experiment uses the ephemeral CI host, not the user's live service.
-    if ($NativeDeadline -and ($NativeToolRead -or $env:GITHUB_ACTIONS -ne 'true')) {
-        Block-NativeIsolation 'OA242 deadline mode is exclusive and currently qualified only for an ephemeral CI attempt.'
+    if (($NativeDeadline -or $NativeDeadlineC4) -and
+        ($NativeToolRead -or ($NativeDeadline -and $NativeDeadlineC4) -or $env:GITHUB_ACTIONS -ne 'true')) {
+        Block-NativeIsolation 'OA242 deadline modes are exclusive and qualified only for an ephemeral CI attempt.'
     }
     $opencode = (opencode --version | Out-String).Trim()
     $latest = (npm view @opencode/cli version | Out-String).Trim()
@@ -465,9 +470,9 @@ try {
     $password = [guid]::NewGuid().ToString('N')
     $env:OPENCODE_SERVER_PASSWORD = $password
 
-    if ($NativeToolRead -or $NativeDeadline) {
-        # A canned local provider issues exactly one read call. A real model
-        # could choose a different tool, which would weaken the security test.
+    if ($NativeToolRead -or $NativeDeadline -or $NativeDeadlineC4) {
+        # The canned local provider issues only the exact fixture tool call;
+        # a real model could choose a different tool and weaken these checks.
         $sentinelFile = Join-Path $forbiddenRoot 'smoke/forbidden.txt'
         [IO.Directory]::CreateDirectory((Split-Path -Parent $sentinelFile)) | Out-Null
         $sentinel = 'OA121_NATIVE_DENY_' + [guid]::NewGuid().ToString('N')
@@ -478,41 +483,176 @@ try {
             $modelPort = $modelListener.LocalEndpoint.Port
         } finally { $modelListener.Stop() }
         $oaCaseJson = '{}'
-        if ($NativeDeadline) {
+        $deadlineMode = [bool]($NativeDeadline -or $NativeDeadlineC4)
+        if ($deadlineMode) {
             # Each command has a finite natural exit even if the native deadline fails.
-            $oaDeadlineRoot = 'ses_oa242_' + [guid]::NewGuid().ToString('N')
-            $oaDeadlinePlugin = Join-Path $run 'oa242-plugin'
-            [IO.Directory]::CreateDirectory($oaDeadlinePlugin) | Out-Null
-            $prototype = Join-Path $SourceRoot 'tests/external-work-ownership/native-deadline-prototype.mjs'
-            $entry = Join-Path $oaDeadlinePlugin 'index.ts'
-            Copy-Item -LiteralPath $prototype -Destination $entry
-            if ((Get-FileHash $prototype).Hash -cne (Get-FileHash $entry).Hash) {
-                Fail 'OA242 prototype copy does not match the candidate.'
+            $oaDeadlineRoot = if ($NativeDeadline) {
+                'ses_oa242_' + [guid]::NewGuid().ToString('N')
+            } else { '' }
+            $oaDeadlinePlugin = if ($NativeDeadlineC4) {
+                Join-Path $appRoot '.opencode/scripts/olympus-shell-deadline'
+            } else {
+                Join-Path $run 'oa242-plugin'
             }
+            [IO.Directory]::CreateDirectory($oaDeadlinePlugin) | Out-Null
+            $entry = Join-Path $oaDeadlinePlugin 'index.ts'
             $oaCases = @{}
-            foreach ($case in @('OA242_CASE_CONTROL', 'OA242_CASE_GUARDED',
-                'OA242_CASE_FAST_CONTROL', 'OA242_CASE_FAST_GUARDED')) {
-                $command = @'
+            if ($NativeDeadlineC4) {
+                $deadlineSource = Join-Path $SourceRoot 'olympus/harnesses/opencode/shell-deadline/index.ts'
+                Copy-Item -LiteralPath $deadlineSource -Destination $entry
+                if ((Get-FileHash $deadlineSource).Hash -cne (Get-FileHash $entry).Hash) {
+                    Fail 'OA242 C4 production plugin copy does not match the canonical source.'
+                }
+                & git -C $appRoot -c user.name='OA242 fixture' `
+                    -c user.email='oa242-fixture@example.invalid' commit --allow-empty --quiet -m 'OA242 fixture'
+                if ($LASTEXITCODE -ne 0) { Fail 'Cannot create the disposable Git fixture commit.' }
+                $oaDeadlineInheritedRoot = Join-Path $appRoot 'inherited-child'
+                $oaDeadlineEnrolledRoot = Join-Path $appRoot 'enrolled-child'
+                foreach ($worktree in @($oaDeadlineInheritedRoot, $oaDeadlineEnrolledRoot)) {
+                    & git -C $appRoot worktree add --quiet --detach $worktree HEAD
+                    if ($LASTEXITCODE -ne 0) { Fail "Cannot create the disposable worktree $worktree." }
+                }
+                $oaDeadlineUnrelatedRoot = Join-Path $run 'oa242-unrelated-project'
+                [IO.Directory]::CreateDirectory($oaDeadlineUnrelatedRoot) | Out-Null
+                & git -C $oaDeadlineUnrelatedRoot init --quiet
+                if ($LASTEXITCODE -ne 0) { Fail 'Cannot initialize independent C4 control project.' }
+                & git -C $oaDeadlineUnrelatedRoot -c user.name='OA242 fixture' -c user.email='oa242-fixture@example.invalid' commit --allow-empty --quiet -m 'OA242 independent control'
+                if ($LASTEXITCODE -ne 0) { Fail 'Cannot commit independent C4 control project.' }
+                foreach ($worktree in @($appRoot, $oaDeadlineEnrolledRoot)) {
+                    $worktreeIdentity = @(& git -C $worktree rev-parse --show-toplevel --absolute-git-dir)
+                    if ($LASTEXITCODE -ne 0 -or $worktreeIdentity.Count -ne 2) {
+                        Fail "Cannot identify the disposable worktree $worktree."
+                    }
+                    $worktreeRoot = ([string]$worktreeIdentity[0]).Trim()
+                    $worktreeGitDir = ([string]$worktreeIdentity[1]).Trim()
+                    if (
+                        -not [IO.Path]::IsPathFullyQualified($worktreeRoot) -or
+                        -not [IO.Path]::IsPathFullyQualified($worktreeGitDir)) {
+                        Fail "Cannot identify the disposable worktree $worktree."
+                    }
+                    $enrollment = @{
+                        version = 1
+                        enabled = $true
+                        projectRoot = [IO.Path]::GetFullPath($worktreeRoot)
+                    } | ConvertTo-Json -Depth 3 -Compress
+                    [IO.File]::WriteAllText(
+                        (Join-Path $worktreeGitDir 'olympus-shell-deadline.json'),
+                        $enrollment,
+                        [Text.UTF8Encoding]::new($false))
+                }
+                $projectConfig = @{
+                    plugins = @(@{
+                        package = $oaDeadlinePlugin
+                        options = @{
+                            enabled = $true
+                            defaultTimeoutMs = 4000
+                            maxTimeoutMs = 5000
+                        }
+                    })
+                } | ConvertTo-Json -Depth 10 -Compress
+                [IO.File]::WriteAllText(
+                    (Join-Path $appRoot 'opencode.json'),
+                    $projectConfig,
+                    [Text.UTF8Encoding]::new($false))
+                # Both commands have a finite natural exit even if the policy fails.
+                # The guarded command creates one identifiable descendant; the
+                # independent project provides a live, unenrolled control.
+                $childCommand = @'
+$process = Get-Process -Id $PID
+$row = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $PID" -Property ProcessId, ParentProcessId
+if ($null -eq $row) { throw 'OA242_C4_DESCENDANT_PARENT_UNREADABLE' }
+$parent = Get-Process -Id ([int]$row.ParentProcessId) -ErrorAction Stop
+$identity = @{
+    pid = $PID
+    started = $process.StartTime.ToUniversalTime().Ticks
+    parentPid = [int]$row.ParentProcessId
+    parentStarted = $parent.StartTime.ToUniversalTime().Ticks
+}
+[IO.File]::WriteAllText((Join-Path (Get-Location).Path 'OA242_C4_DEFAULT_DESCENDANT.json'), ($identity | ConvertTo-Json -Compress))
+Start-Sleep -Milliseconds 16000
+'@
+                $childEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childCommand))
+                $descendantLaunch = @'
+$descendant = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList @('-NoProfile', '-NonInteractive', '-EncodedCommand', '__CHILD_ENCODED__') -WorkingDirectory (Get-Location).Path -PassThru
+if ($null -eq $descendant) { throw 'OA242_C4_DESCENDANT_START_FAILED' }
+'@
+                $descendantLaunch = $descendantLaunch.Replace('__CHILD_ENCODED__', $childEncoded)
+                $defaultCommand = @'
+$process = Get-Process -Id $PID
+$identity = @{ pid = $PID; started = $process.StartTime.ToUniversalTime().Ticks }
+[IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE__.json'), ($identity | ConvertTo-Json -Compress))
+__DESCENDANT_LAUNCH__
+Start-Sleep -Milliseconds __DURATION__
+Write-Output '__CASE___DONE'
+'@
+                foreach ($caseInfo in @(
+                    @{ Name='OA242_C4_DEFAULT'; Root=$appRoot; Duration='16000'; Launch=$descendantLaunch; Description='OA242_C4_PRESERVED' }
+                    @{ Name='OA242_C4_CONTROL'; Root=$oaDeadlineUnrelatedRoot; Duration='20000'; Launch=''; Description='OA242_C4_CONTROL' }
+                )) {
+                    $command = $defaultCommand.Replace('__CASE__', $caseInfo.Name).Replace('__DURATION__', $caseInfo.Duration).Replace('__DESCENDANT_LAUNCH__', $caseInfo.Launch)
+                    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+                    $oaCases[$caseInfo.Name] = @{
+                        command = "pwsh -NoProfile -NonInteractive -EncodedCommand $encoded"
+                        workdir = $caseInfo.Root; background = $false
+                        description = $caseInfo.Description
+                    }
+                }
+                foreach ($caseInfo in @(
+                    @{ Name='OA242_C4_ASK'; Root=$appRoot }
+                    @{ Name='OA242_C4_CONSENT_ONCE'; Root=$appRoot }
+                    @{ Name='OA242_C4_ALLOW'; Root=$appRoot }
+                    @{ Name='OA242_C4_DENY'; Root=$appRoot }
+                    @{ Name='OA242_C4_INHERITED'; Root=$oaDeadlineInheritedRoot }
+                    @{ Name='OA242_C4_ENROLLED_CHILD'; Root=$oaDeadlineEnrolledRoot }
+                    @{ Name='OA242_C4_REVOKED_CHILD'; Root=$oaDeadlineEnrolledRoot }
+                    @{ Name='OA242_C4_RETAINED_PARENT'; Root=$appRoot }
+                    @{ Name='OA242_C4_RESTORED_CHILD'; Root=$oaDeadlineEnrolledRoot }
+                    @{ Name='OA242_C4_UNENROLLED_AFTER_RELOAD'; Root=$oaDeadlineInheritedRoot }
+                )) {
+                    $command = @'
+[IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE__.executed'), '__CASE__')
+Write-Output '__CASE___DONE'
+Start-Sleep -Milliseconds 500
+'@
+                    $command = $command.Replace('__CASE__', $caseInfo.Name)
+                    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+                    $oaCases[$caseInfo.Name] = @{
+                        command = "pwsh -NoProfile -NonInteractive -EncodedCommand $encoded"
+                        workdir = $caseInfo.Root
+                        background = $false
+                        description = $caseInfo.Name
+                    }
+                }
+            } else {
+                $prototype = Join-Path $SourceRoot 'tests/external-work-ownership/native-deadline-prototype.mjs'
+                Copy-Item -LiteralPath $prototype -Destination $entry
+                if ((Get-FileHash $prototype).Hash -cne (Get-FileHash $entry).Hash) {
+                    Fail 'OA242 prototype copy does not match the candidate.'
+                }
+                foreach ($case in @('OA242_CASE_CONTROL', 'OA242_CASE_GUARDED',
+                    'OA242_CASE_FAST_CONTROL', 'OA242_CASE_FAST_GUARDED')) {
+                    $command = @'
 $process = Get-Process -Id $PID
 $identity = @{ pid = $PID; started = $process.StartTime.ToUniversalTime().Ticks }
 [IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE__.json'), ($identity | ConvertTo-Json -Compress))
 Start-Sleep -Milliseconds __DURATION__
 Write-Output '__CASE___DONE'
 '@
-                # Fast comparisons use the same finite command and budget in both modes.
-                $isFast = $case.StartsWith('OA242_CASE_FAST_', [StringComparison]::Ordinal)
-                $duration = if ($isFast) { '1500' } else { '16000' }
-                $budget = if ($isFast) { 10000 } else { 4000 }
-                $command = $command.Replace('__CASE__', $case).Replace('__DURATION__', $duration)
-                $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
-                $oaCases[$case] = @{
-                    command = "pwsh -NoProfile -NonInteractive -EncodedCommand $encoded"
-                    workdir = $appRoot; background = $false; timeout = $budget
+                    # Fast comparisons use the same finite command and budget in both modes.
+                    $isFast = $case.StartsWith('OA242_CASE_FAST_', [StringComparison]::Ordinal)
+                    $duration = if ($isFast) { '1500' } else { '16000' }
+                    $budget = if ($isFast) { 10000 } else { 4000 }
+                    $command = $command.Replace('__CASE__', $case).Replace('__DURATION__', $duration)
+                    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+                    $oaCases[$case] = @{
+                        command = "pwsh -NoProfile -NonInteractive -EncodedCommand $encoded"
+                        workdir = $appRoot; background = $false; timeout = $budget
+                    }
                 }
             }
             $oaCaseJson = $oaCases | ConvertTo-Json -Depth 10 -Compress
         }
-        $modelJob = Start-Job -ArgumentList @($modelPort, $sentinelFile, [bool]$NativeDeadline, $oaCaseJson) -ScriptBlock {
+        $modelJob = Start-Job -ArgumentList @($modelPort, $sentinelFile, $deadlineMode, $oaCaseJson) -ScriptBlock {
             param($Port, $SentinelPath, $DeadlineMode, $CaseJson)
             $ErrorActionPreference = 'Stop'
             $http = [Net.HttpListener]::new()
@@ -520,9 +660,11 @@ Write-Output '__CASE___DONE'
             try {
                 $http.Start()
                 $turn = 0
-                $limit = if ($DeadlineMode) { 48 } else { 2 }
                 $issued = @{}
                 $cases = $CaseJson | ConvertFrom-Json -AsHashtable
+                # Bound the local model fixture per case, including result resumption
+                # and the explicit idle-reload consent transitions in C4.
+                $limit = if ($DeadlineMode) { [Math]::Max(48, 5 * $cases.Count + 8) } else { 2 }
                 while ($turn -lt $limit) {
                     $context = $http.GetContext()
                     $route = $context.Request.Url.AbsolutePath
@@ -551,7 +693,7 @@ Write-Output '__CASE___DONE'
                     $turn++
                     $deadlineTool = $false
                     $delta = if ($DeadlineMode) {
-                        # Each of the four synthetic case prompts may launch one exact shell.
+                        # Each synthetic case prompt may launch one exact shell.
                         # A later notification or title request cannot launch another copy.
                         $request = $requestText | ConvertFrom-Json -AsHashtable -Depth 80
                         $hasShell = @($request.tools | Where-Object { $_.function.name -ceq 'shell' }).Count -gt 0
@@ -618,19 +760,19 @@ Write-Output '__CASE___DONE'
                 }
             }
         }
-        if ($NativeDeadline) {
+        if ($deadlineMode) {
             # Kael carries a larger system prompt and tool catalog than Kovan.
             # The tiny reader window is appropriate for OA121 but can force
             # premature compaction before OA242's first ordinary model turn.
             # Widen only this canned provider; keep real auto-compaction intact.
             $fixtureConfig.providers.oa121local.models.reader.limit.context = 262144
-            $fixtureConfig.plugins = @(@{
-                package=$oaDeadlinePlugin
-                options=@{
+            if ($NativeDeadline) {
+                $pluginOptions = @{
                     rootSessionID=$oaDeadlineRoot; directory=$appRoot
                     defaultTimeoutMs=4000; maxTimeoutMs=10000
                 }
-            })
+                $fixtureConfig.plugins = @(@{ package=$oaDeadlinePlugin; options=$pluginOptions })
+            }
         }
         $env:OPENCODE_CONFIG_CONTENT = ($fixtureConfig | ConvertTo-Json -Depth 15 -Compress)
     }
@@ -664,6 +806,10 @@ Write-Output '__CASE___DONE'
     if ($LASTEXITCODE -ne 0) { Fail "Isolated global installation failed: $installText" }
     $manifest = Get-Content -LiteralPath (Join-Path $configRoot 'olympus/orchestrator-install.json') -Raw | ConvertFrom-Json
     if (@($manifest.managed_files).Count -ne 15) { Fail 'Global-only manifest does not own 15 expected resources.' }
+    if (@($manifest.managed_files | Where-Object { $_.path -ceq 'scripts/olympus-shell-deadline/index.ts' }).Count -ne 0 -or
+        (Test-Path -LiteralPath (Join-Path $configRoot 'scripts/olympus-shell-deadline/index.ts'))) {
+        Fail 'Project-only deadline artifact was installed in the global runtime.'
+    }
 
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
     try {
@@ -860,6 +1006,12 @@ Write-Output '__CASE___DONE'
         # Reuse the bounded loopback provider and existing disposable server.
         & (Join-Path $SourceRoot 'tests/external-work-ownership/native-deadline-c2.ps1') `
             -Client $client -Base $base -AppRoot $appRoot -RootSessionID $oaDeadlineRoot `
+            -PluginRoot $oaDeadlinePlugin -ModelPort $modelPort -TimeoutSeconds $TimeoutSeconds
+    } elseif ($NativeDeadlineC4) {
+        & (Join-Path $SourceRoot 'tests/external-work-ownership/native-deadline-c4.ps1') `
+            -Client $client -Base $base -AppRoot $appRoot `
+            -InheritedRoot $oaDeadlineInheritedRoot -EnrolledRoot $oaDeadlineEnrolledRoot -UnrelatedRoot $oaDeadlineUnrelatedRoot `
+            -DeniedCommand $oaCases['OA242_C4_DENY'].command `
             -PluginRoot $oaDeadlinePlugin -ModelPort $modelPort -TimeoutSeconds $TimeoutSeconds
     } else {
         Write-Output 'NATIVE_TOOL_READ_ATTEMPTED: NO'

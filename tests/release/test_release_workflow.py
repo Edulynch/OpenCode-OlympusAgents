@@ -57,6 +57,23 @@ def assert_reason(test, reason, callback):
         callback()
 
 
+def opencode_release(tag, *, draft=False, prerelease=False):
+    return {"tag_name": tag, "draft": draft, "prerelease": prerelease}
+
+
+def npm_opencode_manifest(version):
+    integrity = "sha512-" + base64.b64encode(b"x" * 64).decode("ascii")
+    return {
+        "_id": f"@opencode/cli@{version}",
+        "name": "@opencode/cli",
+        "version": version,
+        "dist": {
+            "integrity": integrity,
+            "tarball": f"https://registry.npmjs.org/@opencode/cli/-/cli-{version}.tgz",
+        },
+    }
+
+
 def extract_tag_guard_script():
     text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
     job = re.search(r"(?ms)^  tag:\n(?P<body>.*?)(?=^  [a-z][a-z-]*:\n|\Z)", text)
@@ -99,8 +116,9 @@ def extract_promotion_guard_script():
 class FakeResponse:
     status = 200
 
-    def __init__(self, payload):
+    def __init__(self, payload, headers=None):
         self.payload = json.dumps(payload).encode("utf-8")
+        self.headers = headers or {}
 
     def __enter__(self):
         return self
@@ -108,8 +126,517 @@ class FakeResponse:
     def __exit__(self, *_):
         return False
 
-    def read(self):
-        return self.payload
+    def read(self, size=-1):
+        return self.payload if size < 0 else self.payload[:size]
+
+
+class FakeUrlResponse(FakeResponse):
+    def __init__(self, payload, url, headers=None):
+        super().__init__(payload, headers)
+        self.url = url
+
+    def geturl(self):
+        return self.url
+
+
+class OpenCodeRuntimeResolverTests(unittest.TestCase):
+    def test_numeric_stable_v2_selection_ignores_legacy_and_unstable_releases(self):
+        releases = [
+            opencode_release("v1.99.0"),
+            opencode_release("v2.9.0", draft=True),
+            opencode_release("v2.8.0", prerelease=True),
+            opencode_release("v2.4.9"),
+            opencode_release("v2.4.10"),
+            opencode_release("v2.10.0-rc.1"),
+            opencode_release("nightly-2026-12-03"),
+        ]
+        resolved = release.resolve_opencode_runtime(releases, npm_opencode_manifest("2.4.10"))
+        self.assertEqual(resolved["version"], "2.4.10")
+        self.assertEqual(resolved["tag"], "v2.4.10")
+        self.assertTrue(resolved["npm_integrity"].startswith("sha512-"))
+
+    def test_requires_unambiguous_well_formed_stable_release_and_npm_manifest(self):
+        valid = opencode_release("v2.4.4")
+        assert_reason(
+            self,
+            "OPENCODE_RELEASES_INVALID",
+            lambda: release.resolve_opencode_runtime([{"tag_name": "v2.4.4"}], npm_opencode_manifest("2.4.4")),
+        )
+        assert_reason(
+            self,
+            "OPENCODE_RELEASE_AMBIGUOUS",
+            lambda: release.resolve_opencode_runtime([valid, valid], npm_opencode_manifest("2.4.4")),
+        )
+        assert_reason(
+            self,
+            "OPENCODE_RELEASE_MISSING",
+            lambda: release.resolve_opencode_runtime([opencode_release("v1.99.0")], npm_opencode_manifest("1.99.0")),
+        )
+        assert_reason(
+            self,
+            "OPENCODE_NPM_MISMATCH",
+            lambda: release.resolve_opencode_runtime([valid], npm_opencode_manifest("2.4.3")),
+        )
+        assert_reason(
+            self,
+            "OPENCODE_NPM_MISMATCH",
+            lambda: release.resolve_opencode_runtime(
+                [valid], {**npm_opencode_manifest("2.4.4"), "name": "@opencode/wrong"}
+            ),
+        )
+        assert_reason(
+            self,
+            "OPENCODE_NPM_MANIFEST_INVALID",
+            lambda: release.resolve_opencode_runtime(
+                [valid], {**npm_opencode_manifest("2.4.4"), "dist": {}}
+            ),
+        )
+        bad_integrity = npm_opencode_manifest("2.4.4")
+        bad_integrity["dist"]["integrity"] = "sha512-not-base64"
+        assert_reason(
+            self,
+            "OPENCODE_NPM_MANIFEST_INVALID",
+            lambda: release.resolve_opencode_runtime([valid], bad_integrity),
+        )
+
+    def test_fetches_numeric_pages_via_the_named_route_from_canonical_link(self):
+        first_page = [
+            opencode_release(f"v1.{index}.0") for index in range(99)
+        ] + [opencode_release("v2.4.1")]
+        next_link = (
+            '<https://api.github.com/repositories/123456/releases?'
+            'per_page=100&page=2>; rel="next"'
+        )
+        responses = [
+            FakeResponse(first_page, {"Link": next_link}),
+            FakeResponse([opencode_release("v2.4.4")]),
+            FakeResponse(npm_opencode_manifest("2.4.4")),
+        ]
+        requests = []
+
+        def fake_open(request, timeout):
+            self.assertEqual(timeout, 30)
+            requests.append(request.full_url)
+            return responses.pop(0)
+
+        releases = release.fetch_opencode_release_inventory(opener=fake_open)
+        manifest = release.fetch_opencode_npm_latest(opener=fake_open)
+        resolved = release.resolve_opencode_runtime(releases, manifest)
+
+        self.assertEqual(resolved["tag"], "v2.4.4")
+        self.assertEqual(len(requests), 3)
+        self.assertEqual(
+            [urllib.parse.urlparse(url).path for url in requests[:2]],
+            [release.OPENCODE_RELEASES_ROUTE] * 2,
+        )
+        self.assertEqual(
+            [urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["page"] for url in requests[:2]],
+            [["1"], ["2"]],
+        )
+        self.assertEqual(
+            urllib.parse.urlparse(requests[2]).geturl(),
+            "https://registry.npmjs.org/%40opencode%2fcli/latest",
+        )
+
+    def test_malformed_or_missing_pagination_and_network_failure_fail_closed(self):
+        full_page = [opencode_release(f"v1.{index}.0") for index in range(100)]
+        with self.assertRaisesRegex(release.ReleaseError, "OPENCODE_RELEASE_PAGINATION_INCOMPLETE"):
+            release.fetch_opencode_release_inventory(opener=lambda *_args, **_kwargs: FakeResponse(full_page))
+
+        bad_link = '<https://api.github.com/repos/anomalyco/opencode/releases?per_page=100&page=two>; rel="next"'
+        with self.assertRaisesRegex(release.ReleaseError, "OPENCODE_RELEASE_PAGINATION_INVALID"):
+            release.fetch_opencode_release_inventory(
+                opener=lambda *_args, **_kwargs: FakeResponse(full_page, {"Link": bad_link})
+            )
+
+        def unavailable(*_args, **_kwargs):
+            raise urllib.error.URLError("offline fixture")
+
+        with self.assertRaisesRegex(release.ReleaseError, "OPENCODE_RUNTIME_NETWORK_ERROR"):
+            release.fetch_opencode_release_inventory(opener=unavailable)
+
+    def test_readme_badges_match_the_fixture_selected_runtime(self):
+        selected = release.resolve_opencode_runtime(
+            [opencode_release("v2.4.4")], npm_opencode_manifest("2.4.4")
+        )
+        badge = (
+            f"[![OpenCode {selected['tag']}]"
+            f"(https://img.shields.io/badge/OpenCode-{selected['tag']}-2563eb?style=flat-square)]"
+            f"(https://github.com/anomalyco/opencode/releases/tag/{selected['tag']})"
+        )
+        for readme in ("README.md", "README.ES.md"):
+            text = (ROOT / readme).read_text(encoding="utf-8")
+            self.assertEqual(text.count(badge), 1, readme)
+
+    def test_hosted_native_lane_installs_and_asserts_the_same_resolved_version(self):
+        workflow = (ROOT / ".github/workflows/native-permission-api.yml").read_text(encoding="utf-8")
+        smoke = (ROOT / "tests/global-installer/native-permission-api-smoke.ps1").read_text(encoding="utf-8")
+        self.assertIn("python -B .github/release.py resolve-opencode-runtime", workflow)
+        self.assertIn("steps.resolve_runtime.outputs.version", workflow)
+        self.assertIn('npm install --global "@opencode/cli@$env:OPENCODE_RUNTIME_VERSION"', workflow)
+        self.assertNotIn("@opencode/cli@latest", workflow)
+        self.assertNotIn("npm view @opencode/cli", smoke)
+        self.assertEqual(workflow.count("-ExpectedRuntimeVersion $env:OPENCODE_RUNTIME_VERSION"), 4)
+        self.assertIn('$opencode -cne "opencode v$ExpectedRuntimeVersion"', smoke)
+        self.assertIn('$serverCommand = "& $opencodeCommandLiteral serve', smoke)
+        self.assertIn("git -C $SourceRoot rev-parse HEAD", smoke)
+        self.assertIn("git rev-parse HEAD", workflow)
+
+
+def native_proof_fixture(
+    *,
+    source_sha=None,
+    source_tree=None,
+    workflow_blob=None,
+    runtime_version="2.4.4",
+    run_id=12345,
+    attempt=2,
+):
+    source_sha = source_sha or "a" * 40
+    source_tree = source_tree or "b" * 40
+    workflow_blob = workflow_blob or "c" * 40
+    run = {
+        "id": run_id,
+        "run_attempt": attempt,
+        "workflow_id": release.NATIVE_WORKFLOW_ID,
+        "path": release.NATIVE_WORKFLOW_PATH,
+        "event": "workflow_dispatch",
+        "head_branch": "develop",
+        "head_sha": source_sha,
+        "status": "completed",
+        "conclusion": "success",
+        "repository": {"full_name": release.REPOSITORY},
+        "head_repository": {"full_name": release.REPOSITORY},
+        "pull_requests": [],
+        "referenced_workflows": [],
+    }
+    steps = [
+        {"name": name, "conclusion": "success"}
+        for name in release.NATIVE_REQUIRED_STEPS
+    ]
+    marker = release._native_proof_marker(
+        source_sha, source_tree, workflow_blob, runtime_version, run_id, attempt
+    )
+    steps.append({"name": marker, "conclusion": "success"})
+    job = {
+        "name": release.NATIVE_JOB_NAME,
+        "workflow_name": "Native V2 / Permission API",
+        "run_id": run_id,
+        "run_attempt": attempt,
+        "head_sha": source_sha,
+        "head_branch": "develop",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": steps,
+    }
+    return run, [job], {
+        "source_sha": source_sha,
+        "source_tree": source_tree,
+        "workflow_blob": workflow_blob,
+        "runtime_version": runtime_version,
+    }
+
+
+class NativeQualificationProofTests(unittest.TestCase):
+    def setUp(self):
+        self.run, self.jobs, self.expected = native_proof_fixture()
+
+    def validate(self, run=None, jobs=None, **updates):
+        expected = {**self.expected, **updates}
+        return release.validate_native_qualification_proof(
+            self.run if run is None else run,
+            self.jobs if jobs is None else jobs,
+            **expected,
+        )
+
+    def test_exact_canonical_develop_run_tree_workflow_runtime_and_attempt_pass(self):
+        result = self.validate()
+        self.assertEqual(result["run_id"], "12345")
+        self.assertEqual(result["attempt"], "2")
+        self.assertEqual(result["source_tree"], self.expected["source_tree"])
+        self.assertEqual(result["runtime_version"], "2.4.4")
+
+    def test_rejects_wrong_or_failed_run_identity_and_source(self):
+        for field, value in (
+            ("workflow_id", 7),
+            ("path", ".github/workflows/other.yml"),
+            ("event", "pull_request"),
+            ("head_branch", "master"),
+            ("head_sha", "d" * 40),
+            ("status", "in_progress"),
+            ("conclusion", "failure"),
+            ("repository", {"full_name": "fork/repo"}),
+            ("head_repository", {"full_name": "fork/repo"}),
+            ("pull_requests", [{"number": 12}]),
+            ("referenced_workflows", [{"path": "unreviewed.yml"}]),
+        ):
+            with self.subTest(field=field):
+                run = {**self.run, field: value}
+                with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_INVALID"):
+                    self.validate(run=run)
+
+    def test_runtime_source_tree_workflow_blob_run_and_attempt_are_bound(self):
+        with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_INVALID"):
+            self.validate(source_sha="d" * 40)
+        for expected in (
+            {"source_tree": "e" * 40},
+            {"workflow_blob": "f" * 40},
+        ):
+            with self.subTest(expected=expected):
+                with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_MARKER_INVALID"):
+                    self.validate(**expected)
+        with self.assertRaisesRegex(
+            release.ReleaseError, "OPENCODE_RELEASE_TARGET_STALE"
+        ):
+            self.validate(runtime_version="2.4.5")
+        with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_INVALID"):
+            release.validate_native_qualification_proof(
+                self.run, self.jobs, **self.expected, run_id=999
+            )
+        with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_INVALID"):
+            release.validate_native_qualification_proof(
+                self.run, self.jobs, **self.expected, attempt=3
+            )
+
+    def test_missing_ambiguous_failed_or_skipped_required_steps_do_not_pass(self):
+        job = self.jobs[0]
+        missing_job = {**job, "steps": job["steps"][:-2]}
+        with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_STEP_MISSING"):
+            self.validate(jobs=[missing_job])
+
+        failed_steps = [dict(step) for step in job["steps"]]
+        failed_steps[0]["conclusion"] = "skipped"
+        with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_STEP_INCOMPLETE"):
+            self.validate(jobs=[{**job, "steps": failed_steps}])
+
+        duplicate_steps = [*job["steps"], dict(job["steps"][0])]
+        with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_STEP_MISSING"):
+            self.validate(jobs=[{**job, "steps": duplicate_steps}])
+
+        with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_JOB_INVALID"):
+            self.validate(jobs=[job, dict(job)])
+
+    def test_public_run_discovery_is_anonymous_canonical_and_binds_source_content(self):
+        run, jobs, expected = native_proof_fixture()
+        responses = {
+            "workflow_runs": {"total_count": 1, "workflow_runs": [run]},
+            "commit": {"sha": expected["source_sha"], "tree": {"sha": expected["source_tree"]}},
+            "workflow": {"type": "file", "sha": expected["workflow_blob"]},
+            "jobs": {"total_count": 1, "jobs": jobs},
+        }
+        requests = []
+
+        def fake_open(request, timeout):
+            self.assertEqual(timeout, 30)
+            self.assertEqual(request.get_method(), "GET")
+            self.assertFalse(any(key.casefold() == "authorization" for key, _ in request.header_items()))
+            parsed = urllib.parse.urlparse(request.full_url)
+            query = urllib.parse.parse_qs(parsed.query)
+            requests.append((parsed.path, query))
+            if parsed.path.endswith("/actions/workflows/413329232/runs"):
+                key = "workflow_runs"
+            elif parsed.path.endswith(f"/git/commits/{expected['source_sha']}"):
+                key = "commit"
+            elif parsed.path.endswith("/contents/.github/workflows/native-permission-api.yml"):
+                key = "workflow"
+            elif parsed.path.endswith("/attempts/2/jobs"):
+                key = "jobs"
+            else:
+                raise AssertionError(f"unexpected anonymous API route: {parsed.path}")
+            return FakeResponse(responses[key])
+
+        proof = release.fetch_native_qualification_proof(
+            expected["source_sha"],
+            expected["source_tree"],
+            expected["workflow_blob"],
+            expected["runtime_version"],
+            opener=fake_open,
+        )
+        self.assertEqual(proof["run_id"], "12345")
+        run_query = next(query for path, query in requests if path.endswith("/actions/workflows/413329232/runs"))
+        self.assertEqual(run_query["event"], ["workflow_dispatch"])
+        self.assertEqual(run_query["branch"], ["develop"])
+        self.assertEqual(run_query["head_sha"], [expected["source_sha"]])
+
+    def test_ambiguous_runs_and_remote_source_drift_fail_closed(self):
+        run, _, expected = native_proof_fixture()
+        with mock.patch.object(
+            release,
+            "_fetch_public_actions_pages",
+            return_value=[run, dict(run)],
+        ):
+            with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_AMBIGUOUS"):
+                release.fetch_native_qualification_proof(**expected)
+        with mock.patch.object(
+            release, "_fetch_public_actions_pages", return_value=[]
+        ):
+            with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_AMBIGUOUS"):
+                release.fetch_native_qualification_proof(**expected)
+        with (
+            mock.patch.object(
+                release, "_fetch_public_actions_pages", return_value=[run]
+            ) as fetch_pages,
+            mock.patch.object(
+                release,
+                "_public_canonical_commit",
+                return_value=("f" * 40, expected["workflow_blob"]),
+            ),
+        ):
+            with self.assertRaisesRegex(
+                release.ReleaseError, "NATIVE_PROOF_SOURCE_MISMATCH"
+            ):
+                release.fetch_native_qualification_proof(**expected)
+            self.assertEqual(fetch_pages.call_count, 1)
+
+    def test_canonical_promotion_refs_use_anonymous_exact_public_routes(self):
+        requested = []
+
+        def fake_open(request, timeout):
+            self.assertEqual(timeout, 30)
+            self.assertEqual(request.get_method(), "GET")
+            self.assertFalse(
+                any(key.casefold() == "authorization" for key, _ in request.header_items())
+            )
+            requested.append(request.full_url)
+            return FakeUrlResponse(
+                {
+                    "ref": "refs/heads/develop",
+                    "object": {"sha": "a" * 40, "type": "commit"},
+                },
+                request.full_url,
+            )
+
+        self.assertEqual(
+            release._public_canonical_ref_sha("develop", opener=fake_open),
+            "a" * 40,
+        )
+        self.assertEqual(
+            requested,
+            [
+                "https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/"
+                "git/ref/heads/develop"
+            ],
+        )
+        with self.assertRaisesRegex(
+            release.ReleaseError, "NATIVE_PROOF_SOURCE_INVALID"
+        ):
+            release._public_canonical_ref_sha(
+                "master",
+                opener=lambda request, timeout: FakeUrlResponse(
+                    {
+                        "ref": "refs/heads/develop",
+                        "object": {"sha": "b" * 40},
+                    },
+                    request.full_url,
+                ),
+            )
+
+    def test_compatibility_requires_current_badges_and_matching_candidate_version(self):
+        selected = release.resolve_opencode_runtime(
+            [opencode_release("v2.4.4")], npm_opencode_manifest("2.4.4")
+        )
+        badge = (
+            f"[![OpenCode {selected['tag']}]"
+            f"(https://img.shields.io/badge/OpenCode-{selected['tag']}-2563eb?style=flat-square)]"
+            f"(https://github.com/anomalyco/opencode/releases/tag/{selected['tag']})"
+        )
+        source = "a" * 40
+        tree = "b" * 40
+        proof = {
+            "run_id": "12345",
+            "attempt": "2",
+            "source_sha": source,
+            "source_tree": tree,
+            "workflow_blob": "c" * 40,
+            "runtime_version": "2.4.4",
+        }
+        contents = {
+            "README.md": badge,
+            "README.ES.md": badge,
+            "install.ps1": "[string]$Version = 'v1.2.3'\n$ReleaseVersion = 'v1.2.3'\n",
+        }
+        with (
+            mock.patch.object(release, "fetch_opencode_release_inventory", return_value=[opencode_release("v2.4.4")]),
+            mock.patch.object(release, "fetch_opencode_npm_latest", return_value=npm_opencode_manifest("2.4.4")),
+            mock.patch.object(release, "git_bytes", side_effect=lambda _sha, path: contents[path].encode()),
+            mock.patch.object(release, "git_blob_sha", return_value="c" * 40),
+            mock.patch.object(release, "fetch_native_qualification_proof", return_value=proof) as fetch_proof,
+        ):
+            resolved, verified = release.verify_opencode_release_compatibility(
+                source, tree, "v1.2.3"
+            )
+        self.assertEqual(resolved["version"], "2.4.4")
+        self.assertEqual(verified, proof)
+        fetch_proof.assert_called_once_with(source, tree, "c" * 40, "2.4.4", opener=None)
+
+        contents["README.ES.md"] = "[![OpenCode v2.4.3](stale)](stale)"
+        with (
+            mock.patch.object(release, "fetch_opencode_release_inventory", return_value=[opencode_release("v2.4.4")]),
+            mock.patch.object(release, "fetch_opencode_npm_latest", return_value=npm_opencode_manifest("2.4.4")),
+            mock.patch.object(release, "git_bytes", side_effect=lambda _sha, path: contents[path].encode()),
+            mock.patch.object(release, "fetch_native_qualification_proof") as fetch_proof,
+        ):
+            with self.assertRaisesRegex(release.ReleaseError, "OPENCODE_README_RUNTIME_MISMATCH"):
+                release.verify_opencode_release_compatibility(source, tree, "v1.2.3")
+            fetch_proof.assert_not_called()
+
+    def test_stable_runtime_drift_during_proof_rejects_without_repeating_native_campaign(self):
+        source = "a" * 40
+        tree = "b" * 40
+        workflow_blob = "c" * 40
+        badge = (
+            "[![OpenCode v2.4.4]"
+            "(https://img.shields.io/badge/OpenCode-v2.4.4-2563eb?style=flat-square)]"
+            "(https://github.com/anomalyco/opencode/releases/tag/v2.4.4)"
+        )
+        contents = {
+            "README.md": badge,
+            "README.ES.md": badge,
+            "install.ps1": "[string]$Version = 'v1.2.3'\n$ReleaseVersion = 'v1.2.3'\n",
+        }
+        proof = {
+            "run_id": "12345",
+            "attempt": "2",
+            "source_sha": source,
+            "source_tree": tree,
+            "workflow_blob": workflow_blob,
+            "runtime_version": "2.4.4",
+        }
+        with (
+            mock.patch.object(
+                release,
+                "fetch_opencode_release_inventory",
+                side_effect=[
+                    [opencode_release("v2.4.4")],
+                    [opencode_release("v2.4.5")],
+                ],
+            ) as releases,
+            mock.patch.object(
+                release,
+                "fetch_opencode_npm_latest",
+                side_effect=[
+                    npm_opencode_manifest("2.4.4"),
+                    npm_opencode_manifest("2.4.5"),
+                ],
+            ),
+            mock.patch.object(
+                release, "git_bytes", side_effect=lambda _sha, path: contents[path].encode()
+            ),
+            mock.patch.object(release, "git_blob_sha", return_value=workflow_blob),
+            mock.patch.object(
+                release, "fetch_native_qualification_proof", return_value=proof
+            ) as fetch_proof,
+        ):
+            with self.assertRaisesRegex(
+                release.ReleaseError, "OPENCODE_RELEASE_TARGET_STALE"
+            ):
+                release.verify_opencode_release_compatibility(
+                    source, tree, "v1.2.3"
+                )
+        self.assertEqual(releases.call_count, 2)
+        fetch_proof.assert_called_once_with(
+            source, tree, workflow_blob, "2.4.4", opener=None
+        )
 
 
 class PromotionSourceTests(unittest.TestCase):
@@ -589,7 +1116,460 @@ class HostedReadOnlyQualificationTests(unittest.TestCase):
         urlopen.assert_not_called()
 
 
+class ExplicitRuntimeCompatibilityPreparationTests(unittest.TestCase):
+    def setUp(self):
+        self.develop_sha = "a" * 40
+        self.master_sha = "b" * 40
+
+    def env(self):
+        return {
+            "GITHUB_REPOSITORY": release.REPOSITORY,
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_REF": "refs/heads/develop",
+            "GITHUB_WORKFLOW_REF": (
+                f"{release.REPOSITORY}/.github/workflows/"
+                "release-qualification.yml@refs/heads/develop"
+            ),
+            "GITHUB_SHA": self.develop_sha,
+            "GITHUB_TOKEN": "offline-test-token",
+            "OLYMPUS_RELEASE_ENABLED": "false",
+        }
+
+    def run_command(self, candidate_version, ref_values=None):
+        master_installer = (
+            "[string]$Version = 'v1.2.3'\n$ReleaseVersion = 'v1.2.3'\n"
+        ).encode()
+        candidate_installer = (
+            f"[string]$Version = '{candidate_version}'\n"
+            f"$ReleaseVersion = '{candidate_version}'\n"
+        ).encode()
+
+        class FakeReadApi:
+            def __init__(_self):
+                _self.ref_values = ref_values or {
+                    "develop": [self.develop_sha, self.develop_sha],
+                    "master": [self.master_sha, self.master_sha],
+                }
+
+            def get(_self, path, *, optional=False):
+                if path == "/git/ref/heads/develop":
+                    return {"object": {"sha": _self.ref_values["develop"].pop(0)}}
+                if path == "/git/ref/heads/master":
+                    return {"object": {"sha": _self.ref_values["master"].pop(0)}}
+                if path == f"/contents/install.ps1?ref={self.master_sha}":
+                    return {
+                        "type": "file",
+                        "encoding": "base64",
+                        "content": base64.b64encode(master_installer).decode(),
+                    }
+                raise AssertionError(f"unexpected preparation read: {path}")
+
+        def fake_git(command, **_):
+            if command[1:] != ["rev-parse", "HEAD"]:
+                raise AssertionError(f"unexpected git command: {command}")
+            return type("Result", (), {"stdout": f"{self.develop_sha}\n"})()
+
+        output = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, self.env(), clear=True),
+            mock.patch.object(release, "ReadOnlyGitHub", return_value=FakeReadApi()),
+            mock.patch.object(release.subprocess, "run", side_effect=fake_git),
+            mock.patch.object(
+                release,
+                "git_bytes",
+                return_value=candidate_installer,
+            ),
+            redirect_stdout(output),
+        ):
+            release.verify_opencode_release_compatibility_command(argparse.Namespace())
+        return output.getvalue()
+
+    def test_same_product_version_preserves_preparation_noop_despite_runtime_drift(self):
+        with mock.patch.object(release, "verify_opencode_release_compatibility") as verify:
+            output = self.run_command("v1.2.3")
+        self.assertIn("OPENCODE_COMPATIBILITY_NOT_REQUIRED", output)
+        verify.assert_not_called()
+
+    def test_new_candidate_requires_current_native_proof(self):
+        with (
+            mock.patch.object(release, "git_tree_sha", return_value="c" * 40),
+            mock.patch.object(
+                release,
+                "verify_opencode_release_compatibility",
+                return_value=(
+                    {"version": "2.4.4"},
+                    {"run_id": "12345", "attempt": "2"},
+                ),
+            ) as verify,
+        ):
+            output = self.run_command("v1.2.4")
+        verify.assert_called_once_with(self.develop_sha, "c" * 40, "v1.2.4")
+        self.assertIn("native_run=12345 attempt=2", output)
+
+    def test_noncanonical_or_stale_dispatch_fails_before_candidate_proof(self):
+        env = self.env()
+        env["GITHUB_REF"] = "refs/heads/feature"
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(release, "ReadOnlyGitHub") as api,
+            mock.patch.object(release, "verify_opencode_release_compatibility") as verify,
+        ):
+            with self.assertRaisesRegex(
+                release.ReleaseError, "OPENCODE_COMPATIBILITY_CONTEXT_INVALID"
+            ):
+                release.verify_opencode_release_compatibility_command(argparse.Namespace())
+            api.assert_not_called()
+            verify.assert_not_called()
+
+    def test_dispatch_checkout_must_match_the_exact_develop_sha(self):
+        with (
+            mock.patch.dict(os.environ, self.env(), clear=True),
+            mock.patch.object(release, "ReadOnlyGitHub") as api,
+            mock.patch.object(
+                release.subprocess,
+                "run",
+                return_value=type("Result", (), {"stdout": "d" * 40 + "\n"})(),
+            ),
+            mock.patch.object(release, "verify_opencode_release_compatibility") as verify,
+        ):
+            with self.assertRaisesRegex(release.ReleaseError, "CHECKOUT_SHA_MISMATCH"):
+                release.verify_opencode_release_compatibility_command(argparse.Namespace())
+            api.assert_not_called()
+            verify.assert_not_called()
+
+    def test_develop_moving_during_native_qualification_invalidates_preparation(self):
+        refs = {
+            "develop": [self.develop_sha, "d" * 40],
+            "master": [self.master_sha],
+        }
+        with (
+            mock.patch.object(release, "git_tree_sha", return_value="c" * 40),
+            mock.patch.object(
+                release,
+                "verify_opencode_release_compatibility",
+                return_value=(
+                    {"version": "2.4.4"},
+                    {"run_id": "12345", "attempt": "2"},
+                ),
+            ),
+        ):
+            with self.assertRaisesRegex(release.ReleaseError, "STALE_DEVELOP_SHA"):
+                self.run_command("v1.2.4", refs)
+
+
+class CanonicalPromotionCompatibilityTests(unittest.TestCase):
+    def setUp(self):
+        self.base_sha = "b" * 40
+        self.source_sha = "c" * 40
+        self.merge_sha = "d" * 40
+        self.tree_sha = "e" * 40
+
+    def event(self):
+        return {
+            "repository": {"full_name": release.REPOSITORY},
+            "pull_request": {
+                "number": 42,
+                "state": "open",
+                "merged_at": None,
+                "base": {
+                    "ref": "master",
+                    "sha": self.base_sha,
+                    "repo": {"full_name": release.REPOSITORY},
+                },
+                "head": {
+                    "ref": "develop",
+                    "sha": self.source_sha,
+                    "repo": {"full_name": release.REPOSITORY},
+                },
+            },
+        }
+
+    def invoke(
+        self,
+        *,
+        event=None,
+        env_updates=None,
+        versions=("v1.2.3", "v1.2.4"),
+        ref_values=None,
+        parents=None,
+        ref_reads=None,
+        tree_values=None,
+    ):
+        event = self.event() if event is None else event
+        ref_values = ref_values or {
+            "master": [self.base_sha, self.base_sha],
+            "develop": [self.source_sha, self.source_sha],
+        }
+        ref_reads = [] if ref_reads is None else ref_reads
+        with tempfile.TemporaryDirectory() as temp:
+            event_path = Path(temp) / "event.json"
+            event_path.write_text(json.dumps(event), encoding="utf-8")
+            env = {
+                "GITHUB_REPOSITORY": release.REPOSITORY,
+                "GITHUB_EVENT_NAME": "pull_request",
+                "GITHUB_BASE_REF": "master",
+                "GITHUB_HEAD_REF": "develop",
+                "GITHUB_REF": "refs/pull/42/merge",
+                "GITHUB_SHA": self.merge_sha,
+                **(env_updates or {}),
+            }
+
+            def fake_git(command, **_):
+                if command[1:] == ["rev-parse", "HEAD"]:
+                    stdout = f"{self.merge_sha}\n"
+                elif command[1:] == ["show", "-s", "--format=%P", self.merge_sha]:
+                    stdout = " ".join(parents or (self.base_sha, self.source_sha)) + "\n"
+                else:
+                    raise AssertionError(f"unexpected git command: {command}")
+                return type("Result", (), {"stdout": stdout})()
+
+            def read_ref(branch):
+                ref_reads.append(branch)
+                values = ref_values.get(branch, [])
+                if not values:
+                    raise AssertionError(f"unexpected canonical ref read: {branch}")
+                return values.pop(0)
+
+            installer_versions = {
+                self.base_sha: versions[0],
+                self.source_sha: versions[1],
+            }
+            contents = {
+                sha: (
+                    f"[string]$Version = '{version}'\n"
+                    f"$ReleaseVersion = '{version}'\n"
+                ).encode()
+                for sha, version in installer_versions.items()
+            }
+            output = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(release, "_public_canonical_ref_sha", side_effect=read_ref),
+                mock.patch.object(release.subprocess, "run", side_effect=fake_git),
+                mock.patch.object(
+                    release, "git_bytes", side_effect=lambda sha, _path: contents[sha]
+                ),
+                mock.patch.object(
+                    release,
+                    "git_tree_sha",
+                    side_effect=lambda sha: (
+                        tree_values[sha]
+                        if tree_values is not None and sha in tree_values
+                        else self.tree_sha
+                        if sha in (self.source_sha, self.merge_sha)
+                        else "f" * 40
+                    ),
+                ),
+                redirect_stdout(output),
+            ):
+                release.verify_opencode_promotion_command(
+                    argparse.Namespace(event=str(event_path))
+                )
+            return output.getvalue()
+
+    def test_exact_canonical_promotion_requires_current_proof_and_rechecks_refs(self):
+        with mock.patch.object(
+            release,
+            "verify_opencode_release_compatibility",
+            return_value=(
+                {"version": "2.4.4"},
+                {"run_id": "12345", "attempt": "2"},
+            ),
+        ) as verify:
+            output = self.invoke()
+
+        verify.assert_called_once_with(self.source_sha, self.tree_sha, "v1.2.4")
+        self.assertEqual(
+            output.strip(),
+            f"OPENCODE_PROMOTION_COMPATIBILITY: source={self.source_sha} "
+            f"tree={self.tree_sha} version=v1.2.4 runtime=2.4.4 "
+            "native_run=12345 attempt=2",
+        )
+
+    def test_same_product_version_is_not_gated_on_runtime_or_native_proof(self):
+        with mock.patch.object(
+            release, "verify_opencode_release_compatibility"
+        ) as verify:
+            output = self.invoke(versions=("v1.2.3", "v1.2.3"))
+        self.assertIn("OPENCODE_PROMOTION_COMPATIBILITY_NOT_REQUIRED", output)
+        verify.assert_not_called()
+
+    def test_noncanonical_context_event_and_fork_are_rejected_before_api_reads(self):
+        for updates, event, reason in (
+            (
+                {"GITHUB_EVENT_NAME": "push"},
+                self.event(),
+                "OPENCODE_PROMOTION_CONTEXT_INVALID",
+            ),
+            (
+                {},
+                {
+                    **self.event(),
+                    "pull_request": {
+                        **self.event()["pull_request"],
+                        "head": {
+                            **self.event()["pull_request"]["head"],
+                            "repo": {"full_name": "fork/OpenCode-OlympusAgents"},
+                        },
+                    },
+                },
+                "OPENCODE_PROMOTION_EVENT_INVALID",
+            ),
+            (
+                {"GITHUB_REF": "refs/pull/43/merge"},
+                self.event(),
+                "OPENCODE_PROMOTION_EVENT_INVALID",
+            ),
+        ):
+            with self.subTest(reason=reason, updates=updates):
+                refs = []
+                with (
+                    mock.patch.object(
+                        release, "verify_opencode_release_compatibility"
+                    ) as verify,
+                ):
+                    with self.assertRaisesRegex(release.ReleaseError, reason):
+                        self.invoke(
+                            event=event,
+                            env_updates=updates,
+                            ref_reads=refs,
+                        )
+                self.assertEqual(refs, [])
+                verify.assert_not_called()
+
+    def test_stale_refs_wrong_merge_parent_or_tree_block_before_proof(self):
+        cases = (
+            (
+                {"master": [self.base_sha], "develop": ["f" * 40]},
+                None,
+                "STALE_DEVELOP_SHA",
+            ),
+            (
+                None,
+                (self.base_sha, "f" * 40),
+                "OPENCODE_PROMOTION_SOURCE_MISMATCH",
+            ),
+        )
+        for refs, parents, reason in cases:
+            with self.subTest(reason=reason):
+                with mock.patch.object(
+                    release, "verify_opencode_release_compatibility"
+                ) as verify:
+                    with self.assertRaisesRegex(release.ReleaseError, reason):
+                        self.invoke(ref_values=refs, parents=parents)
+                verify.assert_not_called()
+
+        with (
+            mock.patch.object(
+                release, "verify_opencode_release_compatibility"
+            ) as verify,
+        ):
+            with self.assertRaisesRegex(
+                release.ReleaseError, "NATIVE_PROOF_SOURCE_MISMATCH"
+            ):
+                self.invoke(
+                    tree_values={
+                        self.source_sha: self.tree_sha,
+                        self.merge_sha: "f" * 40,
+                    }
+                )
+            verify.assert_not_called()
+
+    def test_stale_develop_during_proof_or_failed_native_evidence_blocks(self):
+        refs = {
+            "master": [self.base_sha, self.base_sha],
+            "develop": [self.source_sha, "f" * 40],
+        }
+        with (
+            mock.patch.object(
+                release,
+                "verify_opencode_release_compatibility",
+                return_value=(
+                    {"version": "2.4.4"},
+                    {"run_id": "12345", "attempt": "2"},
+                ),
+            ),
+        ):
+            with self.assertRaisesRegex(release.ReleaseError, "STALE_DEVELOP_SHA"):
+                self.invoke(ref_values=refs)
+
+        with mock.patch.object(
+            release,
+            "verify_opencode_release_compatibility",
+            side_effect=release.ReleaseError("NATIVE_PROOF_STEP_INCOMPLETE"),
+        ):
+            with self.assertRaisesRegex(
+                release.ReleaseError, "NATIVE_PROOF_STEP_INCOMPLETE"
+            ):
+                self.invoke()
+
+    def test_older_candidate_and_wrong_merge_candidate_are_rejected(self):
+        with mock.patch.object(
+            release, "verify_opencode_release_compatibility"
+        ) as verify:
+            with self.assertRaisesRegex(
+                release.ReleaseError, "RELEASE_VERSION_NOT_INCREASING"
+            ):
+                self.invoke(versions=("v1.2.4", "v1.2.3"))
+            with self.assertRaisesRegex(
+                release.ReleaseError, "CHECKOUT_SHA_MISMATCH"
+            ):
+                self.invoke(env_updates={"GITHUB_SHA": "a" * 40})
+        verify.assert_not_called()
+
+
 class PreTagReleaseConflictTests(unittest.TestCase):
+    def test_prepare_same_version_noop_does_not_require_runtime_or_native_proof(self):
+        event, sha, before, head_sha, pr = promotion_fixture()
+        installer = b"[string]$Version = 'v1.2.3'\n$ReleaseVersion = 'v1.2.3'\n"
+        with tempfile.TemporaryDirectory() as temp:
+            event_path = Path(temp) / "event.json"
+            event_path.write_text(json.dumps(event), encoding="utf-8")
+            out_dir = Path(temp) / "plan"
+
+            class FakeReadApi:
+                def get(self, path, *, optional=False):
+                    if path == "/git/ref/heads/master":
+                        return {"object": {"sha": sha}}
+                    if path == f"/commits/{sha}/pulls?per_page=100":
+                        return [pr]
+                    raise AssertionError(f"unexpected no-op API read: {path}")
+
+                def request(self, method, path):
+                    raise AssertionError(f"no-op performed unnecessary API request: {method} {path}")
+
+            def fake_git(command, **_):
+                if command[1:] == ["rev-parse", "HEAD"]:
+                    stdout = f"{sha}\n"
+                elif command[1:] == ["show", "-s", "--format=%P", sha]:
+                    stdout = f"{before} {head_sha}\n"
+                else:
+                    raise AssertionError(f"unexpected git command: {command}")
+                return type("Result", (), {"stdout": stdout})()
+
+            env = {
+                "GITHUB_REPOSITORY": release.REPOSITORY,
+                "GITHUB_SHA": sha,
+                "GITHUB_REF": "refs/heads/master",
+                "GITHUB_TOKEN": "offline-test-token",
+                "GITHUB_OUTPUT": "",
+                "OLYMPUS_RELEASE_ENABLED": "true",
+            }
+            output = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(release, "GitHub", return_value=FakeReadApi()),
+                mock.patch.object(release.subprocess, "run", side_effect=fake_git),
+                mock.patch.object(release, "git_bytes", return_value=installer),
+                mock.patch.object(release, "verify_opencode_release_compatibility") as verify,
+                redirect_stdout(output),
+            ):
+                release.prepare(argparse.Namespace(event=str(event_path), out_dir=str(out_dir)))
+
+            self.assertIn("RELEASE_NOOP: v1.2.3 unchanged", output.getvalue())
+            verify.assert_not_called()
+            self.assertFalse(out_dir.exists())
+
     def test_prepare_queries_release_without_tag_and_refuses_before_planning(self):
         event, sha, before, head_sha, pr = promotion_fixture()
         version_before, version_after = "v1.2.2", "v1.2.3"
@@ -765,17 +1745,40 @@ class PreTagReleaseConflictTests(unittest.TestCase):
                 mock.patch.object(release, "GitHub", return_value=api),
                 mock.patch.object(release.subprocess, "run", side_effect=fake_git),
                 mock.patch.object(release, "git_bytes", side_effect=fake_git_bytes),
+                mock.patch.object(release, "git_tree_sha", return_value="e" * 40),
+                mock.patch.object(
+                    release,
+                    "verify_opencode_release_compatibility",
+                    return_value=(
+                        {"version": "2.4.4"},
+                        {
+                            "run_id": "12345",
+                            "attempt": "2",
+                            "source_sha": head_sha,
+                            "source_tree": "e" * 40,
+                            "workflow_blob": "f" * 40,
+                            "runtime_version": "2.4.4",
+                        },
+                    ),
+                ) as verify_compatibility,
             ):
                 release.prepare(
                     argparse.Namespace(event=str(event_path), out_dir=str(out_dir))
                 )
 
+            verify_compatibility.assert_called_once_with(head_sha, "e" * 40, version_after)
             outputs = dict(
                 line.split("=", 1)
                 for line in output_path.read_text(encoding="utf-8").splitlines()
             )
             self.assertEqual(outputs["mode"], "provisional")
             self.assertNotIn("release_id", outputs)
+            self.assertEqual(outputs["opencode_runtime_version"], "2.4.4")
+            self.assertEqual(outputs["native_proof_run_id"], "12345")
+            self.assertEqual(outputs["native_proof_attempt"], "2")
+            self.assertEqual(outputs["native_proof_source_sha"], head_sha)
+            self.assertEqual(outputs["native_proof_source_tree"], "e" * 40)
+            self.assertEqual(outputs["native_proof_workflow_blob"], "f" * 40)
             self.assertIn(f"/releases/tags/{version_after}", api.reads)
 
     def test_write_enabled_tag_guard_refuses_release_without_ref_before_any_write(self):
@@ -806,6 +1809,7 @@ class PreTagReleaseConflictTests(unittest.TestCase):
             "RELEASE_VERSION": version,
             "RELEASE_SHA": sha,
             "RELEASE_MODE": "create",
+            "OPENCODE_RUNTIME_VERSION": "2.4.4",
             "OLYMPUS_RELEASE_ENABLED": "true",
             "OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED": "",
         }
@@ -818,6 +1822,50 @@ class PreTagReleaseConflictTests(unittest.TestCase):
         self.assertIn(("GET", release_path), calls)
         self.assertLess(calls.index(("GET", tag_path)), calls.index(("GET", release_path)))
         self.assertFalse(any(method == "POST" for method, _ in calls), calls)
+
+    def test_stale_runtime_blocks_tag_creation_before_the_first_write(self):
+        version, sha = "v1.2.3", "a" * 40
+        api_root = f"/repos/{release.REPOSITORY}"
+        tag_path, release_path = f"/git/ref/tags/{version}", f"/releases/tags/{version}"
+        calls = []
+
+        def fake_urlopen(request, timeout):
+            parsed = urllib.parse.urlparse(request.full_url)
+            if parsed.netloc == "api.github.com" and parsed.path == "/repos/anomalyco/opencode/releases":
+                return FakeUrlResponse([opencode_release("v2.4.5")], request.full_url)
+            if parsed.netloc == "registry.npmjs.org":
+                return FakeUrlResponse(npm_opencode_manifest("2.4.5"), request.full_url)
+            route = parsed.path.removeprefix(api_root)
+            method = request.get_method()
+            calls.append((method, route))
+            if (method, route) == ("GET", "/immutable-releases"):
+                return FakeResponse({"enabled": True})
+            if (method, route) == ("GET", "/git/ref/heads/master"):
+                return FakeResponse({"object": {"sha": sha}})
+            if (method, route) in (("GET", tag_path), ("GET", release_path)):
+                raise urllib.error.HTTPError(request.full_url, 404, "Not Found", None, None)
+            if method == "GET" and route == "/releases":
+                return FakeResponse([])
+            raise AssertionError(f"unexpected API operation: {method} {route}")
+
+        env = {
+            "REPOSITORY": release.REPOSITORY,
+            "GITHUB_TOKEN": "offline-test-token",
+            "RELEASE_VERSION": version,
+            "RELEASE_SHA": sha,
+            "RELEASE_MODE": "create",
+            "OPENCODE_RUNTIME_VERSION": "2.4.4",
+            "OLYMPUS_RELEASE_ENABLED": "true",
+            "OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED": "",
+        }
+        with mock.patch.dict(os.environ, env), mock.patch(
+            "urllib.request.urlopen", side_effect=fake_urlopen
+        ):
+            with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASE_TARGET_STALE"):
+                exec(compile(extract_tag_guard_script(), "release.yml:tag-guard", "exec"), {})
+
+        self.assertTrue(calls)
+        self.assertFalse(any(method in ("POST", "PATCH", "DELETE") for method, _ in calls), calls)
 
 
 class FakeDraftApi:
@@ -942,6 +1990,12 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
     def setUp(self):
         self.version = "v1.2.3"
         self.sha = "a" * 40
+        self.runtime_tag = "v2.4.4"
+        self.runtime_version = "2.4.4"
+        self.proof_runtime_version = "2.4.4"
+        self.runtime_versions = None
+        self.runtime_npm_manifest = None
+        self.public_calls = []
         self.body = "reviewed release notes\n"
         self.contents = {
             "install-olympus.ps1": b"windows installer",
@@ -988,6 +2042,12 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             "RELEASE_SH_SHA256": self.expected["install-olympus.sh"]["sha256"],
             "RELEASE_PS1_SIZE": str(self.expected["install-olympus.ps1"]["size"]),
             "RELEASE_SH_SIZE": str(self.expected["install-olympus.sh"]["size"]),
+            "OPENCODE_RUNTIME_VERSION": self.proof_runtime_version,
+            "NATIVE_PROOF_RUN_ID": "12345",
+            "NATIVE_PROOF_ATTEMPT": "2",
+            "NATIVE_PROOF_SOURCE_SHA": "c" * 40,
+            "NATIVE_PROOF_SOURCE_TREE": "d" * 40,
+            "NATIVE_PROOF_WORKFLOW_BLOB": "e" * 40,
             "OLYMPUS_RELEASE_ENABLED": "true",
             "OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED": "true",
             "RELEASE_ID": release_id,
@@ -997,9 +2057,68 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
         return values
 
     def run_script(self, script, api, env):
+        proof_run, proof_jobs, _ = native_proof_fixture(
+            source_sha="c" * 40,
+            source_tree="d" * 40,
+            workflow_blob="e" * 40,
+            runtime_version=self.proof_runtime_version,
+            run_id=12345,
+            attempt=2,
+        )
+        runtime_versions = iter(self.runtime_versions or ())
+        active_runtime = {"version": self.runtime_version}
+        self.public_calls = []
+
+        def fake_open(request, timeout):
+            headers = {
+                key.casefold(): value
+                for key, value in request.header_items()
+            }
+            if "authorization" in headers:
+                return api.urlopen(request, timeout)
+            parsed = urllib.parse.urlparse(request.full_url)
+            query = urllib.parse.parse_qs(parsed.query)
+            self.public_calls.append(parsed.path)
+            if parsed.path.endswith("/actions/workflows/413329232/runs"):
+                self.assertEqual(
+                    query,
+                    {
+                        "branch": ["develop"],
+                        "event": ["workflow_dispatch"],
+                        "head_sha": ["c" * 40],
+                        "per_page": ["100"],
+                        "page": ["1"],
+                    },
+                )
+                payload = {"total_count": 1, "workflow_runs": [proof_run]}
+            elif parsed.path.endswith("/actions/runs/12345"):
+                payload = proof_run
+            elif parsed.path.endswith("/actions/runs/12345/attempts/2/jobs"):
+                payload = {"total_count": 1, "jobs": proof_jobs}
+            elif parsed.path.endswith("/git/commits/" + "c" * 40):
+                payload = {"sha": "c" * 40, "tree": {"sha": "d" * 40}}
+            elif parsed.path.endswith("/git/commits/" + self.sha):
+                payload = {"sha": self.sha, "tree": {"sha": "d" * 40}}
+            elif parsed.path.endswith("/contents/.github/workflows/native-permission-api.yml"):
+                self.assertEqual(query, {"ref": ["c" * 40]})
+                payload = {"type": "file", "sha": "e" * 40}
+            elif parsed.path == "/repos/anomalyco/opencode/releases":
+                self.assertEqual(query, {"per_page": ["100"], "page": ["1"]})
+                active_runtime["version"] = next(runtime_versions, self.runtime_version)
+                payload = [opencode_release(f"v{active_runtime['version']}")]
+            elif parsed.path == "/%40opencode%2fcli/latest":
+                payload = (
+                    self.runtime_npm_manifest
+                    if self.runtime_npm_manifest is not None
+                    else npm_opencode_manifest(active_runtime["version"])
+                )
+            else:
+                raise AssertionError(f"unexpected unauthenticated request: {request.full_url}")
+            return FakeUrlResponse(payload, request.full_url)
+
         with (
             mock.patch.dict(os.environ, env, clear=True),
-            mock.patch("urllib.request.urlopen", side_effect=api.urlopen),
+            mock.patch("urllib.request.urlopen", side_effect=fake_open),
             redirect_stdout(io.StringIO()),
         ):
             exec(compile(script, "release.yml:embedded-job", "exec"), {})
@@ -1087,6 +2206,116 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
                 ]),
                 by_tag_reads,
             )
+
+    def test_stale_runtime_blocks_new_draft_before_create(self):
+        api = FakeDraftApi(self.version, self.sha, self.body, self.contents)
+        self.runtime_versions = ["2.4.5"]
+
+        with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASE_TARGET_STALE"):
+            self.run_script(self.draft_script, api, self.env(mode="create"))
+
+        self.assertIsNone(api.release)
+        self.assert_no_release_writes(api)
+
+    def test_bad_runtime_metadata_blocks_draft_with_actionable_diagnostic(self):
+        api = FakeDraftApi(self.version, self.sha, self.body, self.contents)
+        self.runtime_npm_manifest = npm_opencode_manifest("2.4.3")
+
+        with self.assertRaisesRegex(
+            SystemExit,
+            "OPENCODE_NPM_MISMATCH.*verify current stable OpenCode V2 GitHub/npm metadata",
+        ):
+            self.run_script(self.draft_script, api, self.env(mode="create"))
+
+        self.assertIsNone(api.release)
+        self.assert_no_release_writes(api)
+
+    def test_stale_runtime_blocks_draft_asset_resume_without_changing_existing_draft(self):
+        first_asset = {
+            "name": "install-olympus.ps1",
+            "digest": f"sha256:{self.expected['install-olympus.ps1']['sha256']}",
+            "size": self.expected["install-olympus.ps1"]["size"],
+        }
+        api = FakeDraftApi(
+            self.version,
+            self.sha,
+            self.body,
+            self.contents,
+            existing_release=self.make_draft(assets=[first_asset]),
+        )
+        existing_draft = json.loads(json.dumps(api.release))
+        self.runtime_versions = ["2.4.5"]
+
+        with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASE_TARGET_STALE"):
+            self.run_script(self.draft_script, api, self.env(mode="provisional"))
+
+        self.assertEqual(api.release, existing_draft)
+        self.assert_no_release_writes(api)
+
+    def test_new_stable_runtime_target_blocks_publication_without_destroying_draft(self):
+        assets = [
+            {
+                "name": name,
+                "digest": f"sha256:{item['sha256']}",
+                "size": item["size"],
+            }
+            for name, item in self.expected.items()
+        ]
+        api = FakeDraftApi(
+            self.version,
+            self.sha,
+            self.body,
+            self.contents,
+            existing_release=self.make_draft(assets=assets),
+        )
+        self.runtime_tag = "v2.4.5"
+        self.runtime_version = "2.4.5"
+
+        with self.assertRaisesRegex(
+            SystemExit, "OPENCODE_RELEASE_TARGET_STALE"
+        ):
+            self.run_script(self.publish_script, api, self.env())
+
+        self.assertEqual(api.patch_ids, [])
+        self.assertTrue(api.release["draft"])
+        self.assert_no_release_writes(api)
+
+    def test_publish_rechecks_runtime_after_exact_native_proof_before_patch(self):
+        assets = [
+            {
+                "name": name,
+                "digest": f"sha256:{item['sha256']}",
+                "size": item["size"],
+            }
+            for name, item in self.expected.items()
+        ]
+        api = FakeDraftApi(
+            self.version,
+            self.sha,
+            self.body,
+            self.contents,
+            existing_release=self.make_draft(assets=assets),
+        )
+        self.runtime_versions = ["2.4.4", "2.4.5"]
+
+        with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASE_TARGET_STALE"):
+            self.run_script(self.publish_script, api, self.env())
+
+        self.assertEqual(api.patch_ids, [])
+        self.assertTrue(api.release["draft"])
+        self.assert_no_release_writes(api)
+        workflow_proof = self.public_calls.index(
+            "/repos/Edulynch/OpenCode-OlympusAgents/contents/.github/workflows/native-permission-api.yml"
+        )
+        final_runtime = max(
+            index for index, path in enumerate(self.public_calls)
+            if path == "/repos/anomalyco/opencode/releases"
+        )
+        self.assertGreater(final_runtime, workflow_proof)
+        self.assertEqual(
+            self.public_calls[-2:],
+            ["/repos/anomalyco/opencode/releases", "/%40opencode%2fcli/latest"],
+        )
 
     def test_missing_or_ambiguous_draft_fails_before_any_write(self):
         no_draft = FakeDraftApi(self.version, self.sha, self.body, self.contents)
@@ -1267,6 +2496,7 @@ class TagDraftDiscoveryTests(unittest.TestCase):
             "RELEASE_VERSION": version,
             "RELEASE_SHA": sha,
             "RELEASE_MODE": "create",
+            "OPENCODE_RUNTIME_VERSION": "2.4.4",
             "OLYMPUS_RELEASE_ENABLED": "true",
             "OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED": "true",
         }
@@ -1428,6 +2658,39 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertRegex(facade, r"(?s)if \(\$Profile -eq 'FAST'\) \{\s+Invoke-PwshCheck 'Tag transition stability' 'tests/release/tag-transition-stability\.ps1'")
         self.assertIn("'tests/release/qualify.ps1' @('-MockOpenCode')", facade)
 
+    def test_canonical_promotion_compatibility_is_selected_inside_existing_fast_lane(self):
+        workflow = (ROOT / ".github/workflows/fast.yml").read_text(encoding="utf-8")
+        lane = re.search(
+            r"(?ms)^  release-qualification-windows:\n(?P<body>.*?)(?=^  global-cli-windows:\n)",
+            workflow,
+        )
+        self.assertIsNotNone(lane)
+        lane_body = lane.group("body")
+        step = re.search(
+            r"(?ms)^      - name: Require current native OpenCode proof for canonical promotion\n"
+            r"(?P<body>.*?)(?=^      - name:|\Z)",
+            lane_body,
+        )
+        self.assertIsNotNone(step)
+        step_body = step.group("body")
+        selector = (
+            "github.event_name == 'pull_request' && "
+            "github.repository == 'Edulynch/OpenCode-OlympusAgents' && "
+            "github.base_ref == 'master' && github.head_ref == 'develop' && "
+            "github.event.pull_request.base.repo.full_name == github.repository && "
+            "github.event.pull_request.head.repo.full_name == github.repository"
+        )
+        self.assertIn(f"if: ${{{{ {selector} }}}}", step_body)
+        self.assertIn(
+            "python -B .github/release.py verify-opencode-promotion --event",
+            step_body,
+        )
+        self.assertIn("$env:GITHUB_EVENT_PATH", step_body)
+        self.assertNotIn("GITHUB_TOKEN:", step_body)
+        self.assertNotIn("  opencode-promotion:", workflow)
+        self.assertRegex(workflow, r"permissions:\s*\n\s+contents: read")
+        self.assertNotIn("actions: read", workflow)
+
     def test_pull_request_target_guard_is_metadata_only_and_sets_exact_head_status(self):
         text = (ROOT / ".github/workflows/promotion-guard.yml").read_text(encoding="utf-8")
         self.assertIn("pull_request_target:", text)
@@ -1464,6 +2727,42 @@ class WorkflowBoundaryTests(unittest.TestCase):
             self.assertNotIn("release.py", body)
         self.assertIn("verify-public-install.ps1", text)
         self.assertIn("PUBLIC_INSTALL_LIFECYCLE: PENDING", (ROOT / ".github/release.py").read_text(encoding="utf-8"))
+
+    def test_native_proof_marker_and_release_consumers_are_exact_and_nonprivileged(self):
+        native = (ROOT / ".github/workflows/native-permission-api.yml").read_text(encoding="utf-8")
+        release_workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        qualification = (ROOT / ".github/workflows/release-qualification.yml").read_text(encoding="utf-8")
+        self.assertIn("name: ${{ steps.prepare_native_proof.outputs.marker }}", native)
+        self.assertIn("github.event_name == 'workflow_dispatch'", native)
+        self.assertIn("github.ref == 'refs/heads/develop'", native)
+        self.assertIn("GITHUB_WORKFLOW_REF -cne $expectedWorkflowRef", native)
+        self.assertIn("steps.native_c5.conclusion", native)
+        self.assertIn("steps.verify_clean.conclusion", native)
+        self.assertIn("workflow=$workflowBlob", native)
+        for output in (
+            "opencode_runtime_version",
+            "native_proof_run_id",
+            "native_proof_attempt",
+            "native_proof_source_sha",
+            "native_proof_source_tree",
+            "native_proof_workflow_blob",
+        ):
+            self.assertIn(f"{output}: ${{{{ steps.plan.outputs.{output} }}}}", release_workflow)
+        publisher = extract_release_job_script("publish")
+        compile(publisher, "release-publish.yml", "exec")
+        self.assertIn("def recheck_native_proof():", publisher)
+        self.assertIn("def latest_stable_v2():", publisher)
+        self.assertIn("OPENCODE_RELEASE_TARGET_STALE", publisher)
+        self.assertIn("NATIVE_PROOF_SOURCE_MISMATCH", publisher)
+        public_request = publisher.split("def public_json(", 1)[1].split("def validate_marker", 1)[0]
+        self.assertNotIn("Authorization", public_request)
+        self.assertIn(
+            "verify-opencode-release-compatibility",
+            qualification,
+        )
+        self.assertNotIn("actions: read", qualification)
+        self.assertNotIn("contents: write", qualification)
+        self.assertIn("NATIVE_WORKFLOW_ID = 413329232", (ROOT / ".github/release.py").read_text(encoding="utf-8"))
 
     def test_hosted_qualification_is_separate_and_read_only(self):
         text = (ROOT / ".github/workflows/release-qualification.yml").read_text(encoding="utf-8")

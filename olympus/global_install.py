@@ -83,7 +83,7 @@ def _require_no_posix_acl(path: Path, kind: str, *,
             raise GlobalInstallError(f"Linux ACL inspection target changed during inspection: {path}", code)
         if attribute in attributes:
             raise GlobalInstallError(
-                f"Force repair refuses to alter {kind}-ACL-bearing managed resource: {path}", code,
+                f"The lifecycle cannot preserve permissions on this {kind}-ACL-bearing resource: {path}", code,
             )
     except GlobalInstallError:
         raise
@@ -113,6 +113,7 @@ class _Candidate:
     commit: str
     expected: dict[str, bytes]
     fingerprint: str
+    inactive_roles: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,11 +153,11 @@ def _candidate(source: Path, version: str, commit: str) -> _Candidate:
         expected = global_readonly._expected(
             source, load_renderer(source), ("opencode",), include_default_agent=True,
         )["opencode"]
-        user_config.apply_to_expected(source, expected)
+        inactive_roles = user_config.apply_to_expected(source, expected)
     except Exception as error:
         raise GlobalInstallError(f"Cannot stage a verified OpenCode renderer inventory: {error}") from error
     fingerprint = _digest(_canonical({path: _digest(raw) for path, raw in sorted(expected.items())}))
-    return _Candidate(source, version, commit.strip(), expected, fingerprint)
+    return _Candidate(source, version, commit.strip(), expected, fingerprint, inactive_roles)
 
 
 def _ensure_root(root: Path, *, create: bool) -> tuple[Path, tuple[int, int]]:
@@ -468,12 +469,15 @@ def _manifest_bytes(version: str, commit: str, entries: dict[str, bytes],
     return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
-def _manifest(root: Path, candidate: _Candidate) -> tuple[dict | None, dict[str, str], bytes | None, os.stat_result | None]:
+def _manifest(root: Path, candidate: _Candidate, *, allow_historical: bool = False
+              ) -> tuple[dict | None, dict[str, str], bytes | None, os.stat_result | None]:
     raw, metadata = _read(root, _MANIFEST)
     if raw is None:
         return None, {}, None, None
     try:
-        data, entries = global_readonly._parse_manifest_bytes(raw, "opencode", candidate.expected)
+        data, entries = global_readonly._parse_manifest_bytes(
+            raw, "opencode", candidate.expected, allow_historical=allow_historical,
+        )
     except global_readonly.GlobalFault as error:
         raise GlobalInstallError(str(error), error.code) from error
     return data, entries, raw, metadata
@@ -618,7 +622,7 @@ def _force_acl_preflight(root: Path, root_identity: tuple[int, int],
 
 def _build_install(root: Path, candidate: _Candidate, *, update: bool,
                    force: bool = False) -> tuple[_Change, ...]:
-    manifest, old_entries, old_manifest, manifest_meta = _manifest(root, candidate)
+    manifest, old_entries, old_manifest, manifest_meta = _manifest(root, candidate, allow_historical=update)
     if manifest is None:
         if update:
             raise GlobalInstallError("Cannot update an OpenCode global installation without its ownership manifest.")
@@ -691,7 +695,15 @@ def _build_install(root: Path, candidate: _Candidate, *, update: bool,
     if comparison < 0:
         raise GlobalInstallError(f"Refusing to downgrade OpenCode global installation from {old_version} to {candidate.version}.")
     owns_guard = "opencode.jsonc" in old_entries
-    current = _validate_owned_files(root, old_entries, allow_drift=force)
+    migrating = old_version == global_readonly._HISTORICAL_VERSION
+    current = _validate_owned_files(root, old_entries, allow_drift=force and not migrating)
+    if migrating:
+        try:
+            global_readonly._default_agent_status(root, manifest)
+        except global_readonly.GlobalFault as error:
+            raise GlobalInstallError(str(error), error.code) from error
+        if owns_guard and current["opencode.jsonc"][0] != candidate.expected["opencode.jsonc"]:
+            raise GlobalInstallError("The historical owned guard differs from the selected guard; migration would change permissions.")
     if update:
         _assert_shared_primary_caps_coherent(current)
     if force and owns_guard:
@@ -744,6 +756,10 @@ def _build_install(root: Path, candidate: _Candidate, *, update: bool,
             raise GlobalInstallError("An unowned opencode.json conflicts with the owned opencode.jsonc guard.")
     desired_entries = _inventory_for_receipt(candidate.expected, owns_guard)
     changes = []
+    if migrating:
+        for relative in sorted(global_readonly._RETIRED_AGENTS):
+            old, metadata = current[relative]
+            changes.append(_make_change(relative, old, metadata, None))
     for relative, desired in sorted(desired_entries.items()):
         old_pair = current.get(relative)
         if old_pair is None:
@@ -1001,6 +1017,8 @@ def _validate_record(root: Path, candidate: _Candidate, lock, record: Any, scrat
             or files[-1].get("path") != _MANIFEST):
         raise GlobalInstallError("Lifecycle file inventory is empty or not manifest-last.", 4)
     allowed = set(candidate.expected) | {"opencode.json"}
+    if record["operation"] == "update":
+        allowed |= global_readonly._RETIRED_AGENTS
     file_map: dict[str, dict] = {}
     expected_backups, expected_staged = set(), set()
     previous = ""
@@ -1075,7 +1093,10 @@ def _validate_record(root: Path, candidate: _Candidate, lock, record: Any, scrat
         if raw is None:
             continue
         try:
-            data, entries = global_readonly._parse_manifest_bytes(raw, "opencode", candidate.expected)
+            data, entries = global_readonly._parse_manifest_bytes(
+                raw, "opencode", candidate.expected,
+                allow_historical=label == "old" and record["operation"] == "update",
+            )
         except global_readonly.GlobalFault as error:
             raise GlobalInstallError(f"Lifecycle {label} manifest is invalid: {error}", 4) from error
         manifest_maps[label] = entries
@@ -1098,6 +1119,7 @@ def _validate_record(root: Path, candidate: _Candidate, lock, record: Any, scrat
         raise GlobalInstallError("Uninstall journal unexpectedly has a new manifest.", 4)
     old_entries = manifest_maps["old"] or {}
     new_entries = manifest_maps["new"] or {}
+    actual_paths = set(file_map) - {_MANIFEST}
     same_version_repair = False
     if record["operation"] == "install":
         receipt = manifest_values["new"][global_readonly._DEFAULT_AGENT_RECEIPT]
@@ -1129,6 +1151,13 @@ def _validate_record(root: Path, candidate: _Candidate, lock, record: Any, scrat
                 path for path in set(old_entries) | set(new_entries)
                 if old_entries.get(path) != new_entries.get(path)
             }
+            if old_value["installed_version"] == global_readonly._HISTORICAL_VERSION:
+                if actual_paths != changed_managed or any(
+                    file_map[path]["old_sha256"] != old_entries.get(path)
+                    or file_map[path]["new_sha256"] != new_entries.get(path)
+                    for path in changed_managed
+                ) or old_entries.get("opencode.jsonc") != new_entries.get("opencode.jsonc"):
+                    raise GlobalInstallError("Roster migration journal contradicts the historical ownership manifest.", 4)
         elif (comparison == 0
               and old_value["installed_from_commit"] == candidate.commit
               and new_value["installed_from_commit"] == candidate.commit
@@ -1140,7 +1169,6 @@ def _validate_record(root: Path, candidate: _Candidate, lock, record: Any, scrat
     else:
         receipt = manifest_values["old"][global_readonly._DEFAULT_AGENT_RECEIPT]
         changed_managed = set(old_entries)
-    actual_paths = set(file_map) - {_MANIFEST}
     extra_paths = actual_paths - changed_managed
     if record["operation"] == "install":
         allowed_extra = ({receipt["config_path"]} if "opencode.jsonc" not in new_entries else set())
@@ -1478,7 +1506,8 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
             raise GlobalInstallError("Global installation changed before locked revalidation.")
         if not changes:
             return "no_changes"
-        if force:
+        preserve_acl = force or global_readonly._RETIRED_AGENTS.issubset(item.path for item in changes)
+        if preserve_acl:
             _force_acl_preflight(root, root_identity, changes)
         for item in changes:
             _verify_root(root, root_identity)
@@ -1500,33 +1529,33 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
         source_edit._sync_directory(root)
         _verify_root(root, root_identity)
         record, record_raw, record_meta = _persist_record(
-            root, scratch, record, lock, identity, force=force,
+            root, scratch, record, lock, identity, force=preserve_acl,
         )
         try:
             _verify_root(root, root_identity)
-            if force:
+            if preserve_acl:
                 _require_no_posix_acl(scratch, "default", code=4)
             source_edit._make_directory(scratch / "backups", root, lock, identity)
-            if force:
+            if preserve_acl:
                 _require_no_posix_acl(scratch / "backups", "access", code=4)
                 _require_no_posix_acl(scratch / "backups", "default", code=4)
             _verify_root(root, root_identity)
-            if force:
+            if preserve_acl:
                 _require_no_posix_acl(scratch, "default", code=4)
             source_edit._make_directory(scratch / "staged", root, lock, identity)
-            if force:
+            if preserve_acl:
                 _require_no_posix_acl(scratch / "staged", "access", code=4)
                 _require_no_posix_acl(scratch / "staged", "default", code=4)
             for index, item in enumerate(changes):
                 if item.old is not None:
                     relative = f"{_SCRATCH}/backups/file-{index:04d}.old"
                     _verify_root(root, root_identity)
-                    if force:
+                    if preserve_acl:
                         _require_no_posix_acl(scratch / "backups", "default", code=4)
                     backup_identity = source_edit._write_private_file(
                         root / relative, root, relative, item.old, item.old_mode or 0o600, lock, identity,
                     )
-                    if force:
+                    if preserve_acl:
                         _require_no_posix_acl(
                             root / relative, "access",
                             expected_identity=backup_identity, code=4,
@@ -1534,12 +1563,12 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
                 if item.new is not None:
                     relative = f"{_SCRATCH}/staged/file-{index:04d}.new"
                     _verify_root(root, root_identity)
-                    if force:
+                    if preserve_acl:
                         _require_no_posix_acl(scratch / "staged", "default", code=4)
                     staged_identity = source_edit._write_private_file(
                         root / relative, root, relative, item.new, item.new_mode or 0o600, lock, identity,
                     )
-                    if force:
+                    if preserve_acl:
                         _require_no_posix_acl(
                             root / relative, "access",
                             expected_identity=staged_identity, code=4,
@@ -1547,11 +1576,11 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
             _verify_root(root, root_identity)
             record, record_raw, record_meta = _persist_record(
                 root, scratch, {**record, "state": "PREPARED"}, lock, identity,
-                previous=(record, record_raw, record_meta), force=force,
+                previous=(record, record_raw, record_meta), force=preserve_acl,
             )
             context = _record_context(root, lock)
             file_map, _ = _validate_record(root, candidate, lock, context[0], context[3], context[4])
-            if force:
+            if preserve_acl:
                 _force_acl_preflight(root, root_identity, changes, code=4)
                 for index, item in enumerate(changes):
                     if item.old is not None:
@@ -1566,7 +1595,7 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
                         )
             for index, item in enumerate(changes):
                 _verify_root(root, root_identity)
-                if force:
+                if preserve_acl:
                     _require_default_acl_for_missing_parents(
                         root, item.path, root_identity=root_identity, code=4,
                     )
@@ -1576,7 +1605,7 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
                     current is not None and (metadata is None or stat.S_IMODE(metadata.st_mode) != item.old_mode)
                 ):
                     raise GlobalInstallError(f"Global target changed before replacement: {item.path}", 4)
-                if force:
+                if preserve_acl:
                     if metadata is not None:
                         _require_no_posix_acl(
                             root / item.path, "access",
@@ -1608,7 +1637,7 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
                 source_edit._sync_directory((root / item.path).parent)
                 if _target_state(root, item.path, file_map[item.path]) != "new":
                     raise GlobalInstallError(f"Published global resource failed verification: {item.path}", 4)
-                if force and item.new is not None:
+                if preserve_acl and item.new is not None:
                     _, published_metadata = _read(root, item.path)
                     if published_metadata is None:
                         raise GlobalInstallError(
@@ -1622,7 +1651,7 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
             _verify_root(root, root_identity)
             record, record_raw, record_meta = _persist_record(
                 root, scratch, {**record, "state": "COMMITTED"}, lock, identity,
-                previous=(record, record_raw, record_meta), force=force,
+                previous=(record, record_raw, record_meta), force=preserve_acl,
             )
             context = _record_context(root, lock)
             file_map, artifacts = _validate_record(root, candidate, lock, context[0], context[3], context[4])
@@ -1637,12 +1666,12 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
                 state = context[0]["state"]
                 if state == "COMMITTED":
                     recovered = _recover_locked(
-                        root, candidate, lock, context, root_identity, guard_acl=force,
+                        root, candidate, lock, context, root_identity, guard_acl=preserve_acl,
                     )
                     if recovered == "committed_cleanup":
                         return "committed"
                 recovered = _recover_locked(
-                    root, candidate, lock, context, root_identity, guard_acl=force,
+                    root, candidate, lock, context, root_identity, guard_acl=preserve_acl,
                 )
                 if recovered in ("discarded_incomplete_prepare", "rolled_back"):
                     raise GlobalInstallError(f"Lifecycle failed; rollback was confirmed: {error}", 1) from error
@@ -1736,8 +1765,11 @@ def _operate(source: Path, version: str, commit: str, operation: str, *,
                 result = _commit(
                     root, root_identity, candidate, operation, changes, lock=lock, force=force,
                 )
-        return LifecycleOutcome(operation, result, str(root), candidate.version,
-                                tuple(item.path for item in changes))
+        changed_paths = tuple(item.path for item in changes)
+        detail = ""
+        if candidate.inactive_roles and global_readonly._RETIRED_AGENTS.issubset(changed_paths):
+            detail = "Retained inactive Olympus preferences for " + ", ".join(candidate.inactive_roles) + "."
+        return LifecycleOutcome(operation, result, str(root), candidate.version, changed_paths, detail)
     finally:
         if lock is not None:
             try:
@@ -1765,6 +1797,41 @@ def _preflight_force_update(source: Path, *, version: str, commit: str) -> None:
             source_edit._release_lock(lock)
         except source_edit.LockError as error:
             raise GlobalInstallError(f"Global writer lock identity is unconfirmed: {error}", 4) from error
+
+
+def _preflight_roster_update(source: Path, *, version: str, commit: str,
+                             recovery_source: Path | None) -> None:
+    """Validate the migration before publishing the package, or resume its exact journal."""
+    root, root_identity = _resolve_root(create=False)
+    lock = _existing_lock(root, root_identity)
+    if lock is None:
+        raise GlobalInstallError("Roster migration requires the existing stable global writer lock.", 4)
+    try:
+        _verify_root(root, root_identity)
+        if config_apply_transaction.pending(root):
+            if recovery_source is None or os.path.lexists(root / source_edit._SCRATCH_NAME):
+                raise GlobalInstallError("Pending global work requires its exact owning source for recovery.", 4)
+            context = _record_context(root, lock)
+            if context is None or not isinstance(context[0], dict) or context[0].get("operation") != "update":
+                raise GlobalInstallError("Pending global work is not an update journal.", 4)
+            candidate = _candidate(recovery_source, version, commit)
+            _check_roots(candidate.source, root)
+            try:
+                old_manifest, _ = global_readonly._parse_manifest_bytes(
+                    base64.b64decode(context[0]["manifest_old_b64"], validate=True),
+                    "opencode", candidate.expected, allow_historical=True,
+                )
+            except (KeyError, TypeError, ValueError) as error:
+                raise GlobalInstallError("Pending migration has no valid prior manifest.", 4) from error
+            if old_manifest["installed_version"] != global_readonly._HISTORICAL_VERSION:
+                raise GlobalInstallError("Pending global update belongs to a different transition.", 4)
+            _recover_locked(root, candidate, lock, context, root_identity, guard_acl=True)
+        candidate = _candidate(source, version, commit)
+        _check_roots(candidate.source, root)
+        changes = _build_install(root, candidate, update=True)
+        _force_acl_preflight(root, root_identity, changes)
+    finally:
+        source_edit._release_lock(lock)
 
 
 def install(source: Path, *, version: str = "local", commit: str = "unknown") -> LifecycleOutcome:

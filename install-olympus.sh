@@ -6,11 +6,12 @@ case " $* " in
     cat <<'HELP'
 Olympus Linux installer
 
-Usage: sh install-olympus.sh [install|uninstall|vX.Y.Z] [--force] [--dry-run] [--execute] [--json]
+Usage: sh install-olympus.sh [install|update [vX.Y.Z]|uninstall|vX.Y.Z] [--force] [--dry-run] [--execute] [--json]
 
 Uses Python 3.11 or newer and official immutable GitHub release metadata.
 Install is the default action. Uninstall is safe to repeat after an interrupted cleanup.
 An optional stable vX.Y.Z tag selects that exact release for installation.
+Update acquires the verified launcher for latest or an explicitly selected release.
 --force explicitly updates to latest and repairs only receipt-owned managed files.
 No administrator privileges, Bash, PowerShell, curl, or package installation is used.
 HELP
@@ -54,6 +55,7 @@ RELEASE_TAG = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 PINNED_INSTALL_MARKER = b"# Olympus pinned-install protocol: 1"
 FORCE_UPDATE_MARKER = b"# Olympus force-update protocol: 1"
+BOOTSTRAP_UPDATE_MARKER = b"# Olympus bootstrap-update protocol: 1"
 
 
 class OfficialRedirect(urllib.request.HTTPRedirectHandler):
@@ -218,11 +220,12 @@ def render_human(response: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog="install-olympus.sh",
-        description="Install or uninstall the verified Olympus Linux CLI and global OpenCode resources.",
+        description="Install, update, or uninstall the verified Olympus Linux CLI and global OpenCode resources.",
     )
     parser.add_argument(
-        "target", nargs="?", default="install", metavar="install|uninstall|vX.Y.Z",
+        "target", nargs="?", default="install", metavar="install|update|uninstall|vX.Y.Z",
     )
+    parser.add_argument("update_version", nargs="?", metavar="vX.Y.Z")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--dry-run", action="store_true", help="validate and print a read-only plan")
     modes.add_argument("--execute", action="store_true", help="explicitly execute the lifecycle operation")
@@ -232,17 +235,25 @@ def main() -> int:
     )
     parser.add_argument("--json", action="store_true", help="emit one JSON result")
     args = parser.parse_args()
-    if args.target in ("install", "uninstall"):
+    explicit_update = args.target == "update"
+    if args.update_version is not None and (
+        not explicit_update or RELEASE_TAG.fullmatch(args.update_version) is None
+    ):
+        parser.error("a second argument must be an exact stable vX.Y.Z tag following update")
+    if explicit_update:
+        action = "update"
+        requested_version = args.update_version
+    elif args.target in ("install", "uninstall"):
         action = args.target
         requested_version = None
     elif isinstance(args.target, str) and RELEASE_TAG.fullmatch(args.target):
         action = "install"
         requested_version = args.target
     else:
-        parser.error("expected install, uninstall, or an exact stable vX.Y.Z tag")
+        parser.error("expected install, update, uninstall, or an exact stable vX.Y.Z tag")
     if args.force:
         if action != "install" or requested_version is not None:
-            parser.error("--force is only valid for an unpinned install/update route")
+            parser.error("--force is only valid for the existing unpinned install route")
         if args.dry_run:
             parser.error("--force cannot be combined with --dry-run")
         action = "update"
@@ -250,7 +261,7 @@ def main() -> int:
         version, commit, blob_sha, launcher = selected_release(requested_version)
     except (OSError, ValueError, urllib.error.URLError, urllib.error.HTTPError) as error:
         return emit_error(action, str(error), args.json)
-    if requested_version is not None and PINNED_INSTALL_MARKER not in launcher.splitlines():
+    if requested_version is not None and not explicit_update and PINNED_INSTALL_MARKER not in launcher.splitlines():
         return emit_error(
             action,
             "pinned-install-not-supported: selected release launcher lacks protocol marker "
@@ -264,6 +275,9 @@ def main() -> int:
             "'# Olympus force-update protocol: 1'.",
             args.json,
         )
+    if explicit_update and BOOTSTRAP_UPDATE_MARKER not in launcher.splitlines():
+        return emit_error(action, "bootstrap-update-not-supported: selected release launcher lacks protocol marker "
+                          "'# Olympus bootstrap-update protocol: 1'.", args.json)
 
     try:
         with tempfile.TemporaryDirectory(prefix="olympus-bootstrap-") as folder:
@@ -279,6 +293,8 @@ def main() -> int:
             ]
             if requested_version is not None:
                 command.append("--_pinned")
+            if explicit_update:
+                command.append("--_bootstrap-update")
             if args.force:
                 command.append("--force")
             if args.dry_run:

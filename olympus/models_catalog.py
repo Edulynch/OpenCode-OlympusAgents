@@ -72,7 +72,7 @@ def load_catalog(path: str) -> dict:
     return data
 
 
-def validate_assignment(model_id: str, effort: str, source: Path) -> dict:
+def validate_assignment(model_id: str, effort: str, source: Path, *, warn_unverified: bool = True) -> dict:
     """Require exact provider/model identity and declared tool/effort support."""
     if not isinstance(model_id, str) or not _IDENTIFIER.fullmatch(model_id):
         raise CatalogError("Use an exact Models.dev provider/model-id, for example openai/gpt-6-luna.")
@@ -95,7 +95,8 @@ def validate_assignment(model_id: str, effort: str, source: Path) -> dict:
     if model is None:
         # A bundled snapshot may lag behind a custom provider or a newer model.
         # Preserve the explicit ID while making unverified capabilities visible.
-        _warn_unverified(model_id)
+        if warn_unverified:
+            _warn_unverified(model_id)
         return {"catalog_status": "unverified", "model_id": model_id}
     if model.get("tool_call") is not True:
         raise CatalogError(f"{model_id} does not declare tool-call support in Models.dev.")

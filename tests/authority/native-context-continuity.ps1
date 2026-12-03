@@ -21,7 +21,11 @@ function Get-OA240Field($Object, [string]$Name) {
     }
 }
 function Get-OA240Messages([string]$SessionID) {
-    return ,@((Get-Json $Client "$Base/api/session/$SessionID/message").data)
+    # V2 defaults to descending message sequence. This fixture evaluates
+    # launch before re-delivery; never infer order from a default page.
+    $messages = @((Get-Json $Client "$Base/api/session/${SessionID}/message?order=asc&limit=200").data)
+    Require-OA240 ($messages.Count -lt 200) 'bounded history page exhausted'
+    return ,$messages
 }
 function Get-OA240SubagentCalls($Messages) {
     return ,@($Messages | Where-Object { $_.type -ceq 'assistant' } |
@@ -184,6 +188,19 @@ Wait-OA240Idle $parentID
 $null = Post-Json $Client "$Base/api/session/$parentID/prompt" @{text='OA240_REDELIVER'}
 $continued = Wait-OA240Delegation 2
 Require-OA240 ($continued -ceq $childID) 'redelivery created a replacement child'
+$boundCalls = Get-OA240SubagentCalls (Get-OA240Messages $parentID)
+Require-OA240 ($boundCalls.Count -eq 2) 'expected exactly one launch and one redelivery'
+Require-OA240 (-not [string]::IsNullOrWhiteSpace([string]$boundCalls[0].id) -and
+    -not [string]::IsNullOrWhiteSpace([string]$boundCalls[1].id) -and
+    $boundCalls[0].id -cne $boundCalls[1].id) 'original native call identities missing or duplicated'
+Require-OA240 (-not (Get-OA240Field $boundCalls[0].state.input 'sessionID') -and
+    (Get-OA240Field $boundCalls[1].state.input 'sessionID') -ceq $childID) 'launch/redelivery input identity mismatch'
+foreach ($boundCall in $boundCalls) {
+    Require-OA240 ($boundCall.state.status -ceq 'completed' -and
+        (Get-OA240Field $boundCall.state.metadata 'sessionID') -ceq $childID -and
+        (Get-OA240Field $boundCall.state.input 'prompt') -ceq $assignment) 'original native call binding mismatch'
+}
+$originalCallIDs = @($boundCalls[0].id, $boundCalls[1].id)
 Assert-OA240History $childID 2
 Assert-OA240Probe $childID 'RECOVERED_CHILD' $digest
 
@@ -197,8 +214,17 @@ Assert-OA240History $childID 2
 Assert-OA240Probe $parentID 'BOTH_COMPACT_PARENT' 'ABSENT'
 Assert-OA240Probe $childID 'BOTH_COMPACT_CHILD' 'ABSENT'
 $finalParentCalls = Get-OA240SubagentCalls (Get-OA240Messages $parentID)
-Require-OA240 ($finalParentCalls.Count -eq 2 -and
-    (Get-OA240Field $finalParentCalls[-1].state.input 'sessionID') -ceq $childID) 'unexpected replay or changed native child'
+Require-OA240 ($finalParentCalls.Count -eq 2) "unexpected native subagent call count after compaction ($($finalParentCalls.Count))"
+Require-OA240 ($finalParentCalls[0].id -ceq $originalCallIDs[0] -and
+    $finalParentCalls[1].id -ceq $originalCallIDs[1]) 'original call IDs changed after compaction'
+Require-OA240 (-not (Get-OA240Field $finalParentCalls[0].state.input 'sessionID') -and
+    (Get-OA240Field $finalParentCalls[1].state.input 'sessionID') -ceq $childID) 'original launch/redelivery input identity changed after compaction'
+foreach ($finalCall in $finalParentCalls) {
+    Require-OA240 ($finalCall.state.status -ceq 'completed' -and
+        (Get-OA240Field $finalCall.state.metadata 'sessionID') -ceq $childID -and
+        (Get-OA240Field $finalCall.state.input 'prompt') -ceq $assignment) 'original native call binding changed after compaction'
+}
+Write-Output 'OA240_NATIVE_CALL_IDENTITY: PASS (exact launch/redelivery calls retained; no replacement or replay)'
 foreach ($sid in @($parentID,$childID)) {
     $messages = Get-OA240Messages $sid
     $unexpected = @($messages | Where-Object { $_.type -ceq 'assistant' } |

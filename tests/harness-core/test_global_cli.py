@@ -124,6 +124,16 @@ class GlobalPreferenceResetChecks:
         self._reset_cli(source, "nox", "set-effort", "high", "--scope", "global")
         self._reset_cli(source, "kael", "set-effort", "low", "--scope", "global")
         self._reset_cli(source, "config", "set-max-parallel", "3")
+        original_settings = settings.read_bytes()
+        nox_agent = self.root / "agents/nox.md"
+        overridden_agent = nox_agent.read_bytes()
+        self._reset_fixture_update(source, force=False)
+        self.assertEqual(original_settings, settings.read_bytes())
+        self.assertEqual(overridden_agent, nox_agent.read_bytes())
+        nox_agent.write_bytes(b"disposable managed damage")
+        self._reset_fixture_update(source, force=True)
+        self.assertEqual(original_settings, settings.read_bytes())
+        self.assertEqual(overridden_agent, nox_agent.read_bytes())
         preferences = user_config.read_config(source)
         preferences["overrides"].update({"argus": {"effort": "high"}, "orin": {"effort": "max"}})
         settings.write_bytes(json.dumps(preferences).encode())
@@ -398,6 +408,13 @@ class GlobalCli(GlobalPreferenceResetChecks, unittest.TestCase):
 
     def _reset_source(self, *, install=True):
         return self.project_source_root
+
+    def _reset_fixture_update(self, source, *, force):
+        arguments = ["-Harness", "opencode", "-SourceVersion", RELEASE_VERSION, "-Update"]
+        if force:
+            arguments.append("-Force")
+        result = self._run_global_operation(arguments, self.env)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def _engine(self, *, update: bool, answer: str | None = None, noninteractive: bool = False,
                 env: dict[str, str] | None = None, source_root: Path | None = None,

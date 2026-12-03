@@ -356,7 +356,7 @@ class SliceA(unittest.TestCase):
         self.assertIn("Project scope needs", apply_help.stdout)
         for route in (("config", "reset"), ("nox", "reset-model"), ("nox", "reset-effort")):
             reset_help = self.query(*route, "--help")
-            self.assertIn("Requires --scope global", reset_help.stdout)
+            self.assertIn("Requires --scope global", " ".join(reset_help.stdout.split()))
             self.assertNotIn("--target", reset_help.stdout)
         install_help = self.query("install", "--help")
         self.assertNotIn("--version", install_help.stdout)

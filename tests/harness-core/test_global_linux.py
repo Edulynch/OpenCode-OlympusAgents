@@ -68,6 +68,10 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
             self.assertEqual("committed", global_install.install(ROOT, version="local", commit="fixture-local").result)
         return ROOT
 
+    def _reset_fixture_update(self, source, *, force):
+        result = global_install.update(source, version="local", commit="fixture-local", force=force)
+        self.assertEqual("committed" if force else "no_changes", result.result)
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "Global reset ACL checks require Linux.")
     def test_global_reset_rejects_acl_bearing_managed_agent(self):
         source = self._reset_source()

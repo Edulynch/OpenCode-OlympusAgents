@@ -80,6 +80,20 @@ curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/do
 
 Replace `vX.Y.Z` with the release tag. Add `--dry-run` after the tag to preview. The bootstrap stops if the tag is unavailable, the selected launcher does not support installation by tag, or a different installation is already present. It never falls back to another release or replaces an existing installation with an older one. Use `olympus update` to upgrade to the latest eligible release.
 
+### Migrate a v0.12.10 installation
+
+On Windows, run `olympus update` from the installed CLI. On Linux, the v0.12.10 launcher expects the previous roster in the release archive. For the one-time transition, run the official Linux bootstrap with its explicit update action after a release supporting this migration is published.
+
+```sh
+curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.sh | sh -s -- update
+```
+
+Add `--dry-run` for a read-only destination preview. Pass `update vX.Y.Z` to select an exact stable, immutable release that supports this action. The bootstrap and launcher both verify the selected release and launcher bytes before staging the release. After the migration, use `olympus update` for routine upgrades.
+
+The migration requires the exact v0.12.10 OpenCode ownership inventory and a committed `default_agent` receipt. It removes the manifest-owned Argus and Orin files after checking their hashes, and adds the Performance Ultra command only if its destination is free. Missing or modified retired files and command collisions block migration, even with force. Olympus keeps valid Argus and Orin preferences in the original global or project preference file. They remain inactive in the nine-agent roster. The migration preserves the active role preferences, `max_children`, OpenCode configuration, credentials, permissions, projects, and history.
+
+If migration stops partway, retry with the same release and preferences. On Linux, the bootstrap can reconcile the pending transaction when the exact release is selected again. On Windows, retry `olympus update` while both installed version markers still show v0.12.10. If the global manifest committed before the CLI version pointer advanced, use the existing Windows `olympus update --force` split-version recovery only when the selected release is the same target. Preserve the migration record if recovery reports conflicting bytes or identities. Other historical inventories remain unsupported.
+
 ### Supported route and selector validation
 
 Public installation accepts only the global OpenCode route. Project targets and non-OpenCode installation requests are rejected before download or dispatch. CLI install/update/uninstall reject `--scope`, `--harness`, `--target`, and `--version` selectors. The root tagged installer is fixed to global OpenCode.
@@ -96,7 +110,7 @@ The receipt states `pending_set`, `committed`, and `pending_uninstall` are recon
 
 Current project manifests use `schema_version=1`, explicit `scope=project`,
 `installed_harnesses=["opencode"]`, nonempty `installed_version` and
-`installed_from_commit`, and the current 13-path managed inventory with hashes.
+`installed_from_commit`, and the current 14-path managed inventory with hashes.
 Global manifests use `schema_version=1`, `scope=global`, exactly OpenCode,
 `installed_version=local` or a release tag, a nonempty `installed_from_commit`,
 and a valid `default_agent_receipt`. When the existing global config is
@@ -104,11 +118,13 @@ user-owned, 14 base resources (nine agents, three commands, and two Activity
 files) are managed and the config remains unowned; if
 Olympus creates the config, 15 resources are managed. Both are valid current
 formats. All three namespaced command files are global-only and are not added
-to project manifests or project config apply.
+to the 14-path project inventory or project config apply.
 
-Older role/command inventories, unsupported legacy manifests, and receipt-less
-global manifests are rejected rather than migrated or adopted. `--force` does
-not bypass those checks. `olympus doctor` is read-only: use it to inspect the
+The exact v0.12.10 global inventory is a supported migration exception; see
+[Migrate a v0.12.10 installation](#migrate-a-v01210-installation).
+Other older role/command inventories, unsupported legacy manifests, and
+receipt-less global manifests are rejected rather than migrated or adopted.
+`--force` does not bypass those checks. `olympus doctor` is read-only: use it to inspect the
 reported state, not to migrate or repair it. For an unsupported older
 installation, use the Olympus version that created it to uninstall, then
 install the current version; never manually delete files or receipts. For a
@@ -119,11 +135,22 @@ use only the current supported project-configuration flow. If the creator
 version or its supported uninstall route cannot be established, stop and seek
 maintainer guidance rather than forcing or deleting resources.
 
+The project-only direct-shell deadline artifact is not registered by the
+installer and is not part of the public global runtime inventory. Versioned CLI
+source packages retain the inert generated artifact for renderer verification;
+packaging it does not install or register it in the global OpenCode runtime. Its explicit opt-in,
+limits, and native permission/Code Mode caveats are documented in the
+[harness guide](HARNESSES.md#optional-direct-native-shell-deadline).
+
 New command destinations that already exist without current manifest ownership
 are collisions, even when their bytes match Olympus output; the installer will
 not adopt or overwrite them.
 
 ### Safe transition from an unsupported installation
+
+For the supported v0.12.10 global migration, follow the
+[migration procedure above](#migrate-a-v01210-installation) instead of
+uninstalling. The following steps apply only to unsupported installations.
 
 1. Run the read-only diagnostic for the exact target: `olympus doctor --scope
    global`, or `olympus doctor --scope project --target
@@ -313,7 +340,9 @@ reinstall of the manifest-proven managed files. It may replace drifted content
 only on paths whose ownership is verified; it does not adopt or overwrite
 unowned files, remove unknown files, create backups, or authorize a downgrade.
 User-owned/custom configuration, authentication, and permissions remain outside
-the force scope. macOS is not supported.
+the force scope. The v0.12.10 migration still requires intact ownership and
+hash evidence for retired agents; `--force` does not bypass those checks.
+macOS is not supported.
 
 If an older installed CLI does not recognize `--force`, or its CLI/global
 version preflight blocks the update, use the official latest-release bootstrap
@@ -340,7 +369,7 @@ Enter, or non-interactive input preserve the changes and stop. `--force` is the
 explicit alternative for drift on verified manifest-owned files; it does not
 create a backup.
 
-`olympus <agent> set-model` accepts a syntactically valid `provider/model-id`. Known models are checked against the bundled [Models.dev](https://models.dev) catalog and their declared effort levels; newer or custom IDs absent from the snapshot are allowed with a compatibility warning. Olympus does not test model access. Values are saved to the per-user Olympus configuration shown by `olympus config list`; installed global OpenCode agents consume those values. The catalog is checked in for offline, reproducible validation, so listing and diagnostics do not make a provider request. Olympus never checks API keys, subscriptions, quotas, or model access.
+`olympus <agent> set-model` accepts a syntactically valid `provider/model-id`. Known models are checked against the bundled [Models.dev](https://models.dev) catalog and their declared effort levels; newer or custom IDs absent from the snapshot are allowed with a compatibility warning. Repeated checks report each unknown model ID once per CLI command or native installer invocation; a later invocation reports the warning again. Olympus does not test model access. Values are saved to the per-user Olympus configuration shown by `olympus config list`; installed global OpenCode agents consume those values. The catalog is checked in for offline, reproducible validation, so listing and diagnostics do not make a provider request. Olympus never checks API keys, subscriptions, quotas, or model access.
 
 #### Reproducing a Models.dev catalog snapshot
 

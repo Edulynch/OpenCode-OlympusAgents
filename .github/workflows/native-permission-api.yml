@@ -49,6 +49,29 @@ jobs:
           pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -NativeToolRead
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Exercise deadline hook contract and native shell experiment
+        shell: pwsh
+        run: |
+          # Research lane: reuse the same disposable native harness and local provider.
+          node tests/external-work-ownership/test-native-deadline-prototype.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -NativeDeadline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Exercise production C4 deadline hook in an isolated native project
+        shell: pwsh
+        run: |
+          node tests/external-work-ownership/test-shell-deadline.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -NativeDeadlineC4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Exercise exact native C5 shell job cancellation
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -NativeCancellationC5
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Confirm checkout unchanged
         if: ${{ always() }}
         shell: pwsh

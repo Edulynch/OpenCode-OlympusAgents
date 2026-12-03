@@ -559,6 +559,7 @@ print("DONE", flush=True)
                 package_paths = {entry["path"] for entry in manifest["files"]}
                 self.assertTrue({".opencode/agents/kael.md", ".opencode/plugins/olympus-activity/activity.ts",
                                  ".opencode/scripts/worktree-setup.ps1", "opencode.jsonc"}.issubset(package_paths))
+                self.assertIn(".opencode/scripts/olympus-shell-deadline/index.ts", package_paths)
                 self.assertEqual(expected_cli_commands, {
                     path for path in package_paths if path.startswith(".opencode/commands/")
                 })
@@ -604,7 +605,8 @@ print("DONE", flush=True)
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(generated, encoding="utf-8")
         for relative in (".opencode/plugins/olympus-activity/activity.ts", ".opencode/plugins/olympus-activity/tui.tsx",
-                         ".opencode/scripts/worktree-setup.ps1", "opencode.jsonc"):
+                         ".opencode/scripts/worktree-setup.ps1",
+                         ".opencode/scripts/olympus-shell-deadline/index.ts", "opencode.jsonc"):
             destination = source / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(generated, encoding="utf-8")
@@ -623,6 +625,7 @@ print("DONE", flush=True)
         self.assertEqual(0, installed.returncode, installed.stdout + installed.stderr)
         manifest = json.loads((version_root / "olympus-cli-manifest.json").read_text(encoding="utf-8"))
         package_paths = {entry["path"] for entry in manifest["files"]}
+        self.assertIn(".opencode/scripts/olympus-shell-deadline/index.ts", package_paths)
         self.assertEqual(expected_cli_commands, {
             path for path in package_paths if path.startswith(".opencode/commands/")
         })
@@ -950,7 +953,7 @@ print("DONE", flush=True)
                 result = self._project_update(project, answer=answer)
                 output = result.stdout + result.stderr
                 self.assertEqual(0 if accepted else 1, result.returncode, output)
-                self.assertIn("Hay 2 agentes de Olympus modificados en este proyecto", output)
+                self.assertIn("The following 2 Olympus agents have been modified in this project", output)
                 self.assertIn("- Kael", output)
                 self.assertIn("- Thales", output)
                 self.assertEqual(1, output.count("OLYMPUS_TEST_PROMPT"))
@@ -2809,9 +2812,142 @@ else:
             write_handle, _ = user_config._win_open_directory(parent, create=True)
             user_config._win_api()[2].CloseHandle(write_handle)
 
-        self.assertEqual(2, len(requests))
+        self.assertEqual(4, len(requests))
         self.assertEqual(0x0001 | 0x0020 | 0x0080, requests[0][1])
-        self.assertEqual(0x0001 | 0x0002 | 0x0020 | 0x0040 | 0x0080, requests[1][1])
+        self.assertEqual(0x0001 | 0x0020 | 0x0080, requests[1][1])
+        self.assertEqual(0x0001 | 0x0002 | 0x0020 | 0x0040 | 0x0080, requests[2][1])
+        self.assertEqual(0x0001 | 0x0002 | 0x0020 | 0x0040 | 0x0080, requests[3][1])
+
+    @unittest.skipUnless(os.name == "nt", "Full Windows handle identity regression.")
+    def test_windows_preference_handles_verify_full_wide_identity(self):
+        import ctypes
+        import ctypes.wintypes
+        import stat as stat_module
+        import sys
+        import types
+        from types import SimpleNamespace
+
+        _, _, _, file_info_type = user_config._win_api()
+        volume = (1 << 63) | 0x0123456789ABCDEF
+        file_id = (1 << 127) | (0x123456789ABCDEF << 64) | 0xCAFEBABE01234567
+        expected = (volume, file_id)
+
+        def read_legacy_info(_handle, pointer):
+            info = ctypes.cast(pointer, ctypes.POINTER(file_info_type)).contents
+            info.attributes = 0x10
+            info.size_high, info.size_low, info.links = 2, 3, 1
+            return 1
+
+        def read_full_identity(_handle, info_class, pointer, size):
+            self.assertEqual(18, info_class)
+            raw = volume.to_bytes(8, "little") + file_id.to_bytes(16, "little")
+            self.assertEqual(len(raw), size)
+            encoded = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
+            ctypes.memmove(pointer, ctypes.addressof(encoded), size)
+            return 1
+
+        kernel = SimpleNamespace(
+            GetFileInformationByHandle=mock.Mock(side_effect=read_legacy_info),
+            GetFileInformationByHandleEx=mock.Mock(side_effect=read_full_identity),
+        )
+        with mock.patch.object(
+                user_config, "_win_api",
+                return_value=(ctypes, ctypes.wintypes, kernel, file_info_type)):
+            info, identity, size = user_config._win_handle_info(41)
+        self.assertEqual(expected, identity)
+        self.assertEqual((0x10, 1, (2 << 32) | 3), (info.attributes, info.links, size))
+
+        failed_kernel = SimpleNamespace(
+            GetFileInformationByHandle=mock.Mock(side_effect=read_legacy_info),
+            GetFileInformationByHandleEx=mock.Mock(return_value=0),
+        )
+        with mock.patch.object(user_config, "_win_api",
+                               return_value=(ctypes, ctypes.wintypes, failed_kernel, file_info_type)), \
+                mock.patch.object(ctypes, "get_last_error", return_value=5), \
+                mock.patch.object(ctypes, "WinError", side_effect=OSError("FileIdInfo query failed")):
+            with self.assertRaisesRegex(OSError, "FileIdInfo query failed"):
+                user_config._win_handle_info(41)
+
+        directory_metadata = SimpleNamespace(
+            st_mode=stat_module.S_IFDIR | 0o700, st_file_attributes=0,
+            st_dev=0x89ABCDEF, st_ino=0x123456789ABCDEF0,
+        )
+        file_metadata = SimpleNamespace(
+            st_mode=stat_module.S_IFREG | 0o600, st_file_attributes=0,
+            st_dev=0x89ABCDEF, st_ino=0x123456789ABCDEF0, st_nlink=1, st_size=0,
+        )
+        cases = (
+            ("matching wide ID", expected, False, True),
+            ("high file-ID mismatch", (volume, file_id ^ (1 << 100)), False, False),
+            ("volume mismatch", (volume ^ (1 << 63), file_id), False, False),
+            ("full query failure", None, True, False),
+        )
+        path = self.sandbox / "wide-identity" / "config.json"
+        fake_msvcrt = types.ModuleType("msvcrt")
+        fake_msvcrt.open_osfhandle = mock.Mock(return_value=51)
+        fake_msvcrt.get_osfhandle = mock.Mock(return_value=41)
+
+        for name, actual_identity, query_failed, accepted in cases:
+            with self.subTest(handle="directory", case=name):
+                directory_kernel = SimpleNamespace(
+                    CreateFileW=mock.Mock(return_value=41),
+                    CloseHandle=mock.Mock(return_value=1),
+                )
+                handle_info = (
+                    mock.Mock(side_effect=[
+                        (SimpleNamespace(attributes=0x10), expected, 0),
+                        OSError("FileIdInfo query failed"),
+                    ]) if query_failed
+                    else mock.Mock(side_effect=[
+                        (SimpleNamespace(attributes=0x10), expected, 0),
+                        (SimpleNamespace(attributes=0x10), actual_identity, 0),
+                    ])
+                )
+                with mock.patch.object(
+                        user_config, "_win_api",
+                        return_value=(ctypes, ctypes.wintypes, directory_kernel, object())), \
+                        mock.patch.object(user_config, "_win_handle_info", handle_info), \
+                        mock.patch.object(user_config.os, "lstat", return_value=directory_metadata):
+                    if accepted:
+                        handle, identity = user_config._win_open_directory(path.parent)
+                        self.assertEqual(
+                            (directory_metadata.st_dev, directory_metadata.st_ino), identity,
+                        )
+                        directory_kernel.CloseHandle(handle)
+                    else:
+                        with self.assertRaises(OSError):
+                            user_config._win_open_directory(path.parent)
+                    self.assertEqual(2, directory_kernel.CloseHandle.call_count)
+
+            with self.subTest(handle="file", case=name):
+                file_kernel = SimpleNamespace(
+                    CreateFileW=mock.Mock(return_value=41),
+                    CloseHandle=mock.Mock(return_value=1),
+                )
+                handle_info = (
+                    mock.Mock(side_effect=[
+                        (SimpleNamespace(attributes=0, links=1), expected, 0),
+                        OSError("FileIdInfo query failed"),
+                    ]) if query_failed
+                    else mock.Mock(side_effect=[
+                        (SimpleNamespace(attributes=0, links=1), expected, 0),
+                        (SimpleNamespace(attributes=0, links=1), actual_identity, 0),
+                    ])
+                )
+                with mock.patch.object(
+                        user_config, "_win_api",
+                        return_value=(ctypes, ctypes.wintypes, file_kernel, object())), \
+                        mock.patch.object(user_config, "_win_handle_info", handle_info), \
+                        mock.patch.object(user_config.os, "fstat", return_value=file_metadata), \
+                        mock.patch.object(user_config.os, "close") as close_fd, \
+                        mock.patch.dict(sys.modules, {"msvcrt": fake_msvcrt}):
+                    if accepted:
+                        self.assertEqual(51, user_config._open_existing_file(path, 0, 0))
+                    else:
+                        with self.assertRaises(OSError):
+                            user_config._open_existing_file(path, 0, 0)
+                        close_fd.assert_called_once_with(51)
+                    file_kernel.CloseHandle.assert_called_once_with(41)
 
     @unittest.skipUnless(os.name == "nt", "Native Windows ACL compatibility regression.")
     def test_windows_readable_preferences_work_with_nonmodifiable_parent_acl(self):
@@ -3060,7 +3196,7 @@ else:
     def test_update_without_managed_changes_does_not_prompt(self):
         result = self._engine(update=True)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertNotIn("¿Quieres sobrescribirlos", result.stdout)
+        self.assertNotIn("Overwrite them with the new version? [y/N]", result.stdout)
         self.assertIn("OLYMPUS_GLOBAL_INSTALL:", result.stdout)
 
     def test_global_installer_refuses_a_pending_python_apply_journal(self):
@@ -3113,9 +3249,10 @@ else:
         result = self._engine(update=True, answer="y")
         output = result.stdout + result.stderr
         self.assertEqual(0, result.returncode, output)
-        self.assertIn("Hay 2 agentes de Olympus modificados", output)
+        self.assertIn("The following 2 globally managed Olympus agents have been modified:", output)
         self.assertIn("- Kael", output)
         self.assertIn("- Thales", output)
+        self.assertIn("Overwrite them with the new version? [y/N]", output)
         self.assertEqual(1, output.count("OLYMPUS_TEST_PROMPT"))
         for role, content in originals.items():
             self.assertEqual(content, self._agent(role).read_bytes())

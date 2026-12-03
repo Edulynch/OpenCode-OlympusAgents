@@ -129,6 +129,7 @@ class CandidateRendererTests(unittest.TestCase):
             ".opencode/commands/olympus.retired.md": f"---\ndescription: Retired\n---\n<!-- {marker} -->\n",
             ".opencode/plugins/olympus-activity/retired.ts": f"// {marker}\n",
             ".opencode/scripts/retired.ps1": f"# {marker}\n",
+            ".opencode/scripts/olympus-shell-deadline/retired.ts": f"// {marker}\n",
         }
         preserved = {
             ".opencode/agents/custom.md": f"---\ndescription: Custom\n---\nNotes mention {marker}\n",
@@ -136,6 +137,7 @@ class CandidateRendererTests(unittest.TestCase):
             ".opencode/agents/nested/retired.md": stale[".opencode/agents/retired.md"],
             ".opencode/plugins/custom/retired.ts": stale[".opencode/plugins/olympus-activity/retired.ts"],
             "scripts/retired.ps1": stale[".opencode/scripts/retired.ps1"],
+            ".opencode/scripts/custom/retired.ts": stale[".opencode/scripts/olympus-shell-deadline/retired.ts"],
         }
         for relative, content in (stale | preserved).items():
             target = self.destination / relative

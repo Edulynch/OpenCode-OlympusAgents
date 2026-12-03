@@ -7,6 +7,8 @@ from __future__ import annotations
 # Keep this exact column-zero line to advertise support for bootstrap --_pinned.
 # Olympus force-update protocol: 1
 # Keep this exact column-zero line to advertise support for bootstrap --force.
+# Olympus bootstrap-update protocol: 1
+# Keep this exact column-zero line to advertise support for explicit bootstrap update.
 
 import argparse
 import base64
@@ -79,6 +81,7 @@ _STATIC_FILES = (
     "olympus/harnesses/opencode/activity.ts",
     "olympus/harnesses/opencode/tui.tsx",
     "olympus/harnesses/opencode/worktree-setup.ps1",
+    "olympus/harnesses/opencode/shell-deadline/index.ts",
     "olympus/harnesses/opencode/global-permissions.jsonc",
     "olympus/harnesses/opencode/commands/olympus.ultra.md",
     "olympus/harnesses/opencode/commands/olympus.performance.md",
@@ -104,6 +107,7 @@ _GENERATED_FILES = frozenset(
         ".opencode/plugins/olympus-activity/activity.ts",
         ".opencode/plugins/olympus-activity/tui.tsx",
         ".opencode/scripts/worktree-setup.ps1",
+        ".opencode/scripts/olympus-shell-deadline/index.ts",
         ".opencode/commands/olympus.ultra.md",
         ".opencode/commands/olympus.performance.md",
         ".opencode/commands/olympus.performance-ultra.md",
@@ -780,6 +784,11 @@ def _change_plan(global_install, source_root: Path, release: Release, operation:
                 root, candidate, update=operation == "update", force=force,
             )
         )
+        if operation == "update" and any(
+            item.path in global_install.global_readonly._RETIRED_AGENTS and item.new is None
+            for item in changes
+        ):
+            global_install._force_acl_preflight(root, root_identity, changes)
         return [
             {
                 "action": "remove" if item.new is None else "create" if item.old is None else "update",
@@ -973,7 +982,7 @@ def _local_uninstall(global_cli, *, dry_run: bool, lifecycle) -> tuple[dict | No
 def run_action(action: str, *, dry_run: bool = False, source_root: Path | None = None,
                bootstrap: tuple[str, str, str] | None = None, transport=None,
                temp_parent: Path | None = None, pinned_bootstrap: bool = False,
-               force: bool = False) -> tuple[dict, int]:
+               force: bool = False, bootstrap_update: bool = False) -> tuple[dict, int]:
     """Execute one route; tests inject a trusted transport directly, never endpoint flags."""
     if action not in ("install", "update", "verify", "uninstall"):
         raise ReleaseError("Unsupported Linux lifecycle operation.")
@@ -983,11 +992,13 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
         raise ReleaseError("Force repair cannot be combined with a pinned install or bootstrap dry-run.")
     if bootstrap is not None and len(bootstrap) != 3:
         raise ReleaseError("Bootstrap identity is incomplete.")
+    if bootstrap_update and (action != "update" or bootstrap is None or force):
+        raise ReleaseError("Explicit bootstrap update requires a verified bootstrap identity and no force flag.")
     if pinned_bootstrap and (
-        action != "install" or bootstrap is None or not isinstance(bootstrap[0], str)
+        (action != "install" and not bootstrap_update) or bootstrap is None or not isinstance(bootstrap[0], str)
         or _RELEASE_TAG.fullmatch(bootstrap[0]) is None
     ):
-        raise ReleaseError("Pinned release selection requires a stable bootstrap install identity.")
+        raise ReleaseError("Pinned release selection requires a stable bootstrap install identity or explicit bootstrap update.")
     transport = transport or _HTTPTransport()
     source_root = source_root or _local_source_root()
     response = _response(action, dry_run, source_root)
@@ -1100,7 +1111,7 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
                         f"OLYMPUS_UPDATE: Already up to date ({release.version}).\n"
                     )
                 return response, code
-        elif action == "update" and (bootstrap is None or not force):
+        elif action == "update" and (bootstrap is None or not (force or bootstrap_update)):
             raise ReleaseError("The bootstrap entry supports install and uninstall; run update via installed olympus.",
                                kind="lifecycle_blocked")
 
@@ -1118,6 +1129,13 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
 
         global_cli, global_install, _ = lifecycle
         if action in ("install", "update"):
+            if bootstrap_update and dry_run:
+                current = global_cli.recorded_identity(allow_historical=True)
+                if current is not None and (current.version, current.commit) == (release.version, release.commit):
+                    return _success(response, release, dry_run=True, result="preview", plan=[])
+                if current is not None and _release_version_compare(global_install, release.version, current.version) <= 0:
+                    raise ReleaseError("Selected release is not newer than the verified installed identity.",
+                                       kind="lifecycle_blocked")
             if action == "update" and force and not recovery_checked and not dry_run:
                 recovery_target = global_cli._update_recovery_identity(force=True)
                 if recovery_target is not None:
@@ -1283,12 +1301,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--_bootstrap", nargs=3, metavar=("VERSION", "COMMIT", "BLOB_SHA"),
                         help=argparse.SUPPRESS)
     parser.add_argument("--_pinned", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--_bootstrap-update", action="store_true", help=argparse.SUPPRESS)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    if args._pinned and (args.action != "install" or args._bootstrap is None):
+    if args._pinned and ((args.action != "install" and not args._bootstrap_update) or args._bootstrap is None):
         _parser().error("--_pinned is only valid for a bootstrap install.")
     if args.force and args.action != "update":
         _parser().error("--force is only valid for update.")
@@ -1299,6 +1318,8 @@ def main(argv: list[str] | None = None) -> int:
     }
     if args.force:
         options["force"] = True
+    if args._bootstrap_update:
+        options["bootstrap_update"] = True
     response, code = run_action(args.action, **options)
     if args._response:
         print(json.dumps(response, ensure_ascii=False, separators=(",", ":")))

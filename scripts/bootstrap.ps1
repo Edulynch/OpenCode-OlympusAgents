@@ -15,6 +15,8 @@ $ErrorActionPreference = "Stop"
 
 $SourceRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $Utf8NoBom = [Text.UTF8Encoding]::new($false)
+# One notice per exact model ID per installer invocation; all validation still runs.
+$script:WarnedCatalogModels = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $OpenCodeManifestRel = '.opencode/orchestrator-install.json'
 $CurrentOpenCodeRoles = @('atlas', 'helios', 'kael', 'kovan', 'nox', 'talos', 'thales', 'vera', 'veyra')
 $ManifestRel = $null
@@ -203,7 +205,8 @@ function Get-GeneratedHarnessOutputs([string]$Name) {
     $managedSourcePaths.AddRange([string[]]@(
         '.opencode/plugins/olympus-activity/activity.ts',
         '.opencode/plugins/olympus-activity/tui.tsx',
-        '.opencode/scripts/worktree-setup.ps1'
+        '.opencode/scripts/worktree-setup.ps1',
+        '.opencode/scripts/olympus-shell-deadline/index.ts'
     ))
 
     foreach ($managedRelative in $managedSourcePaths) {
@@ -229,7 +232,7 @@ function Get-GeneratedHarnessOutputs([string]$Name) {
         Fail 'SOURCE_INVALID' ("Harness root file is not a generated Harness Core output: $rootOutput")
     }
     $outputs[$rootOutput] = $rootText
-    if ($outputs.Count -ne 13) { Fail 'SOURCE_INVALID' "Unexpected OpenCode project output inventory: $($outputs.Count)." }
+    if ($outputs.Count -ne 14) { Fail 'SOURCE_INVALID' "Unexpected OpenCode project output inventory: $($outputs.Count)." }
     return ,$outputs
 }
 
@@ -332,18 +335,23 @@ function Apply-OpenCodeProjectOverrides([string]$Repo, [System.Collections.IDict
     foreach ($config in $configs) {
         foreach ($role in $config.overrides.Keys) {
             $override = $config.overrides[$role]
-            if (-not $effectiveOverrides.Contains($role)) { $effectiveOverrides[$role] = [ordered]@{} }
-            if ($role -notmatch '^[a-z][a-z0-9_-]*$' -or $override -isnot [System.Collections.IDictionary] -or
-                @($override.Keys | Where-Object { $_ -notin @('model', 'effort') }).Count -gt 0) {
+            if ($role -cnotmatch '^[a-z][a-z0-9_-]*$' -or $override -isnot [System.Collections.IDictionary] -or
+                $override.Count -eq 0 -or @($override.Keys | Where-Object { $_ -cnotin @('model', 'effort') }).Count -gt 0) {
                 Fail 'USER_CONFIG_INVALID' "Olympus configuration has an unsupported override for '$role'."
             }
+            if ($role -cin @('argus','orin') -and ".opencode/agents/$role.md" -cnotin $Outputs.Keys) {
+                . (Join-Path $PSScriptRoot 'retired-preferences.ps1')
+                Assert-OlympusRetiredPreference $role $override $catalog
+                continue
+            }
+            if (-not $effectiveOverrides.Contains($role)) { $effectiveOverrides[$role] = [ordered]@{} }
             foreach ($field in $override.Keys) { $effectiveOverrides[$role][$field] = $override[$field] }
         }
     }
     foreach ($role in $effectiveOverrides.Keys) {
         $override = $effectiveOverrides[$role]
         $relative = ".opencode/agents/$role.md"
-        if ($relative -notin $Outputs.Keys) { Fail 'USER_CONFIG_INVALID' "Olympus configuration has an unsupported override for '$role'." }
+        if ($relative -cnotin $Outputs.Keys) { Fail 'USER_CONFIG_INVALID' "Olympus configuration has an unsupported override for '$role'." }
         $modelLine = [regex]::Match([string]$Outputs[$relative], '(?m)^model:\s*(?:"(?<quoted>[^"]+)"|(?<plain>[^\r\n]+))\s*$')
         if (-not $modelLine.Success) { Fail 'SOURCE_INVALID' "The generated OpenCode agent has no single model field: $role." }
         $current = if ($modelLine.Groups['quoted'].Success) { $modelLine.Groups['quoted'].Value } else { $modelLine.Groups['plain'].Value.Trim() }
@@ -358,7 +366,9 @@ function Apply-OpenCodeProjectOverrides([string]$Repo, [System.Collections.IDict
         $modelInfo = $catalog.models[$model]
         if ($null -eq $modelInfo) {
             # A bundled snapshot can lag a newly released or custom model.
-            Write-Warning "Models.dev does not list $model; model and effort compatibility are unverified."
+            if ($script:WarnedCatalogModels.Add($model)) {
+                Write-Warning "Models.dev does not list $model; model and effort compatibility are unverified."
+            }
         } elseif ($modelInfo.tool_call -ne $true -or $modelInfo.reasoning -ne $true -or
                   $effort -notin @($modelInfo.efforts)) {
             Fail 'USER_CONFIG_INVALID' "Models.dev does not declare tool, reasoning, and '$effort' support for '$model'."
@@ -536,7 +546,7 @@ function Confirm-ModifiedManagedAgents {
         $parts = $_ -split '[-_]'
         ($parts | ForEach-Object { if ($_.Length) { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) } }) -join ' '
     })
-    Write-Host "Hay $($names.Count) agentes de Olympus modificados en este proyecto:"
+    Write-Host "The following $($names.Count) Olympus agents have been modified in this project:"
     foreach ($name in $names) { Write-Host "- $name" }
     $readHost = Get-Command Read-Host -ErrorAction SilentlyContinue
     $mockedPrompt = $null -ne $readHost -and $readHost.CommandType -eq 'Function'
@@ -544,7 +554,7 @@ function Confirm-ModifiedManagedAgents {
     if ((-not [Environment]::UserInteractive -or [Console]::IsInputRedirected -or $nonInteractiveHost) -and -not $mockedPrompt) {
         Fail 'MODIFIED_AGENT_CONFIRMATION_REQUIRED' 'Managed agents changed; rerun olympus update in an interactive PowerShell 7 terminal to confirm.'
     }
-    $answer = Read-Host '¿Quieres sobrescribirlos con la versión nueva? [y/N]'
+    $answer = Read-Host 'Overwrite them with the new version? [y/N]'
     if ($answer -notmatch '^(?i:y|yes)$') {
         Fail 'MODIFIED_AGENT_UPDATE_DECLINED' 'Update cancelled; modified agents were preserved.'
     }
@@ -799,7 +809,9 @@ function Get-Expected-Agents($Content) {
         $modelInfo = $catalog.models[$modelId]
         if ($null -eq $modelInfo) {
             # The absence of catalog metadata is not proof of denied access.
-            Write-Warning "Models.dev does not list $modelId; model and effort compatibility are unverified."
+            if ($script:WarnedCatalogModels.Add($modelId)) {
+                Write-Warning "Models.dev does not list $modelId; model and effort compatibility are unverified."
+            }
         } elseif ($modelInfo.tool_call -ne $true -or $modelInfo.reasoning -ne $true -or
                   $effort -notin @($modelInfo.efforts)) {
             Fail 'SOURCE_AGENT_MODEL_INVALID' "Models.dev does not declare tool, reasoning, and '$effort' support for '$modelId'."

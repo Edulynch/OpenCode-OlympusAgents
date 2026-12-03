@@ -1213,6 +1213,14 @@ def _run_global_recovery(source: Path, args, response: dict) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from .models_catalog import warning_scope
+
+    # Keep the notice scope local to this command, including its nested checks.
+    with warning_scope():
+        return _main(argv)
+
+
+def _main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):

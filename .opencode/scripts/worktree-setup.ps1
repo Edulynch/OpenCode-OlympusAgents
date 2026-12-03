@@ -56,6 +56,7 @@ function Normalize-Managed-Path([string]$Path) {
     $allowed = $relative -ceq 'opencode.jsonc' -or
         $relative -match '^\.opencode/agents/[A-Za-z0-9_-]+\.md$' -or
         $relative -match '^\.opencode/plugins/olympus-activity/(activity\.ts|tui\.tsx)$' -or
+        $relative -ceq '.opencode/scripts/olympus-shell-deadline/index.ts' -or
         $relative -ceq '.opencode/scripts/worktree-setup.ps1'
     if (-not $allowed) { Fail 'WORKTREE_SETUP_MANIFEST_INVALID' "Unexpected managed path: $relative" }
     return $relative
@@ -193,6 +194,7 @@ try {
         '.opencode/agents/veyra.md',
         '.opencode/plugins/olympus-activity/activity.ts',
         '.opencode/plugins/olympus-activity/tui.tsx',
+        '.opencode/scripts/olympus-shell-deadline/index.ts',
         '.opencode/scripts/worktree-setup.ps1',
         'opencode.jsonc'
     )

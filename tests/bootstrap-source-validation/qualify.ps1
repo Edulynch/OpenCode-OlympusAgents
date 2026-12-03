@@ -24,12 +24,18 @@ function New-SourceFixture([string]$Name) {
     $requiredGeneratedSources = @(
         '.opencode/plugins/olympus-activity/activity.ts',
         '.opencode/plugins/olympus-activity/tui.tsx',
+        '.opencode/scripts/olympus-shell-deadline/index.ts',
         '.opencode/scripts/worktree-setup.ps1'
     )
     if ($agentSources.Count -ne 9 -or
-        @($requiredGeneratedSources | Where-Object { $_ -notin $trackedOpenCodeFiles }).Count -ne 0) {
-        throw 'Current OpenCode source fixture does not contain the 13-resource project inventory.'
+        @($requiredGeneratedSources | Where-Object {
+            -not (Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Leaf)
+        }).Count -ne 0) {
+        throw 'Current OpenCode source fixture does not contain the 14-resource project inventory.'
     }
+    $trackedOpenCodeFiles = @($trackedOpenCodeFiles) + @(
+        $requiredGeneratedSources | Where-Object { $_ -notin $trackedOpenCodeFiles }
+    )
     foreach ($relative in $trackedOpenCodeFiles) {
         $sourcePath = Join-Path $repoRoot $relative
         if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
@@ -48,6 +54,7 @@ function New-SourceFixture([string]$Name) {
     [IO.Directory]::CreateDirectory($scripts) | Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/bootstrap.ps1') -Destination $scripts
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/target-writer-lock.ps1') -Destination $scripts
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/retired-preferences.ps1') -Destination $scripts
     $core = Join-Path $source 'olympus/core'
     [IO.Directory]::CreateDirectory($core) | Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot 'olympus/core') -Destination (Split-Path -Parent $core) -Recurse -Force
@@ -146,8 +153,12 @@ try {
 
     $preferenceTarget = New-Target 'global-preferences-target'
     $globalConfigPath = $env:OLYMPUS_CONFIG_FILE
+    $projectPreferenceFile = Join-Path $preferenceTarget '.opencode/olympus-config.json'
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $projectPreferenceFile)) | Out-Null
+    $retiredProjectPreference = '{"schema_version":1,"overrides":{"orin":{"effort":"max"}}}'
+    [IO.File]::WriteAllText($projectPreferenceFile, $retiredProjectPreference, $utf8)
     [IO.File]::WriteAllText($globalConfigPath,
-        '{"schema_version":1,"overrides":{"kael":{"model":"openai/gpt-6-luna","effort":"max"}},"orchestration":{"max_children":1}}', $utf8)
+        '{"schema_version":1,"overrides":{"argus":{"effort":"high"},"kael":{"model":"openai/gpt-6-luna","effort":"max"}},"orchestration":{"max_children":1}}', $utf8)
     $preferred = Invoke-Bootstrap $validSource $preferenceTarget
     Assert-Condition ($preferred.ExitCode -eq 0 -and $preferred.Text -match '(?m)^READY\s*$') ('Valid global preferences were rejected: ' + $preferred.Text)
     $manifest = [IO.File]::ReadAllText((Join-Path $preferenceTarget '.opencode/orchestrator-install.json')) | ConvertFrom-Json
@@ -162,7 +173,21 @@ try {
         $entry = @($manifest.managed_files | Where-Object path -ceq $relative)
         Assert-Condition ($entry.Count -eq 1 -and $entry[0].sha256 -ieq (Get-FileHash -LiteralPath $installed).Hash) "Manifest does not identify the installed $role bytes."
     }
+    Assert-Condition ([IO.File]::ReadAllText($projectPreferenceFile) -ceq $retiredProjectPreference -and
+        -not (Test-Path -LiteralPath (Join-Path $preferenceTarget '.opencode/agents/orin.md')) -and
+        -not (Test-Path -LiteralPath (Join-Path $preferenceTarget '.opencode/agents/argus.md'))) 'Retired preferences did not remain inactive and unchanged.'
     Write-Output 'BOOTSTRAP_GLOBAL_PREFERENCES: PASS (Kael model override and shared Kael/Atlas orchestration)'
+
+    # Exercise both project override rendering and installed-agent validation
+    # against the same custom IDs in the existing deterministic OpenCode fixture.
+    [IO.File]::WriteAllText($globalConfigPath,
+        '{"schema_version":1,"overrides":{"kael":{"model":"fixture/warning-shared","effort":"high"},"atlas":{"model":"fixture/warning-shared","effort":"max"},"nox":{"model":"fixture/warning-distinct","effort":"high"}}}', $utf8)
+    $warningTarget = New-Target 'catalog-warning-project'
+    $warnings = Invoke-Bootstrap $validSource $warningTarget
+    Assert-Condition ($warnings.ExitCode -eq 0 -and $warnings.Text -match '(?m)^READY\s*$' -and
+        [regex]::Matches($warnings.Text, 'Models\.dev does not list fixture/warning-shared;').Count -eq 1 -and
+        [regex]::Matches($warnings.Text, 'Models\.dev does not list fixture/warning-distinct;').Count -eq 1) ('Unexpected catalog warnings: ' + $warnings.Text)
+    Write-Output 'BOOTSTRAP_CATALOG_WARNINGS_ONCE: PASS'
 
     $invalidGlobalConfigs = @(
         '{"schema_version":1,"overrides":{},"orchestration":{"max_children":0}}',
@@ -170,7 +195,9 @@ try {
         '{"schema_version":1,"overrides":{},"orchestration":true}',
         '{"schema_version":1,"overrides":{},"orchestration":{"max_children":1,"extra":true}}',
         '{"schema_version":1,"overrides":{},"orchestration":{"Max_children":1}}',
-        '{"schema_version":1,"overrides":{},"unexpected":true}'
+        '{"schema_version":1,"overrides":{},"unexpected":true}',
+        '{"schema_version":1,"overrides":{"argus":{"effort":"?"}}}',
+        '{"schema_version":1,"overrides":{"unknown-role":{"effort":"high"}}}'
     )
     for ($index = 0; $index -lt $invalidGlobalConfigs.Count; $index++) {
         [IO.File]::WriteAllText($globalConfigPath, $invalidGlobalConfigs[$index], $utf8)

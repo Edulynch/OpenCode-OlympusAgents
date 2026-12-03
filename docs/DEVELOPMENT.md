@@ -405,6 +405,44 @@ user-owned global config, the 15 base resources are managed and the config
 remains unowned; when Olympus creates the config, all 16 resources are managed.
 Both forms are current.
 
+The generated direct-shell deadline artifact is project-only and inert unless explicitly registered. Its native `execute.before` behavior is checked by the isolated C4 lane in the [native permission API workflow](../.github/workflows/native-permission-api.yml); local hook tests do not establish native OpenCode behavior. See the [harness guide](HARNESSES.md#optional-direct-native-shell-deadline) for option provenance, bounds, foreground semantics, and unsupported Code Mode/service use.
+
+The C6A read-only reconciliation witness extends the existing C4 native lane,
+without another service startup or new model request. The operator retains
+the fixture session, original shell call, shell ID, command, location and
+start time, independently reads the exact terminal shell record and bounded
+captured output, and checks partial file effects. It excludes the notification
+from the observer input; the real native notice remains intact and is checked
+independently. Missing or stale fixture receipts are refused. Existing idle
+location reloads are reused to check the same original evidence and notice,
+unchanged partial effects and absence of replay. A missing/incomplete retained
+shell result after idle reload is explicitly COMPLETION_UNCONFIRMED and yields
+the C6A PARTIAL marker, not a recovery PASS, even if the owning CI job passes.
+A C6A PASS is fixture readback evidence only, not an actual lost-notification
+injection, active restart/handoff qualification, automated task recovery, or
+authorization to access real session results. No retry, new agent API tool,
+production ownership release or automatic remediation is implemented.
+
+The separate C5 native cancellation qualification in that workflow reuses the
+disposable authenticated service and deterministic loopback provider, with no
+C4 plugin registration. The fixture operator binds a task to a newly created
+session before its shell starts; actual native tool-call, shell and job
+records must agree before the fixture sends one exact job cancellation.
+A sibling task and an independent root must remain running and complete
+normally. Process termination is observed before harness cleanup using
+PID/start identities. Synthetic mismatches exercise only the fixture's
+fail-closed decision, not a native task-level authorization feature.
+The public V2 plugin SDK does not expose the exact job-cancel operation;
+the authenticated experimental endpoint accepts a job ID, not a task grant
+or compare-and-cancel receipt. This test-only increment must not be used as
+an agent tool or authority to obtain service credentials, cancel foreign
+jobs, or act on real profiles. Missing/stale/terminal evidence is not a
+reason to retry. Acknowledgement is not termination; termination is not
+rollback or task completion. Cancellation notification evidence is recorded
+separately for C6. The extra finite native lane adds one isolated service
+startup and approximately one control-command lifetime; compare hosted
+job duration after qualification.
+
 Overrides use `schema_version=1` and an `overrides` map; a missing override file
 means empty, with project values taking precedence over global overrides and Core
 defaults. Unsupported or incomplete installation formats fail closed without
@@ -603,6 +641,38 @@ effective-rule pass does not establish UI behavior or live result delivery;
 `/api/integration` checks response shape and directory only, not plugin
 readiness.
 
+### Native subagent location and result delivery
+
+OpenCode tag V2.4.3 (`4e517ca4987fd57daffef1b47dd16c31c165b114`) has a stable
+transport limitation: the native `subagent` tool does not accept a target
+location. In the focused native regression, a linked child follows its
+parent's location. The linked worktree-create API also does not provide a way
+to launch that child in a different checkout. A separate root session can
+start in another worktree, but it has no native parent link and does not
+automatically report completion into the earlier session.
+
+`session.move` is a safe-boundary request, not an atomic launch-location
+selection; it can also affect children that already exist. Do not move a live
+parent as a workaround for a task intended for another checkout. Choose the
+intended worktree before starting the parent mission so native children inherit
+that location. If a parent is already rooted elsewhere, either keep its related
+work serialized in that location or start a separate root in the intended
+worktree and carry its completion back explicitly. Location or project
+registration is not authorization. This regression does not qualify permission
+propagation; continue using the existing task-scope and permission gates, without
+reconfirming ordinary work already authorized.
+
+The focused Windows regression
+[`native-subagent-location-smoke.ps1`](../tests/worktree-activation/native-subagent-location-smoke.ps1)
+drives the actual native subagent tool on OpenCode V2.4.3 and checks both
+location inheritance and one automatic parent report after both child and
+parent executions reach successful settled-idle states, counting matching
+report tags individually. It uses an isolated loopback deterministic model and
+does not exercise real LLM behavior, permission propagation, native protected
+writes, or support for concurrent cross-location production writers. Run it
+directly; it is not part of the FAST/CI profiles. The existing native startup
+smoke remains separate evidence.
+
 Use the [Prompt Book](../tests/prompt-book/README.md) for an opt-in automated
 read-only smoke against real Kael and Nox sessions, and for separate manual
 scenarios covering role boundaries, write delegation, and blocked verification.
@@ -651,6 +721,7 @@ python scripts/render_harnesses.py check --harness opencode
 python tests/harness-core/qualify.py
 pwsh -NoProfile -File ./tests/worktree-activation/qualify.ps1
 pwsh -NoProfile -File ./tests/worktree-activation/native-smoke.ps1
+pwsh -NoProfile -File ./tests/worktree-activation/native-subagent-location-smoke.ps1
 pwsh -NoProfile -File ./tests/trivial-fast-path/qualify.ps1
 pwsh -NoProfile -File ./tests/phase4c/qualify.ps1
 pwsh -NoProfile -File ./tests/authority/qualify.ps1

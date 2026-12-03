@@ -120,9 +120,11 @@ Olympus creates the config, 15 resources are managed. Both are valid current
 formats. All three namespaced command files are global-only and are not added
 to the 14-path project inventory or project config apply.
 
-Older role/command inventories, unsupported legacy manifests, and receipt-less
-global manifests are rejected rather than migrated or adopted. `--force` does
-not bypass those checks. `olympus doctor` is read-only: use it to inspect the
+The exact v0.12.10 global inventory is a supported migration exception; see
+[Migrate a v0.12.10 installation](#migrate-a-v01210-installation).
+Other older role/command inventories, unsupported legacy manifests, and
+receipt-less global manifests are rejected rather than migrated or adopted.
+`--force` does not bypass those checks. `olympus doctor` is read-only: use it to inspect the
 reported state, not to migrate or repair it. For an unsupported older
 installation, use the Olympus version that created it to uninstall, then
 install the current version; never manually delete files or receipts. For a
@@ -145,6 +147,10 @@ are collisions, even when their bytes match Olympus output; the installer will
 not adopt or overwrite them.
 
 ### Safe transition from an unsupported installation
+
+For the supported v0.12.10 global migration, follow the
+[migration procedure above](#migrate-a-v01210-installation) instead of
+uninstalling. The following steps apply only to unsupported installations.
 
 1. Run the read-only diagnostic for the exact target: `olympus doctor --scope
    global`, or `olympus doctor --scope project --target
@@ -334,7 +340,9 @@ reinstall of the manifest-proven managed files. It may replace drifted content
 only on paths whose ownership is verified; it does not adopt or overwrite
 unowned files, remove unknown files, create backups, or authorize a downgrade.
 User-owned/custom configuration, authentication, and permissions remain outside
-the force scope. macOS is not supported.
+the force scope. The v0.12.10 migration still requires intact ownership and
+hash evidence for retired agents; `--force` does not bypass those checks.
+macOS is not supported.
 
 If an older installed CLI does not recognize `--force`, or its CLI/global
 version preflight blocks the update, use the official latest-release bootstrap

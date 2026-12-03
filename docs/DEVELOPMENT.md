@@ -252,6 +252,22 @@ A static render or a mocked compaction is not a native continuity PASS; if
 exact-assignment recovery is unavailable, record that limitation and keep the
 native gate open. See the [OpenCode compaction documentation](https://opencode.ai/docs/compaction/).
 
+The OA240 native context-transport lane reuses the isolated Windows permission
+harness and loopback provider. A fresh Kael parent delegates a framed synthetic
+six-block assignment through the real `subagent` tool. Observe the original
+child ID, completed reports and actual model-request visibility using hashes of
+complete assignment blocks, not the transcript alone. A fixture-only
+`compaction.keep.tokens=0` and deliberately lossy summary exercise completed
+manual compaction in the child, parent and both contexts; the original history
+must remain intact. With the parent still retaining the assignment, a scripted
+probe re-delivers it once through the same native child session ID, derived
+from the parent's request. After both lose it, no further delegation occurs.
+This adds one disposable service startup and bounded short local-model turns;
+no real provider or active installation is used. It qualifies the native
+transport witness only, not autonomous model decisions, task admission for
+real writes, effects reconciliation or automatic compaction under production
+settings. The overall #240 acceptance gate remains open.
+
 ### Authority Grants — beta.3
 
 Permission outcomes are explicit: **ALLOW** means an in-scope tool can run

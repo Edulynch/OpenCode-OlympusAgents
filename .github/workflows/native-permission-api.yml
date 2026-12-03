@@ -72,6 +72,12 @@ jobs:
           pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -NativeCancellationC5
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Exercise native task-assignment context transport and compaction
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -NativeContextContinuity
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Confirm checkout unchanged
         if: ${{ always() }}
         shell: pwsh

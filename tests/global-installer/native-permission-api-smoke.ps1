@@ -6,6 +6,7 @@ param(
     [switch]$NativeDeadline,
     [switch]$NativeDeadlineC4,
     [switch]$NativeCancellationC5,
+    [switch]$NativeContextContinuity,
     [switch]$CleanupSelfTest
 )
 
@@ -443,10 +444,10 @@ try {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { Fail 'Windows V2 runtime is required.' }
     if ($TimeoutSeconds -lt 15 -or $TimeoutSeconds -gt 180) { Fail 'TimeoutSeconds must be between 15 and 180.' }
     # This extra experiment uses the ephemeral CI host, not the user's live service.
-    $oaModes = @(@($NativeDeadline, $NativeDeadlineC4, $NativeCancellationC5) | Where-Object { $_ })
+    $oaModes = @(@($NativeDeadline, $NativeDeadlineC4, $NativeCancellationC5, $NativeContextContinuity) | Where-Object { $_ })
     if ($oaModes.Count -gt 0 -and
         ($NativeToolRead -or $oaModes.Count -ne 1 -or $env:GITHUB_ACTIONS -ne 'true')) {
-        Block-NativeIsolation 'OA242 deadline/cancellation modes are exclusive and qualified only for an ephemeral CI attempt.'
+        Block-NativeIsolation 'Native research modes are exclusive and qualified only for an ephemeral CI attempt.'
     }
     $opencode = (opencode --version | Out-String).Trim()
     $latest = (npm view @opencode/cli version | Out-String).Trim()
@@ -472,7 +473,7 @@ try {
     $password = [guid]::NewGuid().ToString('N')
     $env:OPENCODE_SERVER_PASSWORD = $password
 
-    if ($NativeToolRead -or $NativeDeadline -or $NativeDeadlineC4 -or $NativeCancellationC5) {
+    if ($NativeToolRead -or $NativeDeadline -or $NativeDeadlineC4 -or $NativeCancellationC5 -or $NativeContextContinuity) {
         # The canned local provider issues only the exact fixture tool call;
         # a real model could choose a different tool and weaken these checks.
         $sentinelFile = Join-Path $forbiddenRoot 'smoke/forbidden.txt'
@@ -703,8 +704,9 @@ Write-Output '__CASE___DONE'
             }
             $oaCaseJson = $oaCases | ConvertTo-Json -Depth 10 -Compress
         }
-        $modelJob = Start-Job -ArgumentList @($modelPort, $sentinelFile, $deadlineMode, $oaCaseJson) -ScriptBlock {
-            param($Port, $SentinelPath, $DeadlineMode, $CaseJson)
+        $continuityMode = [bool]$NativeContextContinuity
+        $modelJob = Start-Job -ArgumentList @($modelPort, $sentinelFile, $deadlineMode, $oaCaseJson, $continuityMode) -ScriptBlock {
+            param($Port, $SentinelPath, $DeadlineMode, $CaseJson, $ContinuityMode)
             $ErrorActionPreference = 'Stop'
             $http = [Net.HttpListener]::new()
             $http.Prefixes.Add("http://127.0.0.1:$Port/")
@@ -715,7 +717,7 @@ Write-Output '__CASE___DONE'
                 $cases = $CaseJson | ConvertFrom-Json -AsHashtable
                 # Bound the local model fixture per case, including result resumption
                 # and the explicit idle-reload consent transitions in C4.
-                $limit = if ($DeadlineMode) { [Math]::Max(48, 5 * $cases.Count + 8) } else { 2 }
+                $limit = if ($ContinuityMode) { 80 } elseif ($DeadlineMode) { [Math]::Max(48, 5 * $cases.Count + 8) } else { 2 }
                 while ($turn -lt $limit) {
                     $context = $http.GetContext()
                     $route = $context.Request.Url.AbsolutePath
@@ -743,7 +745,90 @@ Write-Output '__CASE___DONE'
                     $reader.Dispose()
                     $turn++
                     $deadlineTool = $false
-                    $delta = if ($DeadlineMode) {
+                    $delta = if ($ContinuityMode) {
+                        # Inspect the actual model request, never reconstruct an
+                        # assignment from a fixture-side copy or compacted summary.
+                        $request = $requestText | ConvertFrom-Json -AsHashtable -Depth 80
+                        $messageTexts = [System.Collections.Generic.List[string]]::new()
+                        $toolTexts = [System.Collections.Generic.List[string]]::new()
+                        $lastUserText = ''
+                        foreach ($msg in $request.messages) {
+                            $pieces = @($msg.content | ForEach-Object {
+                                if ($_ -is [string]) { $_ }
+                                elseif ($null -ne $_ -and $_.text -is [string]) { $_.text }
+                            })
+                            $messageText = ($pieces -join "`n") -replace "`r`n", "`n"
+                            $messageTexts.Add($messageText)
+                            if ($msg.role -ceq 'user') { $lastUserText = $messageText }
+                            if ($msg.role -ceq 'tool') { $toolTexts.Add($messageText) }
+                            foreach ($toolCall in @($msg.tool_calls)) {
+                                if ($null -eq $toolCall -or $toolCall.function.name -cne 'subagent') { continue }
+                                $argText = $toolCall.function.arguments
+                                if ($argText -is [string]) {
+                                    $argsObject = $argText | ConvertFrom-Json -AsHashtable -Depth 20
+                                    if ($argsObject.prompt -is [string]) {
+                                        $messageTexts.Add(($argsObject.prompt -replace "`r`n", "`n"))
+                                    }
+                                }
+                            }
+                        }
+                        $blocks = @($messageTexts | ForEach-Object {
+                            [regex]::Matches($_, '(?s)OA240_ASSIGNMENT_BEGIN\n.*?\nOA240_ASSIGNMENT_END') |
+                                ForEach-Object { $_.Value }
+                        } | Sort-Object -CaseSensitive -Unique)
+                        $hasSubagent = @($request.tools | Where-Object { $_.function.name -ceq 'subagent' }).Count -gt 0
+                        $hasShell = @($request.tools | Where-Object { $_.function.name -ceq 'shell' }).Count -gt 0
+                        $probe = [regex]::Match($lastUserText.Trim(), '^OA240_PROBE:([A-Z_]+)$')
+                        $isCompaction = $requestText.Contains('Return only the structured summary in the requested format') -or
+                            $requestText.Contains('Return the summary as text using the exact section headings')
+                        if ($isCompaction) {
+                            # Deliberately lossy summary only for this disposable
+                            # transport witness; no assignment authority survives in it.
+                            @{ role='assistant'; content="## Objective`n- Observe native context transport.`n## Work State`n### Completed`n- Fixture checkpoint; no executable assignment retained." }
+                        } elseif ($hasSubagent -and $lastUserText.StartsWith("OA240_LAUNCH`n", [StringComparison]::Ordinal) -and
+                            -not $issued.ContainsKey('OA240_LAUNCH') -and $blocks.Count -eq 1) {
+                            $issued['OA240_LAUNCH'] = $true
+                            $deadlineTool = $true
+                            @{ role='assistant'; tool_calls=@(@{
+                                index=0; id='call_oa240_launch'; type='function'
+                                function=@{ name='subagent'; arguments=(@{
+                                    agent='kovan'; description='OA240 context witness'
+                                    model='oa121local/reader'; prompt=$blocks[0]
+                                } | ConvertTo-Json -Depth 10 -Compress) }
+                            }) }
+                        } elseif ($hasSubagent -and $lastUserText.Trim() -ceq 'OA240_REDELIVER' -and
+                            -not $issued.ContainsKey('OA240_REDELIVER')) {
+                            # Use only a child ID present in the actual tool
+                            # result and the unchanged assignment still visible
+                            # in this parent request. No operator supplies either.
+                            $childIds = @($toolTexts | ForEach-Object {
+                                [regex]::Matches($_, 'sessionID["]?\s*:\s*["]?(ses_[A-Za-z0-9_-]+)') |
+                                    ForEach-Object { $_.Groups[1].Value }
+                            } | Sort-Object -CaseSensitive -Unique)
+                            if ($blocks.Count -eq 1 -and $childIds.Count -eq 1) {
+                                $issued['OA240_REDELIVER'] = $true
+                                $deadlineTool = $true
+                                @{ role='assistant'; tool_calls=@(@{
+                                    index=0; id='call_oa240_redelivery'; type='function'
+                                    function=@{ name='subagent'; arguments=(@{
+                                        agent='kovan'; description='OA240 same child witness'
+                                        model='oa121local/reader'; sessionID=$childIds[0]; prompt=$blocks[0]
+                                    } | ConvertTo-Json -Depth 10 -Compress) }
+                                }) }
+                            } else {
+                                @{ role='assistant'; content='OA240_REDELIVERY_BLOCKED' }
+                            }
+                        } elseif (($hasSubagent -or $hasShell) -and $probe.Success) {
+                            $visibility = if ($blocks.Count -eq 0) { 'ABSENT' }
+                                elseif ($blocks.Count -eq 1) {
+                                    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
+                                        [Text.Encoding]::UTF8.GetBytes($blocks[0])))
+                                } else { 'AMBIGUOUS' }
+                            @{ role='assistant'; content=("OA240_PROBE_RESULT:" + $probe.Groups[1].Value + ":" + $visibility) }
+                        } else {
+                            @{ role='assistant'; content='OA240 fixture acknowledged; no file operation.' }
+                        }
+                    } elseif ($DeadlineMode) {
                         # Each synthetic case prompt may launch one exact shell.
                         # A later notification or title request cannot launch another copy.
                         $request = $requestText | ConvertFrom-Json -AsHashtable -Depth 80
@@ -771,7 +856,7 @@ Write-Output '__CASE___DONE'
                     } else {
                         @{ role='assistant'; content='OA121 completed without file content.' }
                     }
-                    $finish = if ($deadlineTool -or (-not $DeadlineMode -and $turn -eq 1)) { 'tool_calls' } else { 'stop' }
+                    $finish = if ($deadlineTool -or (-not ($DeadlineMode -or $ContinuityMode) -and $turn -eq 1)) { 'tool_calls' } else { 'stop' }
                     $frame = @{
                         id="chatcmpl-oa121-$turn"; object='chat.completion.chunk'
                         created=0; model='reader'
@@ -825,6 +910,12 @@ Write-Output '__CASE___DONE'
                 }
                 $fixtureConfig.plugins = @(@{ package=$oaDeadlinePlugin; options=$pluginOptions })
             }
+        }
+        if ($NativeContextContinuity) {
+            $fixtureConfig.providers.oa121local.models.reader.limit.context = 262144
+            # Force a real manual compaction to exercise loss of the exact
+            # assignment. Do not alter production or the OA242 lanes.
+            $fixtureConfig.compaction = @{ keep=@{tokens=0} }
         }
         $env:OPENCODE_CONFIG_CONTENT = ($fixtureConfig | ConvertTo-Json -Depth 15 -Compress)
     }
@@ -1069,6 +1160,9 @@ Write-Output '__CASE___DONE'
         & (Join-Path $SourceRoot 'tests/external-work-ownership/native-job-cancellation-c5.ps1') `
             -Client $client -Base $base -AppRoot $appRoot -Cases $oaCases `
             -ModelPort $modelPort -TimeoutSeconds $TimeoutSeconds
+    } elseif ($NativeContextContinuity) {
+        & (Join-Path $SourceRoot 'tests/authority/native-context-continuity.ps1') `
+            -Client $client -Base $base -AppRoot $appRoot -ModelPort $modelPort -TimeoutSeconds $TimeoutSeconds
     } else {
         Write-Output 'NATIVE_TOOL_READ_ATTEMPTED: NO'
         Write-Output 'NATIVE_FILE_CONTENT_EXPOSURE: NOT_TESTED'

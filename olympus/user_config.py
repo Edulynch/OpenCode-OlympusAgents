@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tomllib
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import models_catalog
@@ -154,18 +155,21 @@ def read_config(source: Path, scope: str = "global", target: Path | None = None)
             raw, issue = config_apply._read_target_file(target, _PROJECT_CONFIG, max_bytes=2_000_000)
             if issue:
                 raise UserConfigError(f"Unsafe project Olympus configuration: {issue}")
-            if raw is None:
-                return {"schema_version": 1, "overrides": {}}
-            text = raw.decode("utf-8")
         else:
             raw, _ = _read_atomic_target(path)
-            if raw is None:
-                return {"schema_version": 1, "overrides": {}}
-            text = raw.decode("utf-8")
-        value = json.loads(text, object_pairs_hook=_unique_object)
     except UserConfigError:
         raise
-    except (OSError, UnicodeError, ValueError) as error:
+    except (OSError, ValueError) as error:
+        raise UserConfigError(f"Olympus configuration is not valid JSON: {path}: {error}") from error
+    return _decode_config(source, scope, path, raw)
+
+
+def _decode_config(source: Path, scope: str, path: Path, raw: bytes | None) -> dict:
+    if raw is None:
+        return {"schema_version": 1, "overrides": {}}
+    try:
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
+    except (UnicodeError, ValueError) as error:
         raise UserConfigError(f"Olympus configuration is not valid JSON: {path}: {error}") from error
     return _validate_config_value(source, scope, path, value)
 
@@ -217,6 +221,16 @@ def max_children(source: Path) -> int:
     return orchestration.get("max_children", _DEFAULT_MAX_CHILDREN)
 
 
+def _effective_assignment(source: Path, row: dict, override: dict, fallback: dict) -> tuple[str, str]:
+    model = override.get("model", fallback.get("model", row["models"]["opencode"]))
+    effort = override.get("effort", fallback.get("effort", row["effort"]))
+    try:
+        models_catalog.validate_assignment(model, effort, source)
+    except models_catalog.CatalogError as error:
+        raise UserConfigError(f"Invalid effective configuration for {row['role']}: {error}") from error
+    return model, effort
+
+
 def effective_roles(source: Path, scope: str = "global", target: Path | None = None) -> list[dict]:
     rows = _canonical_rows(source)
     config = read_config(source, scope, target)
@@ -228,12 +242,7 @@ def effective_roles(source: Path, scope: str = "global", target: Path | None = N
     for row in rows:
         override = config["overrides"].get(row["role"], {})
         global_override = global_config["overrides"].get(row["role"], {})
-        model = override.get("model", global_override.get("model", row["models"]["opencode"]))
-        effort = override.get("effort", global_override.get("effort", row["effort"]))
-        try:
-            models_catalog.validate_assignment(model, effort, source)
-        except models_catalog.CatalogError as error:
-            raise UserConfigError(f"Invalid effective configuration for {row['role']}: {error}") from error
+        model, effort = _effective_assignment(source, row, override, global_override)
         effective.append({
             "role": row["role"], "identity": row["identity"], "model": model, "effort": effort,
             "model_source": path if "model" in override else global_path if "model" in global_override else defaults,
@@ -276,6 +285,52 @@ def _apply_config_to_expected(source: Path, expected: dict[str, bytes], config: 
 def apply_to_expected(source: Path, expected: dict[str, bytes]) -> tuple[str, ...]:
     """Make read-only verification compare installed agents with user overrides."""
     return _apply_config_to_expected(source, expected, read_config(source))
+
+
+def _global_preference_outputs(source: Path, config: dict) -> dict[str, bytes]:
+    from . import global_readonly
+    from .cli import load_renderer
+
+    children = config.get("orchestration", {}).get("max_children", _DEFAULT_MAX_CHILDREN)
+    expected = global_readonly._expected(
+        source, load_renderer(source), ("opencode",), max_children=children,
+    )["opencode"]
+    _apply_config_to_expected(source, expected, config)
+    return expected
+
+
+def _reset_preferences(source: Path, old: dict, mode: str, role: str | None) -> tuple[dict, list[str], list[str]]:
+    """Derive the new preferences, affected active agents, and removed preference names."""
+    rows = {row["role"]: row for row in _canonical_rows(source)}
+    new = dict(old)
+    old_overrides = old["overrides"]
+    if mode in ("all", "models") and role is None:
+        new["overrides"] = {}
+    elif mode in ("model", "effort") and role in rows:
+        new["overrides"] = dict(old_overrides)
+        override = old_overrides.get(role, {}).copy()
+        override.pop(mode, None)
+        if override:
+            new["overrides"][role] = override
+        else:
+            new["overrides"].pop(role, None)
+    else:
+        raise UserConfigError("Unsupported global preference reset.")
+
+    affected = set()
+    removed = []
+    for name, override in sorted(old_overrides.items()):
+        fields = override.keys() - new["overrides"].get(name, {}).keys()
+        if fields:
+            affected.add(name)
+            removed.extend(f"{name} {field}" for field in sorted(fields))
+    if mode == "all" and "orchestration" in new:
+        del new["orchestration"]
+        affected.update(("kael", "atlas"))
+        removed.append("orchestration.max_children")
+    for name, row in rows.items():
+        _effective_assignment(source, row, new["overrides"].get(name, {}), {})
+    return new, sorted(affected & rows.keys()), removed
 
 
 def _win_api():
@@ -1010,17 +1065,19 @@ def _config_bytes(path: Path, scope: str, target: Path | None) -> bytes | None:
 
 def _commit_override(path: Path, encoded: bytes, scope: str, target: Path | None, installed,
                      *, root_check=None, source: Path, lock, change: dict,
-                     project_fallback: dict | None = None) -> None:
-    config_before = _config_bytes(path, scope, target)
+                     project_fallback: dict | None = None, config_before=_UNSET) -> None:
+    if config_before is _UNSET:
+        config_before = _config_bytes(path, scope, target)
     destinations = []
     if installed is not None:
         agent_updates, manifest_path, manifest_before, manifest_after = installed
         changed_agents = [(agent_path, current, updated) for agent_path, current, updated in agent_updates
                           if updated != current]
-        if changed_agents:
-            if manifest_after == manifest_before:
-                raise UserConfigError("Managed agent receipts did not change with their content; no files were changed.")
-            destinations.extend(changed_agents)
+        if changed_agents and manifest_after == manifest_before:
+            raise UserConfigError("Managed agent receipts did not change with their content; no files were changed.")
+        destinations.extend(changed_agents)
+        # Installed resets keep the manifest in the journal even for a preference-only transition.
+        if changed_agents or change["kind"] == "reset":
             destinations.append((manifest_path, manifest_before, manifest_after))
     if config_before != encoded:
         destinations.append((path, config_before, encoded))
@@ -1059,7 +1116,7 @@ def _commit_override(path: Path, encoded: bytes, scope: str, target: Path | None
 
     try:
         config_apply_transaction.commit_user_config(
-            target if scope == "project" else installed[0][0][0].parents[1],
+            target if scope == "project" else installed[1].parents[1],
             source, lock, scope, path, config_before, encoded, installed, change,
             root_check=root_check, project_fallback=project_fallback,
         )
@@ -1186,37 +1243,67 @@ def set_override(source: Path, role: str, field: str, value: str,
     return path.resolve(), applied
 
 
-def set_max_children(source: Path, value: int) -> tuple[Path, bool]:
-    if type(value) is not int or not 1 <= value <= 8:
-        raise UserConfigError("max-parallel must be an integer from 1 to 8.")
-    from . import global_readonly, source_edit
+def _resolve_global_settings_root() -> Path:
+    from . import global_readonly
 
     try:
-        global_root = global_readonly.resolve_roots(("opencode",))["opencode"]
+        return global_readonly.resolve_roots(("opencode",))["opencode"]
     except (global_readonly.GlobalFault, OSError, RuntimeError) as error:
         raise UserConfigError(
             f"Cannot safely resolve the global OpenCode root; no configuration was changed: {error}"
         ) from error
-    _preflight_global_manifest(global_root)
-    try:
-        global_root, global_root_identity = _ensure_global_root(global_root)
-        _verify_global_root(global_readonly, global_root, global_root_identity)
-        lock = source_edit._acquire_lock(global_root, create=True)
-        _verify_global_root(global_readonly, global_root, global_root_identity)
-    except (global_readonly.GlobalFault, source_edit.LockError, OSError, RuntimeError) as error:
-        raise UserConfigError(
-            f"Cannot safely lock the global OpenCode root; no configuration was changed: {error}"
-        ) from error
+
+
+@contextmanager
+def _locked_global_settings(source: Path, global_root: Path, path: Path):
+    from . import global_readonly, source_edit
+
+    lock = None
     preference_lock = None
     try:
+        try:
+            global_root, global_root_identity = _ensure_global_root(global_root)
+            _verify_global_root(global_readonly, global_root, global_root_identity)
+            lock = source_edit._acquire_lock(global_root, create=True)
+            _verify_global_root(global_readonly, global_root, global_root_identity)
+        except (global_readonly.GlobalFault, source_edit.LockError, OSError, RuntimeError) as error:
+            raise UserConfigError(
+                f"Cannot safely lock the global OpenCode root; no configuration was changed: {error}"
+            ) from error
         _check_global_recovery(global_root)
         try:
-            preference_lock = _acquire_preference_lock(config_path(), scope="global")
+            preference_lock = _acquire_preference_lock(path, scope="global")
         except (source_edit.LockError, OSError) as error:
             raise UserConfigError(
                 f"Cannot safely acquire the shared preferences lock; no configuration was changed: {error}"
             ) from error
-        _check_preference_recovery(config_path(), source)
+        _check_preference_recovery(path, source)
+
+        def verify_locks():
+            _verify_global_root(global_readonly, global_root, global_root_identity)
+            try:
+                source_edit._lock_identity(lock)
+                source_edit._lock_identity(preference_lock)
+            except source_edit.LockError as error:
+                raise UserConfigError(f"Global settings lock identity changed: {error}") from error
+
+        yield global_root, lock, verify_locks
+    finally:
+        try:
+            if preference_lock is not None:
+                source_edit._release_lock(preference_lock)
+        finally:
+            if lock is not None:
+                source_edit._release_lock(lock)
+
+
+def set_max_children(source: Path, value: int) -> tuple[Path, bool]:
+    if type(value) is not int or not 1 <= value <= 8:
+        raise UserConfigError("max-parallel must be an integer from 1 to 8.")
+    global_root = _resolve_global_settings_root()
+    _preflight_global_manifest(global_root)
+    path = config_path()
+    with _locked_global_settings(source, global_root, path) as (global_root, lock, root_check):
         config = read_config(source, "global")
         rows = {row["role"]: row for row in _canonical_rows(source)}
         kael = config["overrides"].get("kael", {})
@@ -1232,21 +1319,87 @@ def set_max_children(source: Path, value: int) -> tuple[Path, bool]:
             source, "kael", model, effort, "global", None,
             global_root=global_root, max_children=value,
         )
-        root_check = (
-            (lambda: _verify_global_root(global_readonly, global_root, global_root_identity))
-            if global_root_identity is not None else None
-        )
         _commit_override(
-            config_path(), encoded, "global", None, installed, root_check=root_check, source=source, lock=lock,
+            path, encoded, "global", None, installed, root_check=root_check, source=source, lock=lock,
             change={"kind": "max_children", "value": value},
         )
-    finally:
+    return path.resolve(), installed is not None
+
+
+def _prepare_installed_reset(source: Path, root: Path, config: dict, roles: list[str]):
+    from . import global_readonly
+
+    manifest_before = global_readonly._read(root, _MANIFEST)
+    if manifest_before is None:
+        return None
+    expected = _global_preference_outputs(source, config)
+    manifest, receipts = global_readonly._parse_manifest_bytes(manifest_before, "opencode", expected)
+    affected = {f"agents/{role}.md" for role in roles}
+    current_agents = {}
+    for relative, digest in receipts.items():
+        current = global_readonly._read(root, relative)
+        if current is None or hashlib.sha256(current).hexdigest() != digest:
+            raise UserConfigError(f"Managed OpenCode resource drifted: {relative}. Run olympus doctor.")
+        if relative in affected:
+            current_agents[relative] = current
+
+    manifest_after = manifest_before
+    for entry in manifest["managed_files"]:
+        relative = entry["path"]
+        if relative in affected and expected[relative] != current_agents[relative]:
+            entry["sha256"] = hashlib.sha256(expected[relative]).hexdigest()
+            manifest_after = None
+    if manifest_after is None:
+        manifest_after = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    updates = tuple(
+        (root / relative, current_agents[relative], expected[relative]) for relative in sorted(affected)
+    )
+    return updates, root / _MANIFEST, manifest_before, manifest_after
+
+
+def reset_global(source: Path, mode: str, role: str | None) -> list[str]:
+    """Restore inheritance using the existing global settings transaction."""
+    from . import global_install
+
+    path = Path(os.path.abspath(config_path()))
+    if os.path.normcase(str(Path(*path.parts[-2:]))) == os.path.normcase(str(Path(_PROJECT_CONFIG))):
+        raise UserConfigError("Global reset requires a preferences file separate from project configuration.")
+    root = _resolve_global_settings_root()
+    _preflight_global_manifest(root)
+    _check_global_recovery(root)
+    _check_preference_recovery(path, source)
+    old = _decode_config(source, "global", path, _config_bytes(path, "global", None))
+    _, _, removed = _reset_preferences(source, old, mode, role)
+    if not removed:
+        return []
+
+    with _locked_global_settings(source, root, path) as (root, lock, verify_locks):
+        parent_handle, parent_identity = _open_parent_directory(path)
+        _close_parent_directory(parent_handle)
+        raw, metadata = _read_atomic_target(path, parent_identity)
+        old = _decode_config(source, "global", path, raw)
+        config, roles, removed = _reset_preferences(source, old, mode, role)
+        if not removed:
+            return []
+        encoded = (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        installed = _prepare_installed_reset(source, root, config, roles)
+
+        def verify_target():
+            verify_locks()
+            _verify_parent_directory(path, parent_identity)
+
         try:
-            if preference_lock is not None:
-                source_edit._release_lock(preference_lock)
-        finally:
-            source_edit._release_lock(lock)
-    return config_path().resolve(), installed is not None
+            global_install._require_no_posix_acl(path.parent, "default", expected_identity=parent_identity)
+            global_install._require_no_posix_acl(
+                path, "access", expected_identity=(metadata.st_dev, metadata.st_ino),
+            )
+        except global_install.GlobalInstallError as error:
+            raise UserConfigError(str(error)) from error
+        _commit_override(
+            path, encoded, "global", None, installed, root_check=verify_target, source=source, lock=lock,
+            change={"kind": "reset", "mode": mode, "role": role, "roles": roles}, config_before=raw,
+        )
+    return removed
 
 
 def config_listing(source: Path, scope: str = "global", target: Path | None = None) -> dict:

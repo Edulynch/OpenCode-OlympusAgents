@@ -111,7 +111,8 @@ async function runDeadlineChecks() {
     "OA242_INVALID_FIXTURE_OPTIONS", "invalid_config_refused");
   let registered = 0;
   const pluginContext = {
-    ...context, options, app: { version: "2.4.3" }, location: { directory },
+    ...context, options: { ...options, runtimeVersion: "2.4.3" },
+    app: { version: "2.4.3" }, location: { directory },
     tool: { async hook(name, callback) {
       if (name !== "execute.before" || typeof callback !== "function") throw new Error("FIXTURE_HOOK_WRONG");
       registered++;
@@ -123,7 +124,25 @@ async function runDeadlineChecks() {
     "OA242_FIXTURE_RUNTIME_UNQUALIFIED", "other_runtime_refused");
   await rejects(() => setupDeadlineSpike({ ...pluginContext, location: { directory: "C:/unrelated" } }),
     "OA242_FIXTURE_RUNTIME_UNQUALIFIED", "other_location_refused");
+  for (const [name, runtimeVersion] of [
+    ["missing", undefined],
+    ["beta", "2.4.4-beta.1"],
+    ["wrong_major", "3.0.0"],
+    ["not_exact", "2.4"],
+  ]) {
+    await rejects(() => setupDeadlineSpike({
+      ...pluginContext, options: { ...options, runtimeVersion }, app: { version: runtimeVersion },
+    }), "OA242_FIXTURE_RUNTIME_UNQUALIFIED", `invalid_runtime_${name}_refused`);
+  }
   check(registered === 1, "no_registration_on_invalid_setup");
+  await setupDeadlineSpike({
+    ...pluginContext, options: { ...options, runtimeVersion: "2.4.4" }, app: { version: "2.4.4" },
+  });
+  check(registered === 2, "next_stable_runtime_exact_match");
+  await rejects(() => setupDeadlineSpike({
+    ...pluginContext, options: { ...options, runtimeVersion: "2.4.4" },
+  }), "OA242_FIXTURE_RUNTIME_UNQUALIFIED", "stale_native_runtime_refused");
+  check(registered === 2, "no_registration_on_stale_runtime");
   return results;
 }
 

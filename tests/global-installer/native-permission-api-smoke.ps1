@@ -450,7 +450,7 @@ try {
     }
     $opencode = (opencode --version | Out-String).Trim()
     $latest = (npm view @opencode/cli version | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $opencode -cne "opencode v$latest") {
+    if ($LASTEXITCODE -ne 0 -or $latest -cnotmatch '^2\.\d+\.\d+$' -or $opencode -cne "opencode v$latest") {
         Fail "Latest stable OpenCode V2 gate failed (native=$opencode; published=$latest)."
     }
     foreach ($directory in @($configRoot, $appRoot, $allowedRoot, $forbiddenRoot)) {
@@ -820,6 +820,7 @@ Write-Output '__CASE___DONE'
             if ($NativeDeadline) {
                 $pluginOptions = @{
                     rootSessionID=$oaDeadlineRoot; directory=$appRoot
+                    runtimeVersion=$latest
                     defaultTimeoutMs=4000; maxTimeoutMs=10000
                 }
                 $fixtureConfig.plugins = @(@{ package=$oaDeadlinePlugin; options=$pluginOptions })

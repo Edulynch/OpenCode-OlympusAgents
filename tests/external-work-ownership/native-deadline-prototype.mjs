@@ -68,8 +68,12 @@ export function createDeadlineHook(context, options) {
 
 export async function setupDeadlineSpike(context) {
   const options = validateDeadlineOptions(context.options);
-  // No compatibility claim for other versions or directories.
-  if (context.app?.version !== "2.4.3" ||
+  // The isolated operator passes the exact npm stable V2 version verified
+  // by the harness. Equality is an activation gate, not native qualification.
+  const expectedRuntime = context.options.runtimeVersion;
+  if (typeof expectedRuntime !== "string" ||
+      !/^2\.\d+\.\d+$/.test(expectedRuntime) ||
+      context.app?.version !== expectedRuntime ||
       context.location?.directory !== options.directory) {
     throw new Error("OA242_FIXTURE_RUNTIME_UNQUALIFIED");
   }

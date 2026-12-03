@@ -29,8 +29,13 @@ physical process-tree termination, or a solution for a stuck notification.
 
 The prototype is under tests, not the renderer, installer, HUD, or active plugin
 inventory. Do not copy it into a normal profile. Only an independently isolated
-OpenCode 2.4.3 fixture with a verified plugin loader may load it, explicitly
-passing options rootSessionID, directory, defaultTimeoutMs and maxTimeoutMs.
+OpenCode stable V2 fixture with a verified plugin loader may load it, explicitly
+passing options rootSessionID, directory, defaultTimeoutMs, maxTimeoutMs and
+runtimeVersion. The existing native harness checks npm's stable V2 version
+against the installed CLI and passes that exact version. The plugin rejects
+missing, non-stable or mismatching versions. This activation gate permits a
+new qualification attempt; it does not certify compatibility. The historical
+native evidence below remains specific to OpenCode 2.4.3.
 Use an exact runtime-returned directory string and a preallocated fixture root
 session ID. No defaults for production deadlines are selected. Options must be
 positive integer milliseconds with default <= max <= 30 minutes. The intended

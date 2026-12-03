@@ -410,7 +410,7 @@ class GlobalCli(GlobalPreferenceResetChecks, unittest.TestCase):
         return self.project_source_root
 
     def _reset_fixture_update(self, source, *, force):
-        arguments = ["-Harness", "opencode", "-SourceVersion", RELEASE_VERSION, "-Update"]
+        arguments = ["-Update"]
         if force:
             arguments.append("-Force")
         result = self._run_global_operation(arguments, self.env)

@@ -21,9 +21,15 @@ $ManifestRelative = 'olympus/orchestrator-install.json'
 $OpenCodeConfigRelative = 'opencode.jsonc'
 $DefaultAgentReceiptProperty = 'default_agent_receipt'
 $OpenCodeGuardIntentRelative = 'olympus/opencode-guard-pending.json'
+$RosterMigrationRelative = 'olympus/roster-migration-pending.json'
+$HistoricalVersion = 'v0.12.10'
+$HistoricalCommit = 'c8a4eb442b274dcf6dd6ce674d1986d7c28f3c74'
+$RetiredAgents = @('agents/argus.md','agents/orin.md')
+$AddedCommand = 'commands/olympus.performance-ultra.md'
 $GlobalApplyScratch = '.olympus-cli-config-apply'
 $GlobalReinstallGuidance = 'Uninstall it with the Olympus version that created this installation, then install the current version; do not manually delete files or use -Force to adopt it.'
 . (Join-Path $PSScriptRoot 'target-writer-lock.ps1')
+. (Join-Path $PSScriptRoot 'retired-preferences.ps1')
 $script:ProjectOverrideDetected = $false
 $script:ModifiedManagedAgents = @()
 $script:ConfirmedModifiedAgentPaths = @()
@@ -237,6 +243,7 @@ function Get-RenderedPrimaries([int]$MaxChildren) {
 }
 
 function Apply-OpenCodeUserOverrides([System.Collections.IDictionary]$Outputs) {
+    $script:InactiveRolePreferences = @()
     $configPath = Get-OlympusUserConfigPath
     if (-not (Test-Path -LiteralPath $configPath)) { return }
     if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) { Fail 'USER_CONFIG_INVALID' 'Olympus user configuration is not a file.' }
@@ -279,9 +286,16 @@ function Apply-OpenCodeUserOverrides([System.Collections.IDictionary]$Outputs) {
     foreach ($role in $config.overrides.Keys) {
         $override = $config.overrides[$role]
         $relative = "agents/$role.md"
-        if ($role -notmatch '^[a-z][a-z0-9_-]*$' -or $override -isnot [System.Collections.IDictionary] -or
-            $relative -notin $Outputs.Keys -or @($override.Keys | Where-Object { $_ -notin @('model','effort') }).Count -gt 0) {
+        $inactive = $role -cin $script:RetiredRoleDefaults.Keys -and $relative -cnotin $Outputs.Keys
+        if ($role -cnotmatch '^[a-z][a-z0-9_-]*$' -or $override -isnot [System.Collections.IDictionary] -or
+            $override.Count -eq 0 -or ($relative -cnotin $Outputs.Keys -and -not $inactive) -or
+            @($override.Keys | Where-Object { $_ -cnotin @('model','effort') }).Count -gt 0) {
             Fail 'USER_CONFIG_INVALID' "Olympus user configuration has an unsupported override for '$role'."
+        }
+        if ($inactive) {
+            Assert-OlympusRetiredPreference $role $override $catalog
+            $script:InactiveRolePreferences += $role
+            continue
         }
         $modelLine = [regex]::Match([string]$Outputs[$relative], '(?m)^model:\s*(?:"(?<quoted>[^"]+)"|(?<plain>[^\r\n]+))\s*$')
         if (-not $modelLine.Success) { Fail 'SOURCE_INVALID' "The generated OpenCode agent has no single model field: $role." }
@@ -301,7 +315,7 @@ function Apply-OpenCodeUserOverrides([System.Collections.IDictionary]$Outputs) {
                 Write-Warning "Models.dev does not list $model; model and effort compatibility are unverified."
             }
         } elseif ($modelInfo.tool_call -ne $true -or $modelInfo.reasoning -ne $true -or
-                  $effort -notin @($modelInfo.efforts)) {
+                  $effort -cnotin @($modelInfo.efforts)) {
             Fail 'USER_CONFIG_INVALID' "Models.dev does not declare tool, reasoning, and '$effort' support for '$model'."
         }
         $replacement = 'model: "' + $model + '#' + $effort + '"'
@@ -891,7 +905,7 @@ function Test-GlobalAtomicWriteReady([string]$Path) {
     }
 }
 
-function Write-GlobalAtomicFile([string]$Path, [byte[]]$Bytes) {
+function Write-GlobalAtomicFile([string]$Path, [byte[]]$Bytes, [switch]$CheckOldHash, [string]$OldHash) {
     $full = Assert-SafeAtomicFilePath $Path
     $parent = Split-Path -Parent $full
     [IO.Directory]::CreateDirectory($parent) | Out-Null
@@ -899,6 +913,9 @@ function Write-GlobalAtomicFile([string]$Path, [byte[]]$Bytes) {
     $access = if ($null -ne $existing) { Get-GlobalAccessControl $full } else { $null }
     $expectedSddl = if ($null -ne $access) { Get-GlobalAccessSddl $access } else { $null }
     $originalHash = if ($null -ne $existing) { Get-FileHashText $full } else { $null }
+    if ($CheckOldHash -and [string]$originalHash -cne $OldHash) {
+        Fail 'GLOBAL_FILE_CHANGED_DURING_WRITE' "Managed file changed after migration preflight: $full"
+    }
     $attributes = if ($null -ne $existing) { $existing.Attributes } else { [IO.FileAttributes]::Normal }
     $temporary = Join-Path $parent ('.olympus-write-' + [guid]::NewGuid().ToString('N') + '.tmp')
     $stream = $null
@@ -1116,7 +1133,8 @@ function Test-ManagedDefaultConfigChange([string]$Path) {
 
 function Read-GlobalManifestCore([string]$Root, [string]$Harness, [switch]$Required,
     [System.Collections.IDictionary]$RecoverOutputs = $null, [switch]$AllowModifiedAgents,
-    [System.Collections.IDictionary]$ExpectedOutputs = $null, [switch]$ForceManagedDrift) {
+    [System.Collections.IDictionary]$ExpectedOutputs = $null, [switch]$ForceManagedDrift,
+    [switch]$ResumeRosterMigration) {
     if ($Harness -cne 'opencode') { Fail 'GLOBAL_MANIFEST_INVALID' "Unsupported harness '$Harness'." }
     $script:ModifiedManagedAgents = @()
     $script:DefaultAgentManagedUserChange = $false
@@ -1136,11 +1154,13 @@ function Read-GlobalManifestCore([string]$Root, [string]$Harness, [switch]$Requi
             }
             $rootKeys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
             $receiptElement = $null
+            $managedElement = $null
             foreach ($property in $document.RootElement.EnumerateObject()) {
                 if (-not $rootKeys.Add($property.Name)) {
                     Fail 'GLOBAL_MANIFEST_INVALID' 'Global ownership manifest contains duplicate root keys.'
                 }
                 if ($property.Name -ceq $DefaultAgentReceiptProperty) { $receiptElement = $property.Value }
+                if ($property.Name -ceq 'managed_files') { $managedElement = $property.Value }
             }
             if ($null -ne $receiptElement) {
                 if ($receiptElement.ValueKind -ne [Text.Json.JsonValueKind]::Object) {
@@ -1150,6 +1170,17 @@ function Read-GlobalManifestCore([string]$Root, [string]$Harness, [switch]$Requi
                 foreach ($property in $receiptElement.EnumerateObject()) {
                     if (-not $receiptKeys.Add($property.Name)) {
                         Fail 'GLOBAL_DEFAULT_AGENT_RECEIPT_INVALID' 'OpenCode default_agent receipt contains duplicate fields.'
+                    }
+                }
+            }
+            if ($manifest.installed_version -ceq $HistoricalVersion) {
+                if ($null -eq $managedElement -or $managedElement.ValueKind -ne [Text.Json.JsonValueKind]::Array) {
+                    Fail 'GLOBAL_MANIFEST_INVALID' 'Historical managed_files must be an array.'
+                }
+                foreach ($member in $managedElement.EnumerateArray()) {
+                    if ($member.ValueKind -ne [Text.Json.JsonValueKind]::Object -or
+                        (@($member.EnumerateObject()).Name -join ',') -cnotin @('path,sha256','sha256,path')) {
+                        Fail 'GLOBAL_MANIFEST_INVALID' 'Historical resource has duplicate or unsupported fields.'
                     }
                 }
             }
@@ -1176,17 +1207,38 @@ function Read-GlobalManifestCore([string]$Root, [string]$Harness, [switch]$Requi
     }
     $baseOutputs = if ($null -ne $ExpectedOutputs) { $ExpectedOutputs } else { Get-GlobalOutputs 'opencode' }
     $expectedBasePaths = @($baseOutputs.Keys)
+    $historical = $manifest.installed_version -ceq $HistoricalVersion
+    if ($historical) {
+        if (-not $Update -or $SourceVersion -cnotmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\z' -or
+            (Compare-ReleaseTag $SourceVersion $HistoricalVersion) -le 0 -or
+            $manifest.installed_from_commit -cnotin @('unknown', $HistoricalCommit) -or
+            ($manifest.schema_version -isnot [int] -and $manifest.schema_version -isnot [long]) -or
+            -not $rootKeys.SetEquals([string[]]@('schema_version','scope','installed_harnesses',
+                'installed_version','installed_from_commit','managed_files',$DefaultAgentReceiptProperty)) -or
+            $receipt.state -cne 'committed') {
+            Fail 'GLOBAL_MANIFEST_INVALID' 'The historical inventory requires an explicit update from a committed v0.12.10 installation.'
+        }
+        $expectedBasePaths = @($expectedBasePaths | Where-Object { $_ -cne $AddedCommand }) + $RetiredAgents
+        $AllowModifiedAgents = $false
+        $ForceManagedDrift = $false
+    }
     $entries = @($manifest.managed_files)
     if ($entries.Count -notin @($expectedBasePaths.Count, ($expectedBasePaths.Count + 1))) {
         Fail 'GLOBAL_MANIFEST_INVALID' 'Global managed_files is not the exact current OpenCode inventory, optionally with its owned guard.'
     }
     $ownsGuard = @($entries | Where-Object { [string]$_.path -ceq $OpenCodeConfigRelative }).Count -eq 1
-    if ($ownsGuard -and $receipt.config_path -cne $OpenCodeConfigRelative) {
+    if ($ownsGuard -and ($receipt.config_path -cne $OpenCodeConfigRelative -or
+        ($historical -and $receipt.previous_present))) {
         Fail 'GLOBAL_MANIFEST_INVALID' 'An owned global guard requires a receipt for opencode.jsonc.'
     }
     $manifest | Add-Member -NotePropertyName '_validated_default_agent_receipt' -NotePropertyValue $receipt -Force
     $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($entry in $entries) {
+        if ($historical -and ($entry -isnot [pscustomobject] -or
+            $entry.PSObject.Properties.Name.Count -ne 2 -or
+            $entry.path -isnot [string] -or $entry.path.Contains('\') -or $entry.sha256 -isnot [string])) {
+            Fail 'GLOBAL_MANIFEST_INVALID' 'Malformed historical managed resource.'
+        }
         $relative = Normalize-Relative ([string]$entry.path)
         if (-not $seen.Add($relative)) { Fail 'GLOBAL_MANIFEST_INVALID' "Duplicate global resource path: $relative" }
         if ($relative -cnotin $expectedBasePaths -and
@@ -1198,6 +1250,8 @@ function Read-GlobalManifestCore([string]$Root, [string]$Harness, [switch]$Requi
         }
         $full = Assert-SafeDestination $Root $relative
         if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+            if ($historical -and $ResumeRosterMigration -and $relative -cin $RetiredAgents -and
+                $null -eq (Get-ExistingItemOrNull $full)) { continue }
             $pendingOwnedConfig = $null -ne $receipt -and
                 (($receipt.state -ceq 'pending_uninstall') -or
                  ($receipt.state -ceq 'pending_set' -and $relative -ceq $receipt.config_path))
@@ -1239,11 +1293,13 @@ function Read-GlobalManifestCore([string]$Root, [string]$Harness, [switch]$Requi
 
 function Read-GlobalManifest([string]$Root, [string]$Harness, [switch]$Required,
     [System.Collections.IDictionary]$RecoverOutputs = $null, [switch]$AllowModifiedAgents,
-    [System.Collections.IDictionary]$ExpectedOutputs = $null, [switch]$ForceManagedDrift) {
+    [System.Collections.IDictionary]$ExpectedOutputs = $null, [switch]$ForceManagedDrift,
+    [switch]$ResumeRosterMigration) {
     try {
         return Read-GlobalManifestCore $Root $Harness -Required:$Required `
             -RecoverOutputs $RecoverOutputs -AllowModifiedAgents:$AllowModifiedAgents `
-            -ExpectedOutputs $ExpectedOutputs -ForceManagedDrift:$ForceManagedDrift
+            -ExpectedOutputs $ExpectedOutputs -ForceManagedDrift:$ForceManagedDrift `
+            -ResumeRosterMigration:$ResumeRosterMigration
     } catch {
         $failure = [regex]::Match($_.Exception.Message,
             '^(?<code>GLOBAL_MANIFEST_(?:INVALID|CONFLICT)|GLOBAL_DEFAULT_AGENT_RECEIPT_(?:INVALID|MISSING)):\s*(?<detail>.*)$')
@@ -1264,9 +1320,8 @@ function Assert-GlobalManifestBeforeLock([string]$Root, [string]$Harness) {
     try {
         # Check ownership and exact inventory before preparing output content.
         # A pending guard recovery may need outputs to validate a roll-forward.
-        [void](Read-GlobalManifest $Root $Harness -Required:$Uninstall `
+        return (Read-GlobalManifest $Root $Harness -Required:$Uninstall `
             -AllowModifiedAgents:$allowModifiedAgents -ForceManagedDrift:$Force)
-        return
     } catch {
         if ($_.Exception.Message -notmatch '^GLOBAL_MANAGED_FILE_DRIFT:') { throw }
     }
@@ -1274,7 +1329,7 @@ function Assert-GlobalManifestBeforeLock([string]$Root, [string]$Harness) {
     if ($Harness -eq 'opencode') { Apply-OpenCodeUserOverrides $outputs }
     $guardIntent = if ($Harness -eq 'opencode') { Read-OpenCodeGuardIntent $Root } else { $null }
     $recoverOutputs = if ($null -ne $guardIntent) { $outputs } else { $null }
-    [void](Read-GlobalManifest $Root $Harness -Required:$Uninstall `
+    return (Read-GlobalManifest $Root $Harness -Required:$Uninstall `
         -RecoverOutputs $recoverOutputs -AllowModifiedAgents:$allowModifiedAgents `
         -ExpectedOutputs $outputs -ForceManagedDrift:$Force)
 }
@@ -1406,24 +1461,246 @@ function Get-ProjectOverride([string]$GlobalVersion) {
     }
 }
 
-function Invoke-OneHarness([string]$SelectedHarness, [switch]$LockHeld, [string]$ExpectedRoot) {
+function Read-RosterMigration([string]$Path) {
+    if ($null -eq (Get-ExistingItemOrNull $Path)) { return $null }
+    [void](Assert-SafeAtomicFilePath $Path)
+    if ((Get-Item -LiteralPath $Path).Length -gt 2048) {
+        Fail 'GLOBAL_ROSTER_RECOVERY_INVALID' 'Roster migration record exceeds its size bound.'
+    }
+    $text = [IO.File]::ReadAllText($Path)
+    if ((Get-RosterTargetHash $Path) -cne (Get-TextHash $text)) {
+        Fail 'GLOBAL_ROSTER_RECOVERY_INVALID' 'Roster migration record changed while it was read.'
+    }
+    $record = $text | ConvertFrom-Json -ErrorAction Stop
+    if ($record -isnot [pscustomobject] -or
+        ($record.PSObject.Properties.Name -join ',') -cne 'schema_version,lock_identity,old_manifest,new_manifest' -or
+        ($record.schema_version -isnot [long] -and $record.schema_version -isnot [int]) -or
+        $record.schema_version -ne 1 -or $record.lock_identity -cnotmatch '\A[0-9A-F:]+\z' -or
+        $record.old_manifest -cnotmatch '\A[0-9a-f]{64}\z' -or $record.new_manifest -cnotmatch '\A[0-9a-f]{64}\z' -or
+        $text -cne (($record | ConvertTo-Json -Compress) + "`n")) {
+        Fail 'GLOBAL_ROSTER_RECOVERY_INVALID' 'Roster migration record is invalid.'
+    }
+    return $record
+}
+
+function Get-RosterTargetHash([string]$Path) {
+    [void](Assert-SafeAtomicFilePath $Path)
+    if ($null -eq (Get-ExistingItemOrNull $Path)) { return '' }
+    $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
+    try {
+        [void](Get-OlympusTargetWriterLockIdentity $stream $Path)
+        return Get-RosterStreamHash $stream
+    } finally { $stream.Dispose() }
+}
+
+function Get-RosterStreamHash([IO.FileStream]$Stream) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash($Stream))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+
+function Initialize-RosterRetirement {
+    if ('OlympusRosterRetirement' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public static class OlympusRosterRetirement
+{
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, uint share,
+        IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle handle, int informationClass,
+        ref int deleteFile, uint size);
+
+    public static SafeFileHandle Open(string path)
+    {
+        // Read and DELETE, share only reads, open existing, open the reparse point itself.
+        var handle = CreateFileW(path, 0x80010000, 1, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            var error = Marshal.GetLastWin32Error();
+            handle.Dispose();
+            throw new Win32Exception(error);
+        }
+        return handle;
+    }
+
+    public static void Retire(SafeFileHandle handle)
+    {
+        int deleteFile = 1;
+        if (!SetFileInformationByHandle(handle, 4, ref deleteFile, 4))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+}
+'@
+}
+
+function Invoke-RosterRetirement([string]$Path, [string]$ExpectedHash, [switch]$Delete) {
+    [void](Assert-SafeAtomicFilePath $Path)
+    if ([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReadOnly) {
+        Fail 'GLOBAL_FILE_ACCESS_UNVERIFIABLE' "Cannot safely retire a read-only file: $Path"
+    }
+    $handle = [OlympusRosterRetirement]::Open($Path)
+    try {
+        $stream = [IO.FileStream]::new($handle, [IO.FileAccess]::Read)
+        try {
+            [void](Get-OlympusTargetWriterLockIdentity $stream $Path)
+            $hash = Get-RosterStreamHash $stream
+            if ($hash -cne $ExpectedHash) { Fail 'GLOBAL_MANAGED_FILE_DRIFT' "Retired Olympus agent changed: $Path" }
+            if ($Delete) { [OlympusRosterRetirement]::Retire($handle) }
+        } finally { $stream.Dispose() }
+    } finally { $handle.Dispose() }
+}
+
+function Get-GlobalSourceCommit {
+    # A Git-free release archive historically records 'unknown'.
+    if (Test-Path -LiteralPath (Join-Path $SourceRoot '.git')) {
+        $head = (& git -C $SourceRoot rev-parse HEAD 2>$null | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0 -and $head -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') { return $head }
+    }
+    return 'unknown'
+}
+
+function Complete-RosterMigration([string]$RecordPath, $Record) {
+    Initialize-RosterRetirement
+    $recordHash = Get-TextHash (($Record | ConvertTo-Json -Compress) + "`n")
+    Invoke-RosterRetirement $RecordPath $recordHash -Delete
+    if ($script:InactiveRolePreferences.Count) {
+        Write-Warning "Retained inactive Olympus preferences for $(($script:InactiveRolePreferences | Sort-Object) -join ', ')."
+    }
+}
+
+function Invoke-RosterMigration([string]$Root, $Lock, $Manifest, [System.Collections.IDictionary]$Outputs,
+    [string]$RecordPath, $Record, [string]$OldManifestHash) {
+    $manifestPath = Assert-SafeDestination $Root $ManifestRelative
+    $oldEntries = Get-ManifestEntryMap $Manifest
+    $ownsGuard = $oldEntries.ContainsKey($OpenCodeConfigRelative)
+    $receipt = $Manifest._validated_default_agent_receipt
+    $configPath = Assert-SafeDestination $Root $receipt.config_path
+    $configHash = Get-RosterTargetHash $configPath
+    Assert-NoOpenCodeConfigCollision $Root
+    if ($configHash) {
+        Assert-OpenCodeUserGuard $configPath
+        [void](Read-OpenCodeConfig $configPath)
+    }
+    if ($ownsGuard -and ($configHash -cne ([string]$oldEntries[$OpenCodeConfigRelative].sha256).ToLowerInvariant() -and
+        -not (Test-ManagedDefaultConfigChange $configPath))) {
+        Fail 'GLOBAL_MANAGED_FILE_DRIFT' 'The historical owned guard has changed or is missing.'
+    }
+    if ($ownsGuard -and $configHash -ceq ([string]$oldEntries[$OpenCodeConfigRelative].sha256).ToLowerInvariant() -and
+        $configHash -cne (Get-TextHash (Get-OpenCodeDefaultConfig))) {
+        Fail 'GLOBAL_MANAGED_FILE_DRIFT' 'The historical guard differs from the selected guard and migration would change permissions.'
+    }
+    # Validate the effective config too if the user switched formats after installation.
+    if (-not $configHash) {
+        $other = if ($receipt.config_path -ceq 'opencode.json') { $OpenCodeConfigRelative } else { 'opencode.json' }
+        $otherPath = Assert-SafeDestination $Root $other
+        if ($null -ne (Get-ExistingItemOrNull $otherPath)) {
+            Assert-OpenCodeUserGuard $otherPath
+            [void](Read-OpenCodeConfig $otherPath)
+        }
+    }
+    $newEntries = @{}
+    foreach ($relative in $Outputs.Keys) {
+        $newEntries[$relative] = @{ sha256=Get-TextHash ([string]$Outputs[$relative]) }
+    }
+    if ($ownsGuard) { $newEntries[$OpenCodeConfigRelative] = $oldEntries[$OpenCodeConfigRelative] }
+    $target = Get-ManifestForWrite $Manifest $newEntries $receipt $SourceVersion (Get-GlobalSourceCommit)
+    $targetText = ($target | ConvertTo-Json -Depth 30) + "`n"
+    $targetHash = Get-TextHash $targetText
+    if ($null -ne $Record -and $Record.new_manifest -cne $targetHash) {
+        Fail 'GLOBAL_ROSTER_RECOVERY_INVALID' 'Retry the roster migration with the same release and staged preferences.'
+    }
+    if (-not $DryRun) { Initialize-RosterRetirement }
+    $plan = [ordered]@{}
+    foreach ($relative in @($Outputs.Keys | Sort-Object) + $RetiredAgents) {
+        $path = Assert-SafeDestination $Root $relative
+        $hash = Get-RosterTargetHash $path
+        $oldHash = if ($oldEntries.ContainsKey($relative)) { ([string]$oldEntries[$relative].sha256).ToLowerInvariant() } else { '' }
+        $newHash = if ($newEntries.ContainsKey($relative)) { $newEntries[$relative].sha256 } else { '' }
+        if ($hash -cne $oldHash -and ($null -eq $Record -or $hash -cne $newHash)) {
+            if (-not $oldHash) { Fail 'GLOBAL_INSTALL_CONFLICT' "User-owned global command destination already exists: $relative" }
+            Fail 'GLOBAL_MANAGED_FILE_DRIFT' "Roster migration destination has foreign bytes: $relative"
+        }
+        if ($hash -ceq $newHash) { continue }
+        $plan[$relative] = $hash
+        if ($DryRun) {
+            $action = if (-not $newHash) { 'REMOVE' } elseif (-not $hash) { 'CREATE' } else { 'UPDATE' }
+            Write-Output "${action}: $relative"
+        } elseif (-not $newHash) {
+            Invoke-RosterRetirement $path $hash
+        } else {
+            Test-GlobalAtomicWriteReady $path
+        }
+    }
+    if ($DryRun) { return }
+    Test-GlobalAtomicWriteReady $manifestPath
+    Assert-OlympusTargetWriterLock $Lock
+    if ($null -eq $Record) {
+        $Record = [ordered]@{ schema_version=1; lock_identity=$Lock.Identity; old_manifest=$OldManifestHash; new_manifest=$targetHash }
+        Write-GlobalAtomicFile $RecordPath ($Utf8NoBom.GetBytes(($Record | ConvertTo-Json -Compress) + "`n")) -CheckOldHash -OldHash ''
+    }
+    foreach ($relative in $plan.Keys) {
+        Assert-OlympusTargetWriterLock $Lock
+        $path = Assert-SafeDestination $Root $relative
+        if ($relative -cin $RetiredAgents) {
+            Invoke-RosterRetirement $path $plan[$relative] -Delete
+        } else {
+            Write-GlobalAtomicFile $path ($Utf8NoBom.GetBytes([string]$Outputs[$relative])) -CheckOldHash -OldHash $plan[$relative]
+        }
+    }
+    foreach ($relative in $Outputs.Keys) {
+        if ((Get-RosterTargetHash (Assert-SafeDestination $Root $relative)) -cne $newEntries[$relative].sha256) {
+            Fail 'GLOBAL_RESULT_UNCONFIRMED' "Roster migration output changed: $relative"
+        }
+    }
+    foreach ($relative in $RetiredAgents) {
+        if ($null -ne (Get-ExistingItemOrNull (Assert-SafeDestination $Root $relative))) {
+            Fail 'GLOBAL_RESULT_UNCONFIRMED' "Retired destination reappeared: $relative"
+        }
+    }
+    Assert-NoOpenCodeConfigCollision $Root
+    if ((Get-RosterTargetHash $configPath) -cne $configHash) {
+        Fail 'GLOBAL_RESULT_UNCONFIRMED' 'OpenCode configuration changed during roster migration.'
+    }
+    Assert-OlympusTargetWriterLock $Lock
+    Write-GlobalAtomicFile $manifestPath ($Utf8NoBom.GetBytes($targetText)) -CheckOldHash -OldHash $OldManifestHash
+    Complete-RosterMigration $RecordPath $Record
+    Write-Output "OLYMPUS_GLOBAL_INSTALL: OPENCODE $SourceVersion READY ($($newEntries.Count) managed resources; root=$Root)"
+}
+
+function Invoke-OneHarness([string]$SelectedHarness, [switch]$LockHeld, [string]$ExpectedRoot, $Lock) {
     $compactUpdateOutput = ($Update -and $env:OLYMPUS_UPDATE_COMPACT -ceq '1')
     $script:ProjectOverrideDetected = $false
     if ($SelectedHarness -cne 'opencode') { Fail 'HARNESS_INVALID' "Unsupported harness '$SelectedHarness'." }
     $resolvedRoot = Get-OpenCodeRoot
     $root = Assert-SafeGlobalRoot $resolvedRoot
+    $rosterPath = Assert-SafeDestination $root $RosterMigrationRelative
+    $pendingRoster = $null -ne (Get-ExistingItemOrNull $rosterPath)
+    if ($pendingRoster -and (-not $Update -or $DryRun -or $VerifyOnly -or $Uninstall)) {
+        Fail 'GLOBAL_ROSTER_RECOVERY_PENDING' 'Resume the interrupted roster migration with the same release before other lifecycle operations.'
+    }
     if (-not $DryRun -and -not $VerifyOnly -and -not $LockHeld) {
         if ($Uninstall -and -not (Test-Path -LiteralPath $root -PathType Container)) {
             Fail 'GLOBAL_INSTALL_CONFLICT' 'Cannot uninstall because the resolved global root does not exist.'
         }
-        Assert-GlobalManifestBeforeLock $root $SelectedHarness
+        $beforeLock = if (-not $pendingRoster) { Assert-GlobalManifestBeforeLock $root $SelectedHarness }
+        if (($pendingRoster -or ($null -ne $beforeLock -and $beforeLock.installed_version -ceq $HistoricalVersion)) -and
+            -not (Test-Path -LiteralPath (Assert-SafeDestination $root '.olympus-cli-edit.lock') -PathType Leaf)) {
+            Fail 'GLOBAL_ROSTER_RECOVERY_INVALID' 'Roster migration requires the existing stable target writer lock.'
+        }
         if (-not $Uninstall) { [IO.Directory]::CreateDirectory($root) | Out-Null }
         $root = Assert-SafeGlobalRoot $root
         $targetLock = $null
         try {
             $targetLock = Enter-OlympusTargetWriterLock $root
             Assert-NoPendingGlobalCliTransaction $root
-            Invoke-OneHarness $SelectedHarness -LockHeld -ExpectedRoot $root
+            Invoke-OneHarness $SelectedHarness -LockHeld -ExpectedRoot $root -Lock $targetLock
         } finally {
             if ($null -ne $targetLock) { Exit-OlympusTargetWriterLock $targetLock }
         }
@@ -1482,12 +1759,58 @@ function Invoke-OneHarness([string]$SelectedHarness, [switch]$LockHeld, [string]
         Apply-OpenCodeUserOverrides $outputs
     }
     $recoverOutputs = if ($null -ne $guardIntent -and -not $VerifyOnly) { $outputs } else { $null }
+    $roster = if ($pendingRoster) { Read-RosterMigration $rosterPath }
+    $manifestBeforeRead = if ($Update -and (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+        Get-FileHashText $manifestPath
+    }
+    $resumeRoster = $false
+    if ($null -ne $roster) {
+        Assert-OlympusTargetWriterLock $Lock
+        if ($null -ne $guardIntent -or $roster.lock_identity -cne $Lock.Identity -or
+            $manifestBeforeRead -cnotin @($roster.old_manifest, $roster.new_manifest)) {
+            Fail 'GLOBAL_ROSTER_RECOVERY_INVALID' 'Roster migration record does not match the manifest and writer lock.'
+        }
+        $resumeRoster = $manifestBeforeRead -ceq $roster.old_manifest
+        if ($resumeRoster) { $recoverOutputs = $outputs }
+    }
     $allowModifiedAgents = $Update -and $SelectedHarness -eq 'opencode'
-    $manifest = Read-GlobalManifest $root $SelectedHarness -Required:($VerifyOnly -or $Force) `
-        -RecoverOutputs $recoverOutputs -AllowModifiedAgents:$allowModifiedAgents `
-        -ExpectedOutputs $outputs -ForceManagedDrift:$Force
-    if ($LockHeld -and $null -ne $manifest) {
+    $manifest = Read-GlobalManifest $root $SelectedHarness -Required:($VerifyOnly -or $Force -or $pendingRoster) `
+        -RecoverOutputs $recoverOutputs -AllowModifiedAgents:($allowModifiedAgents -and -not $pendingRoster) `
+        -ExpectedOutputs $outputs -ForceManagedDrift:($Force -and -not $pendingRoster) `
+        -ResumeRosterMigration:$resumeRoster
+    if ($LockHeld -and $null -ne $manifest -and -not $resumeRoster) {
         Assert-GlobalPrimaryCapCoherent $root
+    }
+    if ($null -ne $manifest -and $manifest.installed_version -ceq $HistoricalVersion) {
+        if ($null -ne $guardIntent -or ($null -ne $roster -and -not $resumeRoster) -or
+            (Get-RosterTargetHash $manifestPath) -cne $manifestBeforeRead) {
+            Fail 'GLOBAL_ROSTER_RECOVERY_INVALID' 'Cannot establish stable historical manifest ownership for roster migration.'
+        }
+        Invoke-RosterMigration $root $Lock $manifest $outputs $rosterPath $roster $manifestBeforeRead
+        return
+    }
+    if ($null -ne $roster) {
+        if ($resumeRoster -or $manifest.installed_version -cne $SourceVersion -or
+            $manifest.installed_from_commit -cne (Get-GlobalSourceCommit)) {
+            Fail 'GLOBAL_ROSTER_RECOVERY_INVALID' 'The committed roster migration requires the exact selected release.'
+        }
+        foreach ($relative in $RetiredAgents) {
+            if ($null -ne (Get-ExistingItemOrNull (Assert-SafeDestination $root $relative))) {
+                Fail 'GLOBAL_ROSTER_RECOVERY_INVALID' "An unmanaged retired agent appeared after the migration: $relative"
+            }
+        }
+        $committedEntries = Get-ManifestEntryMap $manifest
+        foreach ($relative in $outputs.Keys) {
+            if (([string]$committedEntries[$relative].sha256).ToLowerInvariant() -cne
+                (Get-TextHash ([string]$outputs[$relative]))) {
+                Fail 'GLOBAL_ROSTER_RECOVERY_INVALID' 'Retry the committed roster migration with the same release and staged preferences.'
+            }
+        }
+        Add-OpenCodeGlobalGuard $root $committedEntries $outputs $manifest
+        Assert-OlympusTargetWriterLock $Lock
+        Complete-RosterMigration $rosterPath $roster
+        Write-Output "OLYMPUS_GLOBAL_INSTALL: OPENCODE $SourceVersion NO_CHANGES ($($committedEntries.Count) managed resources; root=$root)"
+        return
     }
     if ($Force -and $null -ne $manifest -and
         (Compare-ReleaseTag $SourceVersion ([string]$manifest.installed_version)) -lt 0) {
@@ -1573,12 +1896,7 @@ function Invoke-OneHarness([string]$SelectedHarness, [switch]$LockHeld, [string]
         return
     }
 
-    $commit = 'unknown'
-    # Do not attribute a Git-free archive/package to its containing checkout.
-    if (Test-Path -LiteralPath (Join-Path $SourceRoot '.git')) {
-        $head = (& git -C $SourceRoot rev-parse HEAD 2>$null | Out-String).Trim()
-        if ($LASTEXITCODE -eq 0 -and $head -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') { $commit = $head }
-    }
+    $commit = Get-GlobalSourceCommit
     $receiptToCommit = Set-DefaultAgentReceiptState $script:DefaultAgentReceipt 'committed'
     $writeRecord = Get-ManifestForWrite $manifest $newEntries $receiptToCommit $SourceVersion $commit
     $manifestText = ($writeRecord | ConvertTo-Json -Depth 30) + "`n"

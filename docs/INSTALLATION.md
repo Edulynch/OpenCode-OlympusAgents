@@ -80,6 +80,20 @@ curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/do
 
 Replace `vX.Y.Z` with the release tag. Add `--dry-run` after the tag to preview. The bootstrap stops if the tag is unavailable, the selected launcher does not support installation by tag, or a different installation is already present. It never falls back to another release or replaces an existing installation with an older one. Use `olympus update` to upgrade to the latest eligible release.
 
+### Migrate a v0.12.10 installation
+
+On Windows, run `olympus update` from the installed CLI. On Linux, the v0.12.10 launcher expects the previous roster in the release archive. For the one-time transition, run the official Linux bootstrap with its explicit update action after a release supporting this migration is published.
+
+```sh
+curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.sh | sh -s -- update
+```
+
+Add `--dry-run` for a read-only destination preview. Pass `update vX.Y.Z` to select an exact stable, immutable release that supports this action. The bootstrap and launcher both verify the selected release and launcher bytes before staging the release. After the migration, use `olympus update` for routine upgrades.
+
+The migration requires the exact v0.12.10 OpenCode ownership inventory and a committed `default_agent` receipt. It removes the manifest-owned Argus and Orin files after checking their hashes, and adds the Performance Ultra command only if its destination is free. Missing or modified retired files and command collisions block migration, even with force. Olympus keeps valid Argus and Orin preferences in the original global or project preference file. They remain inactive in the nine-agent roster. The migration preserves the active role preferences, `max_children`, OpenCode configuration, credentials, permissions, projects, and history.
+
+If migration stops partway, retry with the same release and preferences. On Linux, the bootstrap can reconcile the pending transaction when the exact release is selected again. On Windows, retry `olympus update` while both installed version markers still show v0.12.10. If the global manifest committed before the CLI version pointer advanced, use the existing Windows `olympus update --force` split-version recovery only when the selected release is the same target. Preserve the migration record if recovery reports conflicting bytes or identities. Other historical inventories remain unsupported.
+
 ### Supported route and selector validation
 
 Public installation accepts only the global OpenCode route. Project targets and non-OpenCode installation requests are rejected before download or dispatch. CLI install/update/uninstall reject `--scope`, `--harness`, `--target`, and `--version` selectors. The root tagged installer is fixed to global OpenCode.

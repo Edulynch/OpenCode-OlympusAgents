@@ -22,6 +22,7 @@ from . import config_apply, install_routing
 
 _MANIFEST = "olympus/orchestrator-install.json"
 _OPENCODE_GUARD_INTENT = "olympus/opencode-guard-pending.json"
+_WINDOWS_ROSTER_MIGRATION = "olympus/roster-migration-pending.json"
 _GLOBAL_APPLY_SCRATCH = ".olympus-cli-config-apply"
 _DEFAULT_AGENT_RECEIPT = "default_agent_receipt"
 _HASH = re.compile(r"[0-9a-fA-F]{64}\Z")
@@ -50,6 +51,12 @@ _CURRENT_GLOBAL_BASE = frozenset({
     "plugins/olympus-activity/activity.ts",
     "plugins/olympus-activity/tui.tsx",
 }) | _GLOBAL_COMMANDS
+_HISTORICAL_VERSION = "v0.12.10"
+_HISTORICAL_COMMIT = "c8a4eb442b274dcf6dd6ce674d1986d7c28f3c74"
+_RETIRED_AGENTS = frozenset({"agents/argus.md", "agents/orin.md"})
+_HISTORICAL_GLOBAL_BASE = (
+    _CURRENT_GLOBAL_BASE - {"commands/olympus.performance-ultra.md"} | _RETIRED_AGENTS
+)
 
 
 class GlobalFault(ValueError):
@@ -297,7 +304,8 @@ def _read(root: Path, relative: str) -> bytes | None:
     return raw
 
 
-def _parse_manifest_bytes(raw: bytes, harness: str, expected: dict[str, bytes] | None):
+def _parse_manifest_bytes(raw: bytes, harness: str, expected: dict[str, bytes] | None,
+                          *, allow_historical: bool = False):
     def reject_duplicate_keys(pairs):
         result = {}
         for key, value in pairs:
@@ -336,9 +344,20 @@ def _parse_manifest_bytes(raw: bytes, harness: str, expected: dict[str, bytes] |
         _validate_default_agent_receipt(data[_DEFAULT_AGENT_RECEIPT])
     except GlobalFault as error:
         raise GlobalFault(error.reason, f"{error} {_GLOBAL_REINSTALL_GUIDANCE}", error.code) from error
+    historical = allow_historical and data["installed_version"] == _HISTORICAL_VERSION
+    if historical:
+        receipt = data[_DEFAULT_AGENT_RECEIPT]
+        if (set(data) != {"schema_version", "scope", "installed_harnesses", "installed_version",
+                          "installed_from_commit", "managed_files", _DEFAULT_AGENT_RECEIPT}
+                or data["installed_from_commit"] != _HISTORICAL_COMMIT
+                or receipt["state"] != "committed"):
+            raise GlobalFault("invalid_global_manifest", "Historical Linux manifest identity or receipt is invalid.")
+        expected = dict.fromkeys(_HISTORICAL_GLOBAL_BASE | {"opencode.jsonc"})
     entries: dict[str, str] = {}
     for item in data["managed_files"]:
-        if not isinstance(item, dict) or not isinstance(item.get("path"), str) or not isinstance(item.get("sha256"), str):
+        if (not isinstance(item, dict) or not isinstance(item.get("path"), str)
+                or not isinstance(item.get("sha256"), str)
+                or historical and set(item) != {"path", "sha256"}):
             raise GlobalFault("invalid_global_manifest", "Global manifest has a malformed managed resource.")
         path, digest = item["path"], item["sha256"]
         if (not path or "\\" in path or path.startswith("/") or
@@ -368,6 +387,10 @@ def _parse_manifest_bytes(raw: bytes, harness: str, expected: dict[str, bytes] |
         raise GlobalFault("unsupported_global_inventory",
                           "Global manifest inventory is not the current OpenCode inventory. "
                           + _GLOBAL_REINSTALL_GUIDANCE)
+    if historical and "opencode.jsonc" in entries and (
+        receipt["config_path"] != "opencode.jsonc" or receipt["previous_present"]
+    ):
+        raise GlobalFault("invalid_global_manifest", "Historical owned guard has a contradictory receipt.")
     return data, entries
 
 
@@ -753,6 +776,9 @@ def inspect(source: Path, args, response: dict, *, source_query: Callable, load_
                     "A global apply, lifecycle, or source-edit journal is pending; recover it explicitly first.",
                 )
         if operation in ("config apply", "doctor") and "opencode" in roots:
+            if os.path.lexists(roots["opencode"] / _WINDOWS_ROSTER_MIGRATION):
+                raise GlobalFault("global_apply_recovery_pending",
+                                  "A roster migration is pending; resume the update with the same release.")
             try:
                 os.lstat(roots["opencode"] / _GLOBAL_APPLY_SCRATCH)
             except FileNotFoundError:

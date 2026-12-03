@@ -54,6 +54,7 @@ function New-SourceFixture([string]$Name) {
     [IO.Directory]::CreateDirectory($scripts) | Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/bootstrap.ps1') -Destination $scripts
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/target-writer-lock.ps1') -Destination $scripts
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/retired-preferences.ps1') -Destination $scripts
     $core = Join-Path $source 'olympus/core'
     [IO.Directory]::CreateDirectory($core) | Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot 'olympus/core') -Destination (Split-Path -Parent $core) -Recurse -Force
@@ -152,8 +153,12 @@ try {
 
     $preferenceTarget = New-Target 'global-preferences-target'
     $globalConfigPath = $env:OLYMPUS_CONFIG_FILE
+    $projectPreferenceFile = Join-Path $preferenceTarget '.opencode/olympus-config.json'
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $projectPreferenceFile)) | Out-Null
+    $retiredProjectPreference = '{"schema_version":1,"overrides":{"orin":{"effort":"max"}}}'
+    [IO.File]::WriteAllText($projectPreferenceFile, $retiredProjectPreference, $utf8)
     [IO.File]::WriteAllText($globalConfigPath,
-        '{"schema_version":1,"overrides":{"kael":{"model":"openai/gpt-6-luna","effort":"max"}},"orchestration":{"max_children":1}}', $utf8)
+        '{"schema_version":1,"overrides":{"argus":{"effort":"high"},"kael":{"model":"openai/gpt-6-luna","effort":"max"}},"orchestration":{"max_children":1}}', $utf8)
     $preferred = Invoke-Bootstrap $validSource $preferenceTarget
     Assert-Condition ($preferred.ExitCode -eq 0 -and $preferred.Text -match '(?m)^READY\s*$') ('Valid global preferences were rejected: ' + $preferred.Text)
     $manifest = [IO.File]::ReadAllText((Join-Path $preferenceTarget '.opencode/orchestrator-install.json')) | ConvertFrom-Json
@@ -168,6 +173,9 @@ try {
         $entry = @($manifest.managed_files | Where-Object path -ceq $relative)
         Assert-Condition ($entry.Count -eq 1 -and $entry[0].sha256 -ieq (Get-FileHash -LiteralPath $installed).Hash) "Manifest does not identify the installed $role bytes."
     }
+    Assert-Condition ([IO.File]::ReadAllText($projectPreferenceFile) -ceq $retiredProjectPreference -and
+        -not (Test-Path -LiteralPath (Join-Path $preferenceTarget '.opencode/agents/orin.md')) -and
+        -not (Test-Path -LiteralPath (Join-Path $preferenceTarget '.opencode/agents/argus.md'))) 'Retired preferences did not remain inactive and unchanged.'
     Write-Output 'BOOTSTRAP_GLOBAL_PREFERENCES: PASS (Kael model override and shared Kael/Atlas orchestration)'
 
     # Exercise both project override rendering and installed-agent validation
@@ -187,7 +195,9 @@ try {
         '{"schema_version":1,"overrides":{},"orchestration":true}',
         '{"schema_version":1,"overrides":{},"orchestration":{"max_children":1,"extra":true}}',
         '{"schema_version":1,"overrides":{},"orchestration":{"Max_children":1}}',
-        '{"schema_version":1,"overrides":{},"unexpected":true}'
+        '{"schema_version":1,"overrides":{},"unexpected":true}',
+        '{"schema_version":1,"overrides":{"argus":{"effort":"?"}}}',
+        '{"schema_version":1,"overrides":{"unknown-role":{"effort":"high"}}}'
     )
     for ($index = 0; $index -lt $invalidGlobalConfigs.Count; $index++) {
         [IO.File]::WriteAllText($globalConfigPath, $invalidGlobalConfigs[$index], $utf8)

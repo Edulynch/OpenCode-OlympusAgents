@@ -55,7 +55,9 @@ class GlobalChange:
 
 
 def pending(target: Path) -> bool:
-    for name in (_SCRATCH, source_edit._SCRATCH_NAME):
+    from .global_readonly import _WINDOWS_ROSTER_MIGRATION
+
+    for name in (_SCRATCH, source_edit._SCRATCH_NAME, _WINDOWS_ROSTER_MIGRATION):
         try:
             os.lstat(target / name)
         except FileNotFoundError:

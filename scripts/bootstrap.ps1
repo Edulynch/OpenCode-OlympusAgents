@@ -335,18 +335,23 @@ function Apply-OpenCodeProjectOverrides([string]$Repo, [System.Collections.IDict
     foreach ($config in $configs) {
         foreach ($role in $config.overrides.Keys) {
             $override = $config.overrides[$role]
-            if (-not $effectiveOverrides.Contains($role)) { $effectiveOverrides[$role] = [ordered]@{} }
-            if ($role -notmatch '^[a-z][a-z0-9_-]*$' -or $override -isnot [System.Collections.IDictionary] -or
-                @($override.Keys | Where-Object { $_ -notin @('model', 'effort') }).Count -gt 0) {
+            if ($role -cnotmatch '^[a-z][a-z0-9_-]*$' -or $override -isnot [System.Collections.IDictionary] -or
+                $override.Count -eq 0 -or @($override.Keys | Where-Object { $_ -cnotin @('model', 'effort') }).Count -gt 0) {
                 Fail 'USER_CONFIG_INVALID' "Olympus configuration has an unsupported override for '$role'."
             }
+            if ($role -cin @('argus','orin') -and ".opencode/agents/$role.md" -cnotin $Outputs.Keys) {
+                . (Join-Path $PSScriptRoot 'retired-preferences.ps1')
+                Assert-OlympusRetiredPreference $role $override $catalog
+                continue
+            }
+            if (-not $effectiveOverrides.Contains($role)) { $effectiveOverrides[$role] = [ordered]@{} }
             foreach ($field in $override.Keys) { $effectiveOverrides[$role][$field] = $override[$field] }
         }
     }
     foreach ($role in $effectiveOverrides.Keys) {
         $override = $effectiveOverrides[$role]
         $relative = ".opencode/agents/$role.md"
-        if ($relative -notin $Outputs.Keys) { Fail 'USER_CONFIG_INVALID' "Olympus configuration has an unsupported override for '$role'." }
+        if ($relative -cnotin $Outputs.Keys) { Fail 'USER_CONFIG_INVALID' "Olympus configuration has an unsupported override for '$role'." }
         $modelLine = [regex]::Match([string]$Outputs[$relative], '(?m)^model:\s*(?:"(?<quoted>[^"]+)"|(?<plain>[^\r\n]+))\s*$')
         if (-not $modelLine.Success) { Fail 'SOURCE_INVALID' "The generated OpenCode agent has no single model field: $role." }
         $current = if ($modelLine.Groups['quoted'].Success) { $modelLine.Groups['quoted'].Value } else { $modelLine.Groups['plain'].Value.Trim() }

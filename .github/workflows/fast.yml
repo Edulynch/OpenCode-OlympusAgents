@@ -161,6 +161,9 @@ jobs:
           pwsh -NoProfile -File ./tests/global-cli/smoke.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: v0.12.10 roster migration (isolated Windows, controlled release transport)
+        run: python -B tests/release/qualify-roster-migration.py
+
       - name: Confirm source checkout unchanged
         shell: pwsh
         run: |
@@ -747,6 +750,16 @@ jobs:
           sh -n scripts/olympus
           sh -n install-olympus.sh
           test -x scripts/olympus
+
+      - name: v0.12.10 roster migration (isolated Linux, controlled release transport)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          OLYMPUS_MIGRATION_TAG_REF: refs/olympus-fixtures/oa239
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 --no-tags origin "refs/tags/v0.12.10:${OLYMPUS_MIGRATION_TAG_REF}"
+          python -B tests/release/qualify-roster-migration.py
 
       - name: Windows project doctor (read-only)
         if: runner.os == 'Windows'

@@ -170,6 +170,12 @@ def read_config(source: Path, scope: str = "global", target: Path | None = None)
     return _validate_config_value(source, scope, path, value)
 
 
+_RETIRED_ROLE_DEFAULTS = {
+    "argus": ("openai/gpt-6.2-sol", "high"),
+    "orin": ("openai/gpt-6-luna", "max"),
+}
+
+
 def _validate_config_value(source: Path, scope: str, path: Path, value: dict) -> dict:
     rows = _canonical_rows(source)
     roles = {row["role"] for row in rows}
@@ -189,10 +195,19 @@ def _validate_config_value(source: Path, scope: str, path: Path, value: dict) ->
                 f"Olympus global orchestration must contain only integer max_children from 1 to 8: {path}"
             )
     for role, override in value["overrides"].items():
-        if role not in roles or not isinstance(override, dict) or not override or set(override) - {"model", "effort"}:
+        if (role not in roles and role not in _RETIRED_ROLE_DEFAULTS
+                or not isinstance(override, dict) or not override or set(override) - {"model", "effort"}):
             raise UserConfigError(f"Invalid Olympus override for role '{role}' in {path}.")
         if any(not isinstance(item, str) or not item for item in override.values()):
             raise UserConfigError(f"Override values for '{role}' must be non-empty strings in {path}.")
+        if role not in roles:
+            model, effort = _RETIRED_ROLE_DEFAULTS[role]
+            try:
+                models_catalog.validate_assignment(
+                    override.get("model", model), override.get("effort", effort), source, warn_unverified=False,
+                )
+            except models_catalog.CatalogError as error:
+                raise UserConfigError(f"Invalid inactive override for '{role}' in {path}: {error}") from error
     return value
 
 
@@ -241,11 +256,13 @@ def _replace_agent_model(content: bytes, model: str, effort: str, role: str) -> 
     return updated.encode("utf-8")
 
 
-def _apply_config_to_expected(source: Path, expected: dict[str, bytes], config: dict) -> None:
+def _apply_config_to_expected(source: Path, expected: dict[str, bytes], config: dict) -> tuple[str, ...]:
     rows = {row["role"]: row for row in _canonical_rows(source)}
+    inactive = []
     for role, override in config["overrides"].items():
-        if role not in rows:
-            raise UserConfigError(f"Unknown Olympus role '{role}'.")
+        if role in _RETIRED_ROLE_DEFAULTS and role not in rows:
+            inactive.append(role)
+            continue
         model = override.get("model", rows[role]["models"]["opencode"])
         effort = override.get("effort", rows[role]["effort"])
         models_catalog.validate_assignment(model, effort, source)
@@ -253,11 +270,12 @@ def _apply_config_to_expected(source: Path, expected: dict[str, bytes], config: 
         if relative not in expected:
             raise UserConfigError(f"The OpenCode renderer does not manage expected agent {role}.")
         expected[relative] = _replace_agent_model(expected[relative], model, effort, role)
+    return tuple(sorted(inactive))
 
 
-def apply_to_expected(source: Path, expected: dict[str, bytes]) -> None:
+def apply_to_expected(source: Path, expected: dict[str, bytes]) -> tuple[str, ...]:
     """Make read-only verification compare installed agents with user overrides."""
-    _apply_config_to_expected(source, expected, read_config(source))
+    return _apply_config_to_expected(source, expected, read_config(source))
 
 
 def _win_api():

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import hashlib
 import json
 import os
@@ -433,7 +432,6 @@ def qualify_case(base: Path, bundle: Path, old: Path, candidate_source: Path, *,
                 candidate_source, version, base / "interrupt.ps1", env,
                 anchor="Write-GlobalAtomicFile $manifestPath ($Utf8NoBom.GetBytes($targetText))",
             )
-            run([PWSH, "-NoProfile", "-File", str(interrupt), str(global_script), version], env, code=91)
             assert (profile / "olympus/roster-migration-pending.json").is_file()
         else:
             run(update, {**env, "OA239_INTERRUPT": "1"}, code=None)

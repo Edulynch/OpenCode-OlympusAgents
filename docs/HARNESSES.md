@@ -196,8 +196,10 @@ bytes. If neither config file exists, Olympus creates a managed config and
 manages 15 resources. The global manifest excludes the generated worktree
 setup and shell-deadline scripts. Both counts are current formats. All three command files
 are global-only and excluded from the 14-path project inventory; project
-`config apply` does not create duplicate command files. Old role/command
-inventories, unsupported legacy manifests, and receipt-less global manifests
+`config apply` does not create duplicate command files. The exact v0.12.10
+historical global inventory is supported only through the explicit
+[global migration procedure](INSTALLATION.md#migrate-a-v01210-installation).
+Other old role/command inventories, unsupported legacy manifests, and receipt-less global manifests
 are rejected rather than migrated or adopted. `--force` does not bypass those
 checks. Read-only `olympus doctor` explains the reported state; it does not
 migrate or repair it. For an unsupported older installation, uninstall with the

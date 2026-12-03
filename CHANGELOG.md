@@ -2,7 +2,31 @@
 
 ## [Unreleased]
 
-- Report unknown Models.dev model IDs once per CLI command or native installer invocation, while retaining capability validation and read-only diagnostic behavior.
+## v0.13.2
+
+### Highlights
+
+- Support an explicit, ownership-verified migration from the v0.12.10 global installation to the nine-agent inventory. Windows uses the installed `olympus update`; Linux uses the official bootstrap's explicit non-force update action. Preserve user configuration, credentials, permissions, retained-role preferences, and `max_children`; retain valid Argus and Orin preferences as inactive data. Reject drifted retired files, unowned collisions, and unsupported inventories, and preserve recovery evidence across interruptions (#239, #254).
+- Add opt-in project-local native direct-shell deadlines with physical-worktree consent and a finite execution budget. The deadline hook is disabled by default and is excluded from the global OpenCode runtime inventory (#242, #251).
+- Qualify the native same-location delegation fallback and share exact-identity process cleanup across disposable Windows fixtures (#243, #248).
+- Extend native Windows fixture coverage for directed cancellation of an exact shell job and its identified descendant, independent-workload survival, and reconciliation of original terminal shell results and partial effects across idle location reloads. These are test-only qualification increments, not production cancellation or automatic recovery features (#252, #253).
+- Strengthen Windows preference-file identity checks, including the full native file identity and volume information, without claiming a reproduced ReFS-specific failure (#246, #247).
+- Report unknown Models.dev model IDs once per CLI command or native installer invocation, while retaining capability validation and read-only diagnostic behavior (#238).
+- Standardize contributor guidance and installer-facing messages in English; clarify the global agent overwrite confirmation (#244).
+
+### Capability limits
+
+- Migration qualification uses authentic prior installations, disposable Windows and Linux profiles, and controlled release transport. It does not establish public endpoint lifecycle acceptance. Linux requires the one-time bootstrap transition; other unsupported historical inventories remain fail-closed. Public installation remains global and OpenCode-only.
+- Native Windows fixture evidence is scoped to the tested OpenCode V2 contracts. Direct-shell deadlines are opt-in, not a general process-tree guarantee. Production task-bound cancellation authority, active crash/restart recovery, cross-worktree writers, and full real-model task-admission and compaction continuity are not qualified (#240, #242, #245). No broader native permissions or cancellation authority is granted.
+- Ultra remains a prompt-level strategy rather than a scheduler or hard runtime quota. No comparative performance, token savings, unattended factory throughput, joint OlympusAgents/EvoSpec compatibility, or new native Linux/macOS qualification is claimed.
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.13.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.13.2/docs/INSTALLATION.md). For the supported historical transition, follow [Migrate a v0.12.10 installation](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.13.2/docs/INSTALLATION.md#migrate-a-v01210-installation) instead of uninstalling.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.13.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
 
 ## v0.13.1
 

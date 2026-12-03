@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$SourceRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..')),
+    [string]$ExpectedRuntimeVersion = '',
     [int]$TimeoutSeconds = 45,
     [switch]$NativeToolRead,
     [switch]$NativeDeadline,
@@ -448,11 +449,38 @@ try {
         ($NativeToolRead -or $oaModes.Count -ne 1 -or $env:GITHUB_ACTIONS -ne 'true')) {
         Block-NativeIsolation 'OA242 deadline/cancellation modes are exclusive and qualified only for an ephemeral CI attempt.'
     }
-    $opencode = (opencode --version | Out-String).Trim()
-    $latest = (npm view @opencode/cli version | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $latest -cnotmatch '^2\.\d+\.\d+$' -or $opencode -cne "opencode v$latest") {
-        Fail "Latest stable OpenCode V2 gate failed (native=$opencode; published=$latest)."
+    $hasExpectedRuntimeVersion = -not [string]::IsNullOrWhiteSpace($ExpectedRuntimeVersion)
+    if ($hasExpectedRuntimeVersion -and
+        $ExpectedRuntimeVersion -cnotmatch '^2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$') {
+        Fail 'Expected runtime version must be an exact canonical stable V2 version.'
     }
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        $candidateSha = (& git -C $SourceRoot rev-parse HEAD | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $candidateSha -cne $env:GITHUB_SHA) {
+            Fail 'Native harness source root is not the exact event candidate checkout.'
+        }
+    }
+    $opencodeCommand = Get-Command opencode -ErrorAction SilentlyContinue
+    if ($null -eq $opencodeCommand -or
+        $opencodeCommand.CommandType -notin @('Application', 'ExternalScript') -or
+        -not [IO.Path]::IsPathFullyQualified([string]$opencodeCommand.Source)) {
+        Fail 'Cannot resolve the installed OpenCode executable path.'
+    }
+    $opencodePath = [IO.Path]::GetFullPath([string]$opencodeCommand.Source)
+    $opencode = (& $opencodePath --version | Out-String).Trim()
+    $installedVersion = [regex]::Match(
+        $opencode,
+        '^opencode v(?<version>2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$')
+    if ($LASTEXITCODE -ne 0 -or -not $installedVersion.Success) {
+        Fail "Installed executable is not a canonical stable V2 runtime (actual=$opencode)."
+    }
+    if (-not $hasExpectedRuntimeVersion) {
+        $ExpectedRuntimeVersion = $installedVersion.Groups['version'].Value
+    }
+    if ($opencode -cne "opencode v$ExpectedRuntimeVersion") {
+        Fail "Installed OpenCode executable mismatch (actual=$opencode; expected=opencode v$ExpectedRuntimeVersion)."
+    }
+    Write-Output "NATIVE_OPENCODE_RUNTIME: version=$ExpectedRuntimeVersion executable=$opencodePath"
     foreach ($directory in @($configRoot, $appRoot, $allowedRoot, $forbiddenRoot)) {
         [IO.Directory]::CreateDirectory($directory) | Out-Null
     }
@@ -820,7 +848,7 @@ Write-Output '__CASE___DONE'
             if ($NativeDeadline) {
                 $pluginOptions = @{
                     rootSessionID=$oaDeadlineRoot; directory=$appRoot
-                    runtimeVersion=$latest
+                    runtimeVersion=$ExpectedRuntimeVersion
                     defaultTimeoutMs=4000; maxTimeoutMs=10000
                 }
                 $fixtureConfig.plugins = @(@{ package=$oaDeadlinePlugin; options=$pluginOptions })
@@ -869,8 +897,10 @@ Write-Output '__CASE___DONE'
         $port = $listener.LocalEndpoint.Port
     } finally { $listener.Stop() }
     $base = "http://127.0.0.1:$port"
+    $opencodeCommandLiteral = "'" + $opencodePath.Replace("'", "''") + "'"
+    $serverCommand = "& $opencodeCommandLiteral serve --hostname 127.0.0.1 --port $port"
     $serverProcess = Start-Process -FilePath (Get-Process -Id $PID).Path `
-        -WorkingDirectory $appRoot -ArgumentList @('-NoProfile', '-Command', "opencode serve --hostname 127.0.0.1 --port $port") `
+        -WorkingDirectory $appRoot -ArgumentList @('-NoProfile', '-Command', $serverCommand) `
         -RedirectStandardOutput (Join-Path $run 'server.out') -RedirectStandardError (Join-Path $run 'server.err') -PassThru
 
     $handler = [Net.Http.HttpClientHandler]::new()

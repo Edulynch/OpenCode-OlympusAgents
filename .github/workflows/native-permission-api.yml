@@ -19,60 +19,94 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout without credentials
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
+      - name: Verify exact candidate checkout
+        id: verify_checkout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidate = (git rev-parse HEAD | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $candidate -cne $env:GITHUB_SHA) {
+            throw 'Native qualification must use the exact event candidate.'
+          }
+
       - name: Check source candidate before native qualification
+        id: check_source
         shell: pwsh
         run: |
           python -B scripts/render_harnesses.py check --harness opencode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Install current stable OpenCode V2
+      - name: Resolve stable OpenCode V2 runtime
+        id: resolve_runtime
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          # The native smoke checks the same npm stable tag again immediately
-          # before launch; no beta/dev channel is used as an authority source.
-          npm install --global @opencode/cli@latest --no-audit --no-fund
+          python -B .github/release.py resolve-opencode-runtime
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          opencode --version
+
+      - name: Install exact resolved OpenCode V2
+        id: install_runtime
+        shell: pwsh
+        env:
+          OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:OPENCODE_RUNTIME_VERSION -cnotmatch '^2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$') {
+            throw 'Resolved OpenCode runtime version is not canonical stable V2.'
+          }
+          npm install --global "@opencode/cli@$env:OPENCODE_RUNTIME_VERSION" --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Exercise isolated native permission API and denied read
+        id: native_tool_read
         shell: pwsh
+        env:
+          OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}
         run: |
           # The first checks cover native ASK and automatic DENY. A separate
           # deterministic loopback model then calls V2's real read tool; no
           # human decision or real provider is involved.
-          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -NativeToolRead
+          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -ExpectedRuntimeVersion $env:OPENCODE_RUNTIME_VERSION -NativeToolRead
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Exercise deadline hook contract and native shell experiment
+        id: native_deadline
         shell: pwsh
+        env:
+          OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}
         run: |
           # Research lane: reuse the same disposable native harness and local provider.
           node tests/external-work-ownership/test-native-deadline-prototype.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -NativeDeadline
+          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -ExpectedRuntimeVersion $env:OPENCODE_RUNTIME_VERSION -NativeDeadline
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Exercise production C4 deadline hook in an isolated native project
+        id: native_c4
         shell: pwsh
+        env:
+          OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}
         run: |
           node tests/external-work-ownership/test-shell-deadline.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -NativeDeadlineC4
+          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -ExpectedRuntimeVersion $env:OPENCODE_RUNTIME_VERSION -NativeDeadlineC4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Exercise exact native C5 shell job cancellation
+        id: native_c5
         shell: pwsh
+        env:
+          OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}
         run: |
-          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -NativeCancellationC5
+          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -ExpectedRuntimeVersion $env:OPENCODE_RUNTIME_VERSION -NativeCancellationC5
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Confirm checkout unchanged
+        id: verify_clean
         if: ${{ always() }}
         shell: pwsh
         run: |
@@ -82,3 +116,70 @@ jobs:
             $changes | Out-Host
             throw 'Native permission API smoke modified the checkout.'
           }
+
+      - name: Prepare reusable native qualification marker
+        id: prepare_native_proof
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.repository == 'Edulynch/OpenCode-OlympusAgents' && github.base_ref == 'develop' && startsWith(github.head_ref, 'release/') && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.repo.full_name == github.repository)) }}
+        shell: pwsh
+        env:
+          CHECKOUT_RESULT: ${{ steps.checkout.conclusion }}
+          VERIFY_CHECKOUT_RESULT: ${{ steps.verify_checkout.conclusion }}
+          SOURCE_CHECK_RESULT: ${{ steps.check_source.conclusion }}
+          RESOLVE_RUNTIME_RESULT: ${{ steps.resolve_runtime.conclusion }}
+          INSTALL_RUNTIME_RESULT: ${{ steps.install_runtime.conclusion }}
+          NATIVE_READ_RESULT: ${{ steps.native_tool_read.conclusion }}
+          NATIVE_DEADLINE_RESULT: ${{ steps.native_deadline.conclusion }}
+          NATIVE_C4_RESULT: ${{ steps.native_c4.conclusion }}
+          NATIVE_C5_RESULT: ${{ steps.native_c5.conclusion }}
+          VERIFY_CLEAN_RESULT: ${{ steps.verify_clean.conclusion }}
+          OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $requiredResults = @(
+            $env:CHECKOUT_RESULT, $env:VERIFY_CHECKOUT_RESULT,
+            $env:SOURCE_CHECK_RESULT, $env:RESOLVE_RUNTIME_RESULT,
+            $env:INSTALL_RUNTIME_RESULT, $env:NATIVE_READ_RESULT,
+            $env:NATIVE_DEADLINE_RESULT, $env:NATIVE_C4_RESULT,
+            $env:NATIVE_C5_RESULT, $env:VERIFY_CLEAN_RESULT
+          )
+          if (@($requiredResults | Where-Object { $_ -cne 'success' }).Count -ne 0) {
+            throw 'Reusable proof requires every exact source, runtime, and native assertion to succeed.'
+          }
+          $expectedWorkflowRef = "Edulynch/OpenCode-OlympusAgents/.github/workflows/native-permission-api.yml@$env:GITHUB_REF"
+          $isDispatch = ($env:GITHUB_EVENT_NAME -ceq 'workflow_dispatch' -and
+              $env:GITHUB_REF -ceq 'refs/heads/develop')
+          $isPreparation = ($env:GITHUB_EVENT_NAME -ceq 'pull_request' -and
+              $env:GITHUB_BASE_REF -ceq 'develop' -and $env:GITHUB_HEAD_REF -clike 'release/*' -and
+              $env:GITHUB_REF -cmatch '^refs/pull/[1-9][0-9]*/merge$')
+          if ($env:GITHUB_REPOSITORY -cne 'Edulynch/OpenCode-OlympusAgents' -or
+              (-not $isDispatch -and -not $isPreparation) -or
+              $env:GITHUB_WORKFLOW_REF -cne $expectedWorkflowRef) {
+            throw 'Native proof requires canonical develop dispatch or release preparation PR context.'
+          }
+          if ($env:OPENCODE_RUNTIME_VERSION -cnotmatch '^2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$') {
+            throw 'Reusable proof runtime version is not canonical stable V2.'
+          }
+          if ($env:GITHUB_SHA -cnotmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$' -or
+              $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]*$' -or
+              $env:GITHUB_RUN_ATTEMPT -cnotmatch '^[1-9][0-9]*$') {
+            throw 'Reusable proof source or run identity is invalid.'
+          }
+          $candidate = (git rev-parse HEAD | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $candidate -cne $env:GITHUB_SHA) {
+            throw 'Native proof checkout does not equal the exact event SHA.'
+          }
+          $tree = (git rev-parse 'HEAD^{tree}' | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $tree -cnotmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
+            throw 'Reusable proof source tree is invalid.'
+          }
+          $workflowBlob = (git rev-parse 'HEAD:.github/workflows/native-permission-api.yml' | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $workflowBlob -cnotmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
+            throw 'Reusable proof workflow source blob is invalid.'
+          }
+          $marker = "OLYMPUS_NATIVE_V2_PROOF|v1|sha=$candidate|tree=$tree|workflow=$workflowBlob|runtime=$env:OPENCODE_RUNTIME_VERSION|run=$env:GITHUB_RUN_ID|attempt=$env:GITHUB_RUN_ATTEMPT"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "marker=$marker" -Encoding utf8
+
+      - name: ${{ steps.prepare_native_proof.outputs.marker }}
+        if: ${{ steps.prepare_native_proof.outcome == 'success' }}
+        shell: pwsh
+        run: Write-Output 'Native qualification proof recorded for the exact event candidate.'

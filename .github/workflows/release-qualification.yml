@@ -31,3 +31,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           OLYMPUS_RELEASE_ENABLED: ${{ vars.OLYMPUS_RELEASE_ENABLED }}
         run: python -B .github/release.py qualify-hosted-readonly
+
+      - name: Verify pending release OpenCode compatibility when applicable
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OLYMPUS_RELEASE_ENABLED: ${{ vars.OLYMPUS_RELEASE_ENABLED }}
+        run: python -B .github/release.py verify-opencode-release-compatibility

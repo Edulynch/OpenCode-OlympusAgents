@@ -653,8 +653,9 @@ def main() -> int:
     report_output_snapshot("ROOT_MANAGED_OUTPUT_BEFORE", before)
     check(
         "SAFE_ROOT_OPENCODE_OUTPUT_COVERAGE",
-        len(managed) == 17
-        and ROOT / ".opencode/scripts/worktree-setup.ps1" in managed,
+        len(managed) == 18
+        and ROOT / ".opencode/scripts/worktree-setup.ps1" in managed
+        and ROOT / ".opencode/scripts/olympus-shell-deadline/index.ts" in managed,
     )
     root_render_blocked = False
     try:

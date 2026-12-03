@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Share a compact six-block ordinary Kovan assignment contract and a bounded same-session recovery protocol for lost assignment context, preserving native permission and ownership boundaries (#240). Native compaction continuity requires separate qualification.
+- Report unknown Models.dev model IDs once per CLI command or native installer invocation, while retaining capability validation and read-only diagnostic behavior.
 
 ## v0.13.1
 

@@ -24,12 +24,18 @@ function New-SourceFixture([string]$Name) {
     $requiredGeneratedSources = @(
         '.opencode/plugins/olympus-activity/activity.ts',
         '.opencode/plugins/olympus-activity/tui.tsx',
+        '.opencode/scripts/olympus-shell-deadline/index.ts',
         '.opencode/scripts/worktree-setup.ps1'
     )
     if ($agentSources.Count -ne 9 -or
-        @($requiredGeneratedSources | Where-Object { $_ -notin $trackedOpenCodeFiles }).Count -ne 0) {
-        throw 'Current OpenCode source fixture does not contain the 13-resource project inventory.'
+        @($requiredGeneratedSources | Where-Object {
+            -not (Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Leaf)
+        }).Count -ne 0) {
+        throw 'Current OpenCode source fixture does not contain the 14-resource project inventory.'
     }
+    $trackedOpenCodeFiles = @($trackedOpenCodeFiles) + @(
+        $requiredGeneratedSources | Where-Object { $_ -notin $trackedOpenCodeFiles }
+    )
     foreach ($relative in $trackedOpenCodeFiles) {
         $sourcePath = Join-Path $repoRoot $relative
         if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
@@ -163,6 +169,17 @@ try {
         Assert-Condition ($entry.Count -eq 1 -and $entry[0].sha256 -ieq (Get-FileHash -LiteralPath $installed).Hash) "Manifest does not identify the installed $role bytes."
     }
     Write-Output 'BOOTSTRAP_GLOBAL_PREFERENCES: PASS (Kael model override and shared Kael/Atlas orchestration)'
+
+    # Exercise both project override rendering and installed-agent validation
+    # against the same custom IDs in the existing deterministic OpenCode fixture.
+    [IO.File]::WriteAllText($globalConfigPath,
+        '{"schema_version":1,"overrides":{"kael":{"model":"fixture/warning-shared","effort":"high"},"atlas":{"model":"fixture/warning-shared","effort":"max"},"nox":{"model":"fixture/warning-distinct","effort":"high"}}}', $utf8)
+    $warningTarget = New-Target 'catalog-warning-project'
+    $warnings = Invoke-Bootstrap $validSource $warningTarget
+    Assert-Condition ($warnings.ExitCode -eq 0 -and $warnings.Text -match '(?m)^READY\s*$' -and
+        [regex]::Matches($warnings.Text, 'Models\.dev does not list fixture/warning-shared;').Count -eq 1 -and
+        [regex]::Matches($warnings.Text, 'Models\.dev does not list fixture/warning-distinct;').Count -eq 1) ('Unexpected catalog warnings: ' + $warnings.Text)
+    Write-Output 'BOOTSTRAP_CATALOG_WARNINGS_ONCE: PASS'
 
     $invalidGlobalConfigs = @(
         '{"schema_version":1,"overrides":{},"orchestration":{"max_children":0}}',

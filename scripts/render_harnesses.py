@@ -42,6 +42,7 @@ OPENCODE_OUTPUT_NAMESPACES = {
     Path(".opencode/commands"): {".md"},
     Path(".opencode/plugins/olympus-activity"): {".ts", ".tsx"},
     Path(".opencode/scripts"): {".ps1"},
+    Path(".opencode/scripts/olympus-shell-deadline"): {".ts"},
 }
 
 
@@ -325,6 +326,10 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
         output[output_path] = add_markdown_comment(body, GENERATED) if source_name.endswith(".md") else comment + body
     setup_source = adapter / "worktree-setup.ps1"
     output[root / ".opencode" / "scripts" / "worktree-setup.ps1"] = f"# {GENERATED}\n" + read_text(setup_source)
+    deadline_source = adapter / "shell-deadline" / "index.ts"
+    output[root / ".opencode" / "scripts" / "olympus-shell-deadline" / "index.ts"] = (
+        f"// {GENERATED}\n" + read_text(deadline_source)
+    )
     commands_dir = adapter / "commands"
     for command in ("olympus.ultra", "olympus.performance", "olympus.performance-ultra"):
         source_path = commands_dir / f"{command}.md"

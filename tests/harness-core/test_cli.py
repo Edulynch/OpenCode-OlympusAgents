@@ -10,6 +10,7 @@ import io
 import json
 import os
 import queue
+import re
 import shutil
 import stat
 import subprocess
@@ -185,12 +186,14 @@ class SliceA(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
-    def create_managed_install(self, version="v0.4.11"):
+    def create_managed_install(self, version="v0.4.11", *, include_deadline=True):
         entries = []
         for path, content in self.renderer.outputs_for(self.source, "opencode").items():
             relative = path.relative_to(self.source).as_posix()
             if (not (relative.startswith(".opencode/") or relative == "opencode.jsonc")
                     or relative.startswith(".opencode/commands/")):
+                continue
+            if not include_deadline and relative == ".opencode/scripts/olympus-shell-deadline/index.ts":
                 continue
             raw = content.encode("utf-8")
             destination = self.target / Path(relative)
@@ -551,6 +554,59 @@ test ! -e "{sentinel}"
         self.assertEqual({"opencode"}, set(by_role["kael"]["models"]))
         self.assertEqual({"opencode"}, set(by_role["kael"]["representation"]))
         self.assertNotIn("aegis", by_role)
+
+    def test_slice_a_unknown_model_warnings_are_scoped_to_each_command(self):
+        # Reproduce a managed global install with multiple roles sharing a
+        # model that is absent from the bundled catalog.
+        self.create_global_managed_install()
+        overrides = {
+            "kael": {"model": "fixture/warning-shared", "effort": "high"},
+            "atlas": {"model": "fixture/warning-shared", "effort": "max"},
+            "nox": {"model": "fixture/warning-distinct", "effort": "high"},
+        }
+        preference = Path(self.env["OLYMPUS_CONFIG_FILE"])
+        preference.write_text(json.dumps({"schema_version": 1, "overrides": overrides}),
+                              encoding="utf-8")
+        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        for role, override in overrides.items():
+            relative = f"agents/{role}.md"
+            raw = (root / relative).read_bytes()
+            model_line = f'model: "{override["model"]}#{override["effort"]}"'.encode("utf-8")
+            raw, count = re.subn(rb"(?m)^model: [^\r\n]+", model_line, raw)
+            self.assertEqual(1, count)
+            self.update_global_managed_bytes("opencode", relative, raw)
+        expected = {
+            f"WARNING: {model} is not in bundled Models.dev; model and effort compatibility are unverified."
+            for model in ("fixture/warning-shared", "fixture/warning-distinct")
+        }
+        before = self.snapshot()
+        # The same Python process runs independent commands; do not suppress
+        # a warning permanently, or let warnings contaminate JSON stdout.
+        for args in (("doctor", "--scope", "global", "--json"),
+                     ("doctor", "--scope", "global"),
+                     ("config", "list", "--scope", "global"),
+                     ("agents", "list", "--scope", "global", "--json")):
+            with self.subTest(args=args):
+                code, stdout, stderr = self.call_main(*args)
+                self.assertEqual(0, code, stdout + stderr)
+                warnings = [line for line in stderr.splitlines() if "not in bundled Models.dev" in line]
+                self.assertCountEqual(expected, warnings)
+                if "--json" in args:
+                    self.assertEqual("ok", json.loads(stdout)["result"])
+                elif args[0] == "doctor":
+                    self.assertIn("doctor: ok", stdout)
+                else:
+                    self.assertIn("config list: ok", stdout)
+        self.assertEqual(before, self.snapshot(), "Read-only warning deduplication changed the fixture.")
+        # A known model with an unsupported effort still fails validation.
+        overrides["nox"] = {"model": "openai/gpt-6-luna", "effort": "unsupported-fixture"}
+        preference.write_text(json.dumps({"schema_version": 1, "overrides": overrides}),
+                              encoding="utf-8")
+        code, stdout, stderr = self.call_main("doctor", "--scope", "global", "--json")
+        self.assertNotEqual(0, code)
+        self.assertEqual("failed", json.loads(stdout)["result"])
+        self.assertIn("does not declare reasoning effort", stdout)
+        self.assertNotIn("WARNING: openai/gpt-6-luna is not in bundled", stderr)
 
     def test_slice_a_compact_verbose_and_json_output_contract(self):
         human = self.query("agents", "list")
@@ -967,17 +1023,18 @@ test ! -e "{sentinel}"
         } | {
             ".opencode/plugins/olympus-activity/activity.ts",
             ".opencode/plugins/olympus-activity/tui.tsx",
+            ".opencode/scripts/olympus-shell-deadline/index.ts",
             ".opencode/scripts/worktree-setup.ps1",
             "opencode.jsonc",
         }
         self.assertEqual(9, len(roles))
-        self.assertEqual(13, len(expected))
+        self.assertEqual(14, len(expected))
         self.assertEqual(expected_inventory, set(expected))
         self.assertTrue(command_paths.isdisjoint(expected))
 
         manifest_path = self.create_managed_install()
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(13, len(manifest["managed_files"]))
+        self.assertEqual(14, len(manifest["managed_files"]))
         self.assertEqual(expected_inventory, {item["path"] for item in manifest["managed_files"]})
         self.assertTrue(command_paths.isdisjoint(
             {item["path"] for item in manifest["managed_files"]}
@@ -2045,9 +2102,12 @@ test ! -e "{sentinel}"
         subprocess.run(["git", "init", "--quiet", str(bootstrap_target)], check=True, timeout=15,
                        capture_output=True, text=True, encoding="utf-8")
         self.target = bootstrap_target
-        manifest_path = self.create_managed_install(version="v0.10.0")
+        # The historical v0.10 fixture predates the project-only deadline artifact.
+        manifest_path = self.create_managed_install(version="v0.10.0", include_deadline=False)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertEqual(13, len(manifest["managed_files"]))
+        self.assertNotIn(".opencode/scripts/olympus-shell-deadline/index.ts", {item["path"] for item in manifest["managed_files"]})
+        self.assertFalse((self.target / ".opencode/scripts/olympus-shell-deadline/index.ts").exists())
         for entry in manifest["managed_files"]:
             managed_path = self.target / entry["path"]
             self.assertEqual(entry["sha256"], hashlib.sha256(managed_path.read_bytes()).hexdigest())

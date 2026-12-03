@@ -65,6 +65,7 @@ _STATIC_INPUTS = (
     "olympus/harnesses/opencode/config.jsonc",
     "olympus/harnesses/opencode/activity.ts",
     "olympus/harnesses/opencode/tui.tsx",
+    "olympus/harnesses/opencode/shell-deadline/index.ts",
     "olympus/harnesses/opencode/worktree-setup.ps1",
     "olympus/harnesses/opencode/global-permissions.jsonc",
     "olympus/harnesses/opencode/commands/olympus.ultra.md",
@@ -102,6 +103,9 @@ _OUTPUT_FIXED = (
     ".opencode/commands/olympus.performance.md",
     ".opencode/commands/olympus.performance-ultra.md",
 )
+_PROJECT_ONLY_OUTPUTS = frozenset({
+    ".opencode/scripts/olympus-shell-deadline/index.ts",
+})
 
 
 class GlobalCliError(RuntimeError):
@@ -294,6 +298,7 @@ def _generated_paths(source: Path, renderer, roles: set[str]) -> dict[str, str]:
     except Exception as error:
         raise GlobalCliError(f"Cannot render the staged OpenCode payload: {error}") from error
     expected = {f".opencode/agents/{role}.md" for role in roles} | set(_OUTPUT_FIXED)
+    renderer_inventory = expected | set(_PROJECT_ONLY_OUTPUTS)
     actual: dict[str, str] = {}
     for path, content in outputs.items():
         try:
@@ -304,9 +309,11 @@ def _generated_paths(source: Path, renderer, roles: set[str]) -> dict[str, str]:
         if relative in actual or not isinstance(content, str):
             raise GlobalCliError(f"Renderer produced a duplicate or non-text output: {relative}")
         actual[relative] = content
-    if set(actual) != expected or len(actual) != len(expected):
+    if set(actual) != renderer_inventory or len(actual) != len(renderer_inventory):
         raise GlobalCliError("Renderer output inventory differs from the bounded Linux CLI package layout.")
-    return actual
+    # Versioned CLI source packages must contain every renderer output, including
+    # inert project-only assets. Global runtime installation has a separate inventory.
+    return {relative: actual[relative] for relative in sorted(renderer_inventory)}
 
 
 def _collect_payload_once(source: Path) -> tuple[dict[str, bytes], dict[str, tuple[int, ...]]]:
@@ -821,7 +828,7 @@ def _validate_package(package_root: Path, *, version: str | None = None,
 
 def _known_package_paths() -> set[str]:
     return (
-        set(_PACKAGE_INPUTS) | set(_OUTPUT_FIXED)
+        set(_PACKAGE_INPUTS) | set(_OUTPUT_FIXED) | set(_PROJECT_ONLY_OUTPUTS)
         | {f".opencode/agents/{role}.md" for role in _ROLE_NAMES}
     )
 

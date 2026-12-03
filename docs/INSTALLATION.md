@@ -96,7 +96,7 @@ The receipt states `pending_set`, `committed`, and `pending_uninstall` are recon
 
 Current project manifests use `schema_version=1`, explicit `scope=project`,
 `installed_harnesses=["opencode"]`, nonempty `installed_version` and
-`installed_from_commit`, and the current 13-path managed inventory with hashes.
+`installed_from_commit`, and the current 14-path managed inventory with hashes.
 Global manifests use `schema_version=1`, `scope=global`, exactly OpenCode,
 `installed_version=local` or a release tag, a nonempty `installed_from_commit`,
 and a valid `default_agent_receipt`. When the existing global config is
@@ -104,7 +104,7 @@ user-owned, 14 base resources (nine agents, three commands, and two Activity
 files) are managed and the config remains unowned; if
 Olympus creates the config, 15 resources are managed. Both are valid current
 formats. All three namespaced command files are global-only and are not added
-to project manifests or project config apply.
+to the 14-path project inventory or project config apply.
 
 Older role/command inventories, unsupported legacy manifests, and receipt-less
 global manifests are rejected rather than migrated or adopted. `--force` does
@@ -118,6 +118,13 @@ configuration, follow that creator version's project uninstall procedure, then
 use only the current supported project-configuration flow. If the creator
 version or its supported uninstall route cannot be established, stop and seek
 maintainer guidance rather than forcing or deleting resources.
+
+The project-only direct-shell deadline artifact is not registered by the
+installer and is not part of the public global runtime inventory. Versioned CLI
+source packages retain the inert generated artifact for renderer verification;
+packaging it does not install or register it in the global OpenCode runtime. Its explicit opt-in,
+limits, and native permission/Code Mode caveats are documented in the
+[harness guide](HARNESSES.md#optional-direct-native-shell-deadline).
 
 New command destinations that already exist without current manifest ownership
 are collisions, even when their bytes match Olympus output; the installer will
@@ -340,7 +347,7 @@ Enter, or non-interactive input preserve the changes and stop. `--force` is the
 explicit alternative for drift on verified manifest-owned files; it does not
 create a backup.
 
-`olympus <agent> set-model` accepts a syntactically valid `provider/model-id`. Known models are checked against the bundled [Models.dev](https://models.dev) catalog and their declared effort levels; newer or custom IDs absent from the snapshot are allowed with a compatibility warning. Olympus does not test model access. Values are saved to the per-user Olympus configuration shown by `olympus config list`; installed global OpenCode agents consume those values. The catalog is checked in for offline, reproducible validation, so listing and diagnostics do not make a provider request. Olympus never checks API keys, subscriptions, quotas, or model access.
+`olympus <agent> set-model` accepts a syntactically valid `provider/model-id`. Known models are checked against the bundled [Models.dev](https://models.dev) catalog and their declared effort levels; newer or custom IDs absent from the snapshot are allowed with a compatibility warning. Repeated checks report each unknown model ID once per CLI command or native installer invocation; a later invocation reports the warning again. Olympus does not test model access. Values are saved to the per-user Olympus configuration shown by `olympus config list`; installed global OpenCode agents consume those values. The catalog is checked in for offline, reproducible validation, so listing and diagnostics do not make a provider request. Olympus never checks API keys, subscriptions, quotas, or model access.
 
 #### Reproducing a Models.dev catalog snapshot
 

@@ -281,9 +281,9 @@ function Read-C6AOriginal($Receipt) {
         (Get-Field $raw 'workdir') -cne $Receipt.Location) {
         return @{ Disposition='COMPLETION_UNCONFIRMED'; Reason='IDENTITY_MISMATCH' }
     }
-    $shellID = [Uri]::EscapeDataString($Receipt.ShellID)
+    $encodedShellID = [Uri]::EscapeDataString($Receipt.ShellID)
     $locationQuery = 'location%5Bdirectory%5D=' + [Uri]::EscapeDataString($Receipt.Location)
-    $record = Get-C6AData "$Base/api/shell/${shellID}?$locationQuery"
+    $record = Get-C6AData "$Base/api/shell/${encodedShellID}?$locationQuery"
     if ($null -eq $record) {
         return @{ Disposition='COMPLETION_UNCONFIRMED'; Reason='SHELL_NOT_RETAINED' }
     }
@@ -302,7 +302,7 @@ function Read-C6AOriginal($Receipt) {
     }
     # This small fixture must fit in one bounded native page. Missing,
     # incomplete or truncated output cannot establish the original result.
-    $output = Get-C6AData "$Base/api/shell/$shellID/output?$locationQuery&cursor=0&limit=65536"
+    $output = Get-C6AData "$Base/api/shell/$encodedShellID/output?$locationQuery&cursor=0&limit=65536"
     if ($null -eq $output) {
         return @{ Disposition='COMPLETION_UNCONFIRMED'; Reason='OUTPUT_NOT_RETAINED' }
     }

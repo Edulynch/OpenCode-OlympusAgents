@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## v0.13.3
+
+### Highlights
+
+- Add explicit global preference reset commands for OpenCode (#257, #258). Use `olympus config reset --scope global` to restore model, effort, and orchestration inheritance; use `olympus config reset --models --scope global` to remove model and effort overrides while preserving the orchestration preference.
+- Restore individual role preferences using `olympus <role> reset-model --scope global` or `olympus <role> reset-effort --scope global`. Remove the selected override instead of storing a copy of the current Core default. Validate the resulting model/effort pair before changing files.
+- Require explicit `--scope global` for every reset, even from a managed project. OpenCode remains the only supported harness and may be selected explicitly with `--harness opencode`. Missing scope and unsupported scope, target, or harness selections fail before mutation.
+- Extend the existing recoverable user-settings transaction to coordinate preference changes with affected managed agent files and manifest receipts. Preserve unrelated preferences, project files, and user-owned data. An already-inherited setting is a no-op. Ordinary update and force repair still preserve explicit preferences.
+
+### Capability limits
+
+- Reset operations are global and OpenCode-only; project-level reset and other harnesses are not supported. A reset restores Olympus preferences, not the entire OpenCode profile, provider configuration, credentials, permissions, or session history. Project override files remain unchanged; inherited values may follow global changes.
+- Windows and Linux reset and recovery qualification uses disposable fixtures and injected interruptions. This evidence is not an end-to-end public installation lifecycle or real-model behavioral qualification.
+- Task admission and compaction continuity, production task-bound cancellation authority, active crash/restart recovery, and cross-worktree writer binding remain unqualified (#240, #242, #245). No new native permission authority, performance guarantee, or native Linux/macOS OpenCode qualification is claimed.
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.13.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.13.3/docs/INSTALLATION.md). Use the documented update command to upgrade an existing installation while retaining preferences. See [Olympus CLI](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.13.3/docs/INSTALLATION.md#olympus-cli) for the reset commands and recovery guidance.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.13.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
+
 ## v0.13.2
 
 ### Highlights

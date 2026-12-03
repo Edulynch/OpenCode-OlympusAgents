@@ -482,7 +482,7 @@ def qualify_case(base: Path, bundle: Path, old: Path, candidate_source: Path, *,
     package = (cli_root if WINDOWS else data / "olympus") / "versions" / version
     run([sys.executable, "-B", "-c",
          "from olympus import user_config; from pathlib import Path; import sys; "
-         "assert user_config.read_config(Path.cwd(), 'project', Path(sys.argv[1]))['overrides']['orin']['effort'] == 'max'",
+         "assert user_config.read_config(Path.cwd().resolve(), 'project', Path(sys.argv[1]))['overrides']['orin']['effort'] == 'max'",
          str(project)], env, cwd=package)
     requests.write_text("")
     after = snapshot(*roots)
@@ -517,7 +517,7 @@ def main():
         build_bundle(args.export.resolve(), args.candidate)
         return
     with tempfile.TemporaryDirectory(prefix="oa239-") as temporary:
-        root = Path(temporary)
+        root = Path(temporary).resolve()
         bundle = args.bundle.resolve() if args.bundle else root / "bundle"
         if not args.bundle:
             build_bundle(bundle, args.candidate)

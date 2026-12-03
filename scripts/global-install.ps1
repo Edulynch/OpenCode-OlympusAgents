@@ -29,7 +29,6 @@ $AddedCommand = 'commands/olympus.performance-ultra.md'
 $GlobalApplyScratch = '.olympus-cli-config-apply'
 $GlobalReinstallGuidance = 'Uninstall it with the Olympus version that created this installation, then install the current version; do not manually delete files or use -Force to adopt it.'
 . (Join-Path $PSScriptRoot 'target-writer-lock.ps1')
-. (Join-Path $PSScriptRoot 'retired-preferences.ps1')
 $script:ProjectOverrideDetected = $false
 $script:ModifiedManagedAgents = @()
 $script:ConfirmedModifiedAgentPaths = @()
@@ -286,13 +285,14 @@ function Apply-OpenCodeUserOverrides([System.Collections.IDictionary]$Outputs) {
     foreach ($role in $config.overrides.Keys) {
         $override = $config.overrides[$role]
         $relative = "agents/$role.md"
-        $inactive = $role -cin $script:RetiredRoleDefaults.Keys -and $relative -cnotin $Outputs.Keys
+        $inactive = $role -cin @('argus','orin') -and $relative -cnotin $Outputs.Keys
         if ($role -cnotmatch '^[a-z][a-z0-9_-]*$' -or $override -isnot [System.Collections.IDictionary] -or
             $override.Count -eq 0 -or ($relative -cnotin $Outputs.Keys -and -not $inactive) -or
             @($override.Keys | Where-Object { $_ -cnotin @('model','effort') }).Count -gt 0) {
             Fail 'USER_CONFIG_INVALID' "Olympus user configuration has an unsupported override for '$role'."
         }
         if ($inactive) {
+            . (Join-Path $PSScriptRoot 'retired-preferences.ps1')
             Assert-OlympusRetiredPreference $role $override $catalog
             $script:InactiveRolePreferences += $role
             continue

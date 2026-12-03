@@ -159,8 +159,8 @@ def read_config(source: Path, scope: str = "global", target: Path | None = None)
             raw, _ = _read_atomic_target(path)
     except UserConfigError:
         raise
-    except OSError as error:
-        raise UserConfigError(f"Cannot safely inspect Olympus user configuration: {path}: {error}") from error
+    except (OSError, ValueError) as error:
+        raise UserConfigError(f"Olympus configuration is not valid JSON: {path}: {error}") from error
     return _decode_config(source, scope, path, raw)
 
 

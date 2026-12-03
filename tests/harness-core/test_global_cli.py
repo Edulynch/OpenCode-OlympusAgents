@@ -397,7 +397,7 @@ class GlobalCli(GlobalPreferenceResetChecks, unittest.TestCase):
         shutil.rmtree(self.sandbox, ignore_errors=True)
 
     def _reset_source(self, *, install=True):
-        return self.source_root
+        return self.project_source_root
 
     def _engine(self, *, update: bool, answer: str | None = None, noninteractive: bool = False,
                 env: dict[str, str] | None = None, source_root: Path | None = None,

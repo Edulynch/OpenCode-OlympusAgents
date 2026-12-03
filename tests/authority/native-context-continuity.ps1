@@ -39,6 +39,8 @@ function Wait-OA240Idle([string]$SessionID) {
     Require-OA240 ($state.id -ceq $SessionID -and
         $state.location.directory -ceq $AppRoot -and
         $state.model.providerID -ceq 'oa121local' -and $state.model.id -ceq 'reader' -and
+        $null -ne (Get-OA240Field $state.time 'idle') -and
+        $null -ne (Get-OA240Field $state.time 'busy') -and
         (Get-OA240Field $state.time 'idle') -ge (Get-OA240Field $state.time 'busy')) 'fixture session not reconciled idle'
 }
 function Assert-OA240History([string]$SessionID, [int]$Count) {
@@ -92,6 +94,9 @@ function Invoke-OA240Compaction([string]$SessionID) {
 }
 function Wait-OA240Delegation([int]$ExpectedCalls) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
+    $nativeChildID = ''
+    $reports = @()
+    $calls = @()
     do {
         $messages = Get-OA240Messages $parentID
         $calls = Get-OA240SubagentCalls $messages
@@ -104,7 +109,8 @@ function Wait-OA240Delegation([int]$ExpectedCalls) {
                     $reports = @($messages | Where-Object { $_.type -ceq 'synthetic' -and
                         (Get-OA240Field (Get-OA240Field $_ 'metadata') 'source') -ceq 'subagent' -and
                         (Get-OA240Field (Get-OA240Field $_ 'metadata') 'childID') -ceq $nativeChildID -and
-                        $_.text -match 'state="completed"' })
+                        $_.text -match 'state="completed"' -and
+                        $_.text.Contains('OA240 fixture acknowledged; no file operation.') })
                     if ($reports.Count -eq $ExpectedCalls) { break }
                     Require-OA240 ($reports.Count -le $ExpectedCalls) 'duplicate completed native child reports'
                 }
@@ -174,6 +180,7 @@ Assert-OA240Probe $childID 'CHILD_COMPACT_CHILD' 'ABSENT'
 
 # The parent still sees the original block and native launch result. A
 # scripted local-provider turn re-delivers once via the actual subagent tool.
+Wait-OA240Idle $parentID
 $null = Post-Json $Client "$Base/api/session/$parentID/prompt" @{text='OA240_REDELIVER'}
 $continued = Wait-OA240Delegation 2
 Require-OA240 ($continued -ceq $childID) 'redelivery created a replacement child'

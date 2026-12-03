@@ -759,7 +759,11 @@ Write-Output '__CASE___DONE'
                             })
                             $messageText = ($pieces -join "`n") -replace "`r`n", "`n"
                             $messageTexts.Add($messageText)
-                            if ($msg.role -ceq 'user') { $lastUserText = $messageText }
+                            # Native synthetic reports can appear after the user stimulus.
+                            # Only an explicit fixture user command selects a response.
+                            if ($msg.role -ceq 'user' -and $messageText.Trim() -cmatch '^OA240_(LAUNCH\n|PROBE:[A-Z_]+$|REDELIVER$)') {
+                                $lastUserText = $messageText
+                            }
                             if ($msg.role -ceq 'tool') { $toolTexts.Add($messageText) }
                             foreach ($toolCall in @($msg.tool_calls)) {
                                 if ($null -eq $toolCall -or $toolCall.function.name -cne 'subagent') { continue }
@@ -818,7 +822,9 @@ Write-Output '__CASE___DONE'
                             } else {
                                 @{ role='assistant'; content='OA240_REDELIVERY_BLOCKED' }
                             }
-                        } elseif (($hasSubagent -or $hasShell) -and $probe.Success) {
+                        } elseif (($hasSubagent -or $hasShell) -and $probe.Success -and
+                            -not $issued.ContainsKey('OA240_PROBE:' + $probe.Groups[1].Value)) {
+                            $issued['OA240_PROBE:' + $probe.Groups[1].Value] = $true
                             $visibility = if ($blocks.Count -eq 0) { 'ABSENT' }
                                 elseif ($blocks.Count -eq 1) {
                                     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(

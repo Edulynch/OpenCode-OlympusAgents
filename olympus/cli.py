@@ -45,6 +45,7 @@ class RootParser(Parser):
             "  agents, models, config      View or configure models and settings\n"
             "  status, completion, help    Read metadata, set up completion, or see help\n"
             "  olympus nox set-effort high  Change an agent's reasoning effort\n"
+            "  olympus config reset --scope global  Restore inherited preferences\n"
             "\n"
             "Options:\n"
             "  --source CHECKOUT  use an absolute trusted source checkout (before command)\n"
@@ -60,6 +61,12 @@ class RootParser(Parser):
 def _set_help(parser: argparse.ArgumentParser, description: str, example: str) -> None:
     parser.description = description
     parser.epilog = f"Example: {example}"
+
+
+def _add_reset_options(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--scope", choices=("global",), help="required explicit global scope")
+    command.add_argument("--harness", choices=("opencode",), default="opencode",
+                         help="supported harness (default: opencode)")
 
 
 def parser() -> Parser:
@@ -153,8 +160,8 @@ def parser() -> Parser:
         role_parser = commands.add_parser(
             role, help=f"configure the {role} model or effort override", allow_abbrev=False,
             description=(
-                f"Set a per-user {role} override; this writes Olympus user configuration. "
-                "Scope defaults to the effective project or global config; project scope needs --target."
+                f"Set or reset a per-user {role} override. Setters can detect project scope. "
+                "Resets require --scope global."
             ),
         )
         _set_help(role_parser, role_parser.description,
@@ -183,6 +190,13 @@ def parser() -> Parser:
                   f"olympus {role} set-model openai/gpt-6-luna --scope global")
         _set_help(effort, effort.description,
                   f"olympus {role} set-effort high --scope global")
+        for field in ("model", "effort"):
+            reset_role = role_commands.add_parser(
+                f"reset-{field}", help=f"remove the explicit global {field} override", allow_abbrev=False,
+                description=f"Restore {field} inheritance for {role}. Requires --scope global.",
+            )
+            _add_reset_options(reset_role)
+            _set_help(reset_role, reset_role.description, f"olympus {role} reset-{field} --scope global")
 
     config = commands.add_parser("config", help="list effective configuration or check generated outputs", allow_abbrev=False,
                                  description=(
@@ -208,6 +222,14 @@ def parser() -> Parser:
     )
     max_parallel.add_argument("value", type=int, metavar="N", help="integer from 1 to 8")
     _set_help(max_parallel, max_parallel.description, "olympus config set-max-parallel 2")
+    reset = config_commands.add_parser(
+        "reset", help="restore inherited global preferences", allow_abbrev=False,
+        description="Remove global model, effort, and orchestration preferences. Requires --scope global.",
+    )
+    _add_reset_options(reset)
+    reset.add_argument("--models", action="store_true",
+                       help="remove only model and effort overrides, including inactive overrides")
+    _set_help(reset, reset.description, "olympus config reset --models --scope global")
     check = config_commands.add_parser(
         "check", help="compare renderer outputs without writing", allow_abbrev=False,
         description="Read the selected source and compare generated OpenCode outputs. No writes or provider checks.",
@@ -806,6 +828,13 @@ def _emit_native_output_summary(data: dict) -> None:
 def _emit_human_summary(response: dict) -> None:
     operation, result = response.get("operation", "Olympus"), response.get("result", "unknown")
     context, data = response.get("context", {}), response.get("data", {})
+    if result == "ok" and "removed_preferences" in data:
+        removed = data["removed_preferences"]
+        if removed:
+            print(f"Global OpenCode preferences reset. Restored inheritance for {', '.join(removed)}.")
+        else:
+            print("Global OpenCode preferences already inherit the requested defaults. No changes made.")
+        return
     setter = operation == "config set-max-parallel" or operation.endswith(("set-model", "set-effort"))
     if setter and result == "ok":
         if "max_children" in data:
@@ -1252,6 +1281,9 @@ def _main(argv: list[str] | None = None) -> int:
             else getattr(args, "action", None),
         )))
         response["operation"] = operation
+        reset = operation == "config reset" or getattr(args, "role_action", None) in ("reset-model", "reset-effort")
+        if reset and args.scope is None:
+            raise CLIError("Explicit global scope required. Add --scope global.", 2)
         if operation in ("models set-family", "agents set-model") and args.json and not args.dry_run:
             raise CLIError("--json for model edits requires --dry-run", 2)
         if operation == "config apply" and args.json and args.execute and args.scope != "global":
@@ -1302,6 +1334,17 @@ def _main(argv: list[str] | None = None) -> int:
                                 "preference_scope": "global", "source": str(path),
                                 "installed_agent_updated": applied}
             response["result"] = "ok"
+            output(response, False)
+            return 0
+        if reset:
+            from . import user_config
+
+            if operation == "config reset":
+                mode, role = ("models" if args.models else "all"), None
+            else:
+                mode, role = args.role_action.removeprefix("reset-"), args.command
+            response["context"].update({"scope": args.scope, "harness": args.harness})
+            response["data"]["removed_preferences"] = user_config.reset_global(source, mode, role)
             output(response, False)
             return 0
         if args.command in _ROLE_NAMES and args.role_action in ("set-model", "set-effort"):
@@ -1477,6 +1520,9 @@ def _main(argv: list[str] | None = None) -> int:
                 target = str(getattr(args, "target", "unknown"))
                 message = ("Project config apply interrupted; inspect and explicitly recover the pending project state "
                            f"with config recover --scope project --target {target}.")
+        elif locals().get("reset", False):
+            message = ("Global OpenCode preference reset interrupted. Inspect pending state with "
+                       "olympus config recover --scope global --harness opencode.")
         elif response.get("operation") in ("install", "uninstall"):
             if response.get("data", {}).get("engine", "not_started") == "not_started":
                 code = 3

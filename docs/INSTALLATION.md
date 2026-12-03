@@ -278,6 +278,10 @@ olympus nox set-model openai/gpt-6-luna
 olympus nox set-effort high
 olympus config list
 olympus config set-max-parallel 2
+olympus config reset --scope global
+olympus config reset --models --scope global
+olympus nox reset-model --scope global
+olympus nox reset-effort --scope global
 olympus doctor
 olympus install
 olympus uninstall
@@ -307,6 +311,9 @@ below do not inherit that rule.
 | `olympus uninstall` | Fixed global OpenCode | `--dry-run` previews; otherwise removes unchanged manifest-owned resources, reverses the still-owned default field, and removes the active CLI. PATH entry cleanup applies only to Windows. |
 | `olympus <role> set-model <id>` / `set-effort <value>` | Current role IDs: `kael`, `atlas`, `veyra`, `kovan`, `nox`, `vera`, `helios`, `talos`, and `thales`; auto-detects or accepts scope/target | Writes the user override immediately and updates a managed installed OpenCode agent when applicable. Global setters require a safely resolved root and honor the shared lock and pending-recovery controls above. This is not a canonical source edit and has no dry-run flag. |
 | `olympus config set-max-parallel N` | Global user configuration; `N` is an integer from 1 to 8 | Updates the shared prompt-level ceiling for Kael and Atlas and their managed global prompts when installed. Default is 4. It does not control the native scheduler, combine separate root sessions into one quota, cancel active children, or update existing project installations implicitly. |
+| `olympus config reset --scope global` | Global OpenCode preferences | Removes all model and effort overrides and the explicit orchestration preference, restoring Core inheritance. |
+| `olympus config reset --models --scope global` | Global OpenCode preferences | Removes all model and effort overrides, including inactive historical entries. Preserves the orchestration preference. |
+| `olympus <role> reset-model --scope global` / `reset-effort --scope global` | One current role's global OpenCode preferences | Removes the selected field and validates the resulting model and effort together. An incompatible pair blocks the reset. |
 | `olympus models list`, `olympus agents list` | Canonical source for models; agents list uses auto-detection or explicit scope/target | Read-only lists. `models list` is offline; `agents list` shows effective values and their sources. |
 | `olympus models set-family <family> --opencode <id>` / `olympus agents set-model <role> [--family <family>] [--effort <value>]` (at least one option required) | Canonical checkout selected by `--source`, or this CLI's bundled source | Edits canonical model intent. `--dry-run` previews; omitting it executes the source edit. JSON output for these edits requires `--dry-run`. |
 | `olympus config list` / `olympus config check` | List uses auto-detection or explicit scope/target; check reads the selected source and OpenCode harness | Both are read-only. List shows effective values, precedence, and paths; check compares renderer output without writing. |
@@ -315,6 +322,19 @@ below do not inherit that rule.
 | `olympus status` | Defaults to project and requires `--target`; use `--scope global` without a target for global metadata | Read-only reported manifest/install metadata; it does not verify file integrity. |
 | `olympus doctor` | Auto-detects or accepts explicit scope/target; project scope requires `--target`; `--harness opencode` is the supported harness | Read-only configuration and managed-installation diagnostics. It does not apply repairs or check provider access. |
 | `olympus completion powershell` / `olympus completion bash` | Current shell only: PowerShell 7 on Windows or Bash on Linux | Prints optional native registration code. Load it explicitly in the current shell; completion uses local CLI commands/options/choices only and does not inspect files, providers, networks, or configuration. No profile is edited. |
+
+Each reset requires `--scope global`, even when you run it from a managed project.
+OpenCode is the only supported harness and can be selected explicitly with `--harness opencode`.
+Resets preserve project files and user-owned OpenCode data. After a reset, updates
+can carry new Core defaults through to the inherited settings. Use `olympus config list --scope global`
+to see effective values and their sources.
+
+With a managed global installation, Olympus updates the affected agents and their
+manifest receipts together with the preferences. If interrupted, use
+`olympus config recover --scope global --harness opencode` before retrying. With no
+managed installation, a reset only changes existing Olympus preferences. An
+already-inherited setting is a no-op. Ordinary update and force repair preserve
+explicit preferences.
 
 For a project copy, first preview `olympus config apply --scope project --target <absolute-worktree-root> --harness opencode --dry-run`, then execute only when the proposed change is intended. Project `config list` labels the concurrency ceiling as `GLOBAL`. Project apply uses the shared global prompt-ceiling preference when rendering Kael and Atlas; changing that preference alone does not rewrite existing project agents or sessions, so explicitly apply the intended project update. Project apply excludes the three global-only command files and does not duplicate them.
 

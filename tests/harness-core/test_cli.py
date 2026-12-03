@@ -311,6 +311,7 @@ class SliceA(unittest.TestCase):
         self.assertEqual(0, help_result.returncode)
         for text in ("--source CHECKOUT", "olympus version", "olympus update", "olympus doctor --scope global",
                      "olympus nox set-effort high",
+                     "olympus config reset --scope global",
                      "agents, models", "config check, config apply, config recover",
                      "models set-family", "agents set-model", "olympus <command> --help"):
             self.assertIn(text, help_result.stdout)
@@ -337,9 +338,9 @@ class SliceA(unittest.TestCase):
                         collect_help_paths(child, route)
 
         collect_help_paths(cli_parser())
-        self.assertEqual(48, len(paths))
+        self.assertEqual(67, len(paths))
         self.assertFalse(any(path[0] in {"orin", "argus"} for path in paths))
-        self.assertEqual(36, sum(
+        self.assertEqual(55, sum(
             not any(len(other) > len(path) and other[:len(path)] == path for other in paths)
             for path in paths
         ))
@@ -353,6 +354,10 @@ class SliceA(unittest.TestCase):
         self.assertIn("--dry-run", apply_help.stdout)
         self.assertIn("--execute", apply_help.stdout)
         self.assertIn("Project scope needs", apply_help.stdout)
+        for route in (("config", "reset"), ("nox", "reset-model"), ("nox", "reset-effort")):
+            reset_help = self.query(*route, "--help")
+            self.assertIn("Requires --scope global", " ".join(reset_help.stdout.split()))
+            self.assertNotIn("--target", reset_help.stdout)
         install_help = self.query("install", "--help")
         self.assertNotIn("--version", install_help.stdout)
         self.assertNotIn("--scope", install_help.stdout)
@@ -397,7 +402,15 @@ class SliceA(unittest.TestCase):
             <= set(_completion_candidates(cli, [], ""))
         )
         self.assertIn("set-effort", _completion_candidates(cli, ["nox"], ""))
-        self.assertEqual({"list", "set-max-parallel", "check", "apply", "recover", "--verbose", "-h", "--help"},
+        self.assertIn("reset-model", _completion_candidates(cli, ["nox"], ""))
+        self.assertIn("reset-effort", _completion_candidates(cli, ["nox"], ""))
+        self.assertIn("reset", _completion_candidates(cli, ["config"], ""))
+        self.assertIn("--models", _completion_candidates(cli, ["config", "reset"], "-"))
+        for route in (["config", "reset"], ["nox", "reset-model"], ["nox", "reset-effort"]):
+            self.assertEqual(["global"], _completion_candidates(cli, [*route, "--scope"], ""))
+            self.assertEqual(["opencode"], _completion_candidates(cli, [*route, "--harness"], ""))
+            self.assertNotIn("--target", _completion_candidates(cli, route, "-"))
+        self.assertEqual({"list", "set-max-parallel", "reset", "check", "apply", "recover", "--verbose", "-h", "--help"},
                          set(_completion_candidates(cli, ["config"], "")))
         self.assertIn("--scope", _completion_candidates(cli, ["config", "list"], ""))
         self.assertIn("--target", _completion_candidates(cli, ["config", "apply", "--json"], ""))
@@ -473,7 +486,7 @@ test ! -e "{sentinel}"
             capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("COMMANDS:list set-max-parallel check apply recover", result.stdout)
+        self.assertIn("COMMANDS:list set-max-parallel reset check apply recover", result.stdout)
         self.assertIn("VALUE:project", result.stdout)
         self.assertFalse(sentinel.exists())
 

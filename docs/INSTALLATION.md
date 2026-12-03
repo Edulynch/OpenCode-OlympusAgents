@@ -325,8 +325,8 @@ below do not inherit that rule.
 
 Each reset requires `--scope global`, even when you run it from a managed project.
 OpenCode is the only supported harness and can be selected explicitly with `--harness opencode`.
-Resets preserve project files and user-owned OpenCode data. They remove the selected
-preferences so future releases can supply their own defaults. Use `olympus config list --scope global`
+Resets preserve project files and user-owned OpenCode data. After a reset, updates
+can carry new Core defaults through to the inherited settings. Use `olympus config list --scope global`
 to see effective values and their sources.
 
 With a managed global installation, Olympus updates the affected agents and their

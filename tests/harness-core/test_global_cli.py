@@ -155,7 +155,7 @@ class GlobalPreferenceResetChecks:
             model_default = str((source / "olympus/core/models.toml").resolve())
 
             def nox():
-                listing = json.loads(self._reset_cli(source, "config", "list", "--scope", "global", "--json"))
+                listing = json.loads(self._reset_cli(source, "agents", "list", "--scope", "global", "--json"))
                 return next(row for row in listing["data"]["roles"] if row["role"] == "nox")
 
             self.assertIn("nox model", self._reset_cli(source, "nox", "reset-model", "--scope", "global"))

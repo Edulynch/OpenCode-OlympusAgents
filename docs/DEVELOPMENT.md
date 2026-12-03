@@ -407,6 +407,22 @@ Both forms are current.
 
 The generated direct-shell deadline artifact is project-only and inert unless explicitly registered. Its native `execute.before` behavior is checked by the isolated C4 lane in the [native permission API workflow](../.github/workflows/native-permission-api.yml); local hook tests do not establish native OpenCode behavior. See the [harness guide](HARNESSES.md#optional-direct-native-shell-deadline) for option provenance, bounds, foreground semantics, and unsupported Code Mode/service use.
 
+The C6A read-only reconciliation witness extends the existing C4 native lane,
+without another service startup or new model request. The operator retains
+the fixture session, original shell call, shell ID, command, location and
+start time, independently reads the exact terminal shell record and bounded
+captured output, and checks partial file effects. It excludes the notification
+from the observer input; the real native notice remains intact and is checked
+independently. Missing or stale fixture receipts are refused. Existing idle
+location reloads are reused to check the same original evidence and notice,
+unchanged partial effects and absence of replay. A missing/incomplete retained
+shell result after idle reload is explicitly COMPLETION_UNCONFIRMED and yields
+the C6A PARTIAL marker, not a recovery PASS, even if the owning CI job passes.
+A C6A PASS is fixture readback evidence only, not an actual lost-notification
+injection, active restart/handoff qualification, automated task recovery, or
+authorization to access real session results. No retry, new agent API tool,
+production ownership release or automatic remediation is implemented.
+
 The separate C5 native cancellation qualification in that workflow reuses the
 disposable authenticated service and deterministic loopback provider, with no
 C4 plugin registration. The fixture operator binds a task to a newly created

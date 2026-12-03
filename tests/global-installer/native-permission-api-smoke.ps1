@@ -450,7 +450,7 @@ try {
     }
     $opencode = (opencode --version | Out-String).Trim()
     $latest = (npm view @opencode/cli version | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $opencode -cne "opencode v$latest") {
+    if ($LASTEXITCODE -ne 0 -or $latest -cnotmatch '^2\.\d+\.\d+$' -or $opencode -cne "opencode v$latest") {
         Fail "Latest stable OpenCode V2 gate failed (native=$opencode; published=$latest)."
     }
     foreach ($directory in @($configRoot, $appRoot, $allowedRoot, $forbiddenRoot)) {
@@ -583,8 +583,10 @@ if ($null -eq $descendant) { throw 'OA242_C4_DESCENDANT_START_FAILED' }
 $process = Get-Process -Id $PID
 $identity = @{ pid = $PID; started = $process.StartTime.ToUniversalTime().Ticks }
 [IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE__.json'), ($identity | ConvertTo-Json -Compress))
+Write-Output '__CASE___STARTED'
 __DESCENDANT_LAUNCH__
 Start-Sleep -Milliseconds __DURATION__
+[IO.File]::WriteAllText((Join-Path (Get-Location).Path '__CASE__.finished'), '__CASE__')
 Write-Output '__CASE___DONE'
 '@
                 foreach ($caseInfo in @(
@@ -818,6 +820,7 @@ Write-Output '__CASE___DONE'
             if ($NativeDeadline) {
                 $pluginOptions = @{
                     rootSessionID=$oaDeadlineRoot; directory=$appRoot
+                    runtimeVersion=$latest
                     defaultTimeoutMs=4000; maxTimeoutMs=10000
                 }
                 $fixtureConfig.plugins = @(@{ package=$oaDeadlinePlugin; options=$pluginOptions })

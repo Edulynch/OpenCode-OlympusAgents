@@ -397,6 +397,14 @@ class SliceA(unittest.TestCase):
             <= set(_completion_candidates(cli, [], ""))
         )
         self.assertIn("set-effort", _completion_candidates(cli, ["nox"], ""))
+        self.assertIn("reset-model", _completion_candidates(cli, ["nox"], ""))
+        self.assertIn("reset-effort", _completion_candidates(cli, ["nox"], ""))
+        self.assertIn("reset", _completion_candidates(cli, ["config"], ""))
+        self.assertIn("--models", _completion_candidates(cli, ["config", "reset"], "-"))
+        for route in (["config", "reset"], ["nox", "reset-model"], ["nox", "reset-effort"]):
+            self.assertEqual(["global"], _completion_candidates(cli, [*route, "--scope"], ""))
+            self.assertEqual(["opencode"], _completion_candidates(cli, [*route, "--harness"], ""))
+            self.assertNotIn("--target", _completion_candidates(cli, route, "-"))
         self.assertEqual({"list", "set-max-parallel", "check", "apply", "recover", "--verbose", "-h", "--help"},
                          set(_completion_candidates(cli, ["config"], "")))
         self.assertIn("--scope", _completion_candidates(cli, ["config", "list"], ""))

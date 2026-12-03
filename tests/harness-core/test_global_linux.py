@@ -25,6 +25,7 @@ if str(ROOT) not in sys.path:
 
 from olympus import config_apply_transaction, global_install, global_readonly, source_edit, user_config
 from olympus.cli import load_renderer, main
+from test_global_cli import GlobalPreferenceResetChecks
 
 
 def _extended_posix_acl_xattr() -> bytes:
@@ -40,7 +41,7 @@ def _extended_posix_acl_xattr() -> bytes:
     )
 
 
-class LinuxGlobalBackend(unittest.TestCase):
+class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="olympus-global-linux-")
         self.addCleanup(self.temporary.cleanup)
@@ -59,6 +60,32 @@ class LinuxGlobalBackend(unittest.TestCase):
         })
         self.env.start()
         self.addCleanup(self.env.stop)
+
+    def _reset_source(self, *, install=True):
+        if install:
+            self.root.mkdir()
+            (self.root / "opencode.jsonc").write_bytes(self._safe_user_config())
+            self.assertEqual("committed", global_install.install(ROOT, version="local", commit="fixture-local").result)
+        return ROOT
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Global reset ACL checks require Linux.")
+    def test_global_reset_rejects_acl_bearing_managed_agent(self):
+        source = self._reset_source()
+        self._reset_cli(source, "nox", "set-effort", "high", "--scope", "global")
+        self._require_acl_free_fixture(self.root)
+        agent = self.root / "agents/nox.md"
+        try:
+            os.setxattr(agent, "system.posix_acl_access", _extended_posix_acl_xattr())
+        except OSError as error:
+            if error.errno in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS):
+                self.skipTest("fixture storage does not support POSIX ACLs")
+            raise
+        before = self._files()
+        preferences = self.preferences.read_bytes()
+        self.assertIn("ACL-bearing", self._reset_cli(source, "nox", "reset-effort", "--scope", "global", expected=None))
+        self.assertEqual(before, self._files())
+        self.assertEqual(preferences, self.preferences.read_bytes())
+        self.assertIn("system.posix_acl_access", os.listxattr(agent))
 
     def _source(self, name: str, *, change_kael: bool = False) -> Path:
         source = self.sandbox / name

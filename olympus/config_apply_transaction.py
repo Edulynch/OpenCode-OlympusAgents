@@ -1716,6 +1716,8 @@ def _finish_orphan_settings_recovery(path: Path, target: Path, scope: str, lock)
 def _settings_agent_paths(record: dict) -> tuple[str, ...]:
     if record["change"].get("kind") == "max_children":
         return ("agents/kael.md", "agents/atlas.md")
+    if record["change"].get("kind") == "reset":
+        return tuple(f"agents/{role}.md" for role in record["change"]["roles"])
     return (record["agent_path"],)
 
 
@@ -1752,7 +1754,9 @@ def _settings_validate_record(target: Path, source: Path, lock, record: Any, sco
     role = record["role"]
     change = record["change"]
     roles = {row["role"] for row in user_config._canonical_rows(source)}
-    if not isinstance(role, str) or role not in roles or not isinstance(change, dict):
+    if (not isinstance(change, dict)
+            or role is not None and (not isinstance(role, str) or role not in roles)
+            or role is None and change.get("kind") != "reset"):
         raise TransactionError("User-settings record names an unknown role or invalid change", 4)
     fallback = record["project_fallback"]
     if scope == "project":
@@ -1776,10 +1780,22 @@ def _settings_validate_record(target: Path, source: Path, lock, record: Any, sco
         if (scope != "global" or role != "kael" or set(change) != {"kind", "value"}
                 or type(change["value"]) is not int or not 1 <= change["value"] <= 8):
             raise TransactionError("User-settings max-children record is invalid", 4)
+    elif change.get("kind") == "reset":
+        affected = change.get("roles")
+        mode = change.get("mode")
+        if (scope != "global" or set(change) != {"kind", "role", "mode", "roles"}
+                or change["role"] != role or not isinstance(affected, list)
+                or any(not isinstance(name, str) or name not in roles for name in affected)
+                or affected != sorted(set(affected))
+                or not ((role is None and mode in ("all", "models"))
+                        or (role is not None and mode in ("model", "effort") and affected == [role]))):
+            raise TransactionError("User-settings reset record is invalid", 4)
     else:
         raise TransactionError("User-settings record has an unsupported operation", 4)
 
     agent_path = f"{'.opencode/' if scope == 'project' else ''}agents/{role}.md"
+    if role is None:
+        agent_path = None
     manifest_path = ".opencode/orchestrator-install.json" if scope == "project" else _GLOBAL_MANIFEST
     if record["agent_path"] != agent_path or record["manifest_path"] != manifest_path:
         raise TransactionError("User-settings record names an unsupported role or manifest path", 4)
@@ -1829,14 +1845,16 @@ def _settings_validate_record(target: Path, source: Path, lock, record: Any, sco
         }:
             raise TransactionError("User-settings record has an invalid destination entry", 4)
         old_hash, new_hash = entry["old_sha256"], entry["new_sha256"]
+        is_reset = change["kind"] == "reset"
+        is_preference = index == len(expected_paths) - 1
         if (entry["path"] != expected_paths[index] or entry["path"] in file_map
                 or (old_hash is not None and (not isinstance(old_hash, str) or _HASH.fullmatch(old_hash) is None))
                 or not isinstance(new_hash, str) or _HASH.fullmatch(new_hash) is None
-                or (index < len(expected_paths) - 1 and old_hash is None)
+                or (old_hash is None and (is_reset or not is_preference))
                 or (index < len(agent_paths)
-                    and old_hash == new_hash and change["kind"] != "max_children")
-                or (index == len(expected_paths) - 2 and old_hash == new_hash)
-                or (index == len(expected_paths) - 1 and old_hash == new_hash and old_hash is None)
+                    and old_hash == new_hash and change["kind"] not in ("max_children", "reset"))
+                or (index == len(agent_paths) and old_hash == new_hash and not is_reset)
+                or (is_preference and is_reset and old_hash == new_hash)
                 or type(entry["mode"]) is not int or not 0 <= entry["mode"] <= 0o7777
                 or entry["backup"] != f"backups/file-{index:04d}.old"
                 or entry["staged"] != f"staged/file-{index:04d}.new"):
@@ -1916,14 +1934,11 @@ def _settings_artifacts(target: Path, record: dict, file_map: dict[str, dict], *
 def _settings_config_value(source: Path, scope: str, raw: bytes | None, path: Path):
     from . import user_config
 
-    if raw is None:
-        return {"schema_version": 1, "overrides": {}}
-    if len(raw) > _SETTINGS_LIMIT:
+    if raw is not None and len(raw) > _SETTINGS_LIMIT:
         raise TransactionError("User-settings preference exceeds the safety limit", 4)
     try:
-        value = json.loads(raw.decode("utf-8"), object_pairs_hook=user_config._unique_object)
-        return user_config._validate_config_value(source, scope, path, value)
-    except (UnicodeError, ValueError, TypeError, user_config.UserConfigError) as error:
+        return user_config._decode_config(source, scope, path, raw)
+    except user_config.UserConfigError as error:
         raise TransactionError(f"User-settings preference evidence is invalid: {error}", 4) from error
 
 
@@ -1939,11 +1954,20 @@ def _settings_changed_config(source: Path, record: dict, old_raw: bytes | None, 
         override = dict(expected["overrides"].get(record["role"], {}))
         override[change["field"]] = change["value"]
         expected["overrides"][record["role"]] = override
-    else:
+    elif change["kind"] == "max_children":
         expected["orchestration"] = {"max_children": change["value"]}
+    else:
+        try:
+            expected, roles, removed = user_config._reset_preferences(
+                source, old_config, change["mode"], change["role"],
+            )
+        except user_config.UserConfigError as error:
+            raise TransactionError(f"User-settings reset cannot restore inheritance: {error}", 4) from error
+        if not removed or roles != change["roles"]:
+            raise TransactionError("User-settings reset does not name the exact affected roles", 4)
     expected_raw = (json.dumps(expected, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     if new_raw is not None and expected_raw != new_raw:
-        raise TransactionError("User-settings record does not describe exactly one supported preference change", 4)
+        raise TransactionError("User-settings record does not describe the exact preference change", 4)
     return old_config, expected, expected_raw
 
 
@@ -2119,18 +2143,33 @@ def _settings_manifest_data(target: Path, source: Path, record: dict, old_raw: b
     for relative in old_entries:
         if relative not in agent_paths and old_entries[relative] != new_entries[relative]:
             raise TransactionError(f"User-settings manifest changed an unrelated receipt: {relative}", 4)
+    if record["change"]["kind"] == "reset":
+        expected_receipts = [
+            {**entry, "sha256": new_entries[entry["path"]]}
+            if old_entries[entry["path"]] != new_entries[entry["path"]] else entry
+            for entry in old_data["managed_files"]
+        ]
+        expected_manifest = old_raw
+        if expected_receipts != old_data["managed_files"]:
+            expected_manifest = (json.dumps(
+                {**old_data, "managed_files": expected_receipts}, ensure_ascii=False, indent=2,
+            ) + "\n").encode("utf-8")
+        if new_raw != expected_manifest:
+            raise TransactionError("User-settings reset manifest changed other receipt data", 4)
     return expected, old_entries, new_entries
 
 
-def _settings_expected_max_children_agents(source: Path, config: dict, value: int) -> dict[str, bytes]:
-    from . import global_readonly, user_config
-    from .cli import load_renderer
+def _settings_rendered_agents(source: Path, record: dict, config: dict) -> dict[str, bytes]:
+    from . import user_config
 
-    expected = global_readonly._expected(
-        source, load_renderer(source), ("opencode",), max_children=value,
-    )["opencode"]
-    user_config._apply_config_to_expected(source, expected, config)
-    return {relative: expected[relative] for relative in ("agents/kael.md", "agents/atlas.md")}
+    paths = _settings_agent_paths(record)
+    if not paths:
+        return {}
+    try:
+        expected = user_config._global_preference_outputs(source, config)
+    except (OSError, ValueError, KeyError) as error:
+        raise TransactionError(f"Cannot render agents for user-settings recovery: {error}", 4) from error
+    return {relative: expected[relative] for relative in paths}
 
 
 def _settings_preflight_max_children_binding(
@@ -2141,13 +2180,11 @@ def _settings_preflight_max_children_binding(
     old_config, new_config, _ = _settings_changed_config(
         source, record, preference_old, preference_new,
     )
-    old_children = old_config.get("orchestration", {}).get("max_children", 4)
-    new_children = new_config.get("orchestration", {}).get("max_children", 4)
     try:
-        expected_old = _settings_expected_max_children_agents(source, old_config, old_children)
+        expected_old = _settings_rendered_agents(source, record, old_config)
         expected_new = (
             expected_old if old_config == new_config else
-            _settings_expected_max_children_agents(source, new_config, new_children)
+            _settings_rendered_agents(source, record, new_config)
         )
         _, old_entries, new_entries = _settings_manifest_data(
             target, source, record, manifest_old, manifest_new,
@@ -2180,6 +2217,25 @@ def _settings_preflight_max_children_binding(
             )
 
 
+def _settings_preflight_reset(target: Path, source: Path, record: dict, preference_old: bytes | None,
+                              preference_new: bytes, agent_changes, manifest_old: bytes,
+                              manifest_new: bytes) -> None:
+    old_config, new_config, _ = _settings_changed_config(source, record, preference_old, preference_new)
+    _, old_entries, new_entries = _settings_manifest_data(target, source, record, manifest_old, manifest_new)
+    old_agents = {path: old for path, old, _, _ in agent_changes}
+    new_agents = {path: new for path, _, new, _ in agent_changes}
+    if tuple(old_agents) != _settings_agent_paths(record):
+        raise TransactionError("Reset destinations differ from the affected agents", 3)
+    _settings_agent_binding(source, record, old_config, new_config, old_agents, new_agents)
+    for relative, digest in old_entries.items():
+        current, _ = _global_target(target, relative)
+        if current is None or _hash(current) != digest:
+            raise TransactionError(f"Reset preflight found managed resource drift: {relative}", 3)
+        if relative in old_agents and (current != old_agents[relative]
+                                      or new_entries[relative] != _hash(new_agents[relative])):
+            raise TransactionError(f"Reset agent receipt changed before preparation: {relative}", 3)
+
+
 def _settings_agent_binding(source: Path, record: dict, old_config: dict, new_config: dict,
                             old_agents: dict[str, bytes | None],
                             new_agents: dict[str, bytes | None]) -> None:
@@ -2190,21 +2246,20 @@ def _settings_agent_binding(source: Path, record: dict, old_config: dict, new_co
     scope = record["scope"]
     agent_paths = _settings_agent_paths(record)
     entries = {entry["path"]: entry for entry in record["files"]}
-    if change["kind"] == "max_children":
-        children_old = old_config.get("orchestration", {}).get("max_children", 4)
-        children_new = new_config["orchestration"]["max_children"]
-        expected_old = _settings_expected_max_children_agents(source, old_config, children_old)
-        expected_new = _settings_expected_max_children_agents(source, new_config, children_new)
+    if change["kind"] in ("max_children", "reset"):
+        expected_old = _settings_rendered_agents(source, record, old_config)
+        expected_new = _settings_rendered_agents(source, record, new_config)
         for relative in agent_paths:
             old_agent, new_agent = old_agents.get(relative), new_agents.get(relative)
             entry = entries[relative]
             if (_hash(expected_new[relative]) != entry["new_sha256"]
                     or new_agent is not None and new_agent != expected_new[relative]
+                    or change["kind"] == "reset" and _hash(expected_old[relative]) != entry["old_sha256"]
                     or old_config != new_config and old_agent is not None
                     and (old_agent != expected_old[relative]
                          or _hash(expected_old[relative]) != entry["old_sha256"])):
                 raise TransactionError(
-                    "User-settings primary agents do not match the recorded old/new preferences", 4,
+                    "User-settings rendered agents do not match the recorded old/new preferences", 4,
                 )
         return
 
@@ -2255,12 +2310,10 @@ def _settings_new_agent_binding(source: Path, record: dict, new_config: dict,
     from . import user_config
 
     role = record["role"]
-    if record["change"]["kind"] == "max_children":
-        expected = _settings_expected_max_children_agents(
-            source, new_config, new_config.get("orchestration", {}).get("max_children", 4),
-        )
+    if record["change"]["kind"] in ("max_children", "reset"):
+        expected = _settings_rendered_agents(source, record, new_config)
         if any(new_agents.get(relative) != expected[relative] for relative in _settings_agent_paths(record)):
-            raise TransactionError("Committed primary agents do not match the recorded preferences", 4)
+            raise TransactionError("Committed rendered agents do not match the recorded preferences", 4)
         return
     new_agent = new_agents[record["agent_path"]]
     model, effort = _settings_effective(
@@ -2275,10 +2328,8 @@ def _settings_derive_new_agents(source: Path, record: dict, old_config: dict, ne
     from . import user_config
 
     role = record["role"]
-    if record["change"]["kind"] == "max_children":
-        return _settings_expected_max_children_agents(
-            source, new_config, new_config.get("orchestration", {}).get("max_children", 4),
-        )
+    if record["change"]["kind"] in ("max_children", "reset"):
+        return _settings_rendered_agents(source, record, new_config)
     old_agent = old_agents[record["agent_path"]]
     if old_agent is None:
         raise TransactionError("Unpublished user-settings agent is missing", 4)
@@ -2288,8 +2339,18 @@ def _settings_derive_new_agents(source: Path, record: dict, old_config: dict, ne
     return {record["agent_path"]: user_config._replace_agent_model(old_agent, model, effort, role)}
 
 
-def _settings_validate_new_preference(record: dict, config: dict) -> None:
+def _settings_validate_new_preference(source: Path, record: dict, config: dict) -> None:
     change = record["change"]
+    if change["kind"] == "reset":
+        from . import user_config
+
+        try:
+            _, _, removed = user_config._reset_preferences(source, config, change["mode"], change["role"])
+        except user_config.UserConfigError as error:
+            raise TransactionError(f"Committed reset preferences are invalid: {error}", 4) from error
+        if removed:
+            raise TransactionError("Committed preferences still contain an override selected for reset", 4)
+        return
     if change["kind"] == "override":
         actual = config["overrides"].get(record["role"], {}).get(change["field"])
     else:
@@ -2299,12 +2360,29 @@ def _settings_validate_new_preference(record: dict, config: dict) -> None:
         raise TransactionError("Committed preference does not contain the recorded setter value", 4)
 
 
+def _settings_reset_acl(path: Path, kind: str, identity: tuple[int, int] | None = None) -> None:
+    from . import global_install
+
+    try:
+        global_install._require_no_posix_acl(path, kind, expected_identity=identity, code=4)
+    except global_install.GlobalInstallError as error:
+        raise TransactionError(str(error), error.code) from error
+
+
 def _settings_read_target(target: Path, record: dict, relative: str):
     if relative == _SETTINGS_PREFERENCES and record["scope"] == "global":
         descriptor = record["preference_target"]
         parent_identity = (descriptor["parent_identity"]["st_dev"], descriptor["parent_identity"]["st_ino"])
-        return _settings_external_read(Path(descriptor["path"]), parent_identity)
-    return _global_target(target, relative)
+        path = Path(descriptor["path"])
+        raw, metadata = _settings_external_read(path, parent_identity)
+        if record["change"]["kind"] == "reset":
+            _settings_reset_acl(path.parent, "default", parent_identity)
+    else:
+        path = target / relative
+        raw, metadata = _global_target(target, relative)
+    if record["change"]["kind"] == "reset" and metadata is not None:
+        _settings_reset_acl(path, "access", (metadata.st_dev, metadata.st_ino))
+    return raw, metadata
 
 
 def _settings_inspect(target: Path, source: Path, lock, record: dict, record_raw: bytes,
@@ -2389,7 +2467,7 @@ def _settings_inspect(target: Path, source: Path, lock, record: dict, record_raw
             source, record, old_preference, None,
         )
         if _hash(expected_new_preference) != preference_entry["new_sha256"]:
-            raise TransactionError("Recorded preference hash contradicts its supported setter operation", 4)
+            raise TransactionError("Recorded preference hash contradicts its supported operation", 4)
         if (preference_state == "new" and current_preference != expected_new_preference
                 or staged_preference is not None and staged_preference[0] != expected_new_preference):
             raise TransactionError("User-settings preference bytes contradict their exact old/new transition", 4)
@@ -2399,7 +2477,7 @@ def _settings_inspect(target: Path, source: Path, lock, record: dict, record_raw
             raise TransactionError("Committed user preferences are missing or do not match their recorded hash", 4)
         new_preference = current_preference
         new_config = _settings_config_value(source, record["scope"], new_preference, config_path)
-        _settings_validate_new_preference(record, new_config)
+        _settings_validate_new_preference(source, record, new_config)
         old_config = None
     if old_config is None:
         if any(states[relative] not in ("new", "same") for relative in agent_paths):
@@ -2575,7 +2653,7 @@ def _settings_publish(target: Path, source: Path, lock, record: dict, relative: 
         root_check()
     if relative not in (*_settings_agent_paths(record), record["manifest_path"]):
         raise TransactionError("User-settings recovery may publish only its managed agents and manifest", 4)
-    current, metadata = _global_target(target, relative)
+    current, metadata = _settings_read_target(target, record, relative)
     if current != expected_old or (
             current is not None and (metadata is None or stat.S_IMODE(metadata.st_mode) != mode)):
         raise TransactionError(f"User-settings target changed before replacement: {relative}", 4)
@@ -2589,13 +2667,17 @@ def _settings_publish(target: Path, source: Path, lock, record: dict, relative: 
     staged, staged_metadata = _read(target, stage_relative)
     if staged != content or stat.S_IMODE(staged_metadata.st_mode) != mode:
         raise TransactionError(f"User-settings staged bytes changed: {relative}", 4)
+    if record["change"]["kind"] == "reset":
+        _settings_reset_acl(
+            target / stage_relative, "access", (staged_metadata.st_dev, staged_metadata.st_ino),
+        )
     destination_parent = (target / relative).parent
     staged_parent = (target / stage_relative).parent
     destination_parent_metadata = os.lstat(destination_parent)
     staged_parent_metadata = os.lstat(staged_parent)
     destination_parent_identity = (destination_parent_metadata.st_dev, destination_parent_metadata.st_ino)
     staged_parent_identity = (staged_parent_metadata.st_dev, staged_parent_metadata.st_ino)
-    current, metadata = _global_target(target, relative)
+    current, metadata = _settings_read_target(target, record, relative)
     if current != expected_old or (
             current is not None and (metadata is None or stat.S_IMODE(metadata.st_mode) != mode)):
         raise TransactionError(f"User-settings target changed immediately before replacement: {relative}", 4)
@@ -2771,7 +2853,7 @@ def _settings_commit_preferences(target: Path, source: Path, lock, record: dict,
 def commit_user_config(target: Path, source: Path, lock, scope: str, preference_path: Path,
                        preference_old: bytes | None, preference_new: bytes, installed,
                        change: dict, *, root_check=None, project_fallback: dict | None = None) -> str:
-    """Journal setter updates that coordinate managed agents, receipts, and preferences."""
+    """Journal preference updates that coordinate managed agents, receipts, and preferences."""
     target = Path(target).resolve(strict=True)
     identity = source_edit._lock_identity(lock)
     if pending(target):
@@ -2791,7 +2873,9 @@ def commit_user_config(target: Path, source: Path, lock, scope: str, preference_
         agent_changes.append((
             agent_relative, agent_old, agent_new, stat.S_IMODE(agent_metadata.st_mode),
         ))
-    if not agent_changes or len({item[0] for item in agent_changes}) != len(agent_changes):
+    is_reset = change["kind"] == "reset"
+    if ((not agent_changes and not is_reset)
+            or len({item[0] for item in agent_changes}) != len(agent_changes)):
         raise TransactionError("User-settings journal requires distinct managed agent destinations", 3)
     manifest_relative = Path(manifest_path).relative_to(target).as_posix()
     if scope == "project":
@@ -2842,7 +2926,7 @@ def commit_user_config(target: Path, source: Path, lock, scope: str, preference_
         "target_root": str(target), "scratch_identity": {"st_dev": 0, "st_ino": 0},
         "lock_identity": {"path": source_edit._LOCK_NAME, "st_dev": identity[0], "st_ino": identity[1]},
         "state": "PREPARING", "role": role, "change": change,
-        "agent_path": agent_changes[0][0], "manifest_path": manifest_relative,
+        "agent_path": None if role is None else agent_changes[0][0], "manifest_path": manifest_relative,
         "preference_target": preference_target, "project_fallback": project_fallback,
         "manifest_old_b64": base64.b64encode(manifest_old).decode("ascii"),
         "manifest_new_b64": base64.b64encode(manifest_new).decode("ascii"), "files": files,
@@ -2852,6 +2936,16 @@ def commit_user_config(target: Path, source: Path, lock, scope: str, preference_
             target, source, record, preference_old, preference_new, agent_changes,
             manifest_old, manifest_new,
         )
+    if is_reset:
+        _settings_reset_acl(target, "default")
+        for relative, _, _, _ in changes:
+            _settings_read_target(target, record, relative)
+        _settings_preflight_reset(
+            target, source, record, preference_old, preference_new, agent_changes,
+            manifest_old, manifest_new,
+        )
+        if root_check is not None:
+            root_check()
     marker_path = (
         target / ".opencode/olympus-config.json" if scope == "project" else preference_path
     )

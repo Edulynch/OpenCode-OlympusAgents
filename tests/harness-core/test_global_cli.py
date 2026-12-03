@@ -80,7 +80,229 @@ def _render_project_source(source: Path) -> None:
         path.write_bytes(content.encode("utf-8"))
 
 
-class GlobalCli(unittest.TestCase):
+class GlobalPreferenceResetChecks:
+    """Exercise the same reset contract with each platform's disposable installation."""
+
+    def _reset_cli(self, source, *args, expected=0):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            code = main(["--source", str(source), *args])
+        if expected is None:
+            self.assertNotEqual(0, code, output.getvalue())
+        else:
+            self.assertEqual(expected, code, output.getvalue())
+        return output.getvalue()
+
+    def _reset_snapshot(self, directory):
+        return {path.relative_to(directory): path.read_bytes()
+                for path in directory.rglob("*") if path.is_file()}
+
+    def _reset_project(self, source):
+        project = self.sandbox / "reset-project"
+        subprocess.run(["git", "init", "--quiet", str(project)], check=True,
+                       capture_output=True, timeout=15)
+        rendered = config_apply._render_managed_outputs(source, load_renderer(source), ("opencode",))["opencode"]
+        entries = []
+        for relative, raw in rendered.items():
+            destination = project / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(raw)
+            entries.append({"path": relative, "sha256": hashlib.sha256(raw).hexdigest()})
+        project_config = project / ".opencode/olympus-config.json"
+        project_config.write_bytes(b'{"schema_version":1,"overrides":{"nox":{"effort":"low"}}}\n')
+        project_manifest = {
+            "schema_version": 1, "scope": "project", "installed_version": RELEASE_VERSION,
+            "installed_from_commit": "unknown", "installed_harnesses": ["opencode"], "managed_files": entries,
+        }
+        (project / ".opencode/orchestrator-install.json").write_text(json.dumps(project_manifest), encoding="utf-8")
+        return project
+
+    def test_global_reset_routes_restore_inheritance_and_preserve_project(self):
+        source = self._reset_source()
+        settings = user_config.config_path()
+        self._reset_cli(source, "nox", "set-model", "openai/gpt-6.1-sol", "--scope", "global")
+        self._reset_cli(source, "nox", "set-effort", "high", "--scope", "global")
+        self._reset_cli(source, "kael", "set-effort", "low", "--scope", "global")
+        self._reset_cli(source, "config", "set-max-parallel", "3")
+        preferences = user_config.read_config(source)
+        preferences["overrides"].update({"argus": {"effort": "high"}, "orin": {"effort": "max"}})
+        settings.write_bytes(json.dumps(preferences).encode())
+        foreign = self.root / "foreign.json"
+        foreign.write_bytes(b'{"provider":"keep fixture bytes"}\n')
+        opencode_config = (self.root / "opencode.jsonc").read_bytes()
+        project = self._reset_project(source)
+        before_project = self._reset_snapshot(project)
+
+        with contextlib.chdir(project):
+            self.assertEqual(("project", project.resolve()), user_config.select_scope(source))
+            routes = (("config", "reset"), ("config", "reset", "--models"),
+                      ("nox", "reset-model"), ("nox", "reset-effort"))
+            before = self._reset_snapshot(self.root)
+            original_settings = settings.read_bytes()
+            for route in routes:
+                with self.subTest(route=route):
+                    self.assertIn("Explicit global scope required. Add --scope global.",
+                                  self._reset_cli(source, *route, expected=2))
+                    for selector in (("--scope", "project"), ("--scope", "unknown"),
+                                     ("--scope", "global", "--target", str(project)),
+                                     ("--scope", "global", "--harness", "codex")):
+                        self._reset_cli(source, *route, *selector, expected=2)
+            self.assertEqual(before, self._reset_snapshot(self.root))
+            self.assertEqual(original_settings, settings.read_bytes())
+            with mock.patch.dict(os.environ, {"OLYMPUS_CONFIG_FILE": str(project / ".opencode/olympus-config.json")}):
+                self._reset_cli(source, "config", "reset", "--scope", "global", expected=None)
+
+            model_default = str((source / "olympus/core/models.toml").resolve())
+
+            def nox():
+                listing = json.loads(self._reset_cli(source, "config", "list", "--scope", "global", "--json"))
+                return next(row for row in listing["data"]["roles"] if row["role"] == "nox")
+
+            self.assertIn("nox model", self._reset_cli(source, "nox", "reset-model", "--scope", "global"))
+            role = nox()
+            self.assertEqual(("openai/gpt-6-luna", "high"), (role["model"], role["effort"]))
+            self.assertEqual((model_default, str(settings.resolve())), (role["model_source"], role["effort_source"]))
+            self.assertIn("nox effort", self._reset_cli(source, "nox", "reset-effort", "--scope", "global"))
+            role = nox()
+            self.assertEqual(("openai/gpt-6-luna", "max"), (role["model"], role["effort"]))
+            self.assertEqual((model_default, model_default), (role["model_source"], role["effort_source"]))
+            self.assertEqual({"kael": {"effort": "low"}, "argus": {"effort": "high"}, "orin": {"effort": "max"}},
+                             user_config.read_config(source)["overrides"])
+
+            self._reset_cli(source, "config", "reset", "--models", "--scope", "global", "--harness", "opencode")
+            self.assertEqual({"schema_version": 1, "overrides": {}, "orchestration": {"max_children": 3}},
+                             user_config.read_config(source))
+            for role in ("kael", "atlas"):
+                self.assertIn(b"MAX_ACTIVE_CHILDREN = 3", (self.root / "agents" / f"{role}.md").read_bytes())
+            self.assertIn("orchestration.max_children", self._reset_cli(source, "config", "reset", "--scope", "global"))
+            self.assertEqual({"schema_version": 1, "overrides": {}}, user_config.read_config(source))
+            self.assertEqual(4, user_config.max_children(source))
+            for role in ("kael", "atlas"):
+                self.assertIn(b"MAX_ACTIVE_CHILDREN = 4", (self.root / "agents" / f"{role}.md").read_bytes())
+
+            manifest = json.loads((self.root / "olympus/orchestrator-install.json").read_bytes())
+            for receipt in manifest["managed_files"]:
+                self.assertEqual(hashlib.sha256((self.root / receipt["path"]).read_bytes()).hexdigest(),
+                                 receipt["sha256"].lower())
+            self._reset_cli(source, "doctor", "--scope", "global")
+            installed_before = self._reset_snapshot(self.root)
+            settings_before = settings.stat().st_mtime_ns
+            self.assertIn("No changes made", self._reset_cli(source, "config", "reset", "--scope", "global"))
+            self.assertEqual(installed_before, self._reset_snapshot(self.root))
+            self.assertEqual(settings_before, settings.stat().st_mtime_ns)
+
+            # Clearing inactive entries and a pinned default needs no managed byte changes.
+            settings.write_bytes(b'{"schema_version":1,"overrides":{"orin":{"effort":"max"}}}')
+            self.assertIn("orin effort", self._reset_cli(source, "config", "reset", "--models", "--scope", "global"))
+            settings.write_bytes(b'{"schema_version":1,"overrides":{"nox":{"effort":"max"}}}')
+            self.assertIn("nox effort", self._reset_cli(source, "nox", "reset-effort", "--scope", "global"))
+            self.assertEqual(installed_before, self._reset_snapshot(self.root))
+        self.assertEqual(before_project, self._reset_snapshot(project))
+        self.assertEqual(b'{"provider":"keep fixture bytes"}\n', foreign.read_bytes())
+        self.assertEqual(opencode_config, (self.root / "opencode.jsonc").read_bytes())
+
+    def test_global_reset_uninstalled_absent_pinned_and_invalid_preferences(self):
+        source = self._reset_source(install=False)
+        root = self.sandbox / "absent-opencode"
+        home = self.sandbox / "preference-only"
+        settings = home / "config.json"
+        with mock.patch.dict(os.environ, {"OPENCODE_CONFIG_DIR": str(root), "OLYMPUS_CONFIG_FILE": "",
+                                          "OLYMPUS_CONFIG_HOME": str(home)}):
+            self.assertIn("No changes made", self._reset_cli(source, "config", "reset", "--scope", "global"))
+            self.assertFalse(root.exists())
+            self.assertFalse(home.exists())
+            home.mkdir()
+            # Reverting the model would leave an unsupported 'none' effort on Kael's Core model.
+            invalid_model_reset = b'{"schema_version":1,"overrides":{"kael":{"model":"openai/gpt-6-luna","effort":"none"}}}'
+            # Reverting effort would leave 'max' on a model that only supports up to 'high'.
+            invalid_effort_reset = b'{"schema_version":1,"overrides":{"nox":{"model":"openai/gpt-5","effort":"high"}}}'
+            for raw, role, field in ((invalid_model_reset, "kael", "model"), (invalid_effort_reset, "nox", "effort")):
+                settings.write_bytes(raw)
+                self.assertIn(f"Invalid effective configuration for {role}",
+                              self._reset_cli(source, role, f"reset-{field}", "--scope", "global", expected=None))
+                self.assertEqual(raw, settings.read_bytes())
+                self.assertFalse(root.exists())
+            settings.write_bytes(b'{"schema_version":1,"overrides":{"nox":{"effort":"max"}}}')
+            self.assertIn("nox effort", self._reset_cli(source, "nox", "reset-effort", "--scope", "global"))
+            self.assertEqual({"schema_version": 1, "overrides": {}}, user_config.read_config(source))
+            self.assertEqual({Path(source_edit._LOCK_NAME)}, set(self._reset_snapshot(root)))
+
+    def test_global_reset_recovery_rejects_foreign_state_and_uses_preference_commit_point(self):
+        source = self._reset_source()
+        self._reset_cli(source, "nox", "set-effort", "high", "--scope", "global")
+        self._reset_cli(source, "config", "set-max-parallel", "3")
+        settings = user_config.config_path()
+        before = self._reset_snapshot(self.root)
+        preferences = settings.read_bytes()
+        scratch = self.root / config_apply_transaction._SCRATCH
+        reset = ("config", "reset", "--scope", "global")
+        recover = ("config", "recover", "--scope", "global", "--harness", "opencode")
+        publish = config_apply_transaction._settings_publish
+
+        def stop_after_two_agents(*args, **kwargs):
+            publish(*args, **kwargs)
+            if args[4] == "agents/kael.md":
+                raise KeyboardInterrupt("fixture interruption before preference commit")
+
+        with mock.patch.object(config_apply_transaction, "_settings_publish", side_effect=stop_after_two_agents):
+            self.assertIn("config recover", self._reset_cli(source, *reset, expected=4))
+        self.assertTrue(scratch.is_dir())
+        self._reset_cli(source, *reset, expected=None)
+        self.assertEqual(preferences, settings.read_bytes())
+        changed = self.root / "agents/kael.md"
+        staged = changed.read_bytes()
+        changed.write_bytes(b"foreign change")
+        self._reset_cli(source, *recover, expected=None)
+        self.assertEqual(b"foreign change", changed.read_bytes())
+        self.assertTrue(scratch.is_dir())
+        with mock.patch.dict(os.environ, {"OLYMPUS_CONFIG_FILE": str(settings.with_name("other.json"))}):
+            self._reset_cli(source, *recover, expected=None)
+        changed.write_bytes(staged)
+        self.assertIn("Recovery: rolled_back", self._reset_cli(source, *recover))
+        self.assertEqual(before, self._reset_snapshot(self.root))
+        self.assertEqual(preferences, settings.read_bytes())
+
+        commit = config_apply_transaction._settings_commit_preferences
+
+        def stop_after_commit(*args, **kwargs):
+            commit(*args, **kwargs)
+            raise KeyboardInterrupt("fixture interruption after preference commit")
+
+        with mock.patch.object(config_apply_transaction, "_settings_commit_preferences", side_effect=stop_after_commit):
+            self._reset_cli(source, *reset, expected=4)
+        committed = settings.stat()
+        self.assertIn("Recovery: committed_cleanup", self._reset_cli(source, *recover))
+        self.assertFalse(scratch.exists())
+        self.assertEqual(committed.st_ino, settings.stat().st_ino)
+        self.assertEqual({"schema_version": 1, "overrides": {}}, user_config.read_config(source))
+        self._reset_cli(source, "doctor", "--scope", "global")
+
+    def test_global_reset_refuses_writer_lock_preference_lock_and_managed_drift(self):
+        source = self._reset_source()
+        settings = user_config.config_path()
+        self._reset_cli(source, "nox", "set-effort", "high", "--scope", "global")
+        reset = ("nox", "reset-effort", "--scope", "global")
+        before = self._reset_snapshot(self.root)
+        preferences = settings.read_bytes()
+        for path in (self.root / source_edit._LOCK_NAME, settings.parent / user_config._PREFERENCE_LOCK_NAME):
+            with self.subTest(path=path):
+                lock = source_edit._acquire_path_lock(path, create=False)
+                try:
+                    self.assertIn("lock", self._reset_cli(source, *reset, expected=None))
+                finally:
+                    source_edit._release_lock(lock)
+                self.assertEqual(before, self._reset_snapshot(self.root))
+                self.assertEqual(preferences, settings.read_bytes())
+
+        agent = self.root / "agents/atlas.md"
+        agent.write_bytes(b"foreign change to a different role")
+        self.assertIn("drifted", self._reset_cli(source, *reset, expected=None))
+        self.assertEqual(b"foreign change to a different role", agent.read_bytes())
+        self.assertEqual(preferences, settings.read_bytes())
+        self.assertFalse((self.root / config_apply_transaction._SCRATCH).exists())
+
+
+class GlobalCli(GlobalPreferenceResetChecks, unittest.TestCase):
     _TIMING_PHASES = (
         "sandbox_setup", "clean_seed_install", "global_install", "update",
         "verify", "uninstall", "cli_installer",
@@ -173,6 +395,9 @@ class GlobalCli(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.sandbox, ignore_errors=True)
+
+    def _reset_source(self, *, install=True):
+        return self.source_root
 
     def _engine(self, *, update: bool, answer: str | None = None, noninteractive: bool = False,
                 env: dict[str, str] | None = None, source_root: Path | None = None,

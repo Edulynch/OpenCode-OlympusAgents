@@ -119,7 +119,7 @@ jobs:
 
       - name: Prepare reusable native qualification marker
         id: prepare_native_proof
-        if: ${{ success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' }}
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.repository == 'Edulynch/OpenCode-OlympusAgents' && github.base_ref == 'develop' && startsWith(github.head_ref, 'release/') && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.repo.full_name == github.repository)) }}
         shell: pwsh
         env:
           CHECKOUT_RESULT: ${{ steps.checkout.conclusion }}
@@ -145,12 +145,16 @@ jobs:
           if (@($requiredResults | Where-Object { $_ -cne 'success' }).Count -ne 0) {
             throw 'Reusable proof requires every exact source, runtime, and native assertion to succeed.'
           }
-          $expectedWorkflowRef = 'Edulynch/OpenCode-OlympusAgents/.github/workflows/native-permission-api.yml@refs/heads/develop'
+          $expectedWorkflowRef = "Edulynch/OpenCode-OlympusAgents/.github/workflows/native-permission-api.yml@$env:GITHUB_REF"
+          $isDispatch = ($env:GITHUB_EVENT_NAME -ceq 'workflow_dispatch' -and
+              $env:GITHUB_REF -ceq 'refs/heads/develop')
+          $isPreparation = ($env:GITHUB_EVENT_NAME -ceq 'pull_request' -and
+              $env:GITHUB_BASE_REF -ceq 'develop' -and $env:GITHUB_HEAD_REF -clike 'release/*' -and
+              $env:GITHUB_REF -cmatch '^refs/pull/[1-9][0-9]*/merge$')
           if ($env:GITHUB_REPOSITORY -cne 'Edulynch/OpenCode-OlympusAgents' -or
-              $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
-              $env:GITHUB_REF -cne 'refs/heads/develop' -or
+              (-not $isDispatch -and -not $isPreparation) -or
               $env:GITHUB_WORKFLOW_REF -cne $expectedWorkflowRef) {
-            throw 'Reusable proof requires the canonical develop workflow_dispatch.'
+            throw 'Native proof requires canonical develop dispatch or release preparation PR context.'
           }
           if ($env:OPENCODE_RUNTIME_VERSION -cnotmatch '^2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$') {
             throw 'Reusable proof runtime version is not canonical stable V2.'
@@ -162,7 +166,7 @@ jobs:
           }
           $candidate = (git rev-parse HEAD | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $candidate -cne $env:GITHUB_SHA) {
-            throw 'Reusable proof checkout does not equal the exact dispatch SHA.'
+            throw 'Native proof checkout does not equal the exact event SHA.'
           }
           $tree = (git rev-parse 'HEAD^{tree}' | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $tree -cnotmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
@@ -178,4 +182,4 @@ jobs:
       - name: ${{ steps.prepare_native_proof.outputs.marker }}
         if: ${{ steps.prepare_native_proof.outcome == 'success' }}
         shell: pwsh
-        run: Write-Output 'Canonical native qualification proof recorded.'
+        run: Write-Output 'Native qualification proof recorded for the exact event candidate.'

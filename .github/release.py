@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -40,6 +41,8 @@ NATIVE_WORKFLOW_REF = (
 NATIVE_JOB_NAME = "Global-only ASK/DENY / Windows V2 API"
 NATIVE_PROOF_PREFIX = "OLYMPUS_NATIVE_V2_PROOF|v1"
 NATIVE_PROOF_MAX_PAGES = 10
+NATIVE_PR_PROOF_WAIT_ATTEMPTS = 20
+NATIVE_PR_PROOF_WAIT_SECONDS = 15
 MAX_PUBLIC_JSON_BYTES = 8 * 1024 * 1024
 NATIVE_REQUIRED_STEPS = (
     "Checkout without credentials",
@@ -1226,6 +1229,33 @@ def _native_proof_marker(
     )
 
 
+def _matches_preparation_pr_association(run: object, preparation_pr: dict) -> bool:
+    """Bind Actions metadata to the same canonical release-preparation PR."""
+    associations = run.get("pull_requests") if isinstance(run, dict) else None
+    if not isinstance(associations, list):
+        return False
+    expected_repo = f"https://api.github.com/repos/{REPOSITORY}".casefold()
+
+    def matches_side(side, ref, sha):
+        repo = side.get("repo") if isinstance(side, dict) else None
+        return (
+            isinstance(side, dict)
+            and side.get("ref") == ref
+            and side.get("sha") == sha
+            and isinstance(repo, dict)
+            and str(repo.get("url", "")).casefold() == expected_repo
+        )
+
+    matches = [
+        item for item in associations
+        if isinstance(item, dict)
+        and item.get("number") == preparation_pr["number"]
+        and matches_side(item.get("base"), "develop", preparation_pr["base_sha"])
+        and matches_side(item.get("head"), preparation_pr["head_ref"], preparation_pr["head_sha"])
+    ]
+    return len(matches) == 1
+
+
 def validate_native_qualification_proof(
     run: object,
     jobs: object,
@@ -1236,8 +1266,12 @@ def validate_native_qualification_proof(
     runtime_version: str,
     run_id: int | None = None,
     attempt: int | None = None,
+    preparation_pr: dict | None = None,
 ) -> dict[str, str]:
-    """Validate the exact successful canonical native workflow attempt."""
+    """Validate an exact native attempt, distinguishing release PRs from develop proof."""
+    expected_event = "workflow_dispatch" if preparation_pr is None else "pull_request"
+    expected_branch = "develop" if preparation_pr is None else preparation_pr["head_ref"]
+    expected_head = source_sha if preparation_pr is None else preparation_pr["head_sha"]
     if (
         not SHA.fullmatch(source_sha)
         or not SHA.fullmatch(source_tree)
@@ -1255,16 +1289,20 @@ def validate_native_qualification_proof(
         or (attempt is not None and run["run_attempt"] != attempt)
         or run.get("workflow_id") != NATIVE_WORKFLOW_ID
         or run.get("path") != NATIVE_WORKFLOW_PATH
-        or run.get("event") != "workflow_dispatch"
-        or run.get("head_branch") != "develop"
-        or run.get("head_sha") != source_sha
+        or run.get("event") != expected_event
+        or run.get("head_branch") != expected_branch
+        or run.get("head_sha") != expected_head
         or run.get("status") != "completed"
         or run.get("conclusion") != "success"
         or not isinstance(run.get("repository"), dict)
         or str(run["repository"].get("full_name", "")).casefold() != REPOSITORY.casefold()
         or not isinstance(run.get("head_repository"), dict)
         or str(run["head_repository"].get("full_name", "")).casefold() != REPOSITORY.casefold()
-        or run.get("pull_requests") not in (None, [])
+        or (
+            run.get("pull_requests") not in (None, [])
+            if preparation_pr is None
+            else not _matches_preparation_pr_association(run, preparation_pr)
+        )
         or run.get("referenced_workflows") not in (None, [])
     ):
         reject("NATIVE_PROOF_RUN_INVALID", "run identity, source, or conclusion is not canonical")
@@ -1278,8 +1316,8 @@ def validate_native_qualification_proof(
         or job.get("run_id") != run["id"]
         or type(job.get("run_attempt")) is not int
         or job.get("run_attempt") != run["run_attempt"]
-        or job.get("head_sha") != source_sha
-        or job.get("head_branch") != "develop"
+        or job.get("head_sha") != expected_head
+        or job.get("head_branch") != expected_branch
         or job.get("status") != "completed"
         or job.get("conclusion") != "success"
         or not isinstance(job.get("steps"), list)
@@ -1349,26 +1387,47 @@ def fetch_native_qualification_proof(
     runtime_version: str,
     *,
     opener=None,
+    preparation_pr: dict | None = None,
 ) -> dict[str, str]:
     runs_route = (
         f"/repos/{REPOSITORY}/actions/workflows/{NATIVE_WORKFLOW_ID}/runs"
     )
-    runs = _fetch_public_actions_pages(
-        runs_route,
-        {
-            "branch": "develop",
-            "event": "workflow_dispatch",
-            "head_sha": source_sha,
-        },
-        "workflow_runs",
-        "native qualification runs",
-        opener=opener,
-    )
-    if len(runs) != 1:
-        reject(
-            "NATIVE_PROOF_RUN_AMBIGUOUS",
-            "expected exactly one canonical workflow_dispatch run for the source commit",
+    query = {
+        "branch": "develop" if preparation_pr is None else preparation_pr["head_ref"],
+        "event": "workflow_dispatch" if preparation_pr is None else "pull_request",
+        "head_sha": source_sha if preparation_pr is None else preparation_pr["head_sha"],
+    }
+    # FAST and the native PR lane start independently. Wait only for this exact
+    # PR run to appear or finish; never launch another native campaign.
+    attempts = 1 if preparation_pr is None else NATIVE_PR_PROOF_WAIT_ATTEMPTS
+    for index in range(attempts):
+        runs = _fetch_public_actions_pages(
+            runs_route, query, "workflow_runs", "native qualification runs", opener=opener
         )
+        if preparation_pr is not None:
+            runs = [
+                item for item in runs
+                if _matches_preparation_pr_association(item, preparation_pr)
+            ]
+        if len(runs) > 1:
+            reject("NATIVE_PROOF_RUN_AMBIGUOUS", "multiple native runs match the exact source")
+        if preparation_pr is None:
+            if len(runs) != 1:
+                reject(
+                    "NATIVE_PROOF_RUN_AMBIGUOUS",
+                    "expected exactly one canonical workflow_dispatch run for the source commit",
+                )
+            break
+        if runs and runs[0].get("status") == "completed":
+            break
+        if runs and runs[0].get("status") not in (
+            "queued", "in_progress", "requested", "waiting", "pending"
+        ):
+            reject("NATIVE_PROOF_RUN_INVALID", "native release PR run has an unknown status")
+        if index + 1 < attempts:
+            time.sleep(NATIVE_PR_PROOF_WAIT_SECONDS)
+    else:
+        reject("NATIVE_PR_PROOF_NOT_READY", "exact native release PR run is absent or unfinished; retry only the release qualification gate after it completes")
     run = runs[0]
     if (
         not isinstance(run.get("id"), int)
@@ -1400,6 +1459,18 @@ def fetch_native_qualification_proof(
         "native qualification jobs",
         opener=opener,
     )
+    if preparation_pr is not None:
+        # Do not accept a superseded successful attempt after a rerun starts.
+        run_route = f"/repos/{REPOSITORY}/actions/runs/{run['id']}"
+        current, _, final_url = _request_public_actions_json(
+            f"https://api.github.com{run_route}", "current native PR attempt", opener=opener
+        )
+        _validate_public_actions_url(final_url, run_route, {})
+        return validate_native_qualification_proof(
+            current, jobs, source_sha=source_sha, source_tree=source_tree,
+            workflow_blob=workflow_blob, runtime_version=runtime_version,
+            run_id=run["id"], attempt=run["run_attempt"], preparation_pr=preparation_pr,
+        )
     return validate_native_qualification_proof(
         run,
         jobs,
@@ -1416,6 +1487,7 @@ def verify_opencode_release_compatibility(
     release_version: str,
     *,
     opener=None,
+    preparation_pr: dict | None = None,
 ) -> tuple[dict[str, str], dict[str, str]]:
     if not SHA.fullmatch(source_sha) or not SHA.fullmatch(source_tree):
         reject("NATIVE_PROOF_EXPECTATION_INVALID", "candidate source identity is malformed")
@@ -1451,6 +1523,7 @@ def verify_opencode_release_compatibility(
         workflow_blob,
         resolved["version"],
         opener=opener,
+        **({} if preparation_pr is None else {"preparation_pr": preparation_pr}),
     )
     latest = resolve_opencode_runtime(
         fetch_opencode_release_inventory(opener=opener),
@@ -1555,6 +1628,111 @@ def verify_opencode_release_compatibility_command(_: argparse.Namespace) -> None
         f"version={resolved['version']} native_run={proof['run_id']} "
         f"attempt={proof['attempt']}"
     )
+
+
+def _release_preparation_pr_identity(pull_request: object) -> dict:
+    base = pull_request.get("base") if isinstance(pull_request, dict) else None
+    head = pull_request.get("head") if isinstance(pull_request, dict) else None
+    base_repo = base.get("repo") if isinstance(base, dict) else None
+    head_repo = head.get("repo") if isinstance(head, dict) else None
+    number = pull_request.get("number") if isinstance(pull_request, dict) else None
+    if (
+        type(number) is not int or number <= 0
+        or pull_request.get("state") != "open"
+        or pull_request.get("merged_at") is not None
+        or pull_request.get("merged") is True
+        or not isinstance(base, dict) or base.get("ref") != "develop"
+        or not isinstance(head, dict)
+        or not isinstance(head.get("ref"), str) or not head["ref"].startswith("release/")
+        or not isinstance(base_repo, dict)
+        or str(base_repo.get("full_name", "")).casefold() != REPOSITORY.casefold()
+        or not isinstance(head_repo, dict)
+        or str(head_repo.get("full_name", "")).casefold() != REPOSITORY.casefold()
+        or not isinstance(base.get("sha"), str) or not SHA.fullmatch(base["sha"])
+        or not isinstance(head.get("sha"), str) or not SHA.fullmatch(head["sha"])
+    ):
+        reject("OPENCODE_PREPARATION_PR_INVALID", "expected an open canonical release/ to develop PR")
+    return {
+        "number": number, "base_sha": base["sha"],
+        "head_ref": head["ref"], "head_sha": head["sha"],
+    }
+
+
+def _assert_current_release_preparation_pr(preparation_pr: dict, merge_sha: str) -> None:
+    route = f"/repos/{REPOSITORY}/pulls/{preparation_pr['number']}"
+    payload, _, final_url = _request_public_actions_json(
+        f"https://api.github.com{route}", "current release preparation PR"
+    )
+    _validate_public_actions_url(final_url, route, {})
+    if (
+        _release_preparation_pr_identity(payload) != preparation_pr
+        or payload.get("merge_commit_sha") != merge_sha
+    ):
+        reject("OPENCODE_PREPARATION_PR_STALE", "release preparation PR or exact merge candidate changed")
+
+
+def verify_opencode_preparation_pr_command(args: argparse.Namespace) -> None:
+    sha = os.environ.get("GITHUB_SHA", "").lower()
+    if (
+        os.environ.get("GITHUB_REPOSITORY", "").casefold() != REPOSITORY.casefold()
+        or os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
+        or os.environ.get("GITHUB_BASE_REF") != "develop"
+        or not SHA.fullmatch(sha)
+    ):
+        reject("OPENCODE_PREPARATION_PR_INVALID", "release preparation requires a canonical PR event")
+    with open(args.event, encoding="utf-8") as stream:
+        event = json.load(stream)
+    repository = event.get("repository") if isinstance(event, dict) else None
+    if not isinstance(repository, dict) or str(repository.get("full_name", "")).casefold() != REPOSITORY.casefold():
+        reject("OPENCODE_PREPARATION_PR_INVALID", "release preparation event repository is invalid")
+    preparation_pr = _release_preparation_pr_identity(event.get("pull_request"))
+    if (
+        os.environ.get("GITHUB_REF") != f"refs/pull/{preparation_pr['number']}/merge"
+        or os.environ.get("GITHUB_HEAD_REF") != preparation_pr["head_ref"]
+    ):
+        reject("OPENCODE_PREPARATION_PR_INVALID", "release preparation event ref is invalid")
+
+    checked_out_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"], check=True, text=True, stdout=subprocess.PIPE
+    ).stdout.strip()
+    parents = subprocess.run(
+        ["git", "show", "-s", "--format=%P", sha],
+        check=True, text=True, stdout=subprocess.PIPE,
+    ).stdout.split()
+    if checked_out_sha != sha or parents != [preparation_pr["base_sha"], preparation_pr["head_sha"]]:
+        reject("OPENCODE_PREPARATION_PR_STALE", "checkout is not the exact release PR merge candidate")
+    _assert_current_release_preparation_pr(preparation_pr, sha)
+    master_sha = _public_canonical_ref_sha("master")
+    if _public_canonical_ref_sha("develop") != preparation_pr["base_sha"]:
+        reject("STALE_DEVELOP_SHA", "release preparation must use the current develop base")
+
+    previous_version = extract_release_version(
+        git_bytes(master_sha, "install.ps1").decode("utf-8-sig"), "current master"
+    )
+    candidate_version = extract_release_version(
+        git_bytes(sha, "install.ps1").decode("utf-8-sig"), "release preparation candidate"
+    )
+    if version_key(candidate_version) < version_key(previous_version):
+        reject("RELEASE_VERSION_NOT_INCREASING", "release preparation version is older than master")
+    if candidate_version == previous_version:
+        message = f"OPENCODE_PREPARATION_COMPATIBILITY_NOT_REQUIRED: installer version {candidate_version} is unchanged from master"
+    else:
+        source_tree = git_tree_sha(sha)
+        resolved, proof = verify_opencode_release_compatibility(
+            sha, source_tree, candidate_version, preparation_pr=preparation_pr
+        )
+        message = (
+            f"OPENCODE_PREPARATION_COMPATIBILITY: source={sha} tree={source_tree} "
+            f"version={candidate_version} runtime={resolved['version']} "
+            f"native_run={proof['run_id']} attempt={proof['attempt']}"
+        )
+
+    _assert_current_release_preparation_pr(preparation_pr, sha)
+    if _public_canonical_ref_sha("develop") != preparation_pr["base_sha"]:
+        reject("STALE_DEVELOP_SHA", "develop moved during release preparation")
+    if _public_canonical_ref_sha("master") != master_sha:
+        reject("STALE_MASTER_SHA", "master moved during release preparation")
+    print(message)
 
 
 def verify_opencode_promotion_command(args: argparse.Namespace) -> None:
@@ -1997,6 +2175,9 @@ def main() -> int:
     opencode_compatibility_parser.set_defaults(
         function=verify_opencode_release_compatibility_command
     )
+    opencode_preparation_parser = subparsers.add_parser("verify-opencode-preparation-pr")
+    opencode_preparation_parser.add_argument("--event", required=True)
+    opencode_preparation_parser.set_defaults(function=verify_opencode_preparation_pr_command)
     opencode_promotion_parser = subparsers.add_parser(
         "verify-opencode-promotion"
     )

@@ -337,6 +337,178 @@ def native_proof_fixture(
     }
 
 
+class ReleasePreparationNativeProofTests(unittest.TestCase):
+    def setUp(self):
+        self.run, self.jobs, self.expected = native_proof_fixture()
+        self.preparation = {
+            "number": 42, "base_sha": "d" * 40,
+            "head_ref": "release/v1.2.4", "head_sha": "e" * 40,
+        }
+        repo = {"url": f"https://api.github.com/repos/{release.REPOSITORY}"}
+        self.run.update(
+            event="pull_request", head_branch=self.preparation["head_ref"],
+            head_sha=self.preparation["head_sha"],
+            pull_requests=[{
+                "number": 42,
+                "base": {"ref": "develop", "sha": self.preparation["base_sha"], "repo": repo},
+                "head": {"ref": self.preparation["head_ref"], "sha": self.preparation["head_sha"], "repo": repo},
+            }],
+        )
+        self.jobs[0].update(
+            head_sha=self.preparation["head_sha"], head_branch=self.preparation["head_ref"]
+        )
+
+    def validate(self, run=None, jobs=None, **updates):
+        return release.validate_native_qualification_proof(
+            self.run if run is None else run, self.jobs if jobs is None else jobs,
+            **{**self.expected, "preparation_pr": self.preparation, **updates},
+        )
+
+    def test_pr_proof_binds_head_and_actual_merge_candidate_not_develop_dispatch(self):
+        self.assertEqual(self.validate()["source_sha"], self.expected["source_sha"])
+        with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_INVALID"):
+            release.validate_native_qualification_proof(self.run, self.jobs, **self.expected)
+        with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_MARKER_INVALID"):
+            self.validate(source_sha="f" * 40)
+        with self.assertRaisesRegex(release.ReleaseError, "OPENCODE_RELEASE_TARGET_STALE"):
+            self.validate(runtime_version="2.4.5")
+
+    def test_wrong_pr_base_head_repo_and_failed_steps_reject(self):
+        for field, value in (("number", 43), ("base_sha", "f" * 40),
+                             ("head_sha", "f" * 40), ("head_ref", "release/other")):
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_INVALID"):
+                    self.validate(preparation_pr={**self.preparation, field: value})
+        with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_INVALID"):
+            self.validate(run={**self.run, "head_repository": {"full_name": "fork/repo"}})
+        with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_INVALID"):
+            self.validate(run={**self.run, "conclusion": "cancelled"})
+        bad = [dict(step) for step in self.jobs[0]["steps"]]
+        bad[0]["conclusion"] = "skipped"
+        with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_STEP_INCOMPLETE"):
+            self.validate(jobs=[{**self.jobs[0], "steps": bad}])
+
+    def test_discovery_waits_only_for_matching_pr_and_rechecks_latest_attempt(self):
+        pending = {**self.run, "status": "in_progress", "conclusion": None}
+        with (
+            mock.patch.object(release, "_fetch_public_actions_pages", side_effect=[
+                [], [pending], [self.run], self.jobs
+            ]) as pages,
+            mock.patch.object(release.time, "sleep") as sleep,
+            mock.patch.object(release, "_public_canonical_commit", return_value=(
+                self.expected["source_tree"], self.expected["workflow_blob"]
+            )),
+            mock.patch.object(release, "_request_public_actions_json", return_value=(
+                self.run, None, f"https://api.github.com/repos/{release.REPOSITORY}/actions/runs/12345"
+            )),
+        ):
+            proof = release.fetch_native_qualification_proof(
+                **self.expected, preparation_pr=self.preparation
+            )
+        self.assertEqual(proof["attempt"], "2")
+        self.assertEqual(sleep.call_count, 2)
+        query = pages.call_args_list[0].args[1]
+        self.assertEqual(query["event"], "pull_request")
+        self.assertEqual(query["head_sha"], self.preparation["head_sha"])
+        self.assertEqual(query["branch"], self.preparation["head_ref"])
+
+    def test_missing_pending_or_ambiguous_proof_never_passes(self):
+        pending = {**self.run, "status": "queued", "conclusion": None}
+        with (
+            mock.patch.object(release, "NATIVE_PR_PROOF_WAIT_ATTEMPTS", 2),
+            mock.patch.object(release.time, "sleep"),
+            mock.patch.object(release, "_fetch_public_actions_pages", return_value=[pending]),
+        ):
+            with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PR_PROOF_NOT_READY"):
+                release.fetch_native_qualification_proof(**self.expected, preparation_pr=self.preparation)
+        with mock.patch.object(release, "_fetch_public_actions_pages", return_value=[self.run, dict(self.run)]):
+            with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_AMBIGUOUS"):
+                release.fetch_native_qualification_proof(**self.expected, preparation_pr=self.preparation)
+
+    def test_superseded_attempt_is_not_reused(self):
+        with (
+            mock.patch.object(release, "_fetch_public_actions_pages", side_effect=[[self.run], self.jobs]),
+            mock.patch.object(release, "_public_canonical_commit", return_value=(
+                self.expected["source_tree"], self.expected["workflow_blob"]
+            )),
+            mock.patch.object(release, "_request_public_actions_json", return_value=(
+                {**self.run, "run_attempt": 3, "status": "in_progress"}, None,
+                f"https://api.github.com/repos/{release.REPOSITORY}/actions/runs/12345",
+            )),
+        ):
+            with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_INVALID"):
+                release.fetch_native_qualification_proof(**self.expected, preparation_pr=self.preparation)
+
+
+class ReleasePreparationCompatibilityTests(unittest.TestCase):
+    def invoke(self, *, version="v1.2.4", parents=None, foreign=False, stale=False):
+        base_sha, head_sha, merge_sha, master_sha = "a"*40, "b"*40, "c"*40, "d"*40
+        identity = {"number": 42, "base_sha": base_sha,
+                    "head_ref": "release/v1.2.4", "head_sha": head_sha}
+        repo = {"full_name": release.REPOSITORY}
+        event = {"repository": repo, "pull_request": {
+            "number": 42, "state": "open", "merged_at": None,
+            "base": {"ref": "develop", "sha": base_sha, "repo": repo},
+            "head": {"ref": identity["head_ref"], "sha": head_sha,
+                     "repo": {"full_name": "fork/repo"} if foreign else repo},
+        }}
+        env = {
+            "GITHUB_REPOSITORY": release.REPOSITORY, "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_BASE_REF": "develop", "GITHUB_HEAD_REF": identity["head_ref"],
+            "GITHUB_REF": "refs/pull/42/merge", "GITHUB_SHA": merge_sha,
+        }
+        def installer(selected):
+            return (f"[string]$Version = '{selected}'\n$ReleaseVersion = '{selected}'\n").encode()
+
+        def fake_git(command, **_):
+            stdout = merge_sha if command[1:] == ["rev-parse", "HEAD"] else " ".join(
+                parents or (base_sha, head_sha)
+            )
+            return type("Result", (), {"stdout": stdout + "\n"})()
+
+        with tempfile.TemporaryDirectory() as temp:
+            event_path = Path(temp) / "event.json"
+            event_path.write_text(json.dumps(event), encoding="utf-8")
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(release.subprocess, "run", side_effect=fake_git),
+                mock.patch.object(release, "_assert_current_release_preparation_pr",
+                    side_effect=release.ReleaseError("OPENCODE_PREPARATION_PR_STALE") if stale else None),
+                mock.patch.object(release, "_public_canonical_ref_sha",
+                    side_effect=lambda branch: master_sha if branch == "master" else base_sha),
+                mock.patch.object(release, "git_bytes", side_effect=lambda sha, path:
+                    installer("v1.2.3" if sha == master_sha else version)),
+                mock.patch.object(release, "git_tree_sha", return_value="e"*40),
+                mock.patch.object(release, "verify_opencode_release_compatibility", return_value=(
+                    {"version": "2.4.4"}, {"run_id": "12345", "attempt": "2"}
+                )) as verify,
+                redirect_stdout(io.StringIO()) as output,
+            ):
+                release.verify_opencode_preparation_pr_command(argparse.Namespace(event=str(event_path)))
+            return output.getvalue(), verify, identity
+
+    def test_pending_release_requires_exact_pr_proof(self):
+        output, verify, identity = self.invoke()
+        self.assertIn("OPENCODE_PREPARATION_COMPATIBILITY:", output)
+        verify.assert_called_once_with("c"*40, "e"*40, "v1.2.4", preparation_pr=identity)
+
+    def test_same_version_does_not_query_runtime_or_require_proof(self):
+        output, verify, _ = self.invoke(version="v1.2.3")
+        self.assertIn("OPENCODE_PREPARATION_COMPATIBILITY_NOT_REQUIRED", output)
+        verify.assert_not_called()
+
+    def test_foreign_stale_and_wrong_merge_candidates_fail_closed(self):
+        for kwargs, reason in (
+            ({"foreign": True}, "OPENCODE_PREPARATION_PR_INVALID"),
+            ({"stale": True}, "OPENCODE_PREPARATION_PR_STALE"),
+            ({"parents": ("f"*40, "b"*40)}, "OPENCODE_PREPARATION_PR_STALE"),
+            ({"version": "v1.2.2"}, "RELEASE_VERSION_NOT_INCREASING"),
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaisesRegex(release.ReleaseError, reason):
+                    self.invoke(**kwargs)
+
+
 class NativeQualificationProofTests(unittest.TestCase):
     def setUp(self):
         self.run, self.jobs, self.expected = native_proof_fixture()
@@ -2657,6 +2829,20 @@ class WorkflowBoundaryTests(unittest.TestCase):
         facade = (ROOT / "scripts/qualify.ps1").read_text(encoding="utf-8")
         self.assertRegex(facade, r"(?s)if \(\$Profile -eq 'FAST'\) \{\s+Invoke-PwshCheck 'Tag transition stability' 'tests/release/tag-transition-stability\.ps1'")
         self.assertIn("'tests/release/qualify.ps1' @('-MockOpenCode')", facade)
+
+    def test_release_preparation_uses_existing_fast_and_native_lanes(self):
+        fast = (ROOT / ".github/workflows/fast.yml").read_text(encoding="utf-8")
+        native = (ROOT / ".github/workflows/native-permission-api.yml").read_text(encoding="utf-8")
+        step = fast.split("      - name: Require current native OpenCode proof for release preparation\n", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("github.base_ref == 'develop'", step)
+        self.assertIn("startsWith(github.head_ref, 'release/')", step)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", step)
+        self.assertIn("verify-opencode-preparation-pr --event", step)
+        self.assertNotIn("GITHUB_TOKEN:", step)
+        self.assertIn("startsWith(github.head_ref, 'release/')", native)
+        self.assertIn("steps.prepare_native_proof.outputs.marker", native)
+        self.assertNotIn("actions: read", fast)
+        self.assertNotIn("actions: read", native)
 
     def test_canonical_promotion_compatibility_is_selected_inside_existing_fast_lane(self):
         workflow = (ROOT / ".github/workflows/fast.yml").read_text(encoding="utf-8")

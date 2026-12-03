@@ -79,8 +79,10 @@ canonical `develop`, then manually dispatch **Native V2 / Permission API** from
 `develop`. The reusable proof is emitted only for that exact
 `workflow_dispatch` context, after the checkout, renderer check, runtime
 resolution and install, all required native assertions, and clean-checkout
-assertion succeed. PR runs remain useful qualification but do not produce
-release proof. The proof is a fixed-schema final step name containing the
+assertion succeed. A canonical release preparation PR also emits a
+PR-scoped marker after the same assertions; it cannot satisfy the canonical
+develop dispatch proof used for promotion or publication. The proof is a
+fixed-schema final step name containing the
 checked-out commit and tree, native workflow blob, exact resolved runtime
 version, run ID, and attempt.
 
@@ -95,12 +97,24 @@ Dispatch the native lane once for that source SHA and reuse its successful
 attempt; another distinct dispatch for the same SHA is ambiguous and blocks.
 For a rerun, the latest attempt of the same Actions run is authoritative.
 
-The required `FAST / Windows` release-qualification lane also checks an open
-canonical `develop` → `master` promotion PR when the product version changes.
+The required `FAST / Windows` release-qualification lane checks an open
+canonical `release/` → `develop` preparation PR when its installer version
+differs from current master. It requires both current stable V2 README badges
+and the existing native PR run, bound to the exact PR number, head/base commits,
+synthetic merge SHA, tree, workflow blob, runtime and successful attempt.
+The gate waits for that run only within a bounded window; if proof is missing,
+unfinished, failed, stale or ambiguous, FAST fails. Retry only the failed
+release qualification gate after a successful native run becomes available.
+No duplicate native suite is launched. A passing preparation PR does not
+replace the canonical develop dispatch after integration.
+
+The same lane also checks an open canonical `develop` → `master` promotion
+PR when the product version changes.
 It requires the PR merge candidate to be the exact current master/develop
 parents with a tree identical to develop, then verifies the same public native
 proof and current stable runtime. Other PRs keep the existing mocked
-qualification; forks and other branch pairs do not select this native step.
+qualification; forks and other branch pairs are not canonical release
+preparation or promotion and do not select these native gates.
 Unchanged installer versions report compatibility as not required without
 consulting upstream runtime freshness.
 
@@ -625,7 +639,7 @@ retained as evidence, not executed as current contract tests by these profiles.
 | [`Read-only and integrated CLI coverage / Linux`](../.github/workflows/fast.yml) | Read-only CLI without TOML Kit, followed by integrated CLI tests in a dedicated environment. |
 | [`Project manifest, writer-lock, and CLI safety`](../.github/workflows/fast.yml) | Shared Python manifest and lock tests on Windows and Linux. Windows retains PowerShell-specific coverage; Linux checks the POSIX launcher, global install, packaged CLI, and release routing without PowerShell. No macOS runner. |
 | [`Secret and link gates`](../.github/workflows/secrets.yml) | Secret scanning and documentation links on Windows and Linux. |
-| [`Global-only ASK/DENY / Windows V2 API`](../.github/workflows/native-permission-api.yml) | Real OpenCode V2 permission handling with a local model stub. The assertion rejects ASK through the API; it does not test the interactive permission UI or a hosted model. Only a successful canonical `workflow_dispatch` on `develop` emits reusable release proof. |
+| [`Global-only ASK/DENY / Windows V2 API`](../.github/workflows/native-permission-api.yml) | Real OpenCode V2 permission handling with a local model stub. The assertion rejects ASK through the API; it does not test the interactive permission UI or a hosted model. A canonical release preparation PR emits PR-scoped proof; only a successful canonical `workflow_dispatch` on `develop` emits reusable promotion/publication proof. |
 | `Release qualification / Windows (mocked)` | Read-only full release qualification of the exact PR merge candidate on promotion and release-preparation PRs; required through the FAST aggregate. The separate manual hosted preparation also checks current native proof for a version-changing develop candidate. No tag, draft, publication, provider inference, or live permission evidence from the mocked lane. |
 | [`Promotion source`](../.github/workflows/promotion-guard.yml) | Base-owned PR metadata check that writes a distinct status to the exact PR head. Hosted source-app attribution and ruleset association still require platform verification. |
 | [`Release / immutable master promotion`](../.github/workflows/release.yml) | Opt-in exact-SHA provenance, read-only candidate/tag qualification, isolated tag/draft/publish jobs, and public metadata/asset-byte checks. Real public installer lifecycle remains a separate pending gate. |

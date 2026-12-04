@@ -67,16 +67,41 @@ test("H5 multiple jobs produce one row per direct child and parent cycles termin
 })
 
 test("H6 duplicate sessions remain distinct rows", () => {
-  const rows = activeChildren("root", [root, child("a", "unknown-role"), child("b", "unknown-role")], status(["a", "b"]))
+  const names = { nox: "Nox — The Tester" }
+  const rows = activeChildren("root", [root, child("a", "nox"), child("b", "nox")], status(["a", "b"]), [], names)
   assert.deepEqual(rows.map((row) => row.id), ["a", "b"])
-  assert.deepEqual(rows.map((row) => row.agent), ["unknown-role", "unknown-role"])
+  assert.deepEqual(rows.map((row) => row.agent), [names.nox, names.nox])
 })
 
-test("H7 fallback and truncation use source labels before renderer identity injection", () => {
-  const rows = activeChildren("root", [root, child("a", "unknown-role", "New session"), child("b", "veyra", "x".repeat(90))], status(["a", "b"]))
+test("H7 generic and unknown titles are safe; repeated identity prefixes are removed before truncation", () => {
+  const names = { nox: "Nox — The Tester", vera: "Vera — The Reviewer" }
+  const rows = activeChildren(
+    "root",
+    [
+      root,
+      child("a", "unknown-role", "New session"),
+      child("b", "nox", `${names.nox} · ${names.nox} · ${"x".repeat(90)}`),
+      child("c", "new-role", "A custom task"),
+      child("d", "nox", `${names.vera} · Review findings`),
+      child("e", "nox", `${names.nox} · `),
+      child("f", "nox", names.nox),
+      child("g", "new-role", `${names.nox} · Review findings`),
+      child("h", "nox", `${names.nox} · ${names.nox} ·`),
+    ],
+    status(["a", "b", "c", "d", "e", "f", "g", "h"]),
+    [],
+    names,
+  )
   assert.equal(rows[0].title, "Subagent task")
-  assert.equal(rows[1].agent, "veyra")
-  assert.ok(rows[1].title.length <= 64)
+  assert.equal(rows[1].agent, names.nox)
+  assert.equal(rows[1].title, `${"x".repeat(61)}…`)
+  assert.equal(rows[2].agent, "new-role")
+  assert.equal(rows[2].title, "A custom task")
+  assert.equal(rows[3].title, `${names.vera} · Review findings`)
+  assert.equal(rows[4].title, "Subagent task")
+  assert.equal(rows[5].title, "Subagent task")
+  assert.equal(rows[6].title, `${names.nox} · Review findings`)
+  assert.equal(rows[7].title, "Subagent task")
 })
 
 test("H8 slot is passive and only reads native state", () => {
@@ -88,25 +113,42 @@ test("H8 slot is passive and only reads native state", () => {
   assert.doesNotMatch(view, /job\.(?:sync|invalidate)\(/)
   assert.doesNotMatch(view, /\b(?:onMouse\w*|onKey\w*|keymap|navigate|interrupt|cancel|setInterval|setTimeout|client\.)\b/)
   assert.match(view, /visibleRows/)
-  assert.match(view, /child sessions seen · peak/)
+  assert.match(view, /active direct children/)
+  assert.match(view, /activity\(\)\.active > activity\(\)\.visibleRows\.length/)
+  assert.match(view, /Showing \{activity\(\)\.visibleRows\.length\} of \{activity\(\)\.active\}/)
+  assert.match(view, /direct child sessions seen · peak/)
 })
 
-test("H9 observed, active, peak, and visible child counts follow root-local session transitions", () => {
-  const sessions = [root, ...Array.from({ length: 7 }, (_, index) => child(String.fromCharCode(97 + index), "nox"))]
-  const running = (...ids) => {
-    const activeIDs = new Set(ids)
-    return (id) => activeIDs.has(id) ? "running" : "completed"
+test("H9 observed, active, peak, and up-to-eight visible rows follow root-local transitions", () => {
+  const sessions = [root, ...Array.from({ length: 9 }, (_, index) => child(String.fromCharCode(97 + index), "nox"))]
+  let state
+  let peak = 0
+  for (const count of [0, 1, 4, 7, 8, 9, 2, 0]) {
+    const activeIDs = new Set(sessions.slice(1, count + 1).map((session) => session.id))
+    const snapshot = activitySnapshot(
+      "root",
+      sessions,
+      (id) => activeIDs.has(id) ? "running" : "completed",
+      [],
+      state,
+    )
+    peak = Math.max(peak, count)
+    assert.deepEqual(
+      [snapshot.observed, snapshot.active, snapshot.peak, snapshot.visibleRows.length],
+      [9, count, peak, Math.min(count, 8)],
+    )
+    assert.deepEqual(
+      snapshot.visibleRows.map((row) => row.id),
+      sessions.slice(1, Math.min(count, 8) + 1).map((session) => session.id),
+    )
+    state = snapshot.state
   }
-
-  let snapshot = activitySnapshot("root", sessions, running("a", "b", "c", "d", "e", "f", "g"))
-  assert.deepEqual([snapshot.observed, snapshot.active, snapshot.peak, snapshot.visibleRows.length], [7, 7, 7, 4])
-  assert.deepEqual(snapshot.visibleRows.map((row) => row.id), ["a", "b", "c", "d"])
-
-  snapshot = activitySnapshot("root", sessions, running("a", "b"), [], snapshot.state)
-  assert.deepEqual([snapshot.observed, snapshot.active, snapshot.peak, snapshot.visibleRows.length], [7, 2, 7, 2])
-  snapshot = activitySnapshot("root", sessions, running(), [], snapshot.state)
-  assert.deepEqual([snapshot.observed, snapshot.active, snapshot.peak, snapshot.visibleRows.length], [7, 0, 7, 0])
-
-  snapshot = activitySnapshot("root", [...sessions, child("h", "nox")], running("h"), [], snapshot.state)
-  assert.deepEqual([snapshot.observed, snapshot.active, snapshot.peak, snapshot.visibleRows.length], [8, 1, 7, 1])
+  const resumed = activitySnapshot(
+    "root", [...sessions, child("j", "nox")], status(["j"]), [], state,
+  )
+  assert.deepEqual(
+    [resumed.observed, resumed.active, resumed.peak, resumed.visibleRows.length],
+    [10, 1, 9, 1],
+  )
+  assert.deepEqual(resumed.visibleRows.map((row) => row.id), ["j"])
 })

@@ -80,22 +80,36 @@ curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/do
 
 | Primary | Responsibility |
 | --- | --- |
-| 🧭 **Kael** | Owns task decisions, execution routing, evidence reconciliation, acceptance, and completion. It does not inspect repositories, research, run shell/Git/tests, or edit files. |
-| 🗺️ **Atlas** | The separate read-only analysis and planning primary. It returns a scoped handoff to Kael; it does not execute or accept work. |
+| 🧭 **Kael — The Orchestrator** | Owns task decisions, execution routing, evidence reconciliation, acceptance, and completion. It does not inspect repositories, research, run shell/Git/tests, or edit files. |
+| 🗺️ **Atlas — The Planner** | The separate read-only analysis and planning primary. It returns a scoped handoff to Kael; it does not execute or accept work. |
 
 **Kael's seven specialists**
 
 | Agent | When it helps |
 | --- | --- |
-| 🔎 **Veyra** | Finds relevant code, documentation, and evidence. |
-| 💻 **Kovan** | Implements scoped changes and performs normal authorized project Git work. |
-| 🧪 **Nox** | Reproduces issues, runs distinct checks, and measures results. |
-| ⚖️ **Vera** | Independently reviews a supplied candidate when review is needed. |
-| 🛡️ **Talos** | Diagnoses established security-boundary defects and assesses impact. |
-| 🧠 **Thales** | Helps untangle difficult technical failures when bounded evidence remains uncertain. |
-| 🚀 **Helios** | Evaluates explicit optimization requests using the performance method. |
+| 🔎 **Veyra — The Explorer** | Finds relevant code, documentation, and evidence. |
+| 💻 **Kovan — The Coder** | Implements scoped changes and performs normal authorized project Git work. |
+| 🧪 **Nox — The Tester** | Reproduces issues, runs distinct checks, and measures results. |
+| ⚖️ **Vera — The Reviewer** | Independently reviews a supplied candidate when review is needed. |
+| 🛡️ **Talos — The Sentinel** | Diagnoses established security-boundary defects and assesses impact. |
+| 🧠 **Thales — The Sage** | Helps untangle difficult technical failures when bounded evidence remains uncertain. |
+| 🚀 **Helios — The Optimizer** | Evaluates explicit optimization requests using the performance method. |
 
 Atlas is not a Kael child. Orin and Argus are retired and are not in the current nine-role roster.
+
+## 💬 Clear updates
+
+Lead with what happened. Name the actor, result, and relevant evidence; when
+blocked, state the condition and a useful next step. Keep simple answers natural:
+these before/after examples are guidance, not a required template.
+
+| Case | Before | Better |
+| --- | --- | --- |
+| Direct | “I’ll look into it.” | “The API rejects requests without `X-Request-ID`; valid requests return `200`.” |
+| In progress | “Still working.” | “IN PROGRESS — Nox is running the focused API test; I’ll report its result when it finishes.” |
+| DONE | “Done.” | “DONE — Nox passed the focused API suite (14/14 tests); no requested work remains.” |
+| BLOCKED | “It couldn’t be done.” | “BLOCKED — the missing local database prevents Nox from running the migration check. Start it, then rerun `pytest tests/test_migration.py`.” |
+| NOT RUN | “All checks passed.” | “NOT RUN — I skipped the optional live check because no service was available; unit tests passed.” |
 
 🧠 **Default models:** Sol roles use GPT‑6.2 Sol. Luna roles and your explicit model choices are unchanged. [Model configuration →](docs/INSTALLATION.md#olympus-cli)
 

@@ -668,6 +668,16 @@ create children or broaden their task. A worker that needs another role, path,
 dependency, architecture/API change, or user decision returns BLOCKED; Master Orchestrator
 decides what happens next.
 
+When the currently exposed native task tool provides a `description` field, use
+it for a short label in this form: `<canonical identity> · <concise task>`. Use
+the matching specialist identity below; do not add fields when the native tool
+does not expose them:
+
+{{delegation_identities}}
+
+OpenCode v2.4.4 public source maps `description` into the session title. Treat
+that as presentation behavior, not a stable cross-release runtime guarantee.
+
 Use the native subagent tool fields exposed by the current runtime; do not assume
 a remembered input shape. OpenCode 2.3 and later always runs child sessions in
 the background and returns their session ID immediately. On earlier versions,

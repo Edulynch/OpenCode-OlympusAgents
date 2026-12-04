@@ -227,10 +227,19 @@ class CandidateRendererTests(unittest.TestCase):
         self.assertIn(f"wrote {managed_count} changed output(s), 0 unchanged", stdout.getvalue())
         for path, content in self.expected.items():
             self.assertEqual(content, path.read_text(encoding="utf-8"))
+        activity = self.expected[self.source / ".opencode" / "plugins" / "olympus-activity" / "activity.ts"]
+        identities = renderer.checked_sources(self.source)[3]
+        for role in ("kael", "vera"):
+            self.assertIn(f'{role}: {json.dumps(identities[role], ensure_ascii=False)},', activity)
 
         code, kael, stderr = self.invoke("kael", "--max-children", "4")
         self.assertEqual(0, code, stderr)
         self.assertEqual(renderer.rendered_kael(self.source, 4), kael)
+        for role, identity in renderer.checked_sources(self.source)[3].items():
+            if role not in {"kael", "atlas"}:
+                self.assertIn(f"- `{role}` → {identity}", kael)
+        self.assertIn("When the currently exposed native task tool provides a `description` field", kael)
+        self.assertIn("not a stable cross-release runtime guarantee", kael)
         with redirect_stderr(StringIO()) as error:
             with self.assertRaises(SystemExit) as raised:
                 renderer.main([

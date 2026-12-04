@@ -309,6 +309,9 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
     output[root / "opencode.jsonc"] = config.replace("{\n", f"{{\n  // {GENERATED}\n", 1)
 
     display_names = "\n".join(f'  {role}: {json.dumps(identities[role], ensure_ascii=False)},' for role in sorted(roles))
+    delegation_identities = "\n".join(
+        f"- `{role}` → {identities[role]}" for role in sorted(roles - {"kael", "atlas"})
+    )
     for source_name, output_path, comment in (
         ("activity.ts", root / ".opencode" / "plugins" / "olympus-activity" / "activity.ts", f"// {GENERATED}\n"),
         ("tui.tsx", root / ".opencode" / "plugins" / "olympus-activity" / "tui.tsx", f"// {GENERATED}\n"),
@@ -376,6 +379,7 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
                 "max_children_title": word.title(),
                 "normal_parallelism_guidance": _parallel_guidance(children),
                 "display_identity": display,
+                "delegation_identities": delegation_identities,
                 **prompt_sections,
             },
             prompt_path,

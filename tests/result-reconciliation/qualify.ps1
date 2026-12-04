@@ -54,9 +54,24 @@ function Reconcile-Restart($assignment, [string]$storedOutcome, [DateTimeOffset]
     }
     [pscustomobject]@{ state='LIVE_OWNED_WORK'; retryEligible=$false; action='WAIT_ORIGINAL' }
 }
+
+# FAST implementation fixture: an evidence result is consumed once, regardless of its recommendation.
+function Reconcile-Discovery($assignment, $report, [string[]]$required) {
+    $original = Reconcile $assignment 'discovery-terminal' $true $true $true $false 'succeeded'
+    if ($original.action -eq 'IGNORE_DUPLICATE') { return $original }
+    $missing = @($required | Where-Object { $_ -notin $report.supported })
+    [pscustomobject]@{
+        evidenceAccepted = ($missing.Count -eq 0)
+        reusable = $report.supported
+        followup = $missing
+        missionCompleted = $false
+    }
+}
+
 try {
     $kael = Text '.opencode/agents/kael.md'
     $kovan = Text '.opencode/agents/kovan.md'
+    $veyra = Text '.opencode/agents/veyra.md'
     $lifecycle = Text 'olympus/policies/result-lifecycle.md'
     $docs = Text 'docs/DEVELOPMENT.md'
     $gates = Text 'tests/completion-gates/qualify.ps1'
@@ -127,6 +142,17 @@ try {
         $lifecycle -match 'Destructive or high-impact repetition needs proportionate explicit authorization')
     Check 'RR26_STALE_RUNNING_IS_NOT_CURRENT_ACTIVITY' ($kael -match 'earlier running report and no new native evidence,\s+say that the result is pending and current activity is unconfirmed' -and
         $kael -match 'Do not\s+infer a terminal outcome, release ownership, retry, or advance dependent work')
+    Check 'RR27_DISCOVERY_STATUS_IS_NOT_MISSION_AUTHORITY' (
+        $lifecycle -match 'Separate terminal execution, acceptance of the assigned result, and mission completion' -and
+        $lifecycle -match 'If STATUS, evidence, blockers, and RECOMMENDATION disagree, preserve supported facts' -and
+        $kael -match 'SUCCESS on read-only discovery\s+describes evidence collection, not execution authority or mission completion' -and
+        $kael -match 'required dependencies are\s+SUCCESS and establish its prerequisites' -and
+        $veyra -match 'Your own tool limits give no permission evidence for Kovan\s+or Nox' -and
+        $veyra -match 'If it is\s+incomplete, use `PARTIAL` or `BLOCKED` with the exact gap')
+    Check 'RR28_REUSE_SUPPORTED_FACTS_FROM_INCONSISTENT_RESULT' (
+        $kael -match 'Reuse supported observations even from a partial or inconsistent\s+result' -and
+        $kael -match 'Resolve only the missing or conflicting fact that blocks a dependency' -and
+        $lifecycle -match 'Reuse applicable observations from the consumed result')
     Check 'NO_THALES_ON_ERROR' ($kael -match 'not by itself a reason to invoke Thales')
     Check 'PHASE3_INHERITS' ($kael -match 'Kael-mediated iterative evidence loops reconcile the original worker')
 
@@ -201,6 +227,23 @@ try {
     $lateDuplicate = Reconcile-Restart $restart 'failed' $metadataAt $laterActivityAt $true $true
     Check 'CASE_I_ORIGINAL_RESULT_ONCE' ($lateOriginal.action -eq 'CONSUME_ORIGINAL' -and
         $lateDuplicate.action -eq 'IGNORE_DUPLICATE' -and $restart.consumedCount -eq 1)
+
+    $discovery = New-Assignment 'discovery-success-with-escalate' $false
+    $report = @{ status='SUCCESS'; recommendation='ESCALATE'; supported=@('declaration','focused test') }
+    $gap = Reconcile-Discovery $discovery $report @('declaration','focused test','target containment')
+    $duplicate = Reconcile-Discovery $discovery $report @('declaration','focused test','target containment')
+    Check 'CASE_DISCOVERY_CONTRADICTION_REUSES_EVIDENCE_AND_CHECKS_ONLY_GAP' (
+        -not $gap.evidenceAccepted -and -not $gap.missionCompleted -and
+        ($gap.reusable -join ',') -eq 'declaration,focused test' -and
+        ($gap.followup -join ',') -eq 'target containment' -and
+        $duplicate.action -eq 'IGNORE_DUPLICATE' -and $discovery.consumedCount -eq 1)
+    $sufficient = Reconcile-Discovery (New-Assignment 'sufficient-discovery' $false) $report @('declaration','focused test')
+    Check 'CASE_DISCOVERY_RECOMMENDATION_DOES_NOT_FORCE_ESCALATION_OR_COMPLETION' (
+        $sufficient.evidenceAccepted -and -not $sufficient.missionCompleted -and $sufficient.followup.Count -eq 0)
+    $report.recommendation = 'ACCEPT'
+    $unsupported = Reconcile-Discovery (New-Assignment 'unsupported-acceptance' $false) $report @('target containment')
+    Check 'CASE_DISCOVERY_ACCEPT_RECOMMENDATION_DOES_NOT_FILL_GAP' (
+        -not $unsupported.evidenceAccepted -and ($unsupported.followup -join ',') -eq 'target containment')
     Write-Output 'RESULT RECONCILIATION QUALIFICATION: PASS (static + synthetic; live control separate)'
     exit 0
 } catch {

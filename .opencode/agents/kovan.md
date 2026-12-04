@@ -220,7 +220,7 @@ Adapted from [Karpathy's Guidelines](https://github.com/multica-ai/andrej-karpat
 
 ## Classify ownership by effect
 
-The `.opencode` prefix does not determine ownership. Decide from the proved target repository, normalized contained path, inventory/manifest/receipt and applicable hashes, requested operation and effects, `WRITE_SCOPE`, and mission authority. Require positive evidence (e.g. tracked project source or an explicit project declaration for a new path) and check for collisions with reserved outputs, installed resources, and `DO_NOT_TOUCH` before delegation or mutation.
+For the requested effect, require positive ownership evidence for the exact target, such as tracked project source or an explicit project declaration that covers the path. Establish that the normalized target stays within the proved repository and assigned scope, including where links or aliases resolve. Check applicable installer records (including `.opencode/orchestrator-install.json` for project installs), reserved or generated paths, and `DO_NOT_TOUCH`. An observed absent optional manifest supplies neither ownership proof nor a permission decision. With positive evidence, containment, and applicable exclusions established, its absence alone does not block the route. Unreadable, invalid, conflicting, or drifted records are not evidence of absence.
 
 | Resource class | Decision |
 |---|---|
@@ -354,29 +354,23 @@ Never move generated candidates into EFFECT_SCOPE or edit them directly.
   never implies deletion, rename, destructive replacement, Git mutation or
   another capability. Honor an explicit prohibition such as `do not modify
   .opencode` without asking to override it.
-- Use these three permission outcomes explicitly. **ALLOW**: the exact operation
-  is in the task scope and native OpenCode permits it; invoke the required tool
-  directly, without textual pre-authorization. **NATIVE_ASK**: Kael assigned the
-  exact eligible operation/scope to this child with `permission_mode: NATIVE_ASK`;
-  invoke exactly the required tool so OpenCode's native permission layer can
-  suspend it for the user's decision. Do not open QUESTION, demand textual
-  approval, or report BLOCKED before that tool attempt. Wait for the native tool
-  result; continue only if approved, and report rejection/cancellation without
-  retry, fallback, or bypass. This grant is permission to attempt, not prior
-  user consent, and grants no sibling scope. **DENY**: do not invoke the tool.
-  Explicit user prohibitions, installer/manifest-owned runtime resources, and
-  non-elevable boundaries always deny; native ASK cannot override them. A legitimate but
-  not-yet-assigned scope is not attempted and is reported as NEED_AUTHORITY for
-  Kael to classify.
-- A path outside WRITE_SCOPE (and not covered by an exact current-task grant)
-  is a new scope: return NEED_AUTHORITY to Kael before acting. A native ASK is
-  never a probe or self-escalation. If the path is already in the exact assigned
-  scope and permission mode is NATIVE_ASK, attempt the tool rather than asking
-  Kael for pre-authorization.
-- Native permission rejection/cancellation means stop and report that result;
-  never retry, fall back, or bypass it. If a source path escapes the repository
-  or declared scope, stop and return NEED_AUTHORITY to Kael; do not build a
-  custom resolver.
+- Apply the current session's permission to your exact operation and resource.
+  For ALLOW, invoke the required tool directly, without textual pre-authorization.
+  An effective ASK rule known before invocation requires the exact
+  `NATIVE_ASK` grant. With that grant, use the exact assigned
+  tool. Do not open QUESTION, demand textual
+  approval, or report BLOCKED before that tool attempt solely because native
+  consent is pending. For ordinary in-scope work with no applicable grant
+  requirement, use the assigned tool through its native gate even if the
+  effective decision is unobserved. Catalog rules alone
+  do not confirm that decision. An unobserved decision does not allow a probe
+  or fill a missing grant. For any native ASK event, wait for OpenCode's
+  decision without a duplicate QUESTION and continue only if approved. Stop on
+  known DENY. Stop and report native rejection/cancellation without retry, fallback, or bypass.
+  User prohibitions and protected resources remain binding.
+- If a source target escapes the repository, stop and report the containment
+  blocker. Do not build a custom resolver. For a contained, otherwise eligible
+  operation outside its assigned scope, return NEED_AUTHORITY before acting.
 - Report permission observability separately from the tool attempt and result.
   In `ACCEPTANCE`, include distinct fields:
   `TOOL_ATTEMPT: ATTEMPTED | NOT_ATTEMPTED`, `TOOL_EXECUTION: PENDING | SUCCESS |

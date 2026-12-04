@@ -337,6 +337,16 @@ def native_proof_fixture(
     }
 
 
+def promotion_association(source_sha):
+    """GitHub can attach this metadata to an already completed dispatch."""
+    repo = {"url": f"https://api.github.com/repos/{release.REPOSITORY}"}
+    return {
+        "number": 276,
+        "head": {"ref": "develop", "sha": source_sha, "repo": repo},
+        "base": {"ref": "master", "sha": "f" * 40, "repo": repo},
+    }
+
+
 class ReleasePreparationNativeProofTests(unittest.TestCase):
     def setUp(self):
         self.run, self.jobs, self.expected = native_proof_fixture()
@@ -528,6 +538,22 @@ class NativeQualificationProofTests(unittest.TestCase):
         self.assertEqual(result["source_tree"], self.expected["source_tree"])
         self.assertEqual(result["runtime_version"], "2.4.4")
 
+    def test_completed_dispatch_remains_valid_when_promotion_is_associated_later(self):
+        before = self.validate()
+        associated = {
+            **self.run,
+            "pull_requests": [promotion_association(self.expected["source_sha"])],
+        }
+        self.assertEqual(self.validate(run=associated), before)
+        for changes in (
+            {"event": "pull_request"},
+            {"head_sha": "d" * 40},
+            {"head_repository": {"full_name": "fork/repo"}},
+        ):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_INVALID"):
+                    self.validate(run={**associated, **changes})
+
     def test_rejects_wrong_or_failed_run_identity_and_source(self):
         for field, value in (
             ("workflow_id", 7),
@@ -539,7 +565,6 @@ class NativeQualificationProofTests(unittest.TestCase):
             ("conclusion", "failure"),
             ("repository", {"full_name": "fork/repo"}),
             ("head_repository", {"full_name": "fork/repo"}),
-            ("pull_requests", [{"number": 12}]),
             ("referenced_workflows", [{"path": "unreviewed.yml"}]),
         ):
             with self.subTest(field=field):
@@ -2229,6 +2254,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
         self.runtime_tag = "v2.4.4"
         self.runtime_version = "2.4.4"
         self.proof_runtime_version = "2.4.4"
+        self.proof_run_overrides = {}
         self.runtime_versions = None
         self.runtime_npm_manifest = None
         self.public_calls = []
@@ -2301,6 +2327,11 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             run_id=12345,
             attempt=2,
         )
+        # Keep discovery canonical while independently exercising the detail
+        # endpoint's identity recheck, including later PR associations.
+        if "pull_requests" in self.proof_run_overrides:
+            proof_run["pull_requests"] = self.proof_run_overrides["pull_requests"]
+        proof_run_details = {**proof_run, **self.proof_run_overrides}
         runtime_versions = iter(self.runtime_versions or ())
         active_runtime = {"version": self.runtime_version}
         self.public_calls = []
@@ -2328,7 +2359,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
                 )
                 payload = {"total_count": 1, "workflow_runs": [proof_run]}
             elif parsed.path.endswith("/actions/runs/12345"):
-                payload = proof_run
+                payload = proof_run_details
             elif parsed.path.endswith("/actions/runs/12345/attempts/2/jobs"):
                 payload = {"total_count": 1, "jobs": proof_jobs}
             elif parsed.path.endswith("/git/commits/" + "c" * 40):
@@ -2515,6 +2546,41 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
         self.assertEqual(api.patch_ids, [])
         self.assertTrue(api.release["draft"])
         self.assert_no_release_writes(api)
+
+    def test_publisher_accepts_later_promotion_association_but_not_wrong_trigger(self):
+        assets = [
+            {
+                "name": name,
+                "digest": f"sha256:{item['sha256']}",
+                "size": item["size"],
+            }
+            for name, item in self.expected.items()
+        ]
+        association = promotion_association("c" * 40)
+        self.proof_run_overrides = {"pull_requests": [association]}
+        api = FakeDraftApi(
+            self.version, self.sha, self.body, self.contents,
+            existing_release=self.make_draft(assets=assets),
+        )
+        self.run_script(self.publish_script, api, self.env())
+        self.assertEqual(api.patch_ids, [456])
+        self.assertTrue(api.release["immutable"])
+
+        for changes in (
+            {"event": "pull_request"},
+            {"head_sha": "f" * 40},
+            {"head_repository": {"full_name": "fork/repo"}},
+        ):
+            with self.subTest(changes=changes):
+                self.proof_run_overrides = {"pull_requests": [association], **changes}
+                api = FakeDraftApi(
+                    self.version, self.sha, self.body, self.contents,
+                    existing_release=self.make_draft(assets=assets),
+                )
+                with self.assertRaisesRegex(SystemExit, "NATIVE_PROOF_RUN_INVALID"):
+                    self.run_script(self.publish_script, api, self.env())
+                self.assert_no_release_writes(api)
+                self.assertTrue(api.release["draft"])
 
     def test_publish_rechecks_runtime_after_exact_native_proof_before_patch(self):
         assets = [

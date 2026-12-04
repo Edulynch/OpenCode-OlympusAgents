@@ -1334,10 +1334,11 @@ def validate_native_qualification_proof(
         or str(run["repository"].get("full_name", "")).casefold() != REPOSITORY.casefold()
         or not isinstance(run.get("head_repository"), dict)
         or str(run["head_repository"].get("full_name", "")).casefold() != REPOSITORY.casefold()
+        # GitHub may associate an existing dispatch with a later PR.
+        # The trigger identifies a dispatch; only PR proof binds an association.
         or (
-            run.get("pull_requests") not in (None, [])
-            if preparation_pr is None
-            else not _matches_preparation_pr_association(run, preparation_pr)
+            preparation_pr is not None
+            and not _matches_preparation_pr_association(run, preparation_pr)
         )
         or run.get("referenced_workflows") not in (None, [])
     ):

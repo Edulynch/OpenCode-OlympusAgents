@@ -228,25 +228,19 @@ try {
     $localInstall = Run-Installer $project @('-Harness','opencode')
     $localManifestPath = Join-Path $project '.opencode/orchestrator-install.json'
     $localManifest = Get-Content -LiteralPath $localManifestPath -Raw | ConvertFrom-Json
-    # Preferences repeats required setup, but only Main emits the seed checks.
-    if ($Mode -ne 'Preferences') {
-        Check 'PROJECT_SCOPE_OPENCODE_INSTALL' ($localInstall.Code -eq 0 -and $localManifest.scope -eq 'project' -and
-            $localManifest.installed_version -eq $candidateVersion -and $localManifest.installed_harnesses.Count -eq 1 -and
-            $localManifest.installed_harnesses[0] -eq 'opencode') `
-            ("exit=$($localInstall.Code)`n$($localInstall.Text)")
-    }
+    # Every shard must validate the initial state it creates before testing its own scenarios.
+    Check 'PROJECT_SCOPE_OPENCODE_INSTALL' ($localInstall.Code -eq 0 -and $localManifest.scope -eq 'project' -and
+        $localManifest.installed_version -eq $candidateVersion -and $localManifest.installed_harnesses.Count -eq 1 -and
+        $localManifest.installed_harnesses[0] -eq 'opencode') `
+        ("exit=$($localInstall.Code)`n$($localInstall.Text)")
     $projectBeforeVerify = Snapshot $project
     $projectVerify = Run-Installer $project @('-Harness','opencode','-VerifyOnly')
-    if ($Mode -ne 'Preferences') {
-        Check 'PROJECT_VERIFYONLY_UNAFFECTED' ($projectVerify.Code -eq 0 -and (Snapshot $project) -ceq $projectBeforeVerify)
-    }
+    Check 'PROJECT_VERIFYONLY_UNAFFECTED' ($projectVerify.Code -eq 0 -and (Snapshot $project) -ceq $projectBeforeVerify)
 
     $projectBeforeGlobalInstall = Snapshot $project
     $globalInstall = Global-Install $project 'opencode'
-    if ($Mode -ne 'Preferences') {
-        Check 'GLOBAL_OPENCODE_INSTALL' ($globalInstall.Code -eq 0 -and
-            $globalInstall.Text -match 'OLYMPUS_GLOBAL_INSTALL: OPENCODE .* READY') ("exit=$($globalInstall.Code)`n$($globalInstall.Text)")
-    }
+    Check 'GLOBAL_OPENCODE_INSTALL' ($globalInstall.Code -eq 0 -and
+        $globalInstall.Text -match 'OLYMPUS_GLOBAL_INSTALL: OPENCODE .* READY') ("exit=$($globalInstall.Code)`n$($globalInstall.Text)")
     if ($Mode -in @('Full', 'Preferences')) {
     $capRoot = Join-Path $run 'cap-global'
     [IO.Directory]::CreateDirectory($capRoot) | Out-Null

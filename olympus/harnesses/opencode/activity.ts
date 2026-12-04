@@ -17,16 +17,28 @@ const names: Record<string, string> = {
 // {{display_names}}
 }
 
-function label(agent?: string): string {
+type DisplayNames = Readonly<Record<string, string>>
+
+function label(agent: string | undefined, displayNames: DisplayNames): string {
   const id = agent?.trim() || ""
-  return names[id.toLowerCase()] ?? (id || "Subagent")
+  return displayNames[id.toLowerCase()] ?? (id || "Subagent")
 }
 
-function title(session: Session): string {
-  const value = (session.title || "").replace(/\s+/g, " ").trim()
-  if (!value || /^(?:(?:new |child )?session|(?:subagent )?task|untitled)(?: \d+)?$/i.test(value)) {
-    return "Subagent task"
+function taskTitle(session: Session, displayNames: DisplayNames): string {
+  let value = (session.title || "").replace(/\s+/g, " ").trim()
+  const isGeneric = (text: string) =>
+    !text || /^(?:(?:new |child )?session|(?:subagent )?task|untitled)(?: \d+)?$/i.test(text)
+  if (isGeneric(value)) return "Subagent task"
+  const identity = displayNames[session.agent?.trim().toLowerCase() ?? ""]
+  if (identity) {
+    // Remove only this child's presentation prefix, not another agent's task text.
+    const prefix = `${identity} ·`
+    while (value.startsWith(`${prefix} `)) {
+      value = value.slice(prefix.length).trim()
+    }
+    if (value === identity || value === prefix) return "Subagent task"
   }
+  if (isGeneric(value)) return "Subagent task"
   return value.length > 64 ? value.slice(0, 61) + "…" : value
 }
 
@@ -47,6 +59,7 @@ export function activeChildren(
   sessions: readonly Session[],
   status: (id: string) => string,
   jobs: readonly Job[] = [],
+  displayNames: DisplayNames = names,
 ): Row[] {
   const current = sessions.find((session) => session.id === currentID)
   if (!current || current.parentID != null) return []
@@ -56,7 +69,11 @@ export function activeChildren(
     .filter((owner): owner is string => owner !== undefined))
   return sessions.filter((session) => session.parentID === currentID &&
       (status(session.id) === "running" || jobOwners.has(session.id)))
-    .map((session) => ({ id: session.id, agent: label(session.agent), title: title(session) }))
+    .map((session) => ({
+      id: session.id,
+      agent: label(session.agent, displayNames),
+      title: taskTitle(session, displayNames),
+    }))
 }
 
 export function activitySnapshot(
@@ -79,7 +96,7 @@ export function activitySnapshot(
     observed: observedChildren.size,
     active: activeRows.length,
     peak: peakActive,
-    visibleRows: activeRows.slice(0, 4),
+    visibleRows: activeRows.slice(0, 8),
     state: { observedChildren, peakActive },
   }
 }

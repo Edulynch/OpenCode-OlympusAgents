@@ -1,6 +1,6 @@
 # Canonical user-facing identities. Runtime IDs remain the role keys.
 [roles.kael]
-display = "Kael — The Master"
+display = "Kael — The Orchestrator"
 
 [roles.veyra]
 display = "Veyra — The Explorer"
@@ -15,7 +15,7 @@ display = "Kovan — The Coder"
 display = "Nox — The Tester"
 
 [roles.vera]
-display = "Vera — The Judge"
+display = "Vera — The Reviewer"
 
 [roles.talos]
 display = "Talos — The Sentinel"

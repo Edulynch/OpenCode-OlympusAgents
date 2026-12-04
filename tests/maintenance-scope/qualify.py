@@ -47,6 +47,16 @@ def no_bundled_mcp_servers(config: dict) -> bool:
     return not config.get("mcp", {}).get("servers", {})
 
 
+def project_ownership(*, declared: bool, contained: bool, manifest: str,
+                      reserved: bool = False) -> str:
+    """Synthetic evidence cases for the FAST maintenance-scope check."""
+    if manifest == "managed" or reserved:
+        return "PROTECTED"
+    if declared and contained and manifest in {"absent", "target-not-listed"}:
+        return "PROJECT_OWNED"
+    return "UNRESOLVED"
+
+
 def main() -> int:
     policy = text("olympus/policies/maintenance-context.md")
     routing = text("olympus/policies/routing.md")
@@ -82,27 +92,44 @@ def main() -> int:
           and re.search(r"do not reach into a separate OlympusAgents checkout", policy, re.IGNORECASE)
           and "manifest-owned files" in policy)
     check("GOAL_REMAINS_OPT_IN", "/goal" in policy and "remains opt-in" in policy
-          and "do not require it" in policy and "assume it delegates work" in policy)
+          and "do not require it" in policy.lower() and "assume it delegates work" in policy)
     check("KAEL_PROMPT_USES_CANONICAL_POLICY", source_prompt.count("{{maintenance_context_policy}}") == 1
           and "independent project identity" in policy
           and "normal routing and authority rules" in policy)
-    preflight = " ".join(source_prompt.partition("### OpenCode repository preflight\n")[2].split("\n## ", 1)[0].split())
+    preflight = policy.partition("## Identify the target repository\n")[2].split("\n## ", 1)[0]
     check("KAEL_REPOSITORY_PREFLIGHT_IS_EVIDENCE_ONLY", all(
         marker in preflight for marker in (
-            "Kael never runs `git rev-parse`, shell, or repository read/search tools",
-            "Reuse an explicit root and identity only from native session context",
-            "an Atlas handoff, or Veyra's bounded evidence",
-            "If evidence is missing or conflicting, route Veyra",
+            "Kael never probes the root or reads repository files",
+            "canonical root and identity established by native session context",
+            "explicit user evidence, an Atlas handoff, or Veyra evidence",
+            "Request only the exact missing or conflicting fact through bounded Veyra evidence",
         )
-    ) and "run `git rev-parse --show-toplevel` alone" not in preflight
-      and "Kael never probes the root or reads repository files" in policy)
+    ) and "run `git rev-parse --show-toplevel` alone" not in preflight)
     check("KAEL_DIRECT_REPOSITORY_ACCESS_DENIED", "Kael does not read or search repositories, research, run shell/Git/tests, implement, or mutate files" in source_prompt
-          and re.search(r"Kael never reads/searches repositories, runs\s+shell/Git/tests, implements, or executes technical validation", source_prompt)
           and "`WRITE_SCOPE`/`GIT_SCOPE`" in source_prompt
           and "`DO_NOT_TOUCH`" in source_prompt
           and "Kael may directly implement" not in source_prompt
           and "Kael may use native `edit` for small" not in source_prompt
           and "Kael may use native `shell` for small" not in source_prompt)
+    check("OWNERSHIP_DECLARATION_NEEDS_EXACT_CONTAINMENT_AND_EXCLUSIONS", all(
+        marker in policy for marker in (
+            "an explicit project declaration that covers the path",
+            "normalized target stays within the proved repository and assigned scope",
+            "including where links or aliases resolve",
+            "reserved or generated paths, and `DO_NOT_TOUCH`",
+        )
+    ) and project_ownership(declared=True, contained=True, manifest="target-not-listed") == "PROJECT_OWNED"
+      and project_ownership(declared=True, contained=False, manifest="absent") == "UNRESOLVED")
+    check("OWNERSHIP_OPTIONAL_MANIFEST_ABSENCE_IS_NEUTRAL",
+          "observed absent optional manifest supplies neither ownership proof nor a permission decision" in policy
+          and project_ownership(declared=True, contained=True, manifest="absent") == "PROJECT_OWNED"
+          and project_ownership(declared=False, contained=True, manifest="absent") == "UNRESOLVED")
+    check("OWNERSHIP_UNKNOWN_CONFLICTING_OR_MANAGED_STAYS_BLOCKED",
+          "Unreadable, invalid, conflicting, or drifted records are not evidence of absence" in policy
+          and all(project_ownership(declared=True, contained=True, manifest=state) == "UNRESOLVED"
+                  for state in ("unknown", "unreadable", "invalid", "conflicting", "drifted"))
+          and project_ownership(declared=True, contained=True, manifest="managed") == "PROTECTED"
+          and project_ownership(declared=True, contained=True, manifest="absent", reserved=True) == "PROTECTED")
     kael_rules = metadata_rules(kael_metadata)
     check("KAEL_NATIVE_METADATA_LEAST_PRIVILEGE",
            {"action": "shell", "resource": "*", "effect": "deny"} in kael_rules

@@ -927,7 +927,7 @@ def _api_installer_version(api: ReadOnlyGitHub, sha: str, label: str) -> str:
 
 
 def qualify_hosted_readonly(_: argparse.Namespace) -> None:
-    """Read-only hosted proof of current master no-op and an existing tag conflict."""
+    """Qualify the current master promotion and rehearse an existing tag conflict."""
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     workflow_ref = (
         f"{REPOSITORY}/.github/workflows/release-qualification.yml@refs/heads/develop"
@@ -1000,12 +1000,8 @@ def qualify_hosted_readonly(_: argparse.Namespace) -> None:
         body="",
         expected_assets={},
     )
-    if mode != "noop":
-        reject(
-            "HOSTED_RELEASE_NOOP_NOT_CONFIRMED",
-            f"master installer version changed from {version_before} to {version_after}",
-        )
-
+    # A versioned promotion is normal after a successful release. Do not
+    # demand a new no-op promotion just to rehearse the release safeguards.
     latest = api.get("/releases/latest", optional=True)
     if (
         not isinstance(latest, dict)
@@ -1030,7 +1026,16 @@ def qualify_hosted_readonly(_: argparse.Namespace) -> None:
             "TAG_CONFLICT_NOT_EVALUATED",
             "latest published release has no stable identity",
         )
-    release_identity = (release_id, version)
+    if (
+        version != version_after
+        or latest.get("immutable") is not True
+        or not _valid_timestamp(latest.get("published_at"))
+    ):
+        reject(
+            "HOSTED_MASTER_RELEASE_NOT_CONFIRMED",
+            "latest immutable stable release does not match the current master version",
+        )
+    release_identity = (release_id, version, latest["published_at"])
     tag_path = "/git/ref/tags/" + urllib.parse.quote(version, safe="")
     tag_ref = api.get(tag_path, optional=True)
     if not isinstance(tag_ref, dict) or tag_ref.get("ref") != f"refs/tags/{version}":
@@ -1064,13 +1069,29 @@ def qualify_hosted_readonly(_: argparse.Namespace) -> None:
         or target.get("type") != "commit"
         or not isinstance(tag_target_sha, str)
         or not SHA.fullmatch(tag_target_sha)
-        or tag_target_sha == master_sha
         or not isinstance(tagger, dict)
     ):
         reject(
             "TAG_CONFLICT_NOT_EVALUATED",
-            "latest stable annotated tag does not resolve to a different commit",
+            "latest stable annotated tag does not resolve to a commit",
         )
+    # Establish actual tag ownership before testing a different-commit conflict.
+    # A versioned promotion must be the published tag target.
+    if mode == "noop":
+        conflict_sha = master_sha
+    else:
+        if tag_target_sha != master_sha:
+            reject(
+                "HOSTED_MASTER_TAG_MISMATCH",
+                "the versioned master promotion is not the published tag target",
+            )
+        conflict_sha = parents[0]
+    if tag_target_sha == conflict_sha:
+        reject(
+            "TAG_CONFLICT_NOT_EVALUATED",
+            "the existing tag and conflict rehearsal target must differ",
+        )
+    _require_tag(tag_ref, tag_object, version, tag_target_sha)
     tag_object_identity = (
         tag_object.get("tag"),
         tag_object.get("message"),
@@ -1080,14 +1101,14 @@ def qualify_hosted_readonly(_: argparse.Namespace) -> None:
         tag_target_sha,
     )
     try:
-        _require_tag(tag_ref, tag_object, version, master_sha)
+        _require_tag(tag_ref, tag_object, version, conflict_sha)
     except ReleaseError as error:
         if not str(error).startswith("TAG_CONFLICT:"):
             raise
     else:
         reject(
             "TAG_CONFLICT_NOT_DETECTED",
-            "existing tag unexpectedly satisfies the current master tag predicate",
+            "existing tag unexpectedly satisfies the different-commit tag predicate",
         )
 
     latest_recheck = api.get("/releases/latest", optional=True)
@@ -1096,8 +1117,12 @@ def qualify_hosted_readonly(_: argparse.Namespace) -> None:
         or type(latest_recheck.get("id")) is not int
         or latest_recheck.get("draft") is not False
         or latest_recheck.get("prerelease") is not False
-        or (latest_recheck.get("id"), latest_recheck.get("tag_name"))
-        != release_identity
+        or latest_recheck.get("immutable") is not True
+        or (
+            latest_recheck.get("id"),
+            latest_recheck.get("tag_name"),
+            latest_recheck.get("published_at"),
+        ) != release_identity
     ):
         reject(
             "HOSTED_RELEASE_IDENTITY_CHANGED",
@@ -1161,14 +1186,25 @@ def qualify_hosted_readonly(_: argparse.Namespace) -> None:
     if _api_ref_sha(api.get("/git/ref/heads/master"), "master") != master_sha:
         reject("STALE_MASTER_SHA", "master moved during hosted qualification")
 
-    print(
-        f"HOSTED_READ_ONLY_NOOP: master_sha={master_sha} version={version_after} "
-        f"previous_version={version_before} promotion_pr=#{promotion_number}"
-    )
-    print(
-        f"HOSTED_TAG_CONFLICT_CONFIRMED: tag={version} target={tag_target_sha} "
-        f"current_master={master_sha} predicate=TAG_CONFLICT"
-    )
+    if mode == "noop":
+        print(
+            f"HOSTED_READ_ONLY_NOOP: master_sha={master_sha} version={version_after} "
+            f"previous_version={version_before} promotion_pr=#{promotion_number}"
+        )
+        print(
+            f"HOSTED_TAG_CONFLICT_CONFIRMED: tag={version} target={tag_target_sha} "
+            f"current_master={master_sha} predicate=TAG_CONFLICT"
+        )
+    else:
+        print(
+            f"HOSTED_READ_ONLY_VERSIONED_PROMOTION: master_sha={master_sha} "
+            f"version={version_after} previous_version={version_before} "
+            f"promotion_pr=#{promotion_number} no_op=NOT_APPLICABLE"
+        )
+        print(
+            f"HOSTED_TAG_CONFLICT_REHEARSAL: tag={version} target={tag_target_sha} "
+            f"previous_master={conflict_sha} predicate=TAG_CONFLICT"
+        )
     print(
         "HOSTED_QUALIFICATION_LIMITS: no tag/release writes; draft write visibility "
         "and public endpoint installation are not verified; GitHub state is confirmed "

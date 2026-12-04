@@ -128,13 +128,7 @@ def select_scope(source: Path, scope: str | None = None, target: Path | None = N
     return "project", resolved
 
 
-def _unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"Duplicate key: {key}")
-        result[key] = value
-    return result
+_unique_object = models_catalog._unique_object
 
 
 def _canonical_rows(source: Path) -> list[dict]:

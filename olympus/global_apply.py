@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import stat
 from pathlib import Path
@@ -14,8 +13,7 @@ from . import config_apply, config_apply_transaction, global_readonly
 _MANIFEST = "olympus/orchestrator-install.json"
 
 
-def _digest(raw: bytes) -> str:
-    return hashlib.sha256(raw).hexdigest()
+_digest = config_apply._digest
 
 
 def _build_plan(candidate: dict) -> dict:

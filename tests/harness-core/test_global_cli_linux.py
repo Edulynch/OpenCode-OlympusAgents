@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from olympus import config_apply_transaction, global_cli, global_install, source_edit
+from olympus import (config_apply, config_apply_transaction, global_apply, global_cli,
+                     global_install, models_catalog, source_edit, user_config)
 from olympus.cli import load_renderer, release_version
 
 
@@ -35,6 +36,33 @@ def _extended_posix_acl_xattr() -> bytes:
     return struct.pack("<I", 0x0002) + b"".join(
         struct.pack("<HHI", *entry) for entry in entries
     )
+
+
+class SharedLifecycleHelpers(unittest.TestCase):
+    def test_digest_and_canonical_bytes_remain_stable(self):
+        for digest in (config_apply._digest, global_apply._digest,
+                       global_install._digest, global_cli._digest):
+            self.assertEqual(
+                digest(b"abc"),
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            )
+        expected = '{"a":1,"z":"é"}\n'.encode("utf-8")
+        for canonical in (global_install._canonical, global_cli._canonical):
+            self.assertEqual(canonical({"z": "é", "a": 1}), expected)
+
+    def test_duplicate_json_keys_keep_their_original_diagnostics(self):
+        for hook, message in (
+            (global_cli._no_duplicate_keys, "duplicate JSON field: x"),
+            (source_edit._json_object_no_duplicates, "duplicate JSON field: x"),
+            (user_config._unique_object, "Duplicate key: x"),
+            (models_catalog._unique_object, "Duplicate key: x"),
+        ):
+            with self.subTest(hook=hook.__name__, message=message):
+                self.assertEqual(json.loads('{"x":{"y":1}}', object_pairs_hook=hook),
+                                 {"x": {"y": 1}})
+                with self.assertRaises(ValueError) as caught:
+                    json.loads('{"nested":{"x":1,"x":2}}', object_pairs_hook=hook)
+                self.assertEqual(str(caught.exception), message)
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "Linux CLI package lifecycle requires Linux.")

@@ -152,15 +152,7 @@ class CliOutcome:
 
 _digest = global_install._digest
 _canonical = global_install._canonical
-
-
-def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"duplicate JSON field: {key}")
-        result[key] = value
-    return result
+_no_duplicate_keys = source_edit._json_object_no_duplicates
 
 
 def _require_linux() -> None:

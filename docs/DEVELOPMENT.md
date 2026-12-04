@@ -108,6 +108,11 @@ READMEs, and the exact successful native run for the current develop commit.
 Dispatch the native lane once for that source SHA and reuse its successful
 attempt; another distinct dispatch for the same SHA is ambiguous and blocks.
 For a rerun, the latest attempt of the same Actions run is authoritative.
+GitHub may add pull request associations to historical dispatch metadata after
+a promotion PR opens. These associations do not establish or invalidate a
+canonical dispatch: its exact event, repository, source, workflow, attempt
+and successful proof marker remain mandatory. Release-preparation PR proof
+still requires the exact PR association.
 
 The required `FAST / Windows` release-qualification lane checks an open
 canonical `release/` → `develop` preparation PR when its installer version

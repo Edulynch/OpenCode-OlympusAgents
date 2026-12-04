@@ -1001,7 +1001,8 @@ jobs:
                   or (run["repository"].get("full_name") or "").casefold() != repo.casefold()
                   or not isinstance(run.get("head_repository"), dict)
                   or (run["head_repository"].get("full_name") or "").casefold() != repo.casefold()
-                  or run.get("pull_requests") not in (None, [])
+                  # Dispatch associations can change after a promotion PR opens.
+                  # The exact workflow_dispatch event and source remain mandatory.
                   or run.get("referenced_workflows") not in (None, [])
               ):
                   raise SystemExit("NATIVE_PROOF_RUN_INVALID")

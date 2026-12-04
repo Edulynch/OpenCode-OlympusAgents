@@ -59,12 +59,23 @@ The run checks the dispatch SHA against current `develop`, then reads current
 master SHA to be the exact merge commit of one closed, merged canonical
 `develop` → `master` PR whose head SHA is the merge's second parent. It reads
 `install.ps1` at the first parent and current master and uses the release
-helper's existing stable-version and no-op classifier; only equal installer
-versions qualify as a no-op. It then selects GitHub's latest published stable
-release, resolves its exact annotated tag, and confirms that its commit differs
-from current master and is rejected by the production `TAG_CONFLICT` predicate.
-Missing, malformed, or non-conflicting tag state fails closed as
-`TAG_CONFLICT_NOT_EVALUATED`, not as a successful smoke.
+helper's existing stable-version and no-op classifier. It requires the latest
+immutable published stable release to match the current master version and its
+annotated tag to have the exact workflow-owned identity. It then distinguishes
+two valid states:
+
+- **No-op promotion:** equal installer versions; the existing release tag
+  points to a different commit and the production tag predicate rejects it for
+  current master.
+- **Versioned promotion:** the version increased and its published tag points
+  to current master. No-op is not applicable. The same tag must be rejected by
+  the production predicate when tested against the promotion's actual first
+  parent (previous master). This is an explicitly labeled conflict rehearsal,
+  not an attempted publication or a conflict on current master.
+
+Missing, malformed, unpublished, inconsistent, or non-conflicting evidence
+fails closed. Both paths re-read the branch, release and tag identities before
+reporting success; the checks do not constitute an atomic snapshot.
 
 This workflow creates or changes no tag or release and cannot verify
 `contents: write` draft visibility or the public installer endpoint lifecycle.
@@ -87,8 +98,9 @@ checked-out commit and tree, native workflow blob, exact resolved runtime
 version, run ID, and attempt.
 
 Next, dispatch **Release / read-only hosted qualification** from canonical
-`develop` with `OLYMPUS_RELEASE_ENABLED=false`. Its existing current-master
-no-op/tag-conflict rehearsal is unchanged. If the develop installer version is
+`develop` with `OLYMPUS_RELEASE_ENABLED=false`. Its current-master promotion
+and tag-conflict rehearsal supports both no-op and versioned promotions. If
+the develop installer version is
 unchanged from master, the added compatibility check is not applicable and
 does not resolve or gate on current OpenCode drift. For a new product version,
 it requires current stable V2 GitHub/npm agreement, matching badges in both

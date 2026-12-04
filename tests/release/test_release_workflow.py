@@ -1088,6 +1088,8 @@ class HostedReadOnlyQualificationTests(unittest.TestCase):
                 "tag_name": self.version,
                 "draft": False,
                 "prerelease": False,
+                "immutable": True,
+                "published_at": "2026-01-01T00:00:00Z",
             },
             f"/git/ref/tags/{self.version}": {
                 "ref": f"refs/tags/{self.version}",
@@ -1238,24 +1240,86 @@ class HostedReadOnlyQualificationTests(unittest.TestCase):
             with self.subTest(route=route):
                 self.assert_revalidation_failure(route, response, reason)
 
-    def test_changed_master_version_is_not_reported_as_noop_or_tag_conflict(self):
+    def set_versioned_master(self):
+        content = base64.b64encode(
+            b"[string]$Version = 'v1.2.2'\n$ReleaseVersion = 'v1.2.2'\n"
+        ).decode()
+        self.responses[f"/contents/install.ps1?ref={self.previous_sha}"]["content"] = content
+        tag_object = self.responses[f"/git/tags/{self.tag_object_sha}"]
+        tag_object["object"]["sha"] = self.master_sha
+        tag_object["message"] = release.tag_message(self.version, self.master_sha)
+
+    def test_versioned_master_qualifies_with_real_tag_and_historical_conflict_rehearsal(self):
+        self.set_versioned_master()
+        output = self.run_qualification()
+        self.assertIn(
+            f"HOSTED_READ_ONLY_VERSIONED_PROMOTION: master_sha={self.master_sha} "
+            f"version={self.version} previous_version=v1.2.2 promotion_pr=#42 "
+            "no_op=NOT_APPLICABLE",
+            output,
+        )
+        self.assertIn(
+            f"HOSTED_TAG_CONFLICT_REHEARSAL: tag={self.version} target={self.master_sha} "
+            f"previous_master={self.previous_sha} predicate=TAG_CONFLICT",
+            output,
+        )
+        self.assertNotIn("HOSTED_READ_ONLY_NOOP:", output)
+        self.assertNotIn("HOSTED_TAG_CONFLICT_CONFIRMED:", output)
+        self.assertTrue(all(method == "GET" and body is None for method, body, _ in self.calls))
+        for route in (
+            "/git/ref/heads/develop",
+            "/git/ref/heads/master",
+            "/releases/latest",
+            f"/git/ref/tags/{self.version}",
+            f"/git/tags/{self.tag_object_sha}",
+        ):
+            self.assertEqual(self.response_counts.get(route), 2, route)
+
+    def test_versioned_master_requires_matching_immutable_published_release(self):
+        self.set_versioned_master()
+        latest = self.responses["/releases/latest"]
+        original = latest.copy()
+        for updates in (
+            {"tag_name": "v1.2.2"},
+            {"immutable": False},
+            {"published_at": None},
+        ):
+            with self.subTest(updates=updates):
+                latest.clear()
+                latest.update(original, **updates)
+                with self.assertRaisesRegex(release.ReleaseError, "HOSTED_MASTER_RELEASE_NOT_CONFIRMED"):
+                    self.run_qualification()
+
+    def test_versioned_master_rejects_wrong_tag_target_or_ownership(self):
+        self.set_versioned_master()
+        tag_object = self.responses[f"/git/tags/{self.tag_object_sha}"]
+        tag_object["object"]["sha"] = self.previous_sha
+        tag_object["message"] = release.tag_message(self.version, self.previous_sha)
+        with self.assertRaisesRegex(release.ReleaseError, "HOSTED_MASTER_TAG_MISMATCH"):
+            self.run_qualification()
+
+        tag_object["object"]["sha"] = self.master_sha
+        tag_object["message"] = release.tag_message(self.version, self.master_sha)
+        tag_object["tagger"]["name"] = "unexpected-owner"
+        with self.assertRaisesRegex(release.ReleaseError, "TAG_CONFLICT"):
+            self.run_qualification()
+
+    def test_versioned_master_rechecks_release_identity_before_success(self):
+        self.set_versioned_master()
+        self.assert_revalidation_failure(
+            "/releases/latest",
+            {**self.responses["/releases/latest"], "immutable": False},
+            "HOSTED_RELEASE_IDENTITY_CHANGED",
+        )
+
+    def test_master_version_downgrade_fails_closed(self):
+        self.set_versioned_master()
         content = base64.b64encode(
             b"[string]$Version = 'v1.2.4'\n$ReleaseVersion = 'v1.2.4'\n"
         ).decode()
-        self.responses[f"/contents/install.ps1?ref={self.master_sha}"]["content"] = content
-        output = io.StringIO()
-        with (
-            mock.patch.dict(os.environ, self.env(), clear=True),
-            mock.patch("urllib.request.urlopen", side_effect=self.fake_urlopen),
-            redirect_stdout(output),
-        ):
-            with self.assertRaisesRegex(
-                release.ReleaseError, "HOSTED_RELEASE_NOOP_NOT_CONFIRMED"
-            ):
-                release.qualify_hosted_readonly(argparse.Namespace())
-        self.assertEqual(output.getvalue(), "")
-        self.assertFalse(any("/releases/latest" in url for _, _, url in self.calls))
-        self.assertTrue(all(method == "GET" and body is None for method, body, _ in self.calls))
+        self.responses[f"/contents/install.ps1?ref={self.previous_sha}"]["content"] = content
+        with self.assertRaisesRegex(release.ReleaseError, "RELEASE_VERSION_NOT_INCREASING"):
+            self.run_qualification()
 
     def test_tag_matching_master_fails_closed_as_not_evaluated(self):
         tag_object = self.responses[f"/git/tags/{self.tag_object_sha}"]

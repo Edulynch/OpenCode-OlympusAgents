@@ -361,6 +361,8 @@ class NativeBarePushTests(unittest.TestCase):
             remote = fixture / "remote.git"
             log = fixture / "checks.log"
             env = os.environ.copy()
+            # Preserve the actual interpreter directory for the nested Git-for-Windows hook.
+            env["PATH"] = os.pathsep.join((str(Path(sys.executable).resolve().parent), env.get("PATH", "")))
             env["OLYMPUS_GATE_LOG"] = str(log)
             env["GIT_ALLOW_PROTOCOL"] = "file"
 

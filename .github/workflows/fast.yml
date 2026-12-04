@@ -27,6 +27,7 @@ jobs:
       - default-agent-shard-1
       - default-agent-shard-2
       - permission-guard-windows
+      - permission-guard-preferences-windows
       - release-qualification-windows
     if: ${{ always() }}
     timeout-minutes: 20
@@ -42,6 +43,7 @@ jobs:
           DEFAULT_AGENT_SHARD_1_RESULT: ${{ needs.default-agent-shard-1.result }}
           DEFAULT_AGENT_SHARD_2_RESULT: ${{ needs.default-agent-shard-2.result }}
           PERMISSION_GUARD_RESULT: ${{ needs.permission-guard-windows.result }}
+          PERMISSION_GUARD_PREFERENCES_RESULT: ${{ needs.permission-guard-preferences-windows.result }}
           RELEASE_QUALIFICATION_REQUIRED: ${{ github.event_name == 'pull_request' && (github.base_ref == 'master' || startsWith(github.head_ref, 'release/')) }}
           RELEASE_QUALIFICATION_RESULT: ${{ needs.release-qualification-windows.result }}
         run: |
@@ -77,6 +79,10 @@ jobs:
           fi
           if [[ "$PERMISSION_GUARD_RESULT" != success ]]; then
             printf 'Permission guard lane result was %q; expected success.\n' "$PERMISSION_GUARD_RESULT" >&2
+            failed=1
+          fi
+          if [[ "$PERMISSION_GUARD_PREFERENCES_RESULT" != success ]]; then
+            printf 'Permission guard preferences lane result was %q; expected success.\n' "$PERMISSION_GUARD_PREFERENCES_RESULT" >&2
             failed=1
           fi
           if [[ "$RELEASE_QUALIFICATION_REQUIRED" == true ]]; then
@@ -548,7 +554,47 @@ jobs:
         run: |
           # Qualify ASK/DENY precedence and global-only install ownership without
           # touching the runner's actual OpenCode or Codex user configuration.
-          pwsh -NoProfile -File ./tests/global-installer/qualify.ps1
+          pwsh -NoProfile -File ./tests/global-installer/qualify.ps1 -Mode Main
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Confirm source checkout unchanged
+        shell: pwsh
+        run: |
+          $changes = @(git status --porcelain)
+          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
+          if ($changes.Count -gt 0) {
+            $changes | Out-Host
+            throw 'FAST modified the source checkout'
+          }
+
+  permission-guard-preferences-windows:
+    name: Global OpenCode permission guard preferences / Windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Prepare isolated Windows temp directory
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $approvedTemp = Join-Path $env:TEMP 'opencode'
+          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+
+      - name: Global OpenCode permission guard preferences (isolated Windows fixtures)
+        shell: pwsh
+        run: |
+          # Preference and child-cap behavior uses only the qualifier's disposable fixture roots.
+          pwsh -NoProfile -File ./tests/global-installer/qualify.ps1 -Mode Preferences
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Confirm source checkout unchanged

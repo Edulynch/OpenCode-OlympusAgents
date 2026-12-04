@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+## v0.14.0
+
+### Highlights
+
+- Improve agent display identities, the Activity HUD, and user-facing communication while retaining canonical native role IDs. Show up to eight distinct active direct children with conditional overflow and keep activity telemetry scoped to the current view (#271).
+- Simplify capability preflight by separating the root delegation route from the selected executor's effective authority for the exact operation and resource. Reuse established ownership and validation evidence, reconcile original worker results once, and keep native DENY and scope boundaries intact (#272, #273).
+- Consolidate duplicated lifecycle and JSON helpers in the global CLI and installer implementation without introducing a new runtime component (#263, #269).
+- Reduce Windows CI critical-path work through permission-guard sharding while preserving required coverage and check identities (#264, #270).
+- Require current stable OpenCode V2 compatibility evidence for a version-changing release. Bind the native qualification to the reviewed source, tree, workflow, runtime and successful attempt, and preserve the existing immutable publication checks (#261, #267).
+
+### Capability limits
+
+- Production model and effort defaults, native permission configuration, and concurrency settings are unchanged. The Activity HUD reports observed activity; it is not a scheduler or a hard runtime concurrency limit.
+- The orchestration correction has scoped positive native evidence from a disposable Python correction task under experimental model-effort overlays. One accepted run does not establish general model calibration, consistent latency or token savings, independent production cancellation authority, or universal native ASK/DENY behavior.
+- Installation remains global and OpenCode-only. Mocked release and disposable native permission qualification have different scopes from the public installation lifecycle and real-model engineering workloads. No new native Linux/macOS OpenCode qualification is claimed.
+- Task admission and compaction continuity, production task-bound cancellation authority, active crash/restart recovery, and cross-worktree writer binding remain unqualified (#240, #242, #245).
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.14.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.14.0/docs/INSTALLATION.md). Use the documented update command to upgrade an existing installation while retaining preferences.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.14.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
+
 ## v0.13.3
 
 ### Highlights

@@ -2327,7 +2327,11 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             run_id=12345,
             attempt=2,
         )
-        proof_run.update(self.proof_run_overrides)
+        # Keep discovery canonical while independently exercising the detail
+        # endpoint's identity recheck, including later PR associations.
+        if "pull_requests" in self.proof_run_overrides:
+            proof_run["pull_requests"] = self.proof_run_overrides["pull_requests"]
+        proof_run_details = {**proof_run, **self.proof_run_overrides}
         runtime_versions = iter(self.runtime_versions or ())
         active_runtime = {"version": self.runtime_version}
         self.public_calls = []
@@ -2355,7 +2359,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
                 )
                 payload = {"total_count": 1, "workflow_runs": [proof_run]}
             elif parsed.path.endswith("/actions/runs/12345"):
-                payload = proof_run
+                payload = proof_run_details
             elif parsed.path.endswith("/actions/runs/12345/attempts/2/jobs"):
                 payload = {"total_count": 1, "jobs": proof_jobs}
             elif parsed.path.endswith("/git/commits/" + "c" * 40):

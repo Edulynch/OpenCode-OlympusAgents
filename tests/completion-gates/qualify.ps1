@@ -64,15 +64,15 @@ try {
         $maintenancePolicy -match 'olympus/core/models\.toml' -and
         $maintenancePolicy -match 'olympus/core/identities\.toml' -and
         $maintenancePolicy -match 'olympus/policies/routing\.md' -and
-        $maintenancePolicy -match 'plus independent project identity, such as root README/metadata or Git remote' -and
-        $maintenancePolicy -match 'A directory name, a request mentioning Olympus, or an isolated matching file is insufficient' -and
-        $maintenancePolicy -match 'If identity, ownership, or target is unclear or conflicting, stop dependent work and ask only for missing task detail' -and
+        $maintenancePolicy -match 'only when independent project identity .*? and all three canonical Core markers are established' -and
+        $maintenancePolicy -match 'A directory name or a single matching file is insufficient' -and
+        $maintenancePolicy -match 'If identity, ownership, or target is unclear or conflicting, stop dependent work. Request only the exact missing or conflicting fact' -and
         $maintenancePolicy -match 'different user project' -and
         $maintenancePolicy -match 'do not reach into a separate OlympusAgents checkout' -and
         $maintenancePolicy -match 'manifest-owned files' -and
         $kael -match '## Identify the target repository' -and
         $kael -match '## Classify ownership by effect' -and
-        $kael -match 'independent project identity, exact\s+target ownership' -and
+        $kael -match 'positive ownership evidence for the exact target' -and
         $kael -match 'stop (?:before )?dependent work' -and
         $kael -match 'Versioned derived outputs.+are candidates, not installations' -and
         $kael -match 'manifest-owned files')

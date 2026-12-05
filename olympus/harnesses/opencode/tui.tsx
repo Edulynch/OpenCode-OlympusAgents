@@ -27,10 +27,13 @@ export default Plugin.define({
         return (
           <Show when={activity().observed > 0}>
             <box flexShrink={0} paddingLeft={1} paddingBottom={1}>
-              <text fg={context.theme.text.muted}>⚡ Olympus · {activity().active} active · showing {activity().visibleRows.length}</text>
-              <text fg={context.theme.text.muted}>{activity().observed} child sessions seen · peak {activity().peak} since this view opened</text>
+              <text fg={context.theme.text.muted}>⚡ Olympus · {activity().active} active direct children</text>
+              <Show when={activity().active > activity().visibleRows.length}>
+                <text fg={context.theme.text.muted}>Showing {activity().visibleRows.length} of {activity().active}</text>
+              </Show>
+              <text fg={context.theme.text.muted}>{activity().observed} direct child sessions seen · peak {activity().peak} since this view opened</text>
               <For each={activity().visibleRows}>{(child) =>
-                <text fg={context.theme.text.base}>● {child.agent}   {child.title}</text>
+                <text fg={context.theme.text.base}>● {child.agent} · {child.title}</text>
               }</For>
             </box>
           </Show>

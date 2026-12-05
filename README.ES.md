@@ -8,7 +8,7 @@
 
 🌐 **[English](README.md) · Español**
 
-[![Última versión](https://img.shields.io/github/v/release/Edulynch/OpenCode-OlympusAgents?style=flat-square)](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) [![Windows validado](https://img.shields.io/badge/Windows-validado-2563eb?style=flat-square)](docs/HARNESSES.md) [![Linux (WSL 2)](https://img.shields.io/badge/Linux-WSL%202-2563eb?style=flat-square)](docs/INSTALLATION.md#linux-sh-entrypoint) [![OpenCode v2.4.1](https://img.shields.io/badge/OpenCode-v2.4.1-2563eb?style=flat-square)](https://github.com/anomalyco/opencode/releases/tag/v2.4.1) [![Licencia MIT](https://img.shields.io/badge/Licencia-MIT-f59e0b?style=flat-square)](LICENSE)
+[![Última versión](https://img.shields.io/github/v/release/Edulynch/OpenCode-OlympusAgents?style=flat-square)](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) [![Windows validado](https://img.shields.io/badge/Windows-validado-2563eb?style=flat-square)](docs/HARNESSES.md) [![Linux (WSL 2)](https://img.shields.io/badge/Linux-WSL%202-2563eb?style=flat-square)](docs/INSTALLATION.md#linux-sh-entrypoint) [![OpenCode v2.4.5](https://img.shields.io/badge/OpenCode-v2.4.5-2563eb?style=flat-square)](https://github.com/anomalyco/opencode/releases/tag/v2.4.5) [![Licencia MIT](https://img.shields.io/badge/Licencia-MIT-f59e0b?style=flat-square)](LICENSE)
 
 **[🎯 Pruébalo](#your-first-task) · [⚡ Instala](#fast-install) · [👥 Equipo](#the-team) · [🧭 Comandos](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guías](#guides)**
 
@@ -82,22 +82,37 @@ curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/do
 
 | Primario | Responsabilidad |
 | --- | --- |
-| 🧭 **Kael** | Decide y coordina la ejecución, reconcilia la evidencia, evalúa la aceptación y cierra la tarea. No inspecciona repositorios, investiga, ejecuta shell/Git/pruebas ni edita archivos. |
-| 🗺️ **Atlas** | Primario independiente de análisis y planificación de solo lectura. Entrega un plan acotado a Kael; no ejecuta ni acepta el trabajo. |
+| 🧭 **Kael — The Orchestrator** | Decide y coordina la ejecución, reconcilia la evidencia, evalúa la aceptación y cierra la tarea. No inspecciona repositorios, investiga, ejecuta shell/Git/pruebas ni edita archivos. |
+| 🗺️ **Atlas — The Planner** | Primario independiente de análisis y planificación de solo lectura. Entrega un plan acotado a Kael; no ejecuta ni acepta el trabajo. |
 
 **Los siete especialistas de Kael**
 
 | Agente | Cuándo te ayuda |
 | --- | --- |
-| 🔎 **Veyra** | Encuentra código, documentación y evidencia relevante. |
-| 💻 **Kovan** | Implementa cambios acotados y realiza el trabajo Git normal autorizado. |
-| 🧪 **Nox** | Ejecuta pruebas y comprueba qué pasó realmente. |
-| ⚖️ **Vera** | Revisa cambios de forma independiente para detectar errores y regresiones. |
-| 🛡️ **Talos** | Diagnostica fallas de seguridad y evalúa su impacto. |
-| 🧠 **Thales** | Ayuda a resolver fallas técnicas difíciles cuando la evidencia acotada no basta. |
-| 🚀 **Helios** | Evalúa si una mejora de rendimiento justifica su costo y riesgo. |
+| 🔎 **Veyra — The Explorer** | Encuentra código, documentación y evidencia relevante. |
+| 💻 **Kovan — The Coder** | Implementa cambios acotados y realiza el trabajo Git normal autorizado. |
+| 🧪 **Nox — The Tester** | Ejecuta pruebas y comprueba qué pasó realmente. |
+| ⚖️ **Vera — The Reviewer** | Revisa cambios de forma independiente para detectar errores y regresiones. |
+| 🛡️ **Talos — The Sentinel** | Diagnostica fallas de seguridad y evalúa su impacto. |
+| 🧠 **Thales — The Sage** | Ayuda a resolver fallas técnicas difíciles cuando la evidencia acotada no basta. |
+| 🚀 **Helios — The Optimizer** | Evalúa si una mejora de rendimiento justifica su costo y riesgo. |
 
 Atlas no es un agente hijo de Kael. Orin y Argus están retirados y no forman parte del equipo actual de nueve roles.
+
+## 💬 Actualizaciones claras
+
+Empieza por lo que ocurrió. Nombra quién actuó, el resultado y la evidencia
+relevante; si hay un bloqueo, indica la condición y un siguiente paso útil. Las
+respuestas simples deben sonar naturales: estos ejemplos no son una plantilla
+obligatoria.
+
+| Caso | Antes | Mejor |
+| --- | --- | --- |
+| Directa | «Voy a revisarlo». | «La API rechaza solicitudes sin `X-Request-ID`; las válidas devuelven `200`.» |
+| En curso | «Sigo con ello». | «EN CURSO — Nox ejecuta la prueba enfocada de la API; resumiré el resultado cuando termine». |
+| Completada | «Listo». | «COMPLETADA — Nox superó la suite enfocada de la API (14/14 pruebas); no queda trabajo solicitado». |
+| Bloqueada | «No se pudo completar». | «BLOQUEADA — no hay una base de datos local, así que Nox no puede ejecutar la comprobación de migración. Iníciala y vuelve a ejecutar `pytest tests/test_migration.py`.» |
+| No ejecutada | «Todas las comprobaciones pasaron». | «NO EJECUTADA — omití la comprobación opcional en vivo porque no había un servicio disponible; las pruebas unitarias sí pasaron». |
 
 🧠 **Modelos predeterminados:** los roles Sol usan GPT‑6.2 Sol. Los roles Luna y los modelos que elegiste explícitamente no cambian. [Configuración de modelos (en inglés) →](docs/INSTALLATION.md#olympus-cli)
 

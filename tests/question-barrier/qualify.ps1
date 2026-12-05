@@ -111,7 +111,9 @@ try {
         $kael -match 'Merge and release always require separate explicit\s+authority; never infer them from commit, push, or PR authority')
     Check 'QB_HARD_DENY_BEFORE_WRITER' ($denied.state -eq 'IMPOSSIBLE' -and
         -not $denied.writer -and $denied.questions -eq 0 -and
-        $kael -match 'do not launch doomed dependent or writer work, attempt DENY, or switch to `build`')
+        $kael -match 'An effective DENY closes the affected route before dispatch or invocation\.' -and
+        $kael -match 'Do not probe, invent ALLOW or DENY, or change tools or roles to bypass a restriction\.' -and
+        $kael -match 'Hold dependent work\. Do not switch to `build`\.')
 
     # One child blocked; the ready independent child finishes before the
     # grouped question. The dependent child cannot run across the barrier.

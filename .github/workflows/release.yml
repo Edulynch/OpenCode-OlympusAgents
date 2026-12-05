@@ -29,6 +29,12 @@ jobs:
       ps1_size: ${{ steps.plan.outputs.ps1_size }}
       sh_size: ${{ steps.plan.outputs.sh_size }}
       immutability_evidence: ${{ steps.plan.outputs.immutability_evidence }}
+      opencode_runtime_version: ${{ steps.plan.outputs.opencode_runtime_version }}
+      native_proof_run_id: ${{ steps.plan.outputs.native_proof_run_id }}
+      native_proof_attempt: ${{ steps.plan.outputs.native_proof_attempt }}
+      native_proof_source_sha: ${{ steps.plan.outputs.native_proof_source_sha }}
+      native_proof_source_tree: ${{ steps.plan.outputs.native_proof_source_tree }}
+      native_proof_workflow_blob: ${{ steps.plan.outputs.native_proof_workflow_blob }}
     steps:
       - name: Checkout exact push SHA without persisted credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -86,10 +92,12 @@ jobs:
           RELEASE_VERSION: ${{ needs.candidate.outputs.version }}
           RELEASE_SHA: ${{ needs.candidate.outputs.sha }}
           RELEASE_MODE: ${{ needs.candidate.outputs.mode }}
+          OPENCODE_RUNTIME_VERSION: ${{ needs.candidate.outputs.opencode_runtime_version }}
           OLYMPUS_RELEASE_ENABLED: ${{ vars.OLYMPUS_RELEASE_ENABLED }}
           OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED: ${{ vars.OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED }}
         run: |
           python3 - <<'PY'
+          import base64
           import json
           import os
           import re
@@ -107,6 +115,12 @@ jobs:
               raise SystemExit("RELEASE_VERSION_INVALID")
           if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha):
               raise SystemExit("RELEASE_SHA_INVALID")
+          runtime_version = os.environ["OPENCODE_RUNTIME_VERSION"]
+          if not re.fullmatch(r"2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", runtime_version):
+              raise SystemExit(
+                  "NATIVE_PROOF_RUNTIME_INVALID: approved runtime is missing or malformed; "
+                  "rerun candidate preparation and native qualification"
+              )
           mode = os.environ["RELEASE_MODE"]
           if mode not in ("create", "resume", "provisional"):
               raise SystemExit("RELEASE_MODE_INVALID")
@@ -157,6 +171,142 @@ jobs:
                   if len(releases) < 100:
                       return matches
               raise SystemExit("RELEASE_LIST_INCOMPLETE")
+          def runtime_error(reason):
+              raise SystemExit(
+                  f"{reason}: verify current stable OpenCode V2 GitHub/npm metadata, then retry"
+              )
+          def public_json(url, host, path, query, purpose, headers=None):
+              request = urllib.request.Request(
+                  url,
+                  headers={
+                      "Accept": "application/vnd.github+json, application/json",
+                      "User-Agent": "Olympus-release-compatibility-verifier",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      **(headers or {}),
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      raw = response.read(8 * 1024 * 1024 + 1)
+                      if len(raw) > 8 * 1024 * 1024:
+                          runtime_error(f"{purpose}_RESPONSE_TOO_LARGE")
+                      result = json.loads(raw)
+                      final = urllib.parse.urlparse(response.geturl())
+                      path_matches = final.path == path
+                      if host == "registry.npmjs.org":
+                          path_matches = urllib.parse.unquote(final.path).casefold() == path.casefold()
+                      if host == "api.github.com" and path == "/repos/anomalyco/opencode/releases":
+                          path_matches = path_matches or bool(
+                              re.fullmatch(r"/repositories/[0-9]+/releases", final.path)
+                          )
+                      if (
+                          final.scheme != "https" or final.netloc.casefold() != host.casefold()
+                          or not path_matches or final.fragment or final.username is not None
+                          or final.password is not None
+                          or urllib.parse.parse_qs(final.query, strict_parsing=True)
+                          != {key: [value] for key, value in query.items()}
+                      ):
+                          runtime_error(f"{purpose}_ROUTE_INVALID")
+                      return result, response.headers.get("Link")
+              except urllib.error.HTTPError as error:
+                  runtime_error(f"{purpose}_HTTP_{error.code}")
+              except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
+                  runtime_error(f"{purpose}_UNAVAILABLE")
+          def latest_stable_v2():
+              route = "/repos/anomalyco/opencode/releases"
+              releases = []
+              page = 1
+              while page <= 100:
+                  query = {"per_page": "100", "page": str(page)}
+                  response, link = public_json(
+                      "https://api.github.com" + route + "?" + urllib.parse.urlencode(query),
+                      "api.github.com", route, query, "OPENCODE_RELEASES",
+                  )
+                  if not isinstance(response, list) or len(response) > 100 or (page > 1 and not response):
+                      runtime_error("OPENCODE_RELEASES_INVALID")
+                  releases.extend(response)
+                  next_urls = []
+                  if link:
+                      for entry in link.split(","):
+                          match = re.fullmatch(r'\s*<([^<>]+)>\s*;\s*rel="([^"]+)"\s*', entry)
+                          if not match:
+                              runtime_error("OPENCODE_RELEASE_PAGINATION_INVALID")
+                          if "next" in match.group(2).split():
+                              next_urls.append(match.group(1))
+                  if len(next_urls) > 1:
+                      runtime_error("OPENCODE_RELEASE_PAGINATION_INVALID")
+                  if not next_urls:
+                      if len(response) == 100:
+                          runtime_error("OPENCODE_RELEASE_PAGINATION_INCOMPLETE")
+                      break
+                  next_url = urllib.parse.urlparse(next_urls[0])
+                  expected_query = {"per_page": ["100"], "page": [str(page + 1)]}
+                  if (
+                      next_url.scheme != "https" or next_url.netloc.casefold() != "api.github.com"
+                      or not (
+                          re.fullmatch(r"/repositories/[0-9]+/releases", next_url.path)
+                          or next_url.path == route
+                      )
+                      or next_url.fragment
+                      or urllib.parse.parse_qs(next_url.query, strict_parsing=True) != expected_query
+                      or len(response) != 100
+                  ):
+                      runtime_error("OPENCODE_RELEASE_PAGINATION_INVALID")
+                  page += 1
+              else:
+                  runtime_error("OPENCODE_RELEASE_PAGINATION_INCOMPLETE")
+              candidates, seen = {}, set()
+              for item in releases:
+                  if not isinstance(item, dict) or not isinstance(item.get("tag_name"), str):
+                      runtime_error("OPENCODE_RELEASES_INVALID")
+                  match = re.fullmatch(r"v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", item["tag_name"])
+                  if not match:
+                      continue
+                  key = (2, int(match.group(1)), int(match.group(2)))
+                  if key in seen or type(item.get("draft")) is not bool or type(item.get("prerelease")) is not bool:
+                      runtime_error("OPENCODE_RELEASES_INVALID")
+                  seen.add(key)
+                  if not item["draft"] and not item["prerelease"]:
+                      candidates[key] = ".".join(str(part) for part in key)
+              if not candidates:
+                  runtime_error("OPENCODE_RELEASE_MISSING")
+              target = candidates[max(candidates)]
+              npm, _ = public_json(
+                  "https://registry.npmjs.org/%40opencode%2fcli/latest",
+                  "registry.npmjs.org", "/@opencode/cli/latest", {}, "OPENCODE_NPM",
+                  {"Accept": "application/json"},
+              )
+              if (
+                  not isinstance(npm, dict) or npm.get("name") != "@opencode/cli"
+                  or npm.get("_id") != f"@opencode/cli@{target}" or npm.get("version") != target
+              ):
+                  runtime_error("OPENCODE_NPM_MISMATCH")
+              dist = npm.get("dist") or {}
+              integrity = dist.get("integrity") if isinstance(dist, dict) else None
+              tarball = dist.get("tarball") if isinstance(dist, dict) else None
+              match = re.fullmatch(r"sha512-([A-Za-z0-9+/]+={0,2})", integrity or "")
+              try:
+                  digest = base64.b64decode(match.group(1), validate=True) if match else b""
+                  parsed_tarball = urllib.parse.urlparse(tarball or "")
+              except (ValueError, TypeError):
+                  digest, parsed_tarball = b"", None
+              if (
+                  len(digest) != 64 or not match
+                  or base64.b64encode(digest).decode("ascii") != match.group(1)
+                  or parsed_tarball is None or parsed_tarball.scheme != "https"
+                  or parsed_tarball.netloc != "registry.npmjs.org"
+                  or urllib.parse.unquote(parsed_tarball.path) != f"/@opencode/cli/-/cli-{target}.tgz"
+                  or parsed_tarball.query or parsed_tarball.fragment
+              ):
+                  runtime_error("OPENCODE_NPM_MANIFEST_INVALID")
+              return target
+          def assert_current_runtime():
+              if latest_stable_v2() != runtime_version:
+                  raise SystemExit(
+                      "OPENCODE_RELEASE_TARGET_STALE: stable V2 target changed since candidate "
+                      "qualification; update both README badges and rerun native qualification "
+                      "before retrying this release step"
+                  )
           try:
               immutable = api("GET", "/immutable-releases")
           except ApiError as error:
@@ -189,6 +339,7 @@ jobs:
                   raise SystemExit("TAG_CONFLICT")
               if matching_releases():
                   raise SystemExit("RELEASE_STATE_CONFLICT")
+              assert_current_runtime()
               tag = api("POST", "/git/tags", {
                   "tag": version,
                   "message": message,
@@ -203,6 +354,7 @@ jobs:
               if not isinstance(tag, dict) or not isinstance(tag.get("sha"), str):
                   raise SystemExit("TAG_OBJECT_CREATE_FAILED")
               try:
+                  assert_current_runtime()
                   api("POST", "/git/refs", {"ref": f"refs/tags/{version}", "sha": tag["sha"]})
               except ApiError:
                   raise SystemExit("TAG_REF_CREATE_FAILED") from None
@@ -281,6 +433,7 @@ jobs:
           RELEASE_SH_SHA256: ${{ needs.candidate.outputs.sh_sha256 }}
           RELEASE_PS1_SIZE: ${{ needs.candidate.outputs.ps1_size }}
           RELEASE_SH_SIZE: ${{ needs.candidate.outputs.sh_size }}
+          OPENCODE_RUNTIME_VERSION: ${{ needs.candidate.outputs.opencode_runtime_version }}
           OLYMPUS_RELEASE_ENABLED: ${{ vars.OLYMPUS_RELEASE_ENABLED }}
           OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED: ${{ vars.OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED }}
         run: |
@@ -302,6 +455,12 @@ jobs:
               raise SystemExit("RELEASE_VERSION_INVALID")
           if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha):
               raise SystemExit("RELEASE_SHA_INVALID")
+          runtime_version = os.environ["OPENCODE_RUNTIME_VERSION"]
+          if not re.fullmatch(r"2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", runtime_version):
+              raise SystemExit(
+                  "NATIVE_PROOF_RUNTIME_INVALID: approved runtime is missing or malformed; "
+                  "rerun candidate preparation and native qualification"
+              )
           asset_sizes = {
               "install-olympus.ps1": os.environ["RELEASE_PS1_SIZE"],
               "install-olympus.sh": os.environ["RELEASE_SH_SIZE"],
@@ -389,6 +548,142 @@ jobs:
               else:
                   if not isinstance(setting, dict) or setting.get("enabled") is not True:
                       raise SystemExit("IMMUTABILITY_DISABLED")
+          def runtime_error(reason):
+              raise SystemExit(
+                  f"{reason}: verify current stable OpenCode V2 GitHub/npm metadata, then retry"
+              )
+          def public_json(url, host, path, query, purpose, headers=None):
+              request = urllib.request.Request(
+                  url,
+                  headers={
+                      "Accept": "application/vnd.github+json, application/json",
+                      "User-Agent": "Olympus-release-compatibility-verifier",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      **(headers or {}),
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      raw = response.read(8 * 1024 * 1024 + 1)
+                      if len(raw) > 8 * 1024 * 1024:
+                          runtime_error(f"{purpose}_RESPONSE_TOO_LARGE")
+                      result = json.loads(raw)
+                      final = urllib.parse.urlparse(response.geturl())
+                      path_matches = final.path == path
+                      if host == "registry.npmjs.org":
+                          path_matches = urllib.parse.unquote(final.path).casefold() == path.casefold()
+                      if host == "api.github.com" and path == "/repos/anomalyco/opencode/releases":
+                          path_matches = path_matches or bool(
+                              re.fullmatch(r"/repositories/[0-9]+/releases", final.path)
+                          )
+                      if (
+                          final.scheme != "https" or final.netloc.casefold() != host.casefold()
+                          or not path_matches or final.fragment or final.username is not None
+                          or final.password is not None
+                          or urllib.parse.parse_qs(final.query, strict_parsing=True)
+                          != {key: [value] for key, value in query.items()}
+                      ):
+                          runtime_error(f"{purpose}_ROUTE_INVALID")
+                      return result, response.headers.get("Link")
+              except urllib.error.HTTPError as error:
+                  runtime_error(f"{purpose}_HTTP_{error.code}")
+              except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
+                  runtime_error(f"{purpose}_UNAVAILABLE")
+          def latest_stable_v2():
+              route = "/repos/anomalyco/opencode/releases"
+              releases = []
+              page = 1
+              while page <= 100:
+                  query = {"per_page": "100", "page": str(page)}
+                  response, link = public_json(
+                      "https://api.github.com" + route + "?" + urllib.parse.urlencode(query),
+                      "api.github.com", route, query, "OPENCODE_RELEASES",
+                  )
+                  if not isinstance(response, list) or len(response) > 100 or (page > 1 and not response):
+                      runtime_error("OPENCODE_RELEASES_INVALID")
+                  releases.extend(response)
+                  next_urls = []
+                  if link:
+                      for entry in link.split(","):
+                          match = re.fullmatch(r'\s*<([^<>]+)>\s*;\s*rel="([^"]+)"\s*', entry)
+                          if not match:
+                              runtime_error("OPENCODE_RELEASE_PAGINATION_INVALID")
+                          if "next" in match.group(2).split():
+                              next_urls.append(match.group(1))
+                  if len(next_urls) > 1:
+                      runtime_error("OPENCODE_RELEASE_PAGINATION_INVALID")
+                  if not next_urls:
+                      if len(response) == 100:
+                          runtime_error("OPENCODE_RELEASE_PAGINATION_INCOMPLETE")
+                      break
+                  next_url = urllib.parse.urlparse(next_urls[0])
+                  expected_query = {"per_page": ["100"], "page": [str(page + 1)]}
+                  if (
+                      next_url.scheme != "https" or next_url.netloc.casefold() != "api.github.com"
+                      or not (
+                          re.fullmatch(r"/repositories/[0-9]+/releases", next_url.path)
+                          or next_url.path == route
+                      )
+                      or next_url.fragment
+                      or urllib.parse.parse_qs(next_url.query, strict_parsing=True) != expected_query
+                      or len(response) != 100
+                  ):
+                      runtime_error("OPENCODE_RELEASE_PAGINATION_INVALID")
+                  page += 1
+              else:
+                  runtime_error("OPENCODE_RELEASE_PAGINATION_INCOMPLETE")
+              candidates, seen = {}, set()
+              for item in releases:
+                  if not isinstance(item, dict) or not isinstance(item.get("tag_name"), str):
+                      runtime_error("OPENCODE_RELEASES_INVALID")
+                  match = re.fullmatch(r"v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", item["tag_name"])
+                  if not match:
+                      continue
+                  key = (2, int(match.group(1)), int(match.group(2)))
+                  if key in seen or type(item.get("draft")) is not bool or type(item.get("prerelease")) is not bool:
+                      runtime_error("OPENCODE_RELEASES_INVALID")
+                  seen.add(key)
+                  if not item["draft"] and not item["prerelease"]:
+                      candidates[key] = ".".join(str(part) for part in key)
+              if not candidates:
+                  runtime_error("OPENCODE_RELEASE_MISSING")
+              target = candidates[max(candidates)]
+              npm, _ = public_json(
+                  "https://registry.npmjs.org/%40opencode%2fcli/latest",
+                  "registry.npmjs.org", "/@opencode/cli/latest", {}, "OPENCODE_NPM",
+                  {"Accept": "application/json"},
+              )
+              if (
+                  not isinstance(npm, dict) or npm.get("name") != "@opencode/cli"
+                  or npm.get("_id") != f"@opencode/cli@{target}" or npm.get("version") != target
+              ):
+                  runtime_error("OPENCODE_NPM_MISMATCH")
+              dist = npm.get("dist") or {}
+              integrity = dist.get("integrity") if isinstance(dist, dict) else None
+              tarball = dist.get("tarball") if isinstance(dist, dict) else None
+              match = re.fullmatch(r"sha512-([A-Za-z0-9+/]+={0,2})", integrity or "")
+              try:
+                  digest = base64.b64decode(match.group(1), validate=True) if match else b""
+                  parsed_tarball = urllib.parse.urlparse(tarball or "")
+              except (ValueError, TypeError):
+                  digest, parsed_tarball = b"", None
+              if (
+                  len(digest) != 64 or not match
+                  or base64.b64encode(digest).decode("ascii") != match.group(1)
+                  or parsed_tarball is None or parsed_tarball.scheme != "https"
+                  or parsed_tarball.netloc != "registry.npmjs.org"
+                  or urllib.parse.unquote(parsed_tarball.path) != f"/@opencode/cli/-/cli-{target}.tgz"
+                  or parsed_tarball.query or parsed_tarball.fragment
+              ):
+                  runtime_error("OPENCODE_NPM_MANIFEST_INVALID")
+              return target
+          def assert_current_runtime():
+              if latest_stable_v2() != runtime_version:
+                  raise SystemExit(
+                      "OPENCODE_RELEASE_TARGET_STALE: stable V2 target changed since candidate "
+                      "qualification; update both README badges and rerun native qualification "
+                      "before retrying this release step"
+                  )
           current = api("GET", "/git/ref/heads/master")
           if (current.get("object") or {}).get("sha") != sha:
               raise SystemExit("STALE_MASTER_SHA")
@@ -435,6 +730,7 @@ jobs:
           if mode == "create":
               if by_tag is not None or listed:
                   raise SystemExit("RELEASE_APPEARED_AFTER_PREFLIGHT")
+              assert_current_runtime()
               release = api("POST", "/releases", {
                   "tag_name": version,
                   "target_commitish": sha,
@@ -492,6 +788,7 @@ jobs:
           for name, content in assets.items():
               if name in existing:
                   continue
+              assert_current_runtime()
               result = api("POST", upload_root, raw=content, upload_name=name)
               if (
                   result.get("name") != name
@@ -551,10 +848,17 @@ jobs:
           RELEASE_SH_SHA256: ${{ needs.candidate.outputs.sh_sha256 }}
           RELEASE_PS1_SIZE: ${{ needs.candidate.outputs.ps1_size }}
           RELEASE_SH_SIZE: ${{ needs.candidate.outputs.sh_size }}
+          OPENCODE_RUNTIME_VERSION: ${{ needs.candidate.outputs.opencode_runtime_version }}
+          NATIVE_PROOF_RUN_ID: ${{ needs.candidate.outputs.native_proof_run_id }}
+          NATIVE_PROOF_ATTEMPT: ${{ needs.candidate.outputs.native_proof_attempt }}
+          NATIVE_PROOF_SOURCE_SHA: ${{ needs.candidate.outputs.native_proof_source_sha }}
+          NATIVE_PROOF_SOURCE_TREE: ${{ needs.candidate.outputs.native_proof_source_tree }}
+          NATIVE_PROOF_WORKFLOW_BLOB: ${{ needs.candidate.outputs.native_proof_workflow_blob }}
           OLYMPUS_RELEASE_ENABLED: ${{ vars.OLYMPUS_RELEASE_ENABLED }}
           OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED: ${{ vars.OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED }}
         run: |
           python3 - <<'PY'
+          import base64
           import hashlib
           import json
           import os
@@ -592,6 +896,22 @@ jobs:
               raise SystemExit("RELEASE_VERSION_INVALID")
           if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha):
               raise SystemExit("RELEASE_SHA_INVALID")
+          runtime_version = os.environ["OPENCODE_RUNTIME_VERSION"]
+          proof_run_id_text = os.environ["NATIVE_PROOF_RUN_ID"]
+          proof_attempt_text = os.environ["NATIVE_PROOF_ATTEMPT"]
+          proof_source_sha = os.environ["NATIVE_PROOF_SOURCE_SHA"]
+          proof_source_tree = os.environ["NATIVE_PROOF_SOURCE_TREE"]
+          proof_workflow_blob = os.environ["NATIVE_PROOF_WORKFLOW_BLOB"]
+          if not re.fullmatch(r"2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", runtime_version):
+              raise SystemExit(
+                  "NATIVE_PROOF_RUNTIME_INVALID: approved runtime is missing or malformed; "
+                  "rerun candidate preparation and native qualification"
+              )
+          if not re.fullmatch(r"[1-9][0-9]*", proof_run_id_text) or not re.fullmatch(r"[1-9][0-9]*", proof_attempt_text):
+              raise SystemExit("NATIVE_PROOF_RUN_INVALID")
+          if any(not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value) for value in (proof_source_sha, proof_source_tree, proof_workflow_blob)):
+              raise SystemExit("NATIVE_PROOF_SOURCE_INVALID")
+          proof_run_id, proof_attempt = int(proof_run_id_text), int(proof_attempt_text)
           if any(not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) for item in expected.values()):
               raise SystemExit("RELEASE_ASSET_DIGEST_INVALID")
           root = f"https://api.github.com/repos/{repo}"
@@ -626,6 +946,284 @@ jobs:
               if not match:
                   raise SystemExit("LATEST_RELEASE_INVALID")
               return tuple(int(part) for part in match.groups())
+          def public_json(url, host, path, query, purpose, headers=None):
+              request = urllib.request.Request(
+                  url,
+                  headers={
+                      "Accept": "application/vnd.github+json, application/json",
+                      "User-Agent": "Olympus-release-compatibility-verifier",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      **(headers or {}),
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      raw = response.read(8 * 1024 * 1024 + 1)
+                      if len(raw) > 8 * 1024 * 1024:
+                          raise SystemExit(f"{purpose}_RESPONSE_TOO_LARGE")
+                      result = json.loads(raw)
+                      final = urllib.parse.urlparse(response.geturl())
+                      path_matches = final.path == path
+                      if host == "registry.npmjs.org":
+                          path_matches = urllib.parse.unquote(final.path).casefold() == path.casefold()
+                      if host == "api.github.com" and path == "/repos/anomalyco/opencode/releases":
+                          path_matches = path_matches or bool(
+                              re.fullmatch(r"/repositories/[0-9]+/releases", final.path)
+                          )
+                      if (
+                          final.scheme != "https" or final.netloc.casefold() != host.casefold()
+                          or not path_matches or final.fragment or final.username is not None
+                          or final.password is not None
+                      ):
+                          raise SystemExit(f"{purpose}_ROUTE_INVALID")
+                      actual_query = urllib.parse.parse_qs(final.query, strict_parsing=True)
+                      if actual_query != {key: [value] for key, value in query.items()}:
+                          raise SystemExit(f"{purpose}_QUERY_INVALID")
+                      return result, response.headers.get("Link")
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f"{purpose}_HTTP_{error.code}") from None
+              except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
+                  raise SystemExit(f"{purpose}_UNAVAILABLE") from None
+          def validate_marker(run, jobs):
+              if (
+                  not isinstance(run, dict) or type(run.get("id")) is not int
+                  or run.get("id") != proof_run_id
+                  or type(run.get("run_attempt")) is not int
+                  or run.get("run_attempt") != proof_attempt
+                  or type(run.get("workflow_id")) is not int
+                  or run.get("workflow_id") != 413329232
+                  or run.get("path") != ".github/workflows/native-permission-api.yml"
+                  or run.get("event") != "workflow_dispatch"
+                  or run.get("head_branch") != "develop"
+                  or run.get("head_sha") != proof_source_sha
+                  or run.get("status") != "completed" or run.get("conclusion") != "success"
+                  or not isinstance(run.get("repository"), dict)
+                  or (run["repository"].get("full_name") or "").casefold() != repo.casefold()
+                  or not isinstance(run.get("head_repository"), dict)
+                  or (run["head_repository"].get("full_name") or "").casefold() != repo.casefold()
+                  # Dispatch associations can change after a promotion PR opens.
+                  # The exact workflow_dispatch event and source remain mandatory.
+                  or run.get("referenced_workflows") not in (None, [])
+              ):
+                  raise SystemExit("NATIVE_PROOF_RUN_INVALID")
+              if (
+                  not isinstance(jobs, dict) or type(jobs.get("total_count")) is not int
+                  or jobs.get("total_count") != 1 or not isinstance(jobs.get("jobs"), list)
+                  or len(jobs["jobs"]) != 1
+              ):
+                  raise SystemExit("NATIVE_PROOF_JOB_INVALID")
+              job = jobs["jobs"][0]
+              if (
+                  job.get("name") != "Global-only ASK/DENY / Windows V2 API"
+                  or job.get("workflow_name") not in (None, "Native V2 / Permission API")
+                  or type(job.get("run_id")) is not int
+                  or job.get("run_id") != proof_run_id
+                  or type(job.get("run_attempt")) is not int
+                  or job.get("run_attempt") != proof_attempt
+                  or job.get("head_sha") != proof_source_sha or job.get("head_branch") != "develop"
+                  or job.get("status") != "completed" or job.get("conclusion") != "success"
+                  or not isinstance(job.get("steps"), list)
+              ):
+                  raise SystemExit("NATIVE_PROOF_JOB_INVALID")
+              by_name = {}
+              for step in job["steps"]:
+                  if not isinstance(step, dict) or not isinstance(step.get("name"), str):
+                      raise SystemExit("NATIVE_PROOF_STEPS_INVALID")
+                  by_name.setdefault(step["name"], []).append(step)
+                  if step.get("conclusion") != "success":
+                      raise SystemExit("NATIVE_PROOF_STEP_INCOMPLETE")
+              required = (
+                  "Checkout without credentials",
+                  "Verify exact candidate checkout",
+                  "Check source candidate before native qualification",
+                  "Resolve stable OpenCode V2 runtime",
+                  "Install exact resolved OpenCode V2",
+                  "Exercise isolated native permission API and denied read",
+                  "Exercise deadline hook contract and native shell experiment",
+                  "Exercise production C4 deadline hook in an isolated native project",
+                  "Exercise exact native C5 shell job cancellation",
+                  "Confirm checkout unchanged",
+                  "Prepare reusable native qualification marker",
+              )
+              if any(len(by_name.get(name, [])) != 1 for name in required):
+                  raise SystemExit("NATIVE_PROOF_STEP_MISSING")
+              marker = (
+                  f"OLYMPUS_NATIVE_V2_PROOF|v1|sha={proof_source_sha}"
+                  f"|tree={proof_source_tree}|workflow={proof_workflow_blob}"
+                  f"|runtime={runtime_version}|run={proof_run_id}|attempt={proof_attempt}"
+              )
+              marker_names = [name for name in by_name if name.startswith("OLYMPUS_NATIVE_V2_PROOF|")]
+              if marker_names != [marker] or len(by_name.get(marker, [])) != 1:
+                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+          def recheck_native_proof():
+              runs_path = f"/repos/{repo}/actions/workflows/413329232/runs"
+              runs_query = {
+                  "branch": "develop",
+                  "event": "workflow_dispatch",
+                  "head_sha": proof_source_sha,
+                  "per_page": "100",
+                  "page": "1",
+              }
+              runs_url = (
+                  "https://api.github.com" + runs_path + "?"
+                  + urllib.parse.urlencode(runs_query)
+              )
+              runs, _ = public_json(
+                  runs_url, "api.github.com", runs_path, runs_query,
+                  "NATIVE_PROOF_RUNS",
+              )
+              if (
+                  not isinstance(runs, dict) or type(runs.get("total_count")) is not int
+                  or runs.get("total_count") != 1
+                  or not isinstance(runs.get("workflow_runs"), list)
+                  or len(runs["workflow_runs"]) != 1
+                  or not isinstance(runs["workflow_runs"][0], dict)
+                  or runs["workflow_runs"][0].get("id") != proof_run_id
+                  or runs["workflow_runs"][0].get("workflow_id") != 413329232
+                  or runs["workflow_runs"][0].get("path") != ".github/workflows/native-permission-api.yml"
+                  or runs["workflow_runs"][0].get("event") != "workflow_dispatch"
+                  or runs["workflow_runs"][0].get("head_branch") != "develop"
+                  or runs["workflow_runs"][0].get("head_sha") != proof_source_sha
+              ):
+                  raise SystemExit("NATIVE_PROOF_RUN_AMBIGUOUS")
+              run_path = f"/repos/{repo}/actions/runs/{proof_run_id}"
+              run_url = "https://api.github.com" + run_path
+              run, _ = public_json(run_url, "api.github.com", run_path, {}, "NATIVE_PROOF_RUN")
+              jobs_path = f"/repos/{repo}/actions/runs/{proof_run_id}/attempts/{proof_attempt}/jobs"
+              jobs_query = {"per_page": "100", "page": "1"}
+              jobs_url = "https://api.github.com" + jobs_path + "?" + urllib.parse.urlencode(jobs_query)
+              jobs, jobs_link = public_json(jobs_url, "api.github.com", jobs_path, jobs_query, "NATIVE_PROOF_JOBS")
+              if jobs_link:
+                  raise SystemExit("NATIVE_PROOF_JOBS_PAGINATION_UNEXPECTED")
+              validate_marker(run, jobs)
+              source_commit_path = f"/repos/{repo}/git/commits/{urllib.parse.quote(proof_source_sha, safe='')}"
+              release_commit_path = f"/repos/{repo}/git/commits/{urllib.parse.quote(sha, safe='')}"
+              source_commit, _ = public_json(
+                  "https://api.github.com" + source_commit_path,
+                  "api.github.com", source_commit_path, {}, "NATIVE_PROOF_SOURCE",
+              )
+              release_commit, _ = public_json(
+                  "https://api.github.com" + release_commit_path,
+                  "api.github.com", release_commit_path, {}, "NATIVE_PROOF_SOURCE",
+              )
+              if not isinstance(source_commit, dict) or not isinstance(release_commit, dict):
+                  raise SystemExit("NATIVE_PROOF_SOURCE_INVALID")
+              source_tree_data = source_commit.get("tree")
+              release_tree_data = release_commit.get("tree")
+              if not isinstance(source_tree_data, dict) or not isinstance(release_tree_data, dict):
+                  raise SystemExit("NATIVE_PROOF_SOURCE_INVALID")
+              source_tree = source_tree_data.get("sha")
+              release_tree = release_tree_data.get("sha")
+              if source_commit.get("sha") != proof_source_sha or release_commit.get("sha") != sha or source_tree != proof_source_tree or release_tree != proof_source_tree:
+                  raise SystemExit("NATIVE_PROOF_SOURCE_MISMATCH")
+              workflow_path = f"/repos/{repo}/contents/.github/workflows/native-permission-api.yml"
+              workflow_query = {"ref": proof_source_sha}
+              workflow_url = (
+                  "https://api.github.com" + workflow_path + "?"
+                  + urllib.parse.urlencode(workflow_query)
+              )
+              workflow, _ = public_json(
+                  workflow_url, "api.github.com", workflow_path, workflow_query,
+                  "NATIVE_PROOF_WORKFLOW_SOURCE",
+              )
+              if not isinstance(workflow, dict) or workflow.get("type") != "file" or workflow.get("sha") != proof_workflow_blob:
+                  raise SystemExit("NATIVE_PROOF_WORKFLOW_SOURCE_MISMATCH")
+          def latest_stable_v2():
+              route = "/repos/anomalyco/opencode/releases"
+              releases = []
+              page = 1
+              while page <= 100:
+                  query = {"per_page": "100", "page": str(page)}
+                  url = "https://api.github.com" + route + "?" + urllib.parse.urlencode(query)
+                  response, link = public_json(
+                      url, "api.github.com", route, query, "OPENCODE_RELEASES"
+                  )
+                  if not isinstance(response, list) or len(response) > 100:
+                      raise SystemExit("OPENCODE_RELEASES_INVALID")
+                  if page > 1 and not response:
+                      raise SystemExit("OPENCODE_RELEASE_PAGINATION_INVALID")
+                  releases.extend(response)
+                  next_urls = []
+                  if link:
+                      for entry in link.split(","):
+                          match = re.fullmatch(r'\s*<([^<>]+)>\s*;\s*rel="([^"]+)"\s*', entry)
+                          if not match:
+                              raise SystemExit("OPENCODE_RELEASE_PAGINATION_INVALID")
+                          if "next" in match.group(2).split():
+                              next_urls.append(match.group(1))
+                  if len(next_urls) > 1:
+                      raise SystemExit("OPENCODE_RELEASE_PAGINATION_INVALID")
+                  if not next_urls:
+                      if len(response) == 100:
+                          raise SystemExit("OPENCODE_RELEASE_PAGINATION_INCOMPLETE")
+                      break
+                  next_url = urllib.parse.urlparse(next_urls[0])
+                  expected_path = re.fullmatch(r"/repositories/[0-9]+/releases", next_url.path) or next_url.path == route
+                  expected_query = {"per_page": ["100"], "page": [str(page + 1)]}
+                  if (
+                      next_url.scheme != "https" or next_url.netloc.casefold() != "api.github.com"
+                      or not expected_path or next_url.fragment
+                      or urllib.parse.parse_qs(next_url.query, strict_parsing=True) != expected_query
+                      or len(response) != 100
+                  ):
+                      raise SystemExit("OPENCODE_RELEASE_PAGINATION_INVALID")
+                  page += 1
+              else:
+                  raise SystemExit("OPENCODE_RELEASE_PAGINATION_INCOMPLETE")
+              candidates = {}
+              seen = set()
+              for item in releases:
+                  if not isinstance(item, dict) or not isinstance(item.get("tag_name"), str):
+                      raise SystemExit("OPENCODE_RELEASES_INVALID")
+                  match = re.fullmatch(r"v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", item["tag_name"])
+                  if not match:
+                      continue
+                  key = (2, int(match.group(1)), int(match.group(2)))
+                  if key in seen or type(item.get("draft")) is not bool or type(item.get("prerelease")) is not bool:
+                      raise SystemExit("OPENCODE_RELEASES_INVALID")
+                  seen.add(key)
+                  if not item["draft"] and not item["prerelease"]:
+                      candidates[key] = ".".join(str(part) for part in key)
+              if not candidates:
+                  raise SystemExit("OPENCODE_RELEASE_MISSING")
+              target = candidates[max(candidates)]
+              npm_url = "https://registry.npmjs.org/%40opencode%2fcli/latest"
+              npm, _ = public_json(
+                  npm_url, "registry.npmjs.org", "/@opencode/cli/latest", {},
+                  "OPENCODE_NPM", {"Accept": "application/json"},
+              )
+              if (
+                  not isinstance(npm, dict) or npm.get("name") != "@opencode/cli"
+                  or npm.get("_id") != f"@opencode/cli@{target}" or npm.get("version") != target
+              ):
+                  raise SystemExit("OPENCODE_NPM_MISMATCH")
+              dist = npm.get("dist") or {}
+              integrity = dist.get("integrity") if isinstance(dist, dict) else None
+              tarball = dist.get("tarball") if isinstance(dist, dict) else None
+              match = re.fullmatch(r"sha512-([A-Za-z0-9+/]+={0,2})", integrity or "")
+              try:
+                  digest = base64.b64decode(match.group(1), validate=True) if match else b""
+                  parsed_tarball = urllib.parse.urlparse(tarball or "")
+              except (ValueError, TypeError):
+                  digest, parsed_tarball = b"", None
+              if (
+                  len(digest) != 64 or not match
+                  or base64.b64encode(digest).decode("ascii") != match.group(1)
+                  or parsed_tarball is None or parsed_tarball.scheme != "https"
+                  or parsed_tarball.netloc != "registry.npmjs.org"
+                  or urllib.parse.unquote(parsed_tarball.path) != f"/@opencode/cli/-/cli-{target}.tgz"
+                  or parsed_tarball.query or parsed_tarball.fragment
+              ):
+                  raise SystemExit("OPENCODE_NPM_MANIFEST_INVALID")
+              return target
+          def checked_current_runtime():
+              try:
+                  return latest_stable_v2()
+              except SystemExit as error:
+                  raise SystemExit(
+                      f"{error}: verify current stable OpenCode V2 GitHub/npm metadata before retrying; "
+                      "the existing release remains a draft"
+                  ) from None
           try:
               setting = api("GET", "/immutable-releases")
           except ApiError as error:
@@ -695,9 +1293,22 @@ jobs:
               latest_before = None
           if latest_before is not None and semver(latest_before.get("tag_name")) >= semver(version):
               raise SystemExit("RELEASE_VERSION_NOT_LATEST")
+          current_runtime = checked_current_runtime()
+          if current_runtime != runtime_version:
+              raise SystemExit("OPENCODE_RELEASE_TARGET_STALE: update both README badges and rerun native qualification before retrying publication")
+          try:
+              recheck_native_proof()
+          except SystemExit as error:
+              raise SystemExit(
+                  f"{error}: exact native proof must match this candidate's source, workflow, "
+                  "attempt, and approved runtime; preserve the draft and retry only with valid proof"
+              ) from None
           current = api("GET", "/git/ref/heads/master")
           if (current.get("object") or {}).get("sha") != sha:
               raise SystemExit("STALE_MASTER_SHA")
+          current_runtime = checked_current_runtime()
+          if current_runtime != runtime_version:
+              raise SystemExit("OPENCODE_RELEASE_TARGET_STALE: update both README badges and rerun native qualification before retrying publication")
           published = api("PATCH", f"/releases/{release['id']}", {"draft": False, "make_latest": "true"})
           latest = api("GET", "/releases/latest")
           current = api("GET", "/git/ref/heads/master")

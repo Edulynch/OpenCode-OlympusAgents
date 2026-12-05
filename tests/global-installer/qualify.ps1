@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param()
+param(
+    [ValidateSet('Full', 'Main', 'Preferences')]
+    [string]$Mode = 'Full'
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -225,6 +228,7 @@ try {
     $localInstall = Run-Installer $project @('-Harness','opencode')
     $localManifestPath = Join-Path $project '.opencode/orchestrator-install.json'
     $localManifest = Get-Content -LiteralPath $localManifestPath -Raw | ConvertFrom-Json
+    # Every shard must validate the initial state it creates before testing its own scenarios.
     Check 'PROJECT_SCOPE_OPENCODE_INSTALL' ($localInstall.Code -eq 0 -and $localManifest.scope -eq 'project' -and
         $localManifest.installed_version -eq $candidateVersion -and $localManifest.installed_harnesses.Count -eq 1 -and
         $localManifest.installed_harnesses[0] -eq 'opencode') `
@@ -237,6 +241,7 @@ try {
     $globalInstall = Global-Install $project 'opencode'
     Check 'GLOBAL_OPENCODE_INSTALL' ($globalInstall.Code -eq 0 -and
         $globalInstall.Text -match 'OLYMPUS_GLOBAL_INSTALL: OPENCODE .* READY') ("exit=$($globalInstall.Code)`n$($globalInstall.Text)")
+    if ($Mode -in @('Full', 'Preferences')) {
     $capRoot = Join-Path $run 'cap-global'
     [IO.Directory]::CreateDirectory($capRoot) | Out-Null
     $capConfig = Join-Path $run 'cap-config.json'
@@ -533,6 +538,11 @@ try {
     } finally {
         $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $previousCapRoot
         $env:OLYMPUS_CONFIG_FILE = $previousConfigFile
+    }
+        if ($Mode -eq 'Preferences') {
+            Write-Output 'GLOBAL INSTALLER PREFERENCE QUALIFICATION: PASS (isolated fixture roots; no real HOME writes or interactive harness session)'
+            return
+        }
     }
     Check 'GLOBAL_PROJECT_OVERRIDE_RETAINED' ($globalInstall.Text -match 'GLOBAL_INSTALLED PROJECT_LOCAL_REMAINS_AS_OVERRIDE' -and
         $globalInstall.Text -match 'PROJECT_LOCAL_OVERRIDE: opencode' -and

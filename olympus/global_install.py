@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import os
 import re
@@ -125,8 +124,7 @@ class _Change:
     new_mode: int | None
 
 
-def _digest(raw: bytes) -> str:
-    return hashlib.sha256(raw).hexdigest()
+_digest = config_apply._digest
 
 
 def _canonical(value: Any) -> bytes:

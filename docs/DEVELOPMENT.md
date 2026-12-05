@@ -59,18 +59,100 @@ The run checks the dispatch SHA against current `develop`, then reads current
 master SHA to be the exact merge commit of one closed, merged canonical
 `develop` → `master` PR whose head SHA is the merge's second parent. It reads
 `install.ps1` at the first parent and current master and uses the release
-helper's existing stable-version and no-op classifier; only equal installer
-versions qualify as a no-op. It then selects GitHub's latest published stable
-release, resolves its exact annotated tag, and confirms that its commit differs
-from current master and is rejected by the production `TAG_CONFLICT` predicate.
-Missing, malformed, or non-conflicting tag state fails closed as
-`TAG_CONFLICT_NOT_EVALUATED`, not as a successful smoke.
+helper's existing stable-version and no-op classifier. It requires the latest
+immutable published stable release to match the current master version and its
+annotated tag to have the exact workflow-owned identity. It then distinguishes
+two valid states:
+
+- **No-op promotion:** equal installer versions; the existing release tag
+  points to a different commit and the production tag predicate rejects it for
+  current master.
+- **Versioned promotion:** the version increased and its published tag points
+  to current master. No-op is not applicable. The same tag must be rejected by
+  the production predicate when tested against the promotion's actual first
+  parent (previous master). This is an explicitly labeled conflict rehearsal,
+  not an attempted publication or a conflict on current master.
+
+Missing, malformed, unpublished, inconsistent, or non-conflicting evidence
+fails closed. Both paths re-read the branch, release and tag identities before
+reporting success; the checks do not constitute an atomic snapshot.
 
 This workflow creates or changes no tag or release and cannot verify
 `contents: write` draft visibility or the public installer endpoint lifecycle.
 It does not enable release, select a version, or replace the production
 `master`-push workflow. It is a hosted read-only metadata rehearsal, not release
 authorization or an installability claim.
+
+### OpenCode V2 release compatibility proof
+
+For a pending product-version change, first merge the candidate source to
+canonical `develop`, then manually dispatch **Native V2 / Permission API** from
+`develop`. The reusable proof is emitted only for that exact
+`workflow_dispatch` context, after the checkout, renderer check, runtime
+resolution and install, all required native assertions, and clean-checkout
+assertion succeed. A canonical release preparation PR also emits a
+PR-scoped marker after the same assertions; it cannot satisfy the canonical
+develop dispatch proof used for promotion or publication. The proof is a
+fixed-schema final step name containing the
+checked-out commit and tree, native workflow blob, exact resolved runtime
+version, run ID, and attempt.
+
+Next, dispatch **Release / read-only hosted qualification** from canonical
+`develop` with `OLYMPUS_RELEASE_ENABLED=false`. Its current-master promotion
+and tag-conflict rehearsal supports both no-op and versioned promotions. If
+the develop installer version is
+unchanged from master, the added compatibility check is not applicable and
+does not resolve or gate on current OpenCode drift. For a new product version,
+it requires current stable V2 GitHub/npm agreement, matching badges in both
+READMEs, and the exact successful native run for the current develop commit.
+Dispatch the native lane once for that source SHA and reuse its successful
+attempt; another distinct dispatch for the same SHA is ambiguous and blocks.
+For a rerun, the latest attempt of the same Actions run is authoritative.
+GitHub may add pull request associations to historical dispatch metadata after
+a promotion PR opens. These associations do not establish or invalidate a
+canonical dispatch: its exact event, repository, source, workflow, attempt
+and successful proof marker remain mandatory. Release-preparation PR proof
+still requires the exact PR association.
+
+The required `FAST / Windows` release-qualification lane checks an open
+canonical `release/` → `develop` preparation PR when its installer version
+differs from current master. It requires both current stable V2 README badges
+and the existing native PR run, bound to the exact PR number, head/base commits,
+synthetic merge SHA, tree, workflow blob, runtime and successful attempt.
+The gate waits for that run only within a bounded window; if proof is missing,
+unfinished, failed, stale or ambiguous, FAST fails. Retry only the failed
+release qualification gate after a successful native run becomes available.
+No duplicate native suite is launched. A passing preparation PR does not
+replace the canonical develop dispatch after integration.
+
+The same lane also checks an open canonical `develop` → `master` promotion
+PR when the product version changes.
+It requires the PR merge candidate to be the exact current master/develop
+parents with a tree identical to develop, then verifies the same public native
+proof and current stable runtime. Other PRs keep the existing mocked
+qualification; forks and other branch pairs are not canonical release
+preparation or promotion and do not select these native gates.
+Unchanged installer versions report compatibility as not required without
+consulting upstream runtime freshness.
+
+The master-push candidate independently checks that its canonical develop
+source has the same Git tree as the promoted merge, then rechecks current
+runtime target, both README badges, workflow file content, and the anonymous
+read-only Actions run/jobs/attempt evidence before creating or resuming a tag
+or draft. Immediately before publication, the publisher rechecks the same
+run/attempt and source tree plus the current stable V2 target. The proof lookup
+uses the fixed canonical workflow ID/path and official public REST API without
+an Actions/Checks token permission. It requires the successful native job and
+each required step; missing, skipped, partial, failed, ambiguous, stale, or
+wrong-runtime evidence blocks. A candidate PR status, display name, or
+caller-supplied run ID alone is not proof.
+
+If a newer stable V2 target appears, update both README badges and the reviewed
+candidate, then qualify that exact source with the current runtime. A stale
+proof blocks a new tag/draft or final publication; any existing tag or draft
+is retained as recovery evidence and must not be deleted or rewritten. Do not
+rerun the campaign just to obtain a different run ID when the exact source,
+tree, workflow content, and runtime remain applicable.
 
 GitHub's repository immutable-release settings endpoint requires administrator
 read access, which the ordinary Actions token may not have. The workflow uses
@@ -83,10 +165,10 @@ proof; remove it before changing the setting. A 404, unset assertion, or any
 other API error fails closed. The workflow additionally requires GitHub to
 report `immutable=true` after publication.
 
-Each new release run first qualifies the exact push SHA read-only, then creates
-an annotated tag, fetches and peels that remote tag, and runs the tagged source
-archive through the isolated Windows release qualifier before creating a
-**draft**. The draft contains only `install-olympus.ps1` and
+Each new release run first qualifies the exact push SHA and compatibility proof
+read-only, then creates an annotated tag, fetches and peels that remote tag, and
+runs the tagged source archive through the isolated Windows release qualifier
+before creating a **draft**. The draft contains only `install-olympus.ps1` and
 `install-olympus.sh` bytes read from that exact commit; their SHA-256 values and
 the reviewed notes are checked before publishing. Separate jobs hold
 `contents: write` only for tag creation, draft/assets, or publication. Those
@@ -574,8 +656,8 @@ retained as evidence, not executed as current contract tests by these profiles.
 | [`Read-only and integrated CLI coverage / Linux`](../.github/workflows/fast.yml) | Read-only CLI without TOML Kit, followed by integrated CLI tests in a dedicated environment. |
 | [`Project manifest, writer-lock, and CLI safety`](../.github/workflows/fast.yml) | Shared Python manifest and lock tests on Windows and Linux. Windows retains PowerShell-specific coverage; Linux checks the POSIX launcher, global install, packaged CLI, and release routing without PowerShell. No macOS runner. |
 | [`Secret and link gates`](../.github/workflows/secrets.yml) | Secret scanning and documentation links on Windows and Linux. |
-| [`Global-only ASK/DENY / Windows V2 API`](../.github/workflows/native-permission-api.yml) | Real OpenCode V2 permission handling with a local model stub. The assertion rejects ASK through the API; it does not test the interactive permission UI or a hosted model. |
-| `Release qualification / Windows (mocked)` | Read-only full release qualification of the exact PR merge candidate on promotion and release-preparation PRs; required through the FAST aggregate. No tag, draft, publication, provider inference, or live permission evidence. |
+| [`Global-only ASK/DENY / Windows V2 API`](../.github/workflows/native-permission-api.yml) | Real OpenCode V2 permission handling with a local model stub. The assertion rejects ASK through the API; it does not test the interactive permission UI or a hosted model. A canonical release preparation PR emits PR-scoped proof; only a successful canonical `workflow_dispatch` on `develop` emits reusable promotion/publication proof. |
+| `Release qualification / Windows (mocked)` | Read-only full release qualification of the exact PR merge candidate on promotion and release-preparation PRs; required through the FAST aggregate. The separate manual hosted preparation also checks current native proof for a version-changing develop candidate. No tag, draft, publication, provider inference, or live permission evidence from the mocked lane. |
 | [`Promotion source`](../.github/workflows/promotion-guard.yml) | Base-owned PR metadata check that writes a distinct status to the exact PR head. Hosted source-app attribution and ruleset association still require platform verification. |
 | [`Release / immutable master promotion`](../.github/workflows/release.yml) | Opt-in exact-SHA provenance, read-only candidate/tag qualification, isolated tag/draft/publish jobs, and public metadata/asset-byte checks. Real public installer lifecycle remains a separate pending gate. |
 

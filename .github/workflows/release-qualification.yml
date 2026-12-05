@@ -26,8 +26,14 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Verify current master no-op and existing tag conflict using read-only API
+      - name: Verify current master promotion and rehearse tag conflict using read-only API
         env:
           GITHUB_TOKEN: ${{ github.token }}
           OLYMPUS_RELEASE_ENABLED: ${{ vars.OLYMPUS_RELEASE_ENABLED }}
         run: python -B .github/release.py qualify-hosted-readonly
+
+      - name: Verify pending release OpenCode compatibility when applicable
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OLYMPUS_RELEASE_ENABLED: ${{ vars.OLYMPUS_RELEASE_ENABLED }}
+        run: python -B .github/release.py verify-opencode-release-compatibility

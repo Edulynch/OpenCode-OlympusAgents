@@ -21,15 +21,25 @@ function Section([string]$Text, [string]$Heading) {
     if (-not $match.Success) { throw "Missing section: $Heading" }
     return $match.Groups[1].Value
 }
-function Subsection([string]$Text, [string]$Heading) {
-    $match = [regex]::Match($Text, '(?ms)^### ' + [regex]::Escape($Heading) + '\s*\r?\n(.*?)(?=^### |^## |\z)')
-    if (-not $match.Success) { throw "Missing subsection: $Heading" }
-    return $match.Groups[1].Value
-}
 function Frontmatter([string]$Text) {
     $match = [regex]::Match($Text, '\A---\r?\n(?<frontmatter>.*?)\r?\n---[ \t]*(?:\r?\n|\z)', [Text.RegularExpressions.RegexOptions]::Singleline)
     if (-not $match.Success) { throw 'Generated agent metadata frontmatter is missing or malformed' }
     return $match.Groups['frontmatter'].Value
+}
+
+# Synthetic disposition from an eligible route and evidence for its exact operation.
+# Configured catalog decisions are checked separately from these effective inputs.
+function Route-Operation([ValidateSet('DENY','ASK','ALLOW','UNOBSERVED')][string]$nativeDecision,
+                         [bool]$grantNeedsPermissionEvidence = $false) {
+    switch ($nativeDecision) {
+        DENY { 'STOP_EXACT_ROUTE' }
+        ASK { 'REQUIRE_EXACT_NATIVE_ASK_GRANT' }
+        ALLOW { 'ROUTE_AUTHORIZED_OPERATION' }
+        UNOBSERVED {
+            if ($grantNeedsPermissionEvidence) { 'RESOLVE_GRANT_PREREQUISITE' }
+            else { 'ROUTE_WITH_UNOBSERVED_DECISION' }
+        }
+    }
 }
 
 try {
@@ -39,52 +49,42 @@ try {
     $noxMetadata = Frontmatter ([IO.File]::ReadAllText((Join-Path $root 'olympus/harnesses/opencode/agent-metadata/nox.md')))
     $discovery = Section $kael 'Task-scoped, progressive discovery'
     $mission = Section $kael 'Mission and routing'
-    $repositoryPreflight = Subsection $kael 'OpenCode repository preflight'
+    $readiness = Section $routing 'Mission Readiness'
 
     Check ORDER ($mission.IndexOf('Capability Preflight') -ge 0 -and
         $mission.IndexOf('Capability Preflight') -lt $mission.IndexOf('choose DIRECT') -and
         $kael.IndexOf('## Capability Preflight') -lt $kael.IndexOf('Use the delegation gate'))
-    Check PREFLIGHT ($preflight -match 'actual outcome and required\s+capabilities' -and
-        $preflight -match 'target identity' -and $preflight -match 'role permissions' -and
-        $preflight -match 'If a root,\s+identity, ownership, or manifest fact is missing, route the smallest necessary' -and
-        $preflight -match 'Kael does\s+not inspect the repository or run tools to decide feasibility')
-    Check KAEL_PREFLIGHT_HAS_NO_DIRECT_REPOSITORY_TOOLS ($repositoryPreflight -match 'Kael never runs `git rev-parse`, shell, or repository read/search tools' -and
-        $repositoryPreflight -match 'Reuse an\s+explicit root and identity only from native session context' -and
-        $repositoryPreflight -match 'an\s+Atlas\s+handoff, or Veyra''s bounded evidence' -and
-        $repositoryPreflight -notmatch 'run `git rev-parse --show-toplevel` alone' -and
+    Check PREFLIGHT ($preflight -match 'from established context' -and
+        $readiness -match 'identify the target and ownership, required effects, roles and capabilities, acceptance checks' -and
+        $readiness -match 'Reuse applicable evidence and resolve only the missing prerequisite')
+    Check KAEL_PREFLIGHT_HAS_NO_DIRECT_REPOSITORY_TOOLS ($mission -match 'Kael does not read or search repositories, research, run shell/Git/tests, implement, or mutate files' -and
         $maintenance -match 'Kael never probes the root or reads repository files')
-    Check IDENTITY_OWNERSHIP_PREFLIGHT_RETAINED ($repositoryPreflight -match 'canonical root, independent project identity, exact\s+target ownership' -and
-        $repositoryPreflight -match 'exact\s+target ownership' -and
-        $repositoryPreflight -match 'applicable installer/manifest checks' -and
+    Check IDENTITY_OWNERSHIP_PREFLIGHT_RETAINED ($preflight.Contains('{{maintenance_context_policy}}') -and
         $maintenance -match 'all three canonical Core markers' -and
         $maintenance -match 'independent project identity' -and
         $maintenance -match 'positive ownership evidence for the exact target' -and
-        $maintenance -match 'applicable installer/manifest and protected-path checks' -and
-        $authority -match 'plus\s+applicable `.opencode/orchestrator-install.json`' -and
-        $authority -match 'Olympus installer ownership\s+evidence when present')
+        $maintenance -match 'Check applicable installer records.*?\.opencode/orchestrator-install\.json.*?reserved or generated paths.*?DO_NOT_TOUCH' -and
+        $authority -match 'Apply Capability Preflight and ownership classification before delegation')
     Check CAPABILITY_ROUTE_ORDER ($preflight -match 'INTENT → TARGET_REPOSITORY → REQUIRED_CAPABILITY → ROLE →\s+EFFECTIVE_AUTHORITY → NATIVE_ROUTE → ROUTE/BLOCK' -and
-        $preflight -match 'scope against effective native permission, user constraints,\s+ownership, and policy boundaries' -and
-        $preflight -match 'Kael never reads/searches repositories, runs\s+shell/Git/tests, implements, or executes technical validation' -and
-        $preflight -match 'selected specialist can be invoked under the effective `subagent` permission')
-    Check SPECIALIST_ROUTE ($preflight -match 'Route bounded\s+reproduction, tests, runtime validation, and measurement to Nox' -and
-        $preflight -match 'implementation or explicitly authorized Git mutations to Kovan' -and
-        $preflight -match 'Every product-source edit\s+uses one scoped Kovan writer' -and
-        $preflight -match 'Nox may perform only read-only Git\s+integrity checks' -and
+        $preflight -match 'native `subagent` exposure and permission in Kael.s session for the\s+named worker' -and
+        $readiness -match 'delegation route separately from the eligible executor.s exact operation and resource' -and
+        $readiness -match 'Apply role, user, ownership and scope limits.*?native rule precedence and all session, managed-policy and hook restrictions')
+    Check SPECIALIST_ROUTE ($discovery -match '- nox: reproduction, test/runtime validation, and measurement' -and
+        $discovery -match '- kovan: explicitly scoped implementation and normal-plane Git writer' -and
+        $routing -match 'Every product-source change goes to one scoped Kovan writer' -and
         $routing -match 'Kovan may run focused checks while implementing' -and
-        $preflight -match 'Check whether native delegation is actually available to this session' -and
-        $preflight -match 'allowlist or role definition alone does not prove' -and
-        $preflight -match 'exact scope, and\s+child-result reconciliation lifecycle')
+        $readiness -match 'Catalog rules indicate a configured route, with effective runtime decisions established only by applicable native evidence' -and
+        $preflight -match 'delegation gate, exact scopes, and result lifecycle')
     $ultra = Section $routing 'Ultra admission and writer ownership'
     Check WRITER_BOUNDARY ($kael -match 'Every known exact small source edit uses\s+\*\*one Kovan writer\*\*' -and
         $ultra -match 'one mutative writer per worktree' -and
         $ultra -match 'Parallel writers require isolated worktrees and non-conflicting refs/shared resources' -and
         $ultra -match 'disjoint file paths in one worktree do not permit concurrent mutation' -and
         $kael -match 'as well\s+as DISJOINT file scopes')
-    Check DELEGATION_BLOCKERS ($preflight -match 'BLOCKED_DELEGATION_UNAVAILABLE' -and
-        $preflight -match 'Do not claim an\s+attempt that did not happen' -and
-        $preflight -match 'A user prohibition or effective native DENY means\s+do not invoke' -and
-        $preflight -match 'rejection or cancellation means stop without a\s+retry or role substitution' -and
-        $preflight -match 'Trivial requests still use the direct-answer path with zero children')
+    Check DELEGATION_BLOCKERS ($preflight -match '`BLOCKED_DELEGATION_UNAVAILABLE` only when an observed\s+unavailable or denied delegation route prevents the required work' -and
+        $preflight -match 'Report the exact route and\s+whether it was attempted' -and
+        $readiness -match 'An effective DENY closes the affected route before dispatch or invocation' -and
+        $readiness -match 'Stop on rejection or cancellation without retry or substitution')
     Check EVIDENCE_EVALUATION_NOT_REDUNDANT_READBACK ($kael -match 'consume the terminal result, evaluate supplied evidence against the\s+acceptance criteria' -and
         $kael -notmatch 'read back relevant targets')
     Check DIRECT_ANSWER_NO_RENDER_EXCEPTION (
@@ -92,7 +92,7 @@ try {
         $kael -match 'A direct answer from existing context uses zero tools and children' -and
         $kael -notmatch 'explicitly requested render with no runtime effect'
     )
-    Check NATIVE_ASK_PRESERVED ($preflight -match 'For effective native ASK, preserve the\s+exact current-task grant' -and
+    Check NATIVE_ASK_PRESERVED ($readiness -match 'Surface known native ASK early and schedule the exact operation with its current-task grant' -and
         $authority -match 'effective OpenCode ASK rule' -and
         $authority -match '(?s)permission_mode: NATIVE_ASK.*?lifetime: current_task' -and
         $authority -match 'exact current-task grant' -and
@@ -100,19 +100,17 @@ try {
         $authority -match 'do not send a duplicate Kael\s+QUESTION' -and
         $authority -match 'rejection/cancellation stops it with no retry or\s+bypass' -and
         $authority -match 'If denied, keep work stopped')
-    Check NO_DELEGATION ($preflight -match 'If a root,\s+identity, ownership, or manifest fact is missing, route the smallest necessary\s+read-only evidence task to Veyra; reuse a supplied Atlas handoff' -and
+    Check NO_DELEGATION ($maintenance -match 'established by native session context, explicit user evidence, an Atlas handoff, or Veyra evidence' -and
+        $maintenance -match 'Request only the exact missing or conflicting fact through bounded Veyra evidence' -and
         $preflight -notmatch 'evidence task to Atlas' -and
-        $preflight -notmatch 'Orin to decide the plane' -and
-        $preflight -match 'Trivial requests still use the direct-answer path with zero children')
-    Check NORMAL_GIT_ROUTING ($preflight -match 'Ordinary Git work in a trusted project belongs to Kael''s normal workflow' -and
-        $preflight -match 'Kovan is the normal-plane Git writer' -and
-        $preflight -match 'Nox may perform only read-only Git\s+integrity checks' -and
+        $preflight -notmatch 'Orin to decide the plane')
+    Check NORMAL_GIT_ROUTING ($preflight -match 'Kovan owns scoped Git operations' -and
+        $preflight -match 'Nox may perform only\s+read-only Git integrity checks' -and
         $kael -match 'TASK_TYPE: GIT_ONLY or\s+MIXED' -and
         $kovan -match 'For GIT_ONLY, WRITE_SCOPE must be exactly' -and
         $kovan -match 'exact task-owned paths/refs')
     # A second known normal-plane blocker must precede optional discovery.
-    Check CAPABILITY_BLOCKED ($preflight -match 'external action has no\s+available authorized path' -and
-        $preflight -match 'explain the blocker before optional research')
+    Check CAPABILITY_BLOCKED ($preflight -match 'Before optional research, identify any requested effect with no authorized\s+route, including external actions')
     Check BOUNDARY ($maintenance -match 'Kael is the only root orchestrator' -and
         $maintenance -match 'There is no separate maintenance role, command' -and
         $maintenance -match 'all three canonical Core markers' -and
@@ -120,7 +118,7 @@ try {
         $maintenance -match 'olympus/core/identities\.toml' -and
         $maintenance -match 'olympus/policies/routing\.md' -and
         $maintenance -match 'independent project identity' -and
-        $maintenance -match 'A directory name, a request mentioning Olympus, or an isolated matching file is insufficient' -and
+        $maintenance -match 'A directory name or a single matching file is insufficient' -and
         $maintenance -match 'If identity, ownership, or target is unclear or conflicting, stop dependent work' -and
         $maintenance -match 'For a different user project, work only on that project' -and
         $maintenance -match 'Do not reach into a separate OlympusAgents checkout' -and
@@ -146,6 +144,30 @@ try {
         $kaelMetadata -match 'model: "\{\{opencode_model\}\}#\{\{effort\}\}"')
     Check NOX_NATIVE_SHELL ($noxMetadata -match '(?m)^  - action: shell\r?\n    resource: "\*"\r?\n    effect: allow(?:\r?\n|$)' -and
         $nox -match 'normally source-read-\s*only' -and $nox -match 'execute validation relevant to the task contract')
+
+    # FAST preflight coverage uses local metadata and synthetic effective outcomes.
+    $globalConfig = [IO.File]::ReadAllText((Join-Path $root 'olympus/harnesses/opencode/config.jsonc'))
+    $kovanMetadata = Frontmatter ([IO.File]::ReadAllText((Join-Path $root 'olympus/harnesses/opencode/agent-metadata/kovan.md')))
+    $veyraMetadata = Frontmatter ([IO.File]::ReadAllText((Join-Path $root 'olympus/harnesses/opencode/agent-metadata/veyra.md')))
+    $shellAllow = '(?m)^  - action: shell\r?\n    resource: "\*"\r?\n    effect: allow\r?$'
+    $shellDeny = $shellAllow.Replace('allow', 'deny')
+    Check DEFAULT_DENY_ROLE_SPECIFIC_ROUTE (
+        $globalConfig -match '(?s)"action":\s*"shell"\s*,\s*"resource":\s*"\*"\s*,\s*"effect":\s*"deny"' -and
+        $veyraMetadata -match $shellDeny -and $kovanMetadata -match $shellAllow -and $noxMetadata -match $shellAllow -and
+        'kovan' -in $actualKaelChildren -and 'nox' -in $actualKaelChildren -and
+        $readiness -match 'root/default or read-only role.s shell DENY does not establish the executor.s decision')
+    Check EXACT_EFFECTIVE_DENY_AND_ASK (
+        (Route-Operation 'DENY') -eq 'STOP_EXACT_ROUTE' -and
+        (Route-Operation 'ASK') -eq 'REQUIRE_EXACT_NATIVE_ASK_GRANT' -and
+        $kovan -match 'effective ASK rule known before invocation requires the exact\s+`NATIVE_ASK` grant' -and
+        $kovan -match '(?s)Stop on\s+known DENY.*?without retry, fallback, or bypass')
+    Check UNKNOWN_RUNTIME_PERMISSION_NOT_DENIED_OR_GRANTED (
+        (Route-Operation 'UNOBSERVED') -eq 'ROUTE_WITH_UNOBSERVED_DECISION' -and
+        (Route-Operation 'UNOBSERVED' $true) -eq 'RESOLVE_GRANT_PREREQUISITE' -and
+        $readiness -match 'rely on the native gate for the required operation' -and
+        $readiness -match 'Do not probe, invent ALLOW or DENY' -and
+        $authority -match 'record the limitation in `CONTEXT` and include\s+`AUTHORITY_GRANT: NONE`' -and
+        $kovan -match 'An unobserved decision does not allow a probe\s+or fill a missing grant')
 
     # Controlled small fixture: localized cart target, related test, unrelated auth module.
     Check FIXTURE ((Test-Path (Join-Path $fixture 'src/cart.ts')) -and
@@ -174,26 +196,24 @@ try {
         $maintenance -match 'all three canonical Core markers' -and
         $maintenance -match 'positive ownership evidence for the exact target' -and
         $maintenance -match 'A native `/goal` surface remains opt-in')
-    $readiness = Section $routing 'Mission Readiness'
     $generated = [IO.File]::ReadAllText((Join-Path $root '.opencode/agents/kael.md'))
     Check READINESS_BEFORE_EXPENSIVE_WORK (
         $preflight.Contains('{{mission_readiness_policy}}') -and
         $generated.IndexOf('### Mission Readiness') -gt $generated.IndexOf('## Capability Preflight') -and
         $generated.IndexOf('### Mission Readiness') -lt $generated.IndexOf('## Task-scoped, progressive discovery') -and
         $readiness -match 'before the first expensive operation or writer launch' -and
-        $readiness -match 'target and ownership, acceptance path and required checks, required roles and read/write/shell capabilities, Git effects and external actions' -and
-        $readiness -match 'known native ASK/DENY, independent useful work, safe defaults and stop conditions' -and
+        $readiness -match 'target and ownership, required effects, roles and capabilities, acceptance checks, material decisions, and stop conditions' -and
         $readiness -match 'Do not print a readiness block for routine work')
     Check READINESS_READY_AND_UPFRONT_DECISION (
-        $readiness -match '`READY`:[^\r\n]+Proceed without artificial questions' -and
-        $readiness -match '`NEEDS_UPFRONT_DECISION`:[^\r\n]+one initial request before expensive work; say what each answer unlocks' -and
-        $readiness -match 'A host-native ASK is still a separate consent event')
+        $readiness -match '`READY`:[^\r\n]+without artificial questions' -and
+        $readiness -match '`NEEDS_UPFRONT_DECISION`:[^\r\n]+group predictable material choices and missing exact authorities before expensive work' -and
+        $readiness -match 'Host ASK is a separate consent event')
     Check READINESS_IMPOSSIBLE_NO_WRITER_OR_FALLBACK (
-        $readiness -match '`IMPOSSIBLE`:[^\r\n]+effective DENY[^\r\n]+do not launch doomed dependent or writer work, attempt DENY, or switch to `build`' -and
-        $readiness -match 'Preserve any independently deliverable, useful authorized result')
+        $readiness -match '`IMPOSSIBLE`:[^\r\n]+no legitimate route to a required result remains' -and
+        $readiness -match 'Do not switch to `build`' -and
+        $readiness -match 'Preserve independently useful authorized work')
     Check READINESS_MISSING_REQUIRED_ROUTE_BLOCKS_WRITER (
-        $readiness -match '`IMPOSSIBLE`:[^\r\n]+missing eligible role/tool route, indispensable external dependency' -and
-        $readiness -match 'do not launch doomed dependent or writer work')
+        $readiness -match '`IMPOSSIBLE`:[^\r\n]+unavailable eligible route, indispensable dependency')
     Check READINESS_OPTIONAL_RELEASE_GATE_PRESERVES_INDEPENDENT_WORK (
         $routing -match 'A blocked workstream does not block the entire mission while independent,\s+authorized, useful work exists' -and
         $routing -match 'optional checks, release-only gates and secondary gaps are `NOT_RUN`, `RELEASE_ONLY`, `INDEPENDENT_GAP` or `NOT_APPLICABLE` as warranted')

@@ -1018,7 +1018,18 @@ Keep only this ephemeral task record in Master Orchestrator's context:
 MISSION_ID: <one stable, context-local identity for this root request>
 TASK_ID | ROLE | TYPE | DEPENDENCIES | OWNER/EFFECT | READ_SCOPE | WRITE_SCOPE | GIT_SCOPE | ATTEMPTS (ATTEMPT_ID → original SESSION_ID/state/event IDs) | STATUS
 
-Use the root request's existing identity as `MISSION_ID`, or assign one context-local identity once if none is exposed; do not create a new mission for a continuation or child result. For Ultra, this same record is the sole prompt-mediated Mini-Task DAG: `TASK_ID` remains the stable node identity within that mission, and its dependencies, owner/effect, and exact scopes stay on that row. Preserve each attempt's history; before each native invocation reserve one free slot and record a unique `ATTEMPT_ID`, then bind the acknowledgement's nonempty original `SESSION_ID` to exactly one unresolved attempt across the graph. Reject empty/unknown IDs and conflicting bindings, including aliases across nodes; reuse a session only after its prior attempt is reconciled, without overwriting its earlier correlation. Record authoritative active, terminal, and result event identities/order against that attempt and original session. Later observable activity outranks stale metadata; stale, conflicting, mismatched, ambiguous, or uncertain evidence is non-mutating and fails closed. An authoritative terminal event frees only the activity slot; retain effect/worktree/resource ownership until the original result is collected, validated, applicable effects are reconciled, and the result is consumed once. Duplicate result delivery remains a no-op after legitimate session reuse; a reconciled failure releases ownership but cannot satisfy a SUCCESS dependency. Do not mark undispatched work complete. Apply the canonical Mini-Task DAG admission, booking, refill, and terminal-result rules from the routing policy above. Do not add task `STATUS` values for reservations or result-reconciliation states. Keep the graph only in current context; after compaction, reconstruct best-effort from retained context and original native evidence, leave missing bindings unknown, and make no durable-recovery guarantee.
+Use the root request's existing identity as `MISSION_ID`, or assign one
+context-local identity once if none is exposed; do not create a new mission for
+a continuation or child result. Use the attempt reservation, correlation, and
+terminal-result rules under Kael's Ultra Mini-Task DAG above in every mode.
+Its admission, booking counts, and refill rules apply only in Ultra. Record
+authoritative active, terminal, and result event IDs and order against the
+matching attempt and original session.
+
+Do not add task `STATUS` values for reservations or result-reconciliation
+states. After compaction, reconstruct the record best-effort from retained
+context and original native evidence, leave missing bindings unknown, and make
+no durable-recovery guarantee.
 
 Allowed STATUS values are PENDING, RUNNING, SUCCESS, FAILED, BLOCKED, and
 CANCELLED. Kael records SUCCESS only when the assigned result satisfies its

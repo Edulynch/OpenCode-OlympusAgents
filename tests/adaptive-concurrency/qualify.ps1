@@ -387,6 +387,7 @@ try {
         $readme -notmatch 'NORMAL vs FAST|fast-mode|long-mode|surgical-mode|FAST:' -and
         $workflows -notmatch 'Optional OpenCode task modifiers|fast-mode|long-mode|surgical-mode|FAST:'
     )
+    $dagPolicy = [regex]::Match($routing, '(?ms)^\*\*Kael''s Ultra Mini-Task DAG \(prompt-mediated\):\*\*\r?\n(?<body>.*?)(?=^## |\z)').Groups['body'].Value
     Check 'MINI_TASK_DAG_SOURCE_CONTRACT' (
         $routing.Contains('For Kael''s Ultra routing, evolve the single ephemeral task record in Kael''s prompt as the only Mini-Task DAG') -and
         $routing.Contains('Keep one `MISSION_ID` for the current root request') -and
@@ -407,8 +408,9 @@ try {
         $routing.Contains('methodology authority, permission/ASK behavior, question/result/acceptance/completion gates') -and
         $kael.Contains('MISSION_ID: <one stable, context-local identity for this root request>') -and
         $kael.Contains('ATTEMPTS (ATTEMPT_ID → original SESSION_ID/state/event IDs)') -and
-        $kael.Contains('reuse a session only after its prior attempt is reconciled') -and
-        $kael.Contains('Do not mark undispatched work complete.') -and
+        $dagPolicy.Contains('A session may be reused only after its prior attempt is reconciled; never overwrite its earlier attempt/result correlation.') -and
+        $dagPolicy.Contains('Never complete undispatched work.') -and
+        $kael -match 'Use the attempt reservation, correlation, and\s+terminal-result rules under Kael''s Ultra Mini-Task DAG above in every mode\.\s+Its admission, booking counts, and refill rules apply only in Ultra\.' -and
         $kael.Contains('Compact by omitting redundancy, never by merging words in natural prose; preserve natural spacing, fields, code and identifiers, evidence, scope, conditions, and security constraints.') -and
         $kael.Contains('no durable-recovery guarantee')
     )

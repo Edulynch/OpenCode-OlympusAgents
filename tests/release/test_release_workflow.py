@@ -257,7 +257,7 @@ class OpenCodeRuntimeResolverTests(unittest.TestCase):
 
     def test_readme_badges_match_the_fixture_selected_runtime(self):
         selected = release.resolve_opencode_runtime(
-            [opencode_release("v2.4.4")], npm_opencode_manifest("2.4.4")
+            [opencode_release("v2.4.5")], npm_opencode_manifest("2.4.5")
         )
         badge = (
             f"[![OpenCode {selected['tag']}]"

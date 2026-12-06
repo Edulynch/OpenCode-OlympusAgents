@@ -1,12 +1,25 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
-import { activitySnapshot, activeChildren } from "../../olympus/harnesses/opencode/activity.ts"
+import {
+  activitySnapshot,
+  activeChildren,
+  emptyInboxBoundaryState,
+  isRootSession,
+  markActivityViewLocal,
+  observeInboxEvent,
+  subscribeActivityBoundary,
+} from "../../olympus/harnesses/opencode/activity.ts"
 
 const root = { id: "root", agent: "kael" }
 const child = (id, agent, title = "Inspect repository", parentID = "root") =>
   ({ id, parentID, agent, title })
 const status = (running) => (id) => running.includes(id) ? "running" : "idle"
+const inboxEvent = (type, sessionID, inboxID, seq, itemType) => ({
+  type,
+  data: { sessionID, inboxID, ...(itemType === undefined ? {} : { item: { type: itemType } }) },
+  durable: { aggregateID: sessionID, seq, version: 1 },
+})
 
 test("H4 root-only and direct children only", () => {
   const sessions = [root, child("a", "orin"), child("nested", "nox", "Validate", "a")]
@@ -110,13 +123,95 @@ test("H8 slot is passive and only reads native state", () => {
   assert.match(view, /context\.data\.session\.list\(\)/)
   assert.match(view, /context\.data\.session\.status\(id\)/)
   assert.match(view, /job\?\.list\(sessionID\)/)
+  assert.match(view, /subscribeActivityBoundary\(/)
+  assert.match(view, /context\.data as unknown as ActivityEventSource/)
+  assert.match(view, /onCleanup\(unsubscribe\)/)
+  assert.match(view, /boundaryRevision\(\)/)
   assert.doesNotMatch(view, /job\.(?:sync|invalidate)\(/)
+  assert.doesNotMatch(view, /context\.data\.session\.root\(/)
+  assert.doesNotMatch(view, /context\.data\.(?:pending|message)\.|context\.data\.session\.(?:pending|message)\./)
   assert.doesNotMatch(view, /\b(?:onMouse\w*|onKey\w*|keymap|navigate|interrupt|cancel|setInterval|setTimeout|client\.)\b/)
   assert.match(view, /visibleRows/)
   assert.match(view, /active direct children/)
   assert.match(view, /activity\(\)\.active > activity\(\)\.visibleRows\.length/)
   assert.match(view, /Showing \{activity\(\)\.visibleRows\.length\} of \{activity\(\)\.active\}/)
-  assert.match(view, /direct child sessions seen · peak/)
+  assert.match(view, /direct child sessions observed · peak/)
+  assert.match(view, /view-local, input boundary unknown/)
+  assert.match(view, /since last observed delivered user input/)
+})
+
+test("OA268 wired listener handles gaps and fresh input, falls back when unavailable, and disposes", () => {
+  const sessions = [root, child("carry", "orin"), child("completed", "nox")]
+  const sourceFor = (listen) => ({
+    session: { list: () => sessions },
+    ...(listen === undefined ? {} : { listen }),
+  })
+
+  for (const source of [sourceFor(undefined), sourceFor(null), sourceFor(1)]) {
+    let state = activitySnapshot("root", sessions, status(["carry"])).state
+    const initialState = state
+    let changes = 0
+    const dispose = subscribeActivityBoundary(
+      "root",
+      source,
+      () => state,
+      (currentSessions, delivered) =>
+        activitySnapshot("root", currentSessions, status(["carry"]), [], state, delivered),
+      (next) => { state = next },
+      () => { changes++ },
+    )
+    assert.equal(state, initialState, "unavailable listener leaves the view-local snapshot alone")
+    assert.equal(changes, 0)
+    dispose()
+    assert.equal(state, initialState)
+  }
+
+  let listener
+  let unsubscribeCalls = 0
+  let changes = 0
+  let state = activitySnapshot("root", sessions, status(["carry"])).state
+  const source = {
+    session: { list: () => sessions },
+    listen(callback) {
+      listener = callback
+      return () => { unsubscribeCalls++ }
+    },
+  }
+  const dispose = subscribeActivityBoundary(
+    "root",
+    source,
+    () => state,
+    (currentSessions, delivered) =>
+      activitySnapshot("root", currentSessions, status(["carry"]), [], state, delivered),
+    (next) => { state = next },
+    () => { changes++ },
+  )
+
+  listener({ details: { type: "server.connected" } })
+  assert.equal(state.attribution, "view-local")
+  assert.deepEqual([...state.observedChildren], ["carry", "completed"])
+  assert.equal(state.peakActive, 1)
+
+  listener({ details: inboxEvent("session.inbox.enqueued", "root", "before-gap", 1, "user") })
+  listener({ details: { type: "server.connected" } })
+  listener({ details: inboxEvent("session.inbox.delivered", "root", "before-gap", 2) })
+  assert.equal(state.attribution, "view-local", "pre-gap enqueue cannot restore trusted attribution")
+
+  listener({ details: inboxEvent("session.inbox.enqueued", "root", "after-gap", 3, "user") })
+  listener({ details: inboxEvent("session.inbox.delivered", "root", "after-gap", 4) })
+  assert.equal(state.attribution, "trusted")
+  assert.deepEqual([...state.observedChildren], ["carry"])
+  const finalState = state
+  const finalChanges = changes
+
+  dispose()
+  dispose()
+  assert.equal(unsubscribeCalls, 1)
+  listener({ details: { type: "server.connected" } })
+  listener({ details: inboxEvent("session.inbox.enqueued", "root", "after-dispose", 5, "user") })
+  listener({ details: inboxEvent("session.inbox.delivered", "root", "after-dispose", 6) })
+  assert.equal(state, finalState, "disposed callback cannot mutate the view")
+  assert.equal(changes, finalChanges)
 })
 
 test("H9 observed, active, peak, and up-to-eight visible rows follow root-local transitions", () => {
@@ -151,4 +246,432 @@ test("H9 observed, active, peak, and up-to-eight visible rows follow root-local 
     [10, 1, 9, 1],
   )
   assert.deepEqual(resumed.visibleRows.map((row) => row.id), ["j"])
+})
+
+test("OA268 direct, queued, and steered user admissions need a fresh matching delivery", () => {
+  for (const path of ["direct", "queued", "steered"]) {
+    let state = emptyInboxBoundaryState()
+    const enqueued = observeInboxEvent(
+      state,
+      "root",
+      inboxEvent("session.inbox.enqueued", "root", `${path}-input`, 10, "user"),
+    )
+    assert.equal(enqueued.deliveredUserInput, false, path)
+    state = enqueued.state
+    const delivered = observeInboxEvent(
+      state,
+      "root",
+      inboxEvent("session.inbox.delivered", "root", `${path}-input`, 11),
+    )
+    assert.equal(delivered.deliveredUserInput, true, path)
+  }
+})
+
+test("OA268 batch deliveries are processed individually in native sequence order", () => {
+  let state = emptyInboxBoundaryState()
+  for (const [id, seq] of [["batch-a", 1], ["batch-b", 2]]) {
+    state = observeInboxEvent(
+      state, "root", inboxEvent("session.inbox.enqueued", "root", id, seq, "user"),
+    ).state
+  }
+  const first = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.delivered", "root", "batch-a", 3),
+  )
+  assert.equal(first.deliveredUserInput, true)
+  const second = observeInboxEvent(
+    first.state, "root", inboxEvent("session.inbox.delivered", "root", "batch-b", 4),
+  )
+  assert.equal(second.deliveredUserInput, true)
+})
+
+test("OA268 server.connected invalidates pre-gap correlation; a fresh post-gap pair restores attribution", () => {
+  let state = observeInboxEvent(
+    emptyInboxBoundaryState(),
+    "root",
+    inboxEvent("session.inbox.enqueued", "root", "before-gap", 10, "user"),
+  ).state
+  const gap = observeInboxEvent(state, "root", { type: "server.connected" })
+  assert.equal(gap.connectionGap, true)
+  assert.equal(gap.state.lastSequence, 10)
+  assert.equal(gap.state.pendingInbox.size, 0)
+
+  const preGapDelivery = observeInboxEvent(
+    gap.state, "root", inboxEvent("session.inbox.delivered", "root", "before-gap", 11),
+  )
+  assert.equal(preGapDelivery.deliveredUserInput, false, "pre-gap enqueue cannot match after reconnect")
+  assert.equal(preGapDelivery.state.pendingInbox.size, 0)
+
+  state = observeInboxEvent(
+    preGapDelivery.state, "root", inboxEvent("session.inbox.enqueued", "root", "after-gap", 12, "user"),
+  ).state
+  const postGapDelivery = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.delivered", "root", "after-gap", 13),
+  )
+  assert.equal(postGapDelivery.deliveredUserInput, true)
+})
+
+test("OA268 synthetic, compaction, move, delivery changes, and execution do not prove user delivery", () => {
+  for (const itemType of ["synthetic", "compaction", "move"]) {
+    let state = observeInboxEvent(
+      emptyInboxBoundaryState(),
+      "root",
+      inboxEvent("session.inbox.enqueued", "root", itemType, 1, itemType),
+    ).state
+    const delivered = observeInboxEvent(
+      state, "root", inboxEvent("session.inbox.delivered", "root", itemType, 2),
+    )
+    assert.equal(delivered.deliveredUserInput, false, itemType)
+  }
+
+  let state = emptyInboxBoundaryState()
+  for (const event of [
+    { type: "session.execution.started", data: { sessionID: "root" }, durable: { aggregateID: "root", seq: 1 } },
+    { type: "session.inbox.delivery.changed", data: { sessionID: "root", inboxID: "pending", delivery: "steer" }, durable: { aggregateID: "root", seq: 2 } },
+    { type: "session.message.updated", data: { sessionID: "root" }, durable: { aggregateID: "root", seq: 3 } },
+    { type: "session.message.part.updated", data: { sessionID: "root" }, durable: { aggregateID: "root", seq: 4 } },
+  ]) {
+    const result = observeInboxEvent(state, "root", event)
+    assert.equal(result.deliveredUserInput, false)
+    state = result.state
+  }
+})
+
+test("OA268 missing, unrelated, duplicate, stale, and reordered evidence cannot prove a boundary", () => {
+  let state = emptyInboxBoundaryState()
+  const wrongAggregate = observeInboxEvent(
+    state,
+    "root",
+    { ...inboxEvent("session.inbox.enqueued", "root", "wrong-root", 1, "user"),
+      durable: { aggregateID: "other-root", seq: 1 } },
+  )
+  assert.equal(wrongAggregate.state, state)
+  assert.equal(wrongAggregate.deliveredUserInput, false)
+
+  state = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.enqueued", "root", "stale", 4, "user"),
+  ).state
+  state = observeInboxEvent(
+    state, "root", { type: "session.execution.started", durable: { aggregateID: "root", seq: 6 } },
+  ).state
+  const reordered = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.delivered", "root", "stale", 5),
+  )
+  assert.equal(reordered.deliveredUserInput, false)
+  state = reordered.state
+  assert.equal(observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.delivered", "root", "stale", 7),
+  ).deliveredUserInput, false)
+
+  state = emptyInboxBoundaryState()
+  state = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.enqueued", "root", "duplicate", 1, "user"),
+  ).state
+  state = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.enqueued", "root", "duplicate", 1, "user"),
+  ).state
+  const delivered = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.delivered", "root", "duplicate", 3),
+  )
+  assert.equal(delivered.deliveredUserInput, true)
+  assert.equal(observeInboxEvent(
+    delivered.state, "root", inboxEvent("session.inbox.delivered", "root", "duplicate", 3),
+  ).deliveredUserInput, false)
+
+  state = emptyInboxBoundaryState()
+  state = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.enqueued", "root", "invalid-seq", Number.MAX_SAFE_INTEGER + 1, "user"),
+  ).state
+  assert.equal(observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.delivered", "root", "invalid-seq", 1),
+  ).deliveredUserInput, false)
+})
+
+test("OA268 conflicting inbox identity invalidates its pending user match", () => {
+  let state = observeInboxEvent(
+    emptyInboxBoundaryState(),
+    "root",
+    inboxEvent("session.inbox.enqueued", "root", "conflict", 1, "user"),
+  ).state
+  const conflict = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.enqueued", "root", "conflict", 2, "user"),
+  )
+  assert.equal(conflict.deliveredUserInput, false)
+  assert.equal(conflict.state.pendingInbox.size, 1)
+  assert.equal(conflict.state.pendingInbox.get(JSON.stringify(["root", "conflict"])).invalid, true)
+
+  const delivery = observeInboxEvent(
+    conflict.state, "root", inboxEvent("session.inbox.delivered", "root", "conflict", 3),
+  )
+  assert.equal(delivery.deliveredUserInput, false)
+  const reenqueue = observeInboxEvent(
+    delivery.state, "root", inboxEvent("session.inbox.enqueued", "root", "conflict", 4, "user"),
+  )
+  assert.equal(observeInboxEvent(
+    reenqueue.state, "root", inboxEvent("session.inbox.delivered", "root", "conflict", 5),
+  ).deliveredUserInput, true)
+})
+
+test("OA268 same-sequence contradictory enqueue poisons only the unresolved identity", () => {
+  let state = emptyInboxBoundaryState()
+  state = observeInboxEvent(
+    state,
+    "root",
+    inboxEvent("session.inbox.enqueued", "root", "same-sequence", 1, "user"),
+  ).state
+  const contradiction = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.enqueued", "root", "same-sequence", 1, "synthetic"),
+  )
+  assert.equal(contradiction.deliveredUserInput, false)
+  assert.equal(contradiction.state.pendingInbox.get(JSON.stringify(["root", "same-sequence"])).invalid, true)
+  const terminal = observeInboxEvent(
+    contradiction.state, "root", inboxEvent("session.inbox.delivered", "root", "same-sequence", 2),
+  )
+  assert.equal(terminal.deliveredUserInput, false)
+  assert.equal(terminal.state.pendingInbox.size, 0)
+})
+
+test("OA268 terminal inbox evidence is reclaimed; repeated identity reuse and post-gap recovery stay bounded", () => {
+  let state = emptyInboxBoundaryState()
+  let sequence = 1
+  for (let turn = 0; turn < 512; turn++) {
+    const id = `turn-${turn}`
+    const enqueued = observeInboxEvent(
+      state, "root", inboxEvent("session.inbox.enqueued", "root", id, sequence++, "user"),
+    )
+    assert.equal(enqueued.deliveredUserInput, false)
+    assert.equal(enqueued.state.pendingInbox.size, 1)
+    const delivered = observeInboxEvent(
+      enqueued.state, "root", inboxEvent("session.inbox.delivered", "root", id, sequence++),
+    )
+    assert.equal(delivered.deliveredUserInput, true)
+    state = delivered.state
+    assert.equal(state.pendingInbox.size, 0, `completed turn ${turn} leaves no terminal history`)
+  }
+  assert.equal(state.lastSequence, 1024)
+  assert.equal(Object.hasOwn(state, "inboxObservations"), false)
+
+  state = observeInboxEvent(state, "root", { type: "server.connected" }).state
+  const afterGap = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.enqueued", "root", "turn-0", sequence++, "user"),
+  )
+  const restored = observeInboxEvent(
+    afterGap.state, "root", inboxEvent("session.inbox.delivered", "root", "turn-0", sequence++),
+  )
+  assert.equal(restored.deliveredUserInput, true)
+  assert.equal(restored.state.pendingInbox.size, 0)
+})
+
+test("OA268 stale terminal replay cannot capture a newer reused identity", () => {
+  let state = observeInboxEvent(
+    emptyInboxBoundaryState(), "root", inboxEvent("session.inbox.enqueued", "root", "replay", 1, "user"),
+  ).state
+  const firstDelivery = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.delivered", "root", "replay", 2),
+  )
+  assert.equal(firstDelivery.deliveredUserInput, true)
+
+  state = observeInboxEvent(
+    firstDelivery.state, "root", inboxEvent("session.inbox.enqueued", "root", "replay", 3, "user"),
+  ).state
+  const oldReplay = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.delivered", "root", "replay", 2),
+  )
+  assert.equal(oldReplay.deliveredUserInput, false)
+  assert.equal(oldReplay.state.pendingInbox.get(JSON.stringify(["root", "replay"])).invalid, true)
+  const invalidatedDelivery = observeInboxEvent(
+    oldReplay.state, "root", inboxEvent("session.inbox.delivered", "root", "replay", 4),
+  )
+  assert.equal(invalidatedDelivery.deliveredUserInput, false)
+  assert.equal(invalidatedDelivery.state.pendingInbox.size, 0)
+
+  const freshEnqueue = observeInboxEvent(
+    invalidatedDelivery.state, "root", inboxEvent("session.inbox.enqueued", "root", "replay", 5, "user"),
+  )
+  assert.equal(observeInboxEvent(
+    freshEnqueue.state, "root", inboxEvent("session.inbox.delivered", "root", "replay", 6),
+  ).deliveredUserInput, true)
+})
+
+test("OA268 cancellation invalidates pending evidence and permits a later fresh reuse", () => {
+  let state = emptyInboxBoundaryState()
+  state = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.enqueued", "root", "cancelled", 2, "user"),
+  ).state
+  state = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.cancelled", "root", "cancelled", 1),
+  ).state
+  assert.equal(observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.delivered", "root", "cancelled", 3),
+  ).deliveredUserInput, false)
+
+  state = emptyInboxBoundaryState()
+  state = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.cancelled", "root", "cancel-first", 1),
+  ).state
+  const reenqueued = observeInboxEvent(
+    state, "root", inboxEvent("session.inbox.enqueued", "root", "cancel-first", 2, "user"),
+  )
+  assert.equal(observeInboxEvent(
+    reenqueued.state, "root", inboxEvent("session.inbox.delivered", "root", "cancel-first", 3),
+  ).deliveredUserInput, true)
+})
+
+test("OA268 a verified delivery resets to active carry-over and excludes inactive history", () => {
+  const sessions = [root, child("carry", "orin"), child("old", "nox")]
+  const initial = activitySnapshot("root", sessions, status(["carry"]))
+  assert.deepEqual([initial.observed, initial.active, initial.peak], [2, 1, 1])
+  assert.equal(initial.state.attribution, "initial")
+
+  let inboxState = observeInboxEvent(
+    emptyInboxBoundaryState(),
+    "root",
+    inboxEvent("session.inbox.enqueued", "root", "user-input", 1, "user"),
+  ).state
+  const pending = activitySnapshot("root", sessions, status([]), [], initial.state)
+  assert.deepEqual([pending.observed, pending.active, pending.peak], [2, 0, 1])
+  const delivered = observeInboxEvent(
+    inboxState,
+    "root",
+    inboxEvent("session.inbox.delivered", "root", "user-input", 2),
+  )
+  assert.equal(delivered.deliveredUserInput, true)
+  const boundary = activitySnapshot("root", sessions, status(["carry"]), [], pending.state, true)
+  assert.deepEqual([boundary.observed, boundary.active, boundary.peak], [1, 1, 1])
+  assert.deepEqual([...boundary.state.observedChildren], ["carry"])
+  assert.deepEqual(boundary.visibleRows.map((row) => row.id), ["carry"])
+  assert.equal(boundary.state.attribution, "trusted")
+  assert.deepEqual([initial.observed, initial.peak], [2, 1], "completed-window state remains immutable")
+
+  const lateHistory = activitySnapshot(
+    "root", [...sessions, child("loaded-late", "nox")], status(["carry"]), [], boundary.state,
+  )
+  assert.deepEqual([lateHistory.observed, lateHistory.peak], [1, 1])
+  const activeAgain = activitySnapshot(
+    "root", [...sessions, child("loaded-late", "nox")], status(["carry", "old"]), [], lateHistory.state,
+  )
+  assert.deepEqual([activeAgain.observed, activeAgain.active, activeAgain.peak], [2, 2, 2])
+  const zeroWindow = activitySnapshot("root", sessions, status([]), [], activeAgain.state, true)
+  assert.deepEqual([zeroWindow.observed, zeroWindow.active, zeroWindow.peak], [0, 0, 0])
+  assert.equal(zeroWindow.state.attribution, "trusted")
+  const reusedID = activitySnapshot("root", sessions, status(["old"]), [], zeroWindow.state)
+  assert.deepEqual([reusedID.observed, reusedID.active, reusedID.peak], [1, 1, 1])
+})
+
+test("OA268 reconnect downgrade preserves counts and excludes newly loaded inactive history", () => {
+  const beforeGap = activitySnapshot(
+    "root",
+    [root, child("carry", "orin"), child("completed", "nox")],
+    status(["carry"]),
+    [],
+    { observedChildren: new Set(["carry", "completed"]), peakActive: 7, attribution: "trusted" },
+  )
+  const downgraded = markActivityViewLocal(beforeGap.state)
+  assert.equal(downgraded.attribution, "view-local")
+  assert.deepEqual([...downgraded.observedChildren], ["carry", "completed"])
+  assert.equal(downgraded.peakActive, 7)
+
+  const afterGap = activitySnapshot(
+    "root",
+    [root, child("carry", "orin"), child("loaded-after-gap", "nox")],
+    status(["carry"]),
+    [],
+    downgraded,
+  )
+  assert.deepEqual([afterGap.observed, afterGap.active, afterGap.peak], [2, 1, 7])
+  assert.deepEqual([...afterGap.state.observedChildren], ["carry", "completed"])
+  assert.equal(afterGap.state.attribution, "view-local")
+
+  const activeAgain = activitySnapshot(
+    "root",
+    [root, child("carry", "orin"), child("loaded-after-gap", "nox")],
+    status(["carry", "loaded-after-gap"]),
+    [],
+    afterGap.state,
+  )
+  assert.deepEqual([activeAgain.observed, activeAgain.active, activeAgain.peak], [3, 2, 7])
+})
+
+test("OA268 roots and child views remain isolated and require positive loaded root evidence", () => {
+  const sessions = [root, child("child-view", "orin"), child("orphan", "nox", "Orphan", "missing-parent")]
+  assert.equal(isRootSession("root", sessions), true)
+  assert.equal(isRootSession("child-view", sessions), false)
+  assert.equal(isRootSession("orphan", sessions), false)
+  assert.equal(isRootSession("missing", sessions), false)
+  assert.deepEqual(
+    activitySnapshot("child-view", sessions, status(["child-view"])),
+    {
+      observed: 0,
+      active: 0,
+      peak: 0,
+      visibleRows: [],
+      state: { observedChildren: new Set(), peakActive: 0, attribution: "initial" },
+    },
+  )
+
+  const rootA = emptyInboxBoundaryState()
+  const rootB = emptyInboxBoundaryState()
+  const enqueuedA = observeInboxEvent(
+    rootA, "root-a", inboxEvent("session.inbox.enqueued", "root-a", "same-id", 1, "user"),
+  )
+  assert.equal(observeInboxEvent(
+    rootB, "root-b", inboxEvent("session.inbox.delivered", "root-b", "same-id", 1),
+  ).deliveredUserInput, false)
+  assert.equal(observeInboxEvent(
+    enqueuedA.state, "root-a", inboxEvent("session.inbox.delivered", "root-a", "same-id", 2),
+  ).deliveredUserInput, true)
+  assert.equal(observeInboxEvent(
+    rootA, "root-a", inboxEvent("session.inbox.delivered", "child-view", "same-id", 2),
+  ).deliveredUserInput, false)
+})
+
+test("OA268 stale enqueue after closure never creates pending history or blocks valid reuse", () => {
+  for (const terminalType of ["session.inbox.delivered", "session.inbox.cancelled"]) {
+    let state = emptyInboxBoundaryState()
+    const step = (type, seq, itemType) => {
+      const result = observeInboxEvent(state, "root", inboxEvent(type, "root", "reuse", seq, itemType))
+      state = result.state
+      return result
+    }
+    step("session.inbox.enqueued", 1, "user")
+    assert.equal(step(terminalType, 2).deliveredUserInput, terminalType === "session.inbox.delivered")
+    assert.equal(state.pendingInbox.size, 0)
+    for (const seq of [1, 2, undefined, 0, Number.MAX_SAFE_INTEGER + 1]) {
+      assert.equal(step("session.inbox.enqueued", seq, "user").deliveredUserInput, false)
+      assert.equal(state.lastSequence, 2)
+      assert.equal(state.pendingInbox.size, 0, `${terminalType}: stale or invalid ${seq} must not create a record`)
+    }
+    step("session.inbox.enqueued", 3, "user")
+    assert.equal(step("session.inbox.delivered", 4).deliveredUserInput, true)
+    assert.equal(state.pendingInbox.size, 0)
+  }
+})
+
+test("OA268 stale pre-gap enqueue cannot recreate discarded pending correlation", () => {
+  let state = observeInboxEvent(emptyInboxBoundaryState(), "root",
+    inboxEvent("session.inbox.enqueued", "root", "reuse", 10, "user")).state
+  state = observeInboxEvent(state, "root", { type: "server.connected" }).state
+  state = observeInboxEvent(state, "root",
+    inboxEvent("session.inbox.enqueued", "root", "reuse", 10, "user")).state
+  assert.equal(state.pendingInbox.size, 0)
+  const unmatched = observeInboxEvent(state, "root",
+    inboxEvent("session.inbox.delivered", "root", "reuse", 11))
+  assert.equal(unmatched.deliveredUserInput, false)
+  state = observeInboxEvent(unmatched.state, "root",
+    inboxEvent("session.inbox.enqueued", "root", "reuse", 12, "user")).state
+  assert.equal(observeInboxEvent(state, "root",
+    inboxEvent("session.inbox.delivered", "root", "reuse", 13)).deliveredUserInput, true)
+})
+
+test("OA268 stale unknown IDs cannot accumulate pending observations", () => {
+  const initial = observeInboxEvent(emptyInboxBoundaryState(), "root", {
+    type: "session.execution.started", durable: { aggregateID: "root", seq: 1024 },
+  }).state
+  let state = initial
+  for (let i = 1; i <= 512; i++) {
+    state = observeInboxEvent(state, "root",
+      inboxEvent("session.inbox.enqueued", "root", `stale-${i}`, i, "user")).state
+  }
+  assert.equal(state.pendingInbox.size, 0)
+  assert.equal(state.lastSequence, 1024)
+  assert.equal(initial.pendingInbox.size, 0)
 })

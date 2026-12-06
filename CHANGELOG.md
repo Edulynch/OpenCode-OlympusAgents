@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## v0.15.0
+
+### Highlights
+
+- Introduce a methodology-agnostic Execution Graph in the Ultra orchestration contract. Use Mini-Tasks with dependencies and scoped ownership, reserve capacity before dispatch, reconcile original native child results, and refill available slots as independent work becomes ready. Retain a default ceiling of four and a configurable range of one to eight (#268, #279).
+- Consolidate duplicated Kael DAG instructions while preserving admission, identity, ownership, mode boundaries, and result reconciliation. The generated Kael prompt is 1,147 bytes smaller; no model or effort defaults change (#272, #281).
+- Scope Activity HUD counters to observed root-user input delivery boundaries. Preserve completed-window metrics until a fresh, verified boundary, carry active children across turns, exclude inactive historical children from new-window counts, and retain passive view-local observation when turn attribution is unavailable. Invalidate uncertain pending correlations across reconnection gaps and reject stale enqueue evidence without leaving residual pending records (#268, #282).
+
+### Capability limits
+
+- The Execution Graph is an in-context orchestration contract, not a native scheduler, hard runtime quota, or durable persistence mechanism. Deterministic qualification does not establish actual rolling native concurrency, compaction recovery, or capacity beyond eight agents.
+- The HUD reports observed activity and user-input attribution, not authoritative execution epochs or mission assignments. Offline tests cover reconnection and correlation behavior; interactive TUI qualification remains outstanding. Missed events are not replayed or reconstructed.
+- No new production model or effort defaults, permissions, or role topology. Prompt-byte reduction is not proof of token, latency, cost, or quality improvements; broader real-model calibration remains pending (#272).
+- The deferred native acceptance backlog remains tracked in #280. Production task-bound cancellation authority, active crash/restart recovery, cross-worktree writers, durable task admission and continuity, Goal composition, and higher-capacity execution remain unqualified. Installation remains global and OpenCode-only. Mocked release qualification and disposable Windows native compatibility checks do not establish interactive HUD or public installer lifecycle acceptance, or new native Linux/macOS OpenCode qualification.
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.15.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.0/docs/INSTALLATION.md). Use the documented update command to upgrade an existing installation while retaining preferences.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
+
 ## v0.14.0
 
 ### Highlights

@@ -1015,7 +1015,21 @@ capabilities, or routing policy.
 
 Keep only this ephemeral task record in Master Orchestrator's context:
 
-TASK_ID | ROLE | TYPE | DEPENDENCIES | READ_SCOPE | WRITE_SCOPE | GIT_SCOPE | SESSION_ID | STATUS
+MISSION_ID: <one stable, context-local identity for this root request>
+TASK_ID | ROLE | TYPE | DEPENDENCIES | OWNER/EFFECT | READ_SCOPE | WRITE_SCOPE | GIT_SCOPE | ATTEMPTS (ATTEMPT_ID → original SESSION_ID/state/event IDs) | STATUS
+
+Use the root request's existing identity as `MISSION_ID`, or assign one
+context-local identity once if none is exposed; do not create a new mission for
+a continuation or child result. Use the attempt reservation, correlation, and
+terminal-result rules under Kael's Ultra Mini-Task DAG above in every mode.
+Its admission, booking counts, and refill rules apply only in Ultra. Record
+authoritative active, terminal, and result event IDs and order against the
+matching attempt and original session.
+
+Do not add task `STATUS` values for reservations or result-reconciliation
+states. After compaction, reconstruct the record best-effort from retained
+context and original native evidence, leave missing bindings unknown, and make
+no durable-recovery guarantee.
 
 Allowed STATUS values are PENDING, RUNNING, SUCCESS, FAILED, BLOCKED, and
 CANCELLED. Kael records SUCCESS only when the assigned result satisfies its

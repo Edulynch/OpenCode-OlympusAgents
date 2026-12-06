@@ -539,7 +539,13 @@ try {
         $kaelText -match '/olympus\.performance-ultra <prompt>' -and
         $kaelText -match 'no one-batch or wave is required' -and
         $kaelText -match 'Dispatch ready slots promptly and refill as slots become available' -and
-        $kaelText.Contains('TARGET_ACTIVE = min(ULTRA_CEILING, READY_WORKSTREAMS)') -and
+        $kaelText.Contains('`CURRENT_ACTIVE` is the number of observed active direct-child sessions') -and
+        $kaelText.Contains('`BOOKED_SLOTS` is the unique union of those children and reserved or possibly-active unresolved attempts') -and
+        $kaelText.Contains('`AVAILABLE_SLOTS = max(0, ULTRA_CEILING - BOOKED_SLOTS)`') -and
+        $kaelText.Contains('`ELIGIBLE_CONCURRENT_DEMAND = BOOKED_SLOTS + READY_WORKSTREAMS`') -and
+        $kaelText.Contains('`TARGET_ACTIVE = min(ULTRA_CEILING, ELIGIBLE_CONCURRENT_DEMAND)`') -and
+        $kaelText.Contains('dispatch at most `min(READY_WORKSTREAMS, AVAILABLE_SLOTS)`') -and
+        $kaelText.Contains('Never report bookings as observed activity') -and
         $kaelText -notmatch 'FAST is an explicit user-selected|fast-mode|long-mode|surgical-mode')
 
     # Prerelease identifiers are accepted end-to-end for current source archives.

@@ -818,9 +818,12 @@ jobs:
         shell: bash
         env:
           OLYMPUS_MIGRATION_TAG_REF: refs/olympus-fixtures/oa239
+          OLYMPUS_MIGRATION_RELEASE_TAG_REF: refs/olympus-fixtures/oa284-v0150
         run: |
           set -euo pipefail
-          git fetch --depth=1 --no-tags origin "refs/tags/v0.12.10:${OLYMPUS_MIGRATION_TAG_REF}"
+          git fetch --depth=1 --no-tags origin \
+            "refs/tags/v0.12.10:${OLYMPUS_MIGRATION_TAG_REF}" \
+            "refs/tags/v0.15.0:${OLYMPUS_MIGRATION_RELEASE_TAG_REF}"
           python -B tests/release/qualify-roster-migration.py
 
       - name: Windows project doctor (read-only)

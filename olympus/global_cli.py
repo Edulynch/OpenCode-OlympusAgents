@@ -879,6 +879,37 @@ def _known_package_paths() -> set[str]:
     )
 
 
+def _package_receipt_format(package_root: Path, *, version: str, commit: str,
+                            receipt_sha256: str) -> str:
+    info = _ensure_directory(package_root, create=False)
+    if info is None:
+        raise GlobalCliError(f"CLI package directory is missing: {package_root}")
+    package_root, identity = info
+    _verify_directory(package_root, identity)
+    raw_receipt, receipt_meta = _safe_read(package_root, _RECEIPT, limit=2_000_000)
+    actual_version, actual_commit, recorded, _ = _parse_package_receipt(
+        raw_receipt, receipt_meta, version=version, commit=commit,
+        receipt_sha256=receipt_sha256,
+    )
+    paths = set(recorded)
+    if paths == _known_package_paths():
+        return "current"
+    if (
+        actual_version == _LEGACY_PROJECT_VERSION
+        and actual_commit == _LEGACY_PROJECT_COMMIT
+        and paths == _known_package_paths() - _LEGACY_IDENTITY_FILES
+    ):
+        return "legacy"
+    if (
+        actual_version == global_readonly._HISTORICAL_VERSION
+        and actual_commit == global_readonly._HISTORICAL_COMMIT
+        and _digest(("\n".join(sorted(paths)) + "\n").encode("utf-8"))
+        == _HISTORICAL_PACKAGE_INVENTORY
+    ):
+        return "historical"
+    return "unknown"
+
+
 def _require_current_package_inventory(version: str, recorded: dict[str, str]) -> None:
     if set(recorded) != _known_package_paths():
         raise GlobalCliError(
@@ -1688,11 +1719,11 @@ def _read_state(data_root: Path, bin_root: Path, *,
     if stat.S_IMODE(marker_meta.st_mode) != 0o600:
         raise GlobalCliError("The current CLI marker has an unexpected mode.")
     version, commit, receipt_hash = _parse_current(raw_current)
-    if allow_historical and version in (
-        global_readonly._HISTORICAL_VERSION, global_readonly._LEGACY_PROJECT_VERSION,
-    ):
-        allow_managed_drift = False
     package_root = data_root / "versions" / version
+    if allow_managed_drift and _package_receipt_format(
+        package_root, version=version, commit=commit, receipt_sha256=receipt_hash,
+    ) != "current":
+        allow_managed_drift = False
     identity = (
         _validate_force_package(
             package_root, version=version, commit=commit, receipt_sha256=receipt_hash,

@@ -274,7 +274,10 @@ class LinuxGlobalCli(unittest.TestCase):
         archive = io.BytesIO()
         root_prefix, _ = _LAUNCHER._archive_root_name(commit)
         root = root_prefix + commit
-        with tarfile.open(fileobj=archive, mode="w:gz") as bundle:
+        # Default PAX adds path overrides for these rooted names; extraction rejects them.
+        with tarfile.open(
+            fileobj=archive, mode="w:gz", format=tarfile.USTAR_FORMAT,
+        ) as bundle:
             root_info = tarfile.TarInfo(root + "/")
             root_info.type = tarfile.DIRTYPE
             root_info.size = 0
@@ -398,11 +401,25 @@ class LinuxGlobalCli(unittest.TestCase):
             package.chmod(0o555)
             return package
 
+        legacy_package = package_with(legacy_installer, "legacy-package-valid")
         accepted = global_cli._validate_package(
-            package_with(legacy_installer, "legacy-package-valid"),
+            legacy_package,
             version="v0.15.0", commit=legacy_commit, allow_historical=True,
         )
         self.assertEqual(("v0.15.0", legacy_commit), (accepted.version, accepted.commit))
+        self.assertEqual("legacy", global_cli._package_receipt_format(
+            legacy_package, version="v0.15.0", commit=legacy_commit,
+            receipt_sha256=global_cli._digest(
+                (legacy_package / global_cli._RECEIPT).read_bytes(),
+            ),
+        ))
+        with self.assertRaises(global_cli.GlobalCliError):
+            global_cli._validate_force_package(
+                legacy_package, version="v0.15.0", commit=legacy_commit,
+                receipt_sha256=global_cli._digest(
+                    (legacy_package / global_cli._RECEIPT).read_bytes(),
+                ),
+            )
         with self.assertRaises(global_cli.GlobalCliError):
             global_cli._validate_package(
                 package_with(legacy_installer, "legacy-package-default"),
@@ -619,6 +636,13 @@ class LinuxGlobalCli(unittest.TestCase):
         self._require_acl_free_fixture(
             package, data_root, self.home / ".local/bin", self.global_root,
         )
+        project_version = package / ".project-version"
+        project_version_bytes = project_version.read_bytes()
+        try:
+            package.chmod(0o755)
+            project_version.unlink()
+        finally:
+            package.chmod(0o555)
 
         earlier_package_file = package / "olympus/cli.py"
         earlier_expected = earlier_package_file.read_bytes()
@@ -679,6 +703,7 @@ class LinuxGlobalCli(unittest.TestCase):
                          (repaired.result, repaired.version, repaired.commit))
         self.assertEqual(expected_package_file, package_file.read_bytes())
         self.assertTrue(missing_package_file.is_file())
+        self.assertEqual(project_version_bytes, project_version.read_bytes())
         self.assertNotEqual(b"damaged global resource\n", global_file.read_bytes())
         self.assertEqual(expected_global, missing_global_file.read_bytes())
         self.assertEqual(global_cli._launcher_bytes(data_root), launcher.read_bytes())

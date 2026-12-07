@@ -7,7 +7,7 @@ $source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $genericUrl = 'https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1'
 $installCommand = "& ([scriptblock]::Create((irm '$genericUrl')))"
 $pinnedVersion = 'vX.Y.Z'
-$pinnedCommand = "& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$pinnedVersion/install.ps1')))"
+$pinnedCommand = "& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$pinnedVersion/install.ps1'))) -Version '$pinnedVersion'"
 $latestReleaseUrl = 'https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest'
 
 function Read-ReleaseDocs {
@@ -310,7 +310,8 @@ Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 foreach ($replacement in @(
     $pinnedCommand.Replace("/$pinnedVersion/", '/master/'),
     $pinnedCommand.Replace('/install.ps1', '/install-olympus.ps1'),
-    "$pinnedCommand -Version '$version'",
+    $pinnedCommand.Replace(" -Version '$pinnedVersion'", ''),
+    $pinnedCommand.Replace(" -Version '$pinnedVersion'", " -Version '$version'"),
     '# missing pinned installer'
 )) {
     $bad = $docs.Clone()

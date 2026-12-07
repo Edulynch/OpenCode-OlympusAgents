@@ -4,10 +4,20 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $installer = Join-Path $source 'install.ps1'
-$installerText = [IO.File]::ReadAllText($installer)
-$versionMatch = [regex]::Match($installerText, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']+)''')
-if (-not $versionMatch.Success) { throw 'Cannot identify candidate installer version.' }
-$script:CandidateVersion = $versionMatch.Groups[1].Value
+$identityTokens = $null
+$identityParseErrors = $null
+$identityAst = [Management.Automation.Language.Parser]::ParseFile(
+    $installer, [ref]$identityTokens, [ref]$identityParseErrors
+)
+if ($identityParseErrors.Count) { throw 'CANONICAL_VERSION_SOURCE_PARSE_FAILED' }
+foreach ($name in @('Get-InstallItemOrNull','Get-CanonicalProjectVersion','Get-DeclaredReleaseVersion')) {
+    $definition = $identityAst.Find({ param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name
+    }.GetNewClosure(), $true)
+    if ($null -eq $definition) { throw "CANONICAL_VERSION_HELPER_MISSING: $name" }
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+$script:CandidateVersion = Get-DeclaredReleaseVersion $source
 $script:CandidateInstallPattern = [regex]::Escape("OLYMPUS_INSTALL: $($script:CandidateVersion) READY_OR_NO_CHANGES")
 $run = Join-Path (Join-Path ([IO.Path]::GetFullPath([IO.Path]::GetTempPath())) 'opencode') ('olympus-dirty-worktree-' + [guid]::NewGuid().ToString('N'))
 $utf8 = [Text.UTF8Encoding]::new($false)

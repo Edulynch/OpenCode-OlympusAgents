@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import gzip
 import hashlib
 import importlib.util
@@ -233,6 +233,93 @@ class LinuxReleaseLauncher(unittest.TestCase):
         transport = FakeTransport(self._documents(commit="not-a-commit"))
         with self.assertRaisesRegex(LAUNCHER.ReleaseError, "full commit SHA"):
             LAUNCHER._select_latest(transport)
+
+    def test_v015_legacy_inventory_requires_the_canonical_release_identity(self):
+        version = LAUNCHER._LEGACY_PROJECT_VERSION
+        commit = LAUNCHER._LEGACY_RELEASE_COMMIT
+        tree_sha = "b" * 40
+
+        def transport_for(*, release_id=LAUNCHER._LEGACY_RELEASE_ID, selected_commit=commit):
+            documents = {
+                f"{LAUNCHER._API}/releases/latest": json.dumps({
+                    "id": release_id, "immutable": True, "draft": False,
+                    "prerelease": False, "tag_name": version,
+                    "published_at": "2020-01-01T00:00:00Z",
+                }).encode(),
+                f"{LAUNCHER._API}/commits/{version}": json.dumps({
+                    "sha": selected_commit, "commit": {"tree": {"sha": tree_sha}},
+                }).encode(),
+            }
+            return FakeTransport(documents)
+
+        transport = transport_for()
+        release = LAUNCHER._select_latest(transport)
+        self.assertTrue(LAUNCHER._is_legacy_release(release))
+        self.assertEqual(LAUNCHER._LEGACY_RELEASE_FILES, LAUNCHER._release_files(release))
+        self.assertEqual(
+            LAUNCHER._RELEASE_FILES,
+            LAUNCHER._release_files(LAUNCHER.Release(
+                version, "c" * 40, tree_sha, release.published_at,
+                LAUNCHER._LEGACY_RELEASE_ID,
+            )),
+        )
+        self.assertEqual(
+            LAUNCHER._RELEASE_FILES,
+            LAUNCHER._release_files(LAUNCHER.Release(
+                version, commit, tree_sha, release.published_at,
+                LAUNCHER._LEGACY_RELEASE_ID + 1,
+            )),
+        )
+        tree_url = f"{LAUNCHER._API}/git/trees/{tree_sha}?recursive=1"
+        legacy_entries = [
+            {"path": path, "type": "blob", "mode": "100644", "sha": "d" * 40}
+            for path in sorted(LAUNCHER._LEGACY_RELEASE_FILES)
+        ]
+        transport.documents[tree_url] = json.dumps({
+            "sha": tree_sha, "truncated": False, "tree": legacy_entries,
+        }).encode()
+        self.assertEqual(
+            LAUNCHER._LEGACY_RELEASE_FILES,
+            frozenset(LAUNCHER._fetch_tree(transport, release)),
+        )
+        with_canonical_identity = [
+            *legacy_entries,
+            {
+                "path": ".project-version", "type": "blob",
+                "mode": "100644", "sha": "e" * 40,
+            },
+        ]
+        transport.documents[tree_url] = json.dumps({
+            "sha": tree_sha, "truncated": False, "tree": with_canonical_identity,
+        }).encode()
+        with self.assertRaises(LAUNCHER.ReleaseError):
+            LAUNCHER._fetch_tree(transport, release)
+        for bad_transport in (
+            transport_for(release_id=LAUNCHER._LEGACY_RELEASE_ID + 1),
+            transport_for(selected_commit="c" * 40),
+        ):
+            with self.assertRaises(LAUNCHER.ReleaseError):
+                LAUNCHER._select_latest(bad_transport)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary)
+            (source / "install.ps1").write_text(
+                "[string]$Version = 'v0.15.0'\n$ReleaseVersion = 'v0.15.0'\n",
+                encoding="utf-8",
+            )
+            from olympus import global_cli
+
+            tree = {path: "d" * 40 for path in LAUNCHER._LEGACY_RELEASE_FILES}
+            with mock.patch.object(global_cli, "_validated_source") as validate:
+                LAUNCHER._validate_source(source, (global_cli, None, None), release, tree)
+            validate.assert_called_once_with(
+                source, version, commit, allow_legacy=True,
+            )
+            with self.assertRaises(LAUNCHER.ReleaseError):
+                LAUNCHER._validate_source(
+                    source, (global_cli, None, None), release, {"README.md": "d" * 40},
+                )
+            validate.assert_called_once()
 
     def test_tag_selection_requires_exact_immutable_published_stable_identity(self):
         endpoint = f"{LAUNCHER._API}/releases/tags/{self.version}"
@@ -721,7 +808,7 @@ class LinuxReleaseLauncher(unittest.TestCase):
     def test_update_current_identity_does_not_fetch_archive_or_tree(self):
         from olympus import global_cli
 
-        version = __import__("olympus.cli", fromlist=["release_version"]).release_version(ROOT)
+        version = self.version
         commit = "d" * 40
         release_data = {
             f"{LAUNCHER._API}/releases/latest": json.dumps({
@@ -987,7 +1074,7 @@ class LinuxReleaseLauncher(unittest.TestCase):
                 self.assertEqual("ok", verify_response["result"])
 
         global_cli._update_recovery_identity.assert_called_once_with()
-        global_cli.recorded_identity.assert_called_once_with()
+        global_cli.recorded_identity.assert_called_once_with(allow_historical=True)
         self.assertEqual(2, transport.urls.count(tag_url))
         self.assertEqual(1, transport.urls.count(f"{LAUNCHER._API}/releases/latest"))
         self.assertIn(f"{LAUNCHER._API}/commits/{latest_version}", transport.urls)
@@ -1104,7 +1191,7 @@ class LinuxReleaseLauncher(unittest.TestCase):
                 self.assertEqual("installed", response["data"]["installation_state"])
                 self.assertIn(f"{LAUNCHER._API}/git/trees/{self.tree_sha}?recursive=1", transport.urls)
                 self.assertFalse(any(urlsplit(url).hostname == "codeload.github.com" for url in transport.urls))
-                global_cli.recorded_identity.assert_called_once_with()
+                global_cli.recorded_identity.assert_called_once_with(allow_historical=True)
                 global_cli.verify.assert_called_once_with(version=self.version, commit=self.commit)
 
     def test_public_pinned_install_mismatched_identity_blocks_before_tree_or_archive(self):
@@ -1204,9 +1291,6 @@ class LinuxReleaseLauncher(unittest.TestCase):
                              for url in transport.urls))
 
     def test_public_bootstrap_install_clean_absence_keeps_staged_dry_run_and_rechecks_route(self):
-        from olympus import cli
-
-        self.version = cli.release_version(ROOT)
         self.commit = "d" * 40
         self.files = self._source_release_files()
         self.hashes = {
@@ -1223,10 +1307,6 @@ class LinuxReleaseLauncher(unittest.TestCase):
                     home = temporary_path / "home"
                     home.mkdir()
                     launcher_path = self._public_script_path(temporary_path)
-                    source_validation = (
-                        nullcontext() if hasattr(os, "geteuid")
-                        else mock.patch.object(LAUNCHER, "_validate_source")
-                    )
                     with (
                         mock.patch.object(Path, "home", return_value=home),
                         mock.patch.dict(os.environ, {
@@ -1235,7 +1315,7 @@ class LinuxReleaseLauncher(unittest.TestCase):
                         }),
                         mock.patch.object(LAUNCHER, "__file__", str(launcher_path)),
                         mock.patch.object(LAUNCHER, "_change_plan", return_value=[]),
-                        source_validation,
+                        mock.patch.object(LAUNCHER, "_validate_source"),
                     ):
                         response, code = LAUNCHER.run_action(
                             "install", dry_run=True, bootstrap=bootstrap, transport=transport,
@@ -1257,9 +1337,6 @@ class LinuxReleaseLauncher(unittest.TestCase):
                 self.assertNotIn(other_url, transport.urls)
 
     def test_pinned_bootstrap_blocks_release_identity_drift_on_exact_recheck_route(self):
-        from olympus import cli
-
-        self.version = cli.release_version(ROOT)
         self.commit = "d" * 40
         self.files = self._source_release_files()
         self.hashes = {
@@ -1290,10 +1367,6 @@ class LinuxReleaseLauncher(unittest.TestCase):
             home = temporary_path / "home"
             home.mkdir()
             launcher_path = self._public_script_path(temporary_path)
-            source_validation = (
-                nullcontext() if hasattr(os, "geteuid")
-                else mock.patch.object(LAUNCHER, "_validate_source")
-            )
             with (
                 mock.patch.object(Path, "home", return_value=home),
                 mock.patch.dict(os.environ, {
@@ -1302,7 +1375,7 @@ class LinuxReleaseLauncher(unittest.TestCase):
                 }),
                 mock.patch.object(LAUNCHER, "__file__", str(launcher_path)),
                 mock.patch.object(LAUNCHER, "_change_plan") as change_plan,
-                source_validation,
+                mock.patch.object(LAUNCHER, "_validate_source"),
             ):
                 response, code = LAUNCHER.run_action(
                     "install", dry_run=True, bootstrap=bootstrap, transport=transport,

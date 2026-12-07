@@ -1,7 +1,9 @@
 name: Release / immutable master promotion
 
 on:
-  push:
+  workflow_run:
+    workflows: ["Native V2 / Permission API", "CI / FAST"]
+    types: [completed]
     branches: [master]
 
 permissions: {}
@@ -12,7 +14,7 @@ concurrency:
 
 jobs:
   candidate:
-    if: ${{ github.repository == 'Edulynch/OpenCode-OlympusAgents' && github.ref == 'refs/heads/master' && vars.OLYMPUS_RELEASE_ENABLED == 'true' }}
+    if: ${{ github.repository == 'Edulynch/OpenCode-OlympusAgents' && github.event_name == 'workflow_run' && github.ref == 'refs/heads/master' && (github.event.workflow_run.name == 'Native V2 / Permission API' || github.event.workflow_run.name == 'CI / FAST') && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'master' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.repository.full_name == github.repository }}
     runs-on: windows-2025
     timeout-minutes: 60
     permissions:
@@ -30,16 +32,22 @@ jobs:
       sh_size: ${{ steps.plan.outputs.sh_size }}
       immutability_evidence: ${{ steps.plan.outputs.immutability_evidence }}
       opencode_runtime_version: ${{ steps.plan.outputs.opencode_runtime_version }}
+      opencode_runtime_tag: ${{ steps.plan.outputs.opencode_runtime_tag }}
+      opencode_runtime_npm_integrity: ${{ steps.plan.outputs.opencode_runtime_npm_integrity }}
       native_proof_run_id: ${{ steps.plan.outputs.native_proof_run_id }}
       native_proof_attempt: ${{ steps.plan.outputs.native_proof_attempt }}
       native_proof_source_sha: ${{ steps.plan.outputs.native_proof_source_sha }}
       native_proof_source_tree: ${{ steps.plan.outputs.native_proof_source_tree }}
       native_proof_workflow_blob: ${{ steps.plan.outputs.native_proof_workflow_blob }}
+      fast_proof_run_id: ${{ steps.plan.outputs.fast_proof_run_id }}
+      fast_proof_attempt: ${{ steps.plan.outputs.fast_proof_attempt }}
+      fast_proof_workflow_id: ${{ steps.plan.outputs.fast_proof_workflow_id }}
+      fast_proof_source_sha: ${{ steps.plan.outputs.fast_proof_source_sha }}
     steps:
       - name: Checkout exact push SHA without persisted credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -53,7 +61,7 @@ jobs:
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          OLYMPUS_RELEASE_ENABLED: ${{ vars.OLYMPUS_RELEASE_ENABLED }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
           OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED: ${{ vars.OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -93,7 +101,17 @@ jobs:
           RELEASE_SHA: ${{ needs.candidate.outputs.sha }}
           RELEASE_MODE: ${{ needs.candidate.outputs.mode }}
           OPENCODE_RUNTIME_VERSION: ${{ needs.candidate.outputs.opencode_runtime_version }}
-          OLYMPUS_RELEASE_ENABLED: ${{ vars.OLYMPUS_RELEASE_ENABLED }}
+          OPENCODE_RUNTIME_TAG: ${{ needs.candidate.outputs.opencode_runtime_tag }}
+          OPENCODE_RUNTIME_NPM_INTEGRITY: ${{ needs.candidate.outputs.opencode_runtime_npm_integrity }}
+          NATIVE_PROOF_RUN_ID: ${{ needs.candidate.outputs.native_proof_run_id }}
+          NATIVE_PROOF_ATTEMPT: ${{ needs.candidate.outputs.native_proof_attempt }}
+          NATIVE_PROOF_SOURCE_SHA: ${{ needs.candidate.outputs.native_proof_source_sha }}
+          NATIVE_PROOF_SOURCE_TREE: ${{ needs.candidate.outputs.native_proof_source_tree }}
+          NATIVE_PROOF_WORKFLOW_BLOB: ${{ needs.candidate.outputs.native_proof_workflow_blob }}
+          FAST_PROOF_RUN_ID: ${{ needs.candidate.outputs.fast_proof_run_id }}
+          FAST_PROOF_ATTEMPT: ${{ needs.candidate.outputs.fast_proof_attempt }}
+          FAST_PROOF_WORKFLOW_ID: ${{ needs.candidate.outputs.fast_proof_workflow_id }}
+          FAST_PROOF_SOURCE_SHA: ${{ needs.candidate.outputs.fast_proof_source_sha }}
           OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED: ${{ vars.OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED }}
         run: |
           python3 - <<'PY'
@@ -107,7 +125,7 @@ jobs:
           from datetime import datetime, timezone
 
           repo = "Edulynch/OpenCode-OlympusAgents"
-          if os.environ["REPOSITORY"].casefold() != repo.casefold() or os.environ["OLYMPUS_RELEASE_ENABLED"] != "true":
+          if os.environ["REPOSITORY"].casefold() != repo.casefold():
               raise SystemExit("RELEASE_CONTEXT_INVALID")
           version = os.environ["RELEASE_VERSION"]
           sha = os.environ["RELEASE_SHA"]
@@ -116,11 +134,64 @@ jobs:
           if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha):
               raise SystemExit("RELEASE_SHA_INVALID")
           runtime_version = os.environ["OPENCODE_RUNTIME_VERSION"]
-          if not re.fullmatch(r"2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", runtime_version):
+          runtime_tag = os.environ["OPENCODE_RUNTIME_TAG"]
+          runtime_integrity = os.environ["OPENCODE_RUNTIME_NPM_INTEGRITY"]
+          if (
+              not re.fullmatch(r"2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", runtime_version)
+              or runtime_tag != f"v{runtime_version}"
+              or not re.fullmatch(r"sha512-[A-Za-z0-9+/]+={0,2}", runtime_integrity)
+          ):
               raise SystemExit(
-                  "NATIVE_PROOF_RUNTIME_INVALID: approved runtime is missing or malformed; "
+                  "NATIVE_PROOF_RUNTIME_INVALID: full approved runtime identity is missing or malformed; "
                   "rerun candidate preparation and native qualification"
               )
+          try:
+              runtime_digest = base64.b64decode(runtime_integrity.removeprefix("sha512-"), validate=True)
+          except (ValueError, TypeError):
+              runtime_digest = b""
+          if (
+              len(runtime_digest) != 64
+              or base64.b64encode(runtime_digest).decode("ascii")
+              != runtime_integrity.removeprefix("sha512-")
+          ):
+              raise SystemExit("NATIVE_PROOF_RUNTIME_INVALID: npm integrity is not canonical SHA-512")
+          expected_runtime = {
+              "version": runtime_version,
+              "tag": runtime_tag,
+              "npm_integrity": runtime_integrity,
+          }
+          proof_run_id_text = os.environ["NATIVE_PROOF_RUN_ID"]
+          proof_attempt_text = os.environ["NATIVE_PROOF_ATTEMPT"]
+          proof_source_sha = os.environ["NATIVE_PROOF_SOURCE_SHA"]
+          proof_source_tree = os.environ["NATIVE_PROOF_SOURCE_TREE"]
+          proof_workflow_blob = os.environ["NATIVE_PROOF_WORKFLOW_BLOB"]
+          fast_run_id_text = os.environ["FAST_PROOF_RUN_ID"]
+          fast_attempt_text = os.environ["FAST_PROOF_ATTEMPT"]
+          fast_workflow_id_text = os.environ["FAST_PROOF_WORKFLOW_ID"]
+          fast_source_sha = os.environ["FAST_PROOF_SOURCE_SHA"]
+          if (
+              not re.fullmatch(r"[1-9][0-9]*", proof_run_id_text)
+              or not re.fullmatch(r"[1-9][0-9]*", proof_attempt_text)
+          ):
+              raise SystemExit("NATIVE_PROOF_RUN_INVALID")
+          if any(
+              not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value)
+              for value in (proof_source_sha, proof_source_tree, proof_workflow_blob)
+          ):
+              raise SystemExit("NATIVE_PROOF_SOURCE_INVALID")
+          if proof_source_sha != sha:
+              raise SystemExit("NATIVE_PROOF_SOURCE_MISMATCH")
+          proof_run_id, proof_attempt = int(proof_run_id_text), int(proof_attempt_text)
+          if (
+              not re.fullmatch(r"[1-9][0-9]*", fast_run_id_text)
+              or not re.fullmatch(r"[1-9][0-9]*", fast_attempt_text)
+              or not re.fullmatch(r"[1-9][0-9]*", fast_workflow_id_text)
+              or fast_source_sha != sha
+          ):
+              raise SystemExit("FAST_PROOF_SOURCE_INVALID")
+          fast_run_id = int(fast_run_id_text)
+          fast_attempt = int(fast_attempt_text)
+          fast_workflow_id = int(fast_workflow_id_text)
           mode = os.environ["RELEASE_MODE"]
           if mode not in ("create", "resume", "provisional"):
               raise SystemExit("RELEASE_MODE_INVALID")
@@ -175,6 +246,13 @@ jobs:
               raise SystemExit(
                   f"{reason}: verify current stable OpenCode V2 GitHub/npm metadata, then retry"
               )
+          def unique_json_object(pairs):
+              result = {}
+              for key, value in pairs:
+                  if key in result:
+                      raise ValueError("duplicate JSON object key")
+                  result[key] = value
+              return result
           def public_json(url, host, path, query, purpose, headers=None):
               request = urllib.request.Request(
                   url,
@@ -190,7 +268,7 @@ jobs:
                       raw = response.read(8 * 1024 * 1024 + 1)
                       if len(raw) > 8 * 1024 * 1024:
                           runtime_error(f"{purpose}_RESPONSE_TOO_LARGE")
-                      result = json.loads(raw)
+                      result = json.loads(raw, object_pairs_hook=unique_json_object)
                       final = urllib.parse.urlparse(response.geturl())
                       path_matches = final.path == path
                       if host == "registry.npmjs.org":
@@ -299,14 +377,355 @@ jobs:
                   or parsed_tarball.query or parsed_tarball.fragment
               ):
                   runtime_error("OPENCODE_NPM_MANIFEST_INVALID")
-              return target
+              tag = f"v{target}"
+              release_path = f"/repos/anomalyco/opencode/releases/tags/{urllib.parse.quote(tag, safe='')}"
+              release, _ = public_json(
+                  "https://api.github.com" + release_path,
+                  "api.github.com", release_path, {}, "OPENCODE_RELEASE",
+              )
+              published_at = release.get("published_at") if isinstance(release, dict) else None
+              try:
+                  published = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+              except (AttributeError, ValueError):
+                  published = None
+              if (
+                  not isinstance(release, dict) or release.get("tag_name") != tag
+                  or release.get("draft") is not False or release.get("prerelease") is not False
+                  or published is None or published.tzinfo is None or published.utcoffset() is None
+              ):
+                  runtime_error("OPENCODE_RELEASE_MISMATCH")
+              return {"version": target, "tag": tag, "npm_integrity": integrity}
           def assert_current_runtime():
-              if latest_stable_v2() != runtime_version:
+              if latest_stable_v2() != expected_runtime:
                   raise SystemExit(
                       "OPENCODE_RELEASE_TARGET_STALE: stable V2 target changed since candidate "
                       "qualification; update both README badges and rerun native qualification "
                       "before retrying this release step"
                   )
+          def assert_current_master():
+              current = api("GET", "/git/ref/heads/master")
+              if (current.get("object") or {}).get("sha") != sha:
+                  raise SystemExit("STALE_MASTER_SHA")
+          def assert_latest_is_older():
+              latest = api("GET", "/releases/latest", optional=True)
+              if latest is None:
+                  return
+              match = re.fullmatch(
+                  r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)",
+                  latest.get("tag_name", "") if isinstance(latest, dict) else "",
+              )
+              if match is None:
+                  raise SystemExit("LATEST_RELEASE_INVALID")
+              latest_key = tuple(int(part) for part in match.groups())
+              candidate_match = re.fullmatch(
+                  r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)",
+                  version,
+              )
+              if latest_key >= tuple(int(part) for part in candidate_match.groups()):
+                  raise SystemExit("RELEASE_VERSION_NOT_LATEST")
+          def recheck_native_proof():
+              run_path = f"/repos/{repo}/actions/runs/{proof_run_id}"
+              run, _ = public_json(
+                  "https://api.github.com" + run_path,
+                  "api.github.com", run_path, {}, "NATIVE_PROOF_RUN",
+              )
+              jobs_path = (
+                  f"/repos/{repo}/actions/runs/{proof_run_id}/attempts/"
+                  f"{proof_attempt}/jobs"
+              )
+              jobs_query = {"per_page": "100", "page": "1"}
+              jobs_url = (
+                  "https://api.github.com" + jobs_path + "?"
+                  + urllib.parse.urlencode(jobs_query)
+              )
+              jobs, jobs_link = public_json(
+                  jobs_url, "api.github.com", jobs_path, jobs_query,
+                  "NATIVE_PROOF_JOBS",
+              )
+              if jobs_link:
+                  raise SystemExit("NATIVE_PROOF_JOBS_PAGINATION_UNEXPECTED")
+              if (
+                  not isinstance(run, dict)
+                  or type(run.get("id")) is not int
+                  or run.get("id") != proof_run_id
+                  or type(run.get("run_attempt")) is not int
+                  or run.get("run_attempt") != proof_attempt
+                  or type(run.get("workflow_id")) is not int
+                  or run.get("workflow_id") != 413329232
+                  or run.get("path") != ".github/workflows/native-permission-api.yml"
+                  or run.get("name") != "Native V2 / Permission API"
+                  or run.get("event") != "push"
+                  or run.get("head_branch") != "master"
+                  or run.get("head_sha") != proof_source_sha
+                  or run.get("status") != "completed"
+                  or run.get("conclusion") != "success"
+                  or not isinstance(run.get("repository"), dict)
+                  or (run["repository"].get("full_name") or "").casefold() != repo.casefold()
+                  or not isinstance(run.get("head_repository"), dict)
+                  or (run["head_repository"].get("full_name") or "").casefold() != repo.casefold()
+                  or run.get("referenced_workflows") not in (None, [])
+              ):
+                  raise SystemExit("NATIVE_PROOF_RUN_INVALID")
+              if (
+                  not isinstance(jobs, dict)
+                  or type(jobs.get("total_count")) is not int
+                  or jobs.get("total_count") != 1
+                  or not isinstance(jobs.get("jobs"), list)
+                  or len(jobs["jobs"]) != 1
+              ):
+                  raise SystemExit("NATIVE_PROOF_JOB_INVALID")
+              job = jobs["jobs"][0]
+              if (
+                  not isinstance(job, dict)
+                  or job.get("name") != "Global-only ASK/DENY / Windows V2 API"
+                  or job.get("workflow_name") != "Native V2 / Permission API"
+                  or type(job.get("run_id")) is not int
+                  or job.get("run_id") != proof_run_id
+                  or type(job.get("run_attempt")) is not int
+                  or job.get("run_attempt") != proof_attempt
+                  or job.get("head_sha") != proof_source_sha
+                  or job.get("head_branch") != "master"
+                  or job.get("status") != "completed"
+                  or job.get("conclusion") != "success"
+                  or not isinstance(job.get("steps"), list)
+              ):
+                  raise SystemExit("NATIVE_PROOF_JOB_INVALID")
+              by_name = {}
+              for step in job["steps"]:
+                  if not isinstance(step, dict) or not isinstance(step.get("name"), str):
+                      raise SystemExit("NATIVE_PROOF_STEPS_INVALID")
+                  by_name.setdefault(step["name"], []).append(step)
+                  if step.get("conclusion") != "success":
+                      raise SystemExit("NATIVE_PROOF_STEP_INCOMPLETE")
+              required = (
+                  "Checkout without credentials",
+                  "Verify exact candidate checkout",
+                  "Check source candidate before native qualification",
+                  "Resolve stable OpenCode V2 runtime",
+                  "Install exact resolved OpenCode V2",
+                  "Exercise isolated native permission API and denied read",
+                  "Exercise deadline hook contract and native shell experiment",
+                  "Exercise production C4 deadline hook in an isolated native project",
+                  "Exercise exact native C5 shell job cancellation",
+                  "Confirm checkout unchanged",
+                  "Prepare reusable native qualification marker",
+              )
+              if any(len(by_name.get(name, [])) != 1 for name in required):
+                  raise SystemExit("NATIVE_PROOF_STEP_MISSING")
+              marker_names = [
+                  name for name in by_name
+                  if name.startswith("OLYMPUS_NATIVE_V2_PROOF|")
+              ]
+              if len(marker_names) != 1:
+                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+              marker = marker_names[0]
+              marker_match = re.fullmatch(
+                  r"OLYMPUS_NATIVE_V2_PROOF\|v2"
+                  r"\|sha=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                  r"\|tree=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                  r"\|workflow=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                  r"\|runtime=(2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+                  r"\|tag=(v2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+                  r"\|integrity=(sha512-[A-Za-z0-9+/]+={0,2})"
+                  r"\|run=([1-9][0-9]*)\|attempt=([1-9][0-9]*)",
+                  marker,
+              )
+              if marker_match is None:
+                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+              if (
+                  marker_match.group(4) != runtime_version
+                  or marker_match.group(5) != runtime_tag
+                  or marker_match.group(6) != runtime_integrity
+              ):
+                  raise SystemExit("OPENCODE_RELEASE_TARGET_STALE")
+              if (
+                  marker_match.group(1) != proof_source_sha
+                  or marker_match.group(2) != proof_source_tree
+                  or marker_match.group(3) != proof_workflow_blob
+              ):
+                  raise SystemExit("NATIVE_PROOF_SOURCE_MISMATCH")
+              if (
+                  marker_match.group(7) != proof_run_id_text
+                  or marker_match.group(8) != proof_attempt_text
+                  or len(by_name[marker]) != 1
+              ):
+                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+              marker_integrity = marker_match.group(6)
+              try:
+                  marker_digest = base64.b64decode(
+                      marker_integrity.removeprefix("sha512-"), validate=True
+                  )
+              except (ValueError, TypeError):
+                  marker_digest = b""
+              if (
+                  len(marker_digest) != 64
+                  or base64.b64encode(marker_digest).decode("ascii")
+                  != marker_integrity.removeprefix("sha512-")
+              ):
+                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+              source_commit_path = (
+                  f"/repos/{repo}/git/commits/"
+                  f"{urllib.parse.quote(proof_source_sha, safe='')}"
+              )
+              release_commit_path = (
+                  f"/repos/{repo}/git/commits/{urllib.parse.quote(sha, safe='')}"
+              )
+              source_commit, _ = public_json(
+                  "https://api.github.com" + source_commit_path,
+                  "api.github.com", source_commit_path, {}, "NATIVE_PROOF_SOURCE",
+              )
+              release_commit, _ = public_json(
+                  "https://api.github.com" + release_commit_path,
+                  "api.github.com", release_commit_path, {}, "NATIVE_PROOF_SOURCE",
+              )
+              source_tree_data = source_commit.get("tree") if isinstance(source_commit, dict) else None
+              release_tree_data = release_commit.get("tree") if isinstance(release_commit, dict) else None
+              if (
+                  not isinstance(source_commit, dict)
+                  or source_commit.get("sha") != proof_source_sha
+                  or not isinstance(release_commit, dict)
+                  or release_commit.get("sha") != sha
+                  or not isinstance(source_tree_data, dict)
+                  or not isinstance(release_tree_data, dict)
+                  or source_tree_data.get("sha") != proof_source_tree
+                  or release_tree_data.get("sha") != proof_source_tree
+              ):
+                  raise SystemExit("NATIVE_PROOF_SOURCE_MISMATCH")
+              workflow_path = f"/repos/{repo}/contents/.github/workflows/native-permission-api.yml"
+              workflow_query = {"ref": proof_source_sha}
+              workflow_url = (
+                  "https://api.github.com" + workflow_path + "?"
+                  + urllib.parse.urlencode(workflow_query)
+              )
+              workflow, _ = public_json(
+                  workflow_url, "api.github.com", workflow_path, workflow_query,
+                  "NATIVE_PROOF_WORKFLOW_SOURCE",
+              )
+              if (
+                  not isinstance(workflow, dict)
+                  or workflow.get("type") != "file"
+                  or workflow.get("sha") != proof_workflow_blob
+              ):
+                  raise SystemExit("NATIVE_PROOF_WORKFLOW_SOURCE_MISMATCH")
+          def recheck_fast_proof():
+              workflow_path = f"/repos/{repo}/actions/workflows/fast.yml"
+              workflow, _ = public_json(
+                  "https://api.github.com" + workflow_path,
+                  "api.github.com", workflow_path, {}, "FAST_WORKFLOW_METADATA",
+              )
+              canonical_workflow_id = workflow.get("id") if isinstance(workflow, dict) else None
+              if (
+                  not isinstance(workflow, dict)
+                  or workflow.get("path") != ".github/workflows/fast.yml"
+                  or type(canonical_workflow_id) is not int
+                  or canonical_workflow_id <= 0
+              ):
+                  raise SystemExit("FAST_WORKFLOW_METADATA_INVALID")
+              if fast_workflow_id != canonical_workflow_id:
+                  raise SystemExit("FAST_PROOF_WORKFLOW_ID_MISMATCH")
+              route = f"/repos/{repo}/actions/runs"
+              query = {
+                  "branch": "master", "event": "push",
+                  "head_sha": fast_source_sha, "per_page": "100", "page": "1",
+              }
+              runs, link = public_json(
+                  "https://api.github.com" + route + "?"
+                  + urllib.parse.urlencode(query),
+                  "api.github.com", route, query, "FAST_PROOF_RUNS",
+              )
+              if (
+                  link
+                  or not isinstance(runs, dict)
+                  or type(runs.get("total_count")) is not int
+                  or not isinstance(runs.get("workflow_runs"), list)
+                  or runs["total_count"] != len(runs["workflow_runs"])
+              ):
+                  raise SystemExit("FAST_PROOF_RUNS_INCOMPLETE")
+              records = runs["workflow_runs"]
+              if any(not isinstance(item, dict) for item in records):
+                  raise SystemExit("FAST_PROOF_RUNS_INVALID")
+              matches = [
+                  item for item in records
+                  if type(item.get("workflow_id")) is int
+                  and item.get("workflow_id") == canonical_workflow_id
+              ]
+              if len(matches) != 1:
+                  raise SystemExit("FAST_PROOF_RUN_AMBIGUOUS")
+              listed = matches[0]
+              run_path = f"/repos/{repo}/actions/runs/{fast_run_id}"
+              run, _ = public_json(
+                  "https://api.github.com" + run_path,
+                  "api.github.com", run_path, {}, "FAST_PROOF_RUN",
+              )
+              for selected in (listed, run):
+                  if (
+                      not isinstance(selected, dict)
+                      or type(selected.get("id")) is not int
+                      or selected.get("id") != fast_run_id
+                      or type(selected.get("run_attempt")) is not int
+                      or selected.get("run_attempt") != fast_attempt
+                      or type(selected.get("workflow_id")) is not int
+                      or selected.get("workflow_id") != canonical_workflow_id
+                      or selected.get("path") != ".github/workflows/fast.yml"
+                      or selected.get("name") != "CI / FAST"
+                      or selected.get("event") != "push"
+                      or selected.get("head_branch") != "master"
+                      or selected.get("head_sha") != fast_source_sha
+                      or selected.get("status") != "completed"
+                      or selected.get("conclusion") != "success"
+                      or not isinstance(selected.get("repository"), dict)
+                      or (selected["repository"].get("full_name") or "").casefold() != repo.casefold()
+                      or not isinstance(selected.get("head_repository"), dict)
+                      or (selected["head_repository"].get("full_name") or "").casefold() != repo.casefold()
+                      or selected.get("referenced_workflows") not in (None, [])
+                  ):
+                      raise SystemExit("FAST_PROOF_RUN_INVALID")
+              jobs_path = (
+                  f"/repos/{repo}/actions/runs/{fast_run_id}/attempts/"
+                  f"{fast_attempt}/jobs"
+              )
+              jobs_query = {"per_page": "100", "page": "1"}
+              jobs_url = (
+                  "https://api.github.com" + jobs_path + "?"
+                  + urllib.parse.urlencode(jobs_query)
+              )
+              jobs, jobs_link = public_json(
+                  jobs_url, "api.github.com", jobs_path, jobs_query,
+                  "FAST_PROOF_JOBS",
+              )
+              if (
+                  jobs_link
+                  or not isinstance(jobs, dict)
+                  or type(jobs.get("total_count")) is not int
+                  or not isinstance(jobs.get("jobs"), list)
+                  or jobs["total_count"] != len(jobs["jobs"])
+              ):
+                  raise SystemExit("FAST_PROOF_JOBS_INCOMPLETE")
+              matches = [
+                  job for job in jobs["jobs"]
+                  if isinstance(job, dict) and job.get("name") == "FAST / Windows"
+              ]
+              if len(matches) != 1:
+                  raise SystemExit("FAST_PROOF_JOB_INVALID")
+              job = matches[0]
+              if (
+                  job.get("workflow_name") != "CI / FAST"
+                  or type(job.get("run_id")) is not int
+                  or job.get("run_id") != fast_run_id
+                  or type(job.get("run_attempt")) is not int
+                  or job.get("run_attempt") != fast_attempt
+                  or job.get("head_sha") != fast_source_sha
+                  or job.get("head_branch") != "master"
+                  or job.get("status") != "completed"
+                  or job.get("conclusion") != "success"
+              ):
+                  raise SystemExit("FAST_PROOF_JOB_INVALID")
+          def assert_fresh_inputs():
+              assert_current_master()
+              assert_latest_is_older()
+              assert_current_runtime()
+              recheck_native_proof()
+              recheck_fast_proof()
           try:
               immutable = api("GET", "/immutable-releases")
           except ApiError as error:
@@ -339,7 +758,7 @@ jobs:
                   raise SystemExit("TAG_CONFLICT")
               if matching_releases():
                   raise SystemExit("RELEASE_STATE_CONFLICT")
-              assert_current_runtime()
+              assert_fresh_inputs()
               tag = api("POST", "/git/tags", {
                   "tag": version,
                   "message": message,
@@ -354,7 +773,7 @@ jobs:
               if not isinstance(tag, dict) or not isinstance(tag.get("sha"), str):
                   raise SystemExit("TAG_OBJECT_CREATE_FAILED")
               try:
-                  assert_current_runtime()
+                  assert_fresh_inputs()
                   api("POST", "/git/refs", {"ref": f"refs/tags/{version}", "sha": tag["sha"]})
               except ApiError:
                   raise SystemExit("TAG_REF_CREATE_FAILED") from None
@@ -394,7 +813,7 @@ jobs:
       - name: Checkout event SHA read-only
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.candidate.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -434,7 +853,17 @@ jobs:
           RELEASE_PS1_SIZE: ${{ needs.candidate.outputs.ps1_size }}
           RELEASE_SH_SIZE: ${{ needs.candidate.outputs.sh_size }}
           OPENCODE_RUNTIME_VERSION: ${{ needs.candidate.outputs.opencode_runtime_version }}
-          OLYMPUS_RELEASE_ENABLED: ${{ vars.OLYMPUS_RELEASE_ENABLED }}
+          OPENCODE_RUNTIME_TAG: ${{ needs.candidate.outputs.opencode_runtime_tag }}
+          OPENCODE_RUNTIME_NPM_INTEGRITY: ${{ needs.candidate.outputs.opencode_runtime_npm_integrity }}
+          NATIVE_PROOF_RUN_ID: ${{ needs.candidate.outputs.native_proof_run_id }}
+          NATIVE_PROOF_ATTEMPT: ${{ needs.candidate.outputs.native_proof_attempt }}
+          NATIVE_PROOF_SOURCE_SHA: ${{ needs.candidate.outputs.native_proof_source_sha }}
+          NATIVE_PROOF_SOURCE_TREE: ${{ needs.candidate.outputs.native_proof_source_tree }}
+          NATIVE_PROOF_WORKFLOW_BLOB: ${{ needs.candidate.outputs.native_proof_workflow_blob }}
+          FAST_PROOF_RUN_ID: ${{ needs.candidate.outputs.fast_proof_run_id }}
+          FAST_PROOF_ATTEMPT: ${{ needs.candidate.outputs.fast_proof_attempt }}
+          FAST_PROOF_WORKFLOW_ID: ${{ needs.candidate.outputs.fast_proof_workflow_id }}
+          FAST_PROOF_SOURCE_SHA: ${{ needs.candidate.outputs.fast_proof_source_sha }}
           OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED: ${{ vars.OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED }}
         run: |
           python3 - <<'PY'
@@ -446,9 +875,10 @@ jobs:
           import urllib.error
           import urllib.parse
           import urllib.request
+          from datetime import datetime
 
           repo = "Edulynch/OpenCode-OlympusAgents"
-          if os.environ["REPOSITORY"].casefold() != repo.casefold() or os.environ["OLYMPUS_RELEASE_ENABLED"] != "true":
+          if os.environ["REPOSITORY"].casefold() != repo.casefold():
               raise SystemExit("RELEASE_CONTEXT_INVALID")
           version, sha = os.environ["RELEASE_VERSION"], os.environ["RELEASE_SHA"]
           if not re.fullmatch(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version):
@@ -456,11 +886,64 @@ jobs:
           if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha):
               raise SystemExit("RELEASE_SHA_INVALID")
           runtime_version = os.environ["OPENCODE_RUNTIME_VERSION"]
-          if not re.fullmatch(r"2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", runtime_version):
+          runtime_tag = os.environ["OPENCODE_RUNTIME_TAG"]
+          runtime_integrity = os.environ["OPENCODE_RUNTIME_NPM_INTEGRITY"]
+          if (
+              not re.fullmatch(r"2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", runtime_version)
+              or runtime_tag != f"v{runtime_version}"
+              or not re.fullmatch(r"sha512-[A-Za-z0-9+/]+={0,2}", runtime_integrity)
+          ):
               raise SystemExit(
-                  "NATIVE_PROOF_RUNTIME_INVALID: approved runtime is missing or malformed; "
+                  "NATIVE_PROOF_RUNTIME_INVALID: full approved runtime identity is missing or malformed; "
                   "rerun candidate preparation and native qualification"
               )
+          try:
+              runtime_digest = base64.b64decode(runtime_integrity.removeprefix("sha512-"), validate=True)
+          except (ValueError, TypeError):
+              runtime_digest = b""
+          if (
+              len(runtime_digest) != 64
+              or base64.b64encode(runtime_digest).decode("ascii")
+              != runtime_integrity.removeprefix("sha512-")
+          ):
+              raise SystemExit("NATIVE_PROOF_RUNTIME_INVALID: npm integrity is not canonical SHA-512")
+          expected_runtime = {
+              "version": runtime_version,
+              "tag": runtime_tag,
+              "npm_integrity": runtime_integrity,
+          }
+          proof_run_id_text = os.environ["NATIVE_PROOF_RUN_ID"]
+          proof_attempt_text = os.environ["NATIVE_PROOF_ATTEMPT"]
+          proof_source_sha = os.environ["NATIVE_PROOF_SOURCE_SHA"]
+          proof_source_tree = os.environ["NATIVE_PROOF_SOURCE_TREE"]
+          proof_workflow_blob = os.environ["NATIVE_PROOF_WORKFLOW_BLOB"]
+          fast_run_id_text = os.environ["FAST_PROOF_RUN_ID"]
+          fast_attempt_text = os.environ["FAST_PROOF_ATTEMPT"]
+          fast_workflow_id_text = os.environ["FAST_PROOF_WORKFLOW_ID"]
+          fast_source_sha = os.environ["FAST_PROOF_SOURCE_SHA"]
+          if (
+              not re.fullmatch(r"[1-9][0-9]*", proof_run_id_text)
+              or not re.fullmatch(r"[1-9][0-9]*", proof_attempt_text)
+          ):
+              raise SystemExit("NATIVE_PROOF_RUN_INVALID")
+          if any(
+              not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value)
+              for value in (proof_source_sha, proof_source_tree, proof_workflow_blob)
+          ):
+              raise SystemExit("NATIVE_PROOF_SOURCE_INVALID")
+          if proof_source_sha != sha:
+              raise SystemExit("NATIVE_PROOF_SOURCE_MISMATCH")
+          proof_run_id, proof_attempt = int(proof_run_id_text), int(proof_attempt_text)
+          if (
+              not re.fullmatch(r"[1-9][0-9]*", fast_run_id_text)
+              or not re.fullmatch(r"[1-9][0-9]*", fast_attempt_text)
+              or not re.fullmatch(r"[1-9][0-9]*", fast_workflow_id_text)
+              or fast_source_sha != sha
+          ):
+              raise SystemExit("FAST_PROOF_SOURCE_INVALID")
+          fast_run_id = int(fast_run_id_text)
+          fast_attempt = int(fast_attempt_text)
+          fast_workflow_id = int(fast_workflow_id_text)
           asset_sizes = {
               "install-olympus.ps1": os.environ["RELEASE_PS1_SIZE"],
               "install-olympus.sh": os.environ["RELEASE_SH_SIZE"],
@@ -552,6 +1035,13 @@ jobs:
               raise SystemExit(
                   f"{reason}: verify current stable OpenCode V2 GitHub/npm metadata, then retry"
               )
+          def unique_json_object(pairs):
+              result = {}
+              for key, value in pairs:
+                  if key in result:
+                      raise ValueError("duplicate JSON object key")
+                  result[key] = value
+              return result
           def public_json(url, host, path, query, purpose, headers=None):
               request = urllib.request.Request(
                   url,
@@ -567,7 +1057,7 @@ jobs:
                       raw = response.read(8 * 1024 * 1024 + 1)
                       if len(raw) > 8 * 1024 * 1024:
                           runtime_error(f"{purpose}_RESPONSE_TOO_LARGE")
-                      result = json.loads(raw)
+                      result = json.loads(raw, object_pairs_hook=unique_json_object)
                       final = urllib.parse.urlparse(response.geturl())
                       path_matches = final.path == path
                       if host == "registry.npmjs.org":
@@ -676,14 +1166,355 @@ jobs:
                   or parsed_tarball.query or parsed_tarball.fragment
               ):
                   runtime_error("OPENCODE_NPM_MANIFEST_INVALID")
-              return target
+              tag = f"v{target}"
+              release_path = f"/repos/anomalyco/opencode/releases/tags/{urllib.parse.quote(tag, safe='')}"
+              release, _ = public_json(
+                  "https://api.github.com" + release_path,
+                  "api.github.com", release_path, {}, "OPENCODE_RELEASE",
+              )
+              published_at = release.get("published_at") if isinstance(release, dict) else None
+              try:
+                  published = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+              except (AttributeError, ValueError):
+                  published = None
+              if (
+                  not isinstance(release, dict) or release.get("tag_name") != tag
+                  or release.get("draft") is not False or release.get("prerelease") is not False
+                  or published is None or published.tzinfo is None or published.utcoffset() is None
+              ):
+                  runtime_error("OPENCODE_RELEASE_MISMATCH")
+              return {"version": target, "tag": tag, "npm_integrity": integrity}
           def assert_current_runtime():
-              if latest_stable_v2() != runtime_version:
+              if latest_stable_v2() != expected_runtime:
                   raise SystemExit(
                       "OPENCODE_RELEASE_TARGET_STALE: stable V2 target changed since candidate "
                       "qualification; update both README badges and rerun native qualification "
                       "before retrying this release step"
                   )
+          def assert_current_master():
+              current = api("GET", "/git/ref/heads/master")
+              if (current.get("object") or {}).get("sha") != sha:
+                  raise SystemExit("STALE_MASTER_SHA")
+          def assert_latest_is_older():
+              latest = api("GET", "/releases/latest", optional=True)
+              if latest is None:
+                  return
+              match = re.fullmatch(
+                  r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)",
+                  latest.get("tag_name", "") if isinstance(latest, dict) else "",
+              )
+              if match is None:
+                  raise SystemExit("LATEST_RELEASE_INVALID")
+              latest_key = tuple(int(part) for part in match.groups())
+              candidate_match = re.fullmatch(
+                  r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)",
+                  version,
+              )
+              if latest_key >= tuple(int(part) for part in candidate_match.groups()):
+                  raise SystemExit("RELEASE_VERSION_NOT_LATEST")
+          def recheck_native_proof():
+              run_path = f"/repos/{repo}/actions/runs/{proof_run_id}"
+              run, _ = public_json(
+                  "https://api.github.com" + run_path,
+                  "api.github.com", run_path, {}, "NATIVE_PROOF_RUN",
+              )
+              jobs_path = (
+                  f"/repos/{repo}/actions/runs/{proof_run_id}/attempts/"
+                  f"{proof_attempt}/jobs"
+              )
+              jobs_query = {"per_page": "100", "page": "1"}
+              jobs_url = (
+                  "https://api.github.com" + jobs_path + "?"
+                  + urllib.parse.urlencode(jobs_query)
+              )
+              jobs, jobs_link = public_json(
+                  jobs_url, "api.github.com", jobs_path, jobs_query,
+                  "NATIVE_PROOF_JOBS",
+              )
+              if jobs_link:
+                  raise SystemExit("NATIVE_PROOF_JOBS_PAGINATION_UNEXPECTED")
+              if (
+                  not isinstance(run, dict)
+                  or type(run.get("id")) is not int
+                  or run.get("id") != proof_run_id
+                  or type(run.get("run_attempt")) is not int
+                  or run.get("run_attempt") != proof_attempt
+                  or type(run.get("workflow_id")) is not int
+                  or run.get("workflow_id") != 413329232
+                  or run.get("path") != ".github/workflows/native-permission-api.yml"
+                  or run.get("name") != "Native V2 / Permission API"
+                  or run.get("event") != "push"
+                  or run.get("head_branch") != "master"
+                  or run.get("head_sha") != proof_source_sha
+                  or run.get("status") != "completed"
+                  or run.get("conclusion") != "success"
+                  or not isinstance(run.get("repository"), dict)
+                  or (run["repository"].get("full_name") or "").casefold() != repo.casefold()
+                  or not isinstance(run.get("head_repository"), dict)
+                  or (run["head_repository"].get("full_name") or "").casefold() != repo.casefold()
+                  or run.get("referenced_workflows") not in (None, [])
+              ):
+                  raise SystemExit("NATIVE_PROOF_RUN_INVALID")
+              if (
+                  not isinstance(jobs, dict)
+                  or type(jobs.get("total_count")) is not int
+                  or jobs.get("total_count") != 1
+                  or not isinstance(jobs.get("jobs"), list)
+                  or len(jobs["jobs"]) != 1
+              ):
+                  raise SystemExit("NATIVE_PROOF_JOB_INVALID")
+              job = jobs["jobs"][0]
+              if (
+                  not isinstance(job, dict)
+                  or job.get("name") != "Global-only ASK/DENY / Windows V2 API"
+                  or job.get("workflow_name") != "Native V2 / Permission API"
+                  or type(job.get("run_id")) is not int
+                  or job.get("run_id") != proof_run_id
+                  or type(job.get("run_attempt")) is not int
+                  or job.get("run_attempt") != proof_attempt
+                  or job.get("head_sha") != proof_source_sha
+                  or job.get("head_branch") != "master"
+                  or job.get("status") != "completed"
+                  or job.get("conclusion") != "success"
+                  or not isinstance(job.get("steps"), list)
+              ):
+                  raise SystemExit("NATIVE_PROOF_JOB_INVALID")
+              by_name = {}
+              for step in job["steps"]:
+                  if not isinstance(step, dict) or not isinstance(step.get("name"), str):
+                      raise SystemExit("NATIVE_PROOF_STEPS_INVALID")
+                  by_name.setdefault(step["name"], []).append(step)
+                  if step.get("conclusion") != "success":
+                      raise SystemExit("NATIVE_PROOF_STEP_INCOMPLETE")
+              required = (
+                  "Checkout without credentials",
+                  "Verify exact candidate checkout",
+                  "Check source candidate before native qualification",
+                  "Resolve stable OpenCode V2 runtime",
+                  "Install exact resolved OpenCode V2",
+                  "Exercise isolated native permission API and denied read",
+                  "Exercise deadline hook contract and native shell experiment",
+                  "Exercise production C4 deadline hook in an isolated native project",
+                  "Exercise exact native C5 shell job cancellation",
+                  "Confirm checkout unchanged",
+                  "Prepare reusable native qualification marker",
+              )
+              if any(len(by_name.get(name, [])) != 1 for name in required):
+                  raise SystemExit("NATIVE_PROOF_STEP_MISSING")
+              marker_names = [
+                  name for name in by_name
+                  if name.startswith("OLYMPUS_NATIVE_V2_PROOF|")
+              ]
+              if len(marker_names) != 1:
+                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+              marker = marker_names[0]
+              marker_match = re.fullmatch(
+                  r"OLYMPUS_NATIVE_V2_PROOF\|v2"
+                  r"\|sha=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                  r"\|tree=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                  r"\|workflow=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                  r"\|runtime=(2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+                  r"\|tag=(v2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+                  r"\|integrity=(sha512-[A-Za-z0-9+/]+={0,2})"
+                  r"\|run=([1-9][0-9]*)\|attempt=([1-9][0-9]*)",
+                  marker,
+              )
+              if marker_match is None:
+                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+              if (
+                  marker_match.group(4) != runtime_version
+                  or marker_match.group(5) != runtime_tag
+                  or marker_match.group(6) != runtime_integrity
+              ):
+                  raise SystemExit("OPENCODE_RELEASE_TARGET_STALE")
+              if (
+                  marker_match.group(1) != proof_source_sha
+                  or marker_match.group(2) != proof_source_tree
+                  or marker_match.group(3) != proof_workflow_blob
+              ):
+                  raise SystemExit("NATIVE_PROOF_SOURCE_MISMATCH")
+              if (
+                  marker_match.group(7) != proof_run_id_text
+                  or marker_match.group(8) != proof_attempt_text
+                  or len(by_name[marker]) != 1
+              ):
+                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+              marker_integrity = marker_match.group(6)
+              try:
+                  marker_digest = base64.b64decode(
+                      marker_integrity.removeprefix("sha512-"), validate=True
+                  )
+              except (ValueError, TypeError):
+                  marker_digest = b""
+              if (
+                  len(marker_digest) != 64
+                  or base64.b64encode(marker_digest).decode("ascii")
+                  != marker_integrity.removeprefix("sha512-")
+              ):
+                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+              source_commit_path = (
+                  f"/repos/{repo}/git/commits/"
+                  f"{urllib.parse.quote(proof_source_sha, safe='')}"
+              )
+              release_commit_path = (
+                  f"/repos/{repo}/git/commits/{urllib.parse.quote(sha, safe='')}"
+              )
+              source_commit, _ = public_json(
+                  "https://api.github.com" + source_commit_path,
+                  "api.github.com", source_commit_path, {}, "NATIVE_PROOF_SOURCE",
+              )
+              release_commit, _ = public_json(
+                  "https://api.github.com" + release_commit_path,
+                  "api.github.com", release_commit_path, {}, "NATIVE_PROOF_SOURCE",
+              )
+              source_tree_data = source_commit.get("tree") if isinstance(source_commit, dict) else None
+              release_tree_data = release_commit.get("tree") if isinstance(release_commit, dict) else None
+              if (
+                  not isinstance(source_commit, dict)
+                  or source_commit.get("sha") != proof_source_sha
+                  or not isinstance(release_commit, dict)
+                  or release_commit.get("sha") != sha
+                  or not isinstance(source_tree_data, dict)
+                  or not isinstance(release_tree_data, dict)
+                  or source_tree_data.get("sha") != proof_source_tree
+                  or release_tree_data.get("sha") != proof_source_tree
+              ):
+                  raise SystemExit("NATIVE_PROOF_SOURCE_MISMATCH")
+              workflow_path = f"/repos/{repo}/contents/.github/workflows/native-permission-api.yml"
+              workflow_query = {"ref": proof_source_sha}
+              workflow_url = (
+                  "https://api.github.com" + workflow_path + "?"
+                  + urllib.parse.urlencode(workflow_query)
+              )
+              workflow, _ = public_json(
+                  workflow_url, "api.github.com", workflow_path, workflow_query,
+                  "NATIVE_PROOF_WORKFLOW_SOURCE",
+              )
+              if (
+                  not isinstance(workflow, dict)
+                  or workflow.get("type") != "file"
+                  or workflow.get("sha") != proof_workflow_blob
+              ):
+                  raise SystemExit("NATIVE_PROOF_WORKFLOW_SOURCE_MISMATCH")
+          def recheck_fast_proof():
+              workflow_path = f"/repos/{repo}/actions/workflows/fast.yml"
+              workflow, _ = public_json(
+                  "https://api.github.com" + workflow_path,
+                  "api.github.com", workflow_path, {}, "FAST_WORKFLOW_METADATA",
+              )
+              canonical_workflow_id = workflow.get("id") if isinstance(workflow, dict) else None
+              if (
+                  not isinstance(workflow, dict)
+                  or workflow.get("path") != ".github/workflows/fast.yml"
+                  or type(canonical_workflow_id) is not int
+                  or canonical_workflow_id <= 0
+              ):
+                  raise SystemExit("FAST_WORKFLOW_METADATA_INVALID")
+              if fast_workflow_id != canonical_workflow_id:
+                  raise SystemExit("FAST_PROOF_WORKFLOW_ID_MISMATCH")
+              route = f"/repos/{repo}/actions/runs"
+              query = {
+                  "branch": "master", "event": "push",
+                  "head_sha": fast_source_sha, "per_page": "100", "page": "1",
+              }
+              runs, link = public_json(
+                  "https://api.github.com" + route + "?"
+                  + urllib.parse.urlencode(query),
+                  "api.github.com", route, query, "FAST_PROOF_RUNS",
+              )
+              if (
+                  link
+                  or not isinstance(runs, dict)
+                  or type(runs.get("total_count")) is not int
+                  or not isinstance(runs.get("workflow_runs"), list)
+                  or runs["total_count"] != len(runs["workflow_runs"])
+              ):
+                  raise SystemExit("FAST_PROOF_RUNS_INCOMPLETE")
+              records = runs["workflow_runs"]
+              if any(not isinstance(item, dict) for item in records):
+                  raise SystemExit("FAST_PROOF_RUNS_INVALID")
+              matches = [
+                  item for item in records
+                  if type(item.get("workflow_id")) is int
+                  and item.get("workflow_id") == canonical_workflow_id
+              ]
+              if len(matches) != 1:
+                  raise SystemExit("FAST_PROOF_RUN_AMBIGUOUS")
+              listed = matches[0]
+              run_path = f"/repos/{repo}/actions/runs/{fast_run_id}"
+              run, _ = public_json(
+                  "https://api.github.com" + run_path,
+                  "api.github.com", run_path, {}, "FAST_PROOF_RUN",
+              )
+              for selected in (listed, run):
+                  if (
+                      not isinstance(selected, dict)
+                      or type(selected.get("id")) is not int
+                      or selected.get("id") != fast_run_id
+                      or type(selected.get("run_attempt")) is not int
+                      or selected.get("run_attempt") != fast_attempt
+                      or type(selected.get("workflow_id")) is not int
+                      or selected.get("workflow_id") != canonical_workflow_id
+                      or selected.get("path") != ".github/workflows/fast.yml"
+                      or selected.get("name") != "CI / FAST"
+                      or selected.get("event") != "push"
+                      or selected.get("head_branch") != "master"
+                      or selected.get("head_sha") != fast_source_sha
+                      or selected.get("status") != "completed"
+                      or selected.get("conclusion") != "success"
+                      or not isinstance(selected.get("repository"), dict)
+                      or (selected["repository"].get("full_name") or "").casefold() != repo.casefold()
+                      or not isinstance(selected.get("head_repository"), dict)
+                      or (selected["head_repository"].get("full_name") or "").casefold() != repo.casefold()
+                      or selected.get("referenced_workflows") not in (None, [])
+                  ):
+                      raise SystemExit("FAST_PROOF_RUN_INVALID")
+              jobs_path = (
+                  f"/repos/{repo}/actions/runs/{fast_run_id}/attempts/"
+                  f"{fast_attempt}/jobs"
+              )
+              jobs_query = {"per_page": "100", "page": "1"}
+              jobs_url = (
+                  "https://api.github.com" + jobs_path + "?"
+                  + urllib.parse.urlencode(jobs_query)
+              )
+              jobs, jobs_link = public_json(
+                  jobs_url, "api.github.com", jobs_path, jobs_query,
+                  "FAST_PROOF_JOBS",
+              )
+              if (
+                  jobs_link
+                  or not isinstance(jobs, dict)
+                  or type(jobs.get("total_count")) is not int
+                  or not isinstance(jobs.get("jobs"), list)
+                  or jobs["total_count"] != len(jobs["jobs"])
+              ):
+                  raise SystemExit("FAST_PROOF_JOBS_INCOMPLETE")
+              matches = [
+                  job for job in jobs["jobs"]
+                  if isinstance(job, dict) and job.get("name") == "FAST / Windows"
+              ]
+              if len(matches) != 1:
+                  raise SystemExit("FAST_PROOF_JOB_INVALID")
+              job = matches[0]
+              if (
+                  job.get("workflow_name") != "CI / FAST"
+                  or type(job.get("run_id")) is not int
+                  or job.get("run_id") != fast_run_id
+                  or type(job.get("run_attempt")) is not int
+                  or job.get("run_attempt") != fast_attempt
+                  or job.get("head_sha") != fast_source_sha
+                  or job.get("head_branch") != "master"
+                  or job.get("status") != "completed"
+                  or job.get("conclusion") != "success"
+              ):
+                  raise SystemExit("FAST_PROOF_JOB_INVALID")
+          def assert_fresh_inputs():
+              assert_current_master()
+              assert_latest_is_older()
+              assert_current_runtime()
+              recheck_native_proof()
+              recheck_fast_proof()
           current = api("GET", "/git/ref/heads/master")
           if (current.get("object") or {}).get("sha") != sha:
               raise SystemExit("STALE_MASTER_SHA")
@@ -730,7 +1561,7 @@ jobs:
           if mode == "create":
               if by_tag is not None or listed:
                   raise SystemExit("RELEASE_APPEARED_AFTER_PREFLIGHT")
-              assert_current_runtime()
+              assert_fresh_inputs()
               release = api("POST", "/releases", {
                   "tag_name": version,
                   "target_commitish": sha,
@@ -788,7 +1619,7 @@ jobs:
           for name, content in assets.items():
               if name in existing:
                   continue
-              assert_current_runtime()
+              assert_fresh_inputs()
               result = api("POST", upload_root, raw=content, upload_name=name)
               if (
                   result.get("name") != name
@@ -849,12 +1680,17 @@ jobs:
           RELEASE_PS1_SIZE: ${{ needs.candidate.outputs.ps1_size }}
           RELEASE_SH_SIZE: ${{ needs.candidate.outputs.sh_size }}
           OPENCODE_RUNTIME_VERSION: ${{ needs.candidate.outputs.opencode_runtime_version }}
+          OPENCODE_RUNTIME_TAG: ${{ needs.candidate.outputs.opencode_runtime_tag }}
+          OPENCODE_RUNTIME_NPM_INTEGRITY: ${{ needs.candidate.outputs.opencode_runtime_npm_integrity }}
           NATIVE_PROOF_RUN_ID: ${{ needs.candidate.outputs.native_proof_run_id }}
           NATIVE_PROOF_ATTEMPT: ${{ needs.candidate.outputs.native_proof_attempt }}
           NATIVE_PROOF_SOURCE_SHA: ${{ needs.candidate.outputs.native_proof_source_sha }}
           NATIVE_PROOF_SOURCE_TREE: ${{ needs.candidate.outputs.native_proof_source_tree }}
           NATIVE_PROOF_WORKFLOW_BLOB: ${{ needs.candidate.outputs.native_proof_workflow_blob }}
-          OLYMPUS_RELEASE_ENABLED: ${{ vars.OLYMPUS_RELEASE_ENABLED }}
+          FAST_PROOF_RUN_ID: ${{ needs.candidate.outputs.fast_proof_run_id }}
+          FAST_PROOF_ATTEMPT: ${{ needs.candidate.outputs.fast_proof_attempt }}
+          FAST_PROOF_WORKFLOW_ID: ${{ needs.candidate.outputs.fast_proof_workflow_id }}
+          FAST_PROOF_SOURCE_SHA: ${{ needs.candidate.outputs.fast_proof_source_sha }}
           OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED: ${{ vars.OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED }}
         run: |
           python3 - <<'PY'
@@ -869,7 +1705,7 @@ jobs:
           from datetime import datetime, timezone, timedelta
 
           repo = "Edulynch/OpenCode-OlympusAgents"
-          if os.environ["REPOSITORY"].casefold() != repo.casefold() or os.environ["OLYMPUS_RELEASE_ENABLED"] != "true":
+          if os.environ["REPOSITORY"].casefold() != repo.casefold():
               raise SystemExit("RELEASE_CONTEXT_INVALID")
           version, sha = os.environ["RELEASE_VERSION"], os.environ["RELEASE_SHA"]
           release_id_text = os.environ["RELEASE_ID"]
@@ -902,16 +1738,53 @@ jobs:
           proof_source_sha = os.environ["NATIVE_PROOF_SOURCE_SHA"]
           proof_source_tree = os.environ["NATIVE_PROOF_SOURCE_TREE"]
           proof_workflow_blob = os.environ["NATIVE_PROOF_WORKFLOW_BLOB"]
-          if not re.fullmatch(r"2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", runtime_version):
+          fast_run_id_text = os.environ["FAST_PROOF_RUN_ID"]
+          fast_attempt_text = os.environ["FAST_PROOF_ATTEMPT"]
+          fast_workflow_id_text = os.environ["FAST_PROOF_WORKFLOW_ID"]
+          fast_source_sha = os.environ["FAST_PROOF_SOURCE_SHA"]
+          runtime_tag = os.environ["OPENCODE_RUNTIME_TAG"]
+          runtime_integrity = os.environ["OPENCODE_RUNTIME_NPM_INTEGRITY"]
+          if (
+              not re.fullmatch(r"2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", runtime_version)
+              or runtime_tag != f"v{runtime_version}"
+              or not re.fullmatch(r"sha512-[A-Za-z0-9+/]+={0,2}", runtime_integrity)
+          ):
               raise SystemExit(
-                  "NATIVE_PROOF_RUNTIME_INVALID: approved runtime is missing or malformed; "
+                  "NATIVE_PROOF_RUNTIME_INVALID: full approved runtime identity is missing or malformed; "
                   "rerun candidate preparation and native qualification"
               )
+          try:
+              runtime_digest = base64.b64decode(runtime_integrity.removeprefix("sha512-"), validate=True)
+          except (ValueError, TypeError):
+              runtime_digest = b""
+          if (
+              len(runtime_digest) != 64
+              or base64.b64encode(runtime_digest).decode("ascii")
+              != runtime_integrity.removeprefix("sha512-")
+          ):
+              raise SystemExit("NATIVE_PROOF_RUNTIME_INVALID: npm integrity is not canonical SHA-512")
+          expected_runtime = {
+              "version": runtime_version,
+              "tag": runtime_tag,
+              "npm_integrity": runtime_integrity,
+          }
           if not re.fullmatch(r"[1-9][0-9]*", proof_run_id_text) or not re.fullmatch(r"[1-9][0-9]*", proof_attempt_text):
               raise SystemExit("NATIVE_PROOF_RUN_INVALID")
           if any(not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value) for value in (proof_source_sha, proof_source_tree, proof_workflow_blob)):
               raise SystemExit("NATIVE_PROOF_SOURCE_INVALID")
+          if proof_source_sha != sha:
+              raise SystemExit("NATIVE_PROOF_SOURCE_MISMATCH")
           proof_run_id, proof_attempt = int(proof_run_id_text), int(proof_attempt_text)
+          if (
+              not re.fullmatch(r"[1-9][0-9]*", fast_run_id_text)
+              or not re.fullmatch(r"[1-9][0-9]*", fast_attempt_text)
+              or not re.fullmatch(r"[1-9][0-9]*", fast_workflow_id_text)
+              or fast_source_sha != sha
+          ):
+              raise SystemExit("FAST_PROOF_SOURCE_INVALID")
+          fast_run_id = int(fast_run_id_text)
+          fast_attempt = int(fast_attempt_text)
+          fast_workflow_id = int(fast_workflow_id_text)
           if any(not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) for item in expected.values()):
               raise SystemExit("RELEASE_ASSET_DIGEST_INVALID")
           root = f"https://api.github.com/repos/{repo}"
@@ -946,6 +1819,13 @@ jobs:
               if not match:
                   raise SystemExit("LATEST_RELEASE_INVALID")
               return tuple(int(part) for part in match.groups())
+          def unique_json_object(pairs):
+              result = {}
+              for key, value in pairs:
+                  if key in result:
+                      raise ValueError("duplicate JSON object key")
+                  result[key] = value
+              return result
           def public_json(url, host, path, query, purpose, headers=None):
               request = urllib.request.Request(
                   url,
@@ -961,7 +1841,7 @@ jobs:
                       raw = response.read(8 * 1024 * 1024 + 1)
                       if len(raw) > 8 * 1024 * 1024:
                           raise SystemExit(f"{purpose}_RESPONSE_TOO_LARGE")
-                      result = json.loads(raw)
+                      result = json.loads(raw, object_pairs_hook=unique_json_object)
                       final = urllib.parse.urlparse(response.geturl())
                       path_matches = final.path == path
                       if host == "registry.npmjs.org":
@@ -993,16 +1873,15 @@ jobs:
                   or type(run.get("workflow_id")) is not int
                   or run.get("workflow_id") != 413329232
                   or run.get("path") != ".github/workflows/native-permission-api.yml"
-                  or run.get("event") != "workflow_dispatch"
-                  or run.get("head_branch") != "develop"
+                  or run.get("name") != "Native V2 / Permission API"
+                  or run.get("event") != "push"
+                  or run.get("head_branch") != "master"
                   or run.get("head_sha") != proof_source_sha
                   or run.get("status") != "completed" or run.get("conclusion") != "success"
                   or not isinstance(run.get("repository"), dict)
                   or (run["repository"].get("full_name") or "").casefold() != repo.casefold()
                   or not isinstance(run.get("head_repository"), dict)
                   or (run["head_repository"].get("full_name") or "").casefold() != repo.casefold()
-                  # Dispatch associations can change after a promotion PR opens.
-                  # The exact workflow_dispatch event and source remain mandatory.
                   or run.get("referenced_workflows") not in (None, [])
               ):
                   raise SystemExit("NATIVE_PROOF_RUN_INVALID")
@@ -1015,12 +1894,12 @@ jobs:
               job = jobs["jobs"][0]
               if (
                   job.get("name") != "Global-only ASK/DENY / Windows V2 API"
-                  or job.get("workflow_name") not in (None, "Native V2 / Permission API")
+                  or job.get("workflow_name") != "Native V2 / Permission API"
                   or type(job.get("run_id")) is not int
                   or job.get("run_id") != proof_run_id
                   or type(job.get("run_attempt")) is not int
                   or job.get("run_attempt") != proof_attempt
-                  or job.get("head_sha") != proof_source_sha or job.get("head_branch") != "develop"
+                  or job.get("head_sha") != proof_source_sha or job.get("head_branch") != "master"
                   or job.get("status") != "completed" or job.get("conclusion") != "success"
                   or not isinstance(job.get("steps"), list)
               ):
@@ -1047,45 +1926,55 @@ jobs:
               )
               if any(len(by_name.get(name, [])) != 1 for name in required):
                   raise SystemExit("NATIVE_PROOF_STEP_MISSING")
-              marker = (
-                  f"OLYMPUS_NATIVE_V2_PROOF|v1|sha={proof_source_sha}"
-                  f"|tree={proof_source_tree}|workflow={proof_workflow_blob}"
-                  f"|runtime={runtime_version}|run={proof_run_id}|attempt={proof_attempt}"
+              marker_names = [
+                  name for name in by_name
+                  if name.startswith("OLYMPUS_NATIVE_V2_PROOF|")
+              ]
+              if len(marker_names) != 1:
+                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+              marker = marker_names[0]
+              marker_match = re.fullmatch(
+                  r"OLYMPUS_NATIVE_V2_PROOF\|v2"
+                  r"\|sha=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                  r"\|tree=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                  r"\|workflow=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                  r"\|runtime=(2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+                  r"\|tag=(v2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+                  r"\|integrity=(sha512-[A-Za-z0-9+/]+={0,2})"
+                  r"\|run=([1-9][0-9]*)\|attempt=([1-9][0-9]*)",
+                  marker,
               )
-              marker_names = [name for name in by_name if name.startswith("OLYMPUS_NATIVE_V2_PROOF|")]
-              if marker_names != [marker] or len(by_name.get(marker, [])) != 1:
+              if marker_match is None:
+                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+              if (
+                  marker_match.group(4) != runtime_version
+                  or marker_match.group(5) != runtime_tag
+                  or marker_match.group(6) != runtime_integrity
+              ):
+                  raise SystemExit("OPENCODE_RELEASE_TARGET_STALE")
+              marker_integrity = marker_match.group(6)
+              try:
+                  marker_digest = base64.b64decode(
+                      marker_integrity.removeprefix("sha512-"), validate=True
+                  )
+              except (ValueError, TypeError):
+                  marker_digest = b""
+              if (
+                  len(marker_digest) != 64
+                  or base64.b64encode(marker_digest).decode("ascii")
+                  != marker_integrity.removeprefix("sha512-")
+              ):
+                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+              expected_marker = (
+                  f"OLYMPUS_NATIVE_V2_PROOF|v2|sha={proof_source_sha}"
+                  f"|tree={proof_source_tree}|workflow={proof_workflow_blob}"
+                  f"|runtime={runtime_version}|tag={runtime_tag}"
+                  f"|integrity={runtime_integrity}|run={proof_run_id}"
+                  f"|attempt={proof_attempt}"
+              )
+              if marker != expected_marker or len(by_name.get(marker, [])) != 1:
                   raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
           def recheck_native_proof():
-              runs_path = f"/repos/{repo}/actions/workflows/413329232/runs"
-              runs_query = {
-                  "branch": "develop",
-                  "event": "workflow_dispatch",
-                  "head_sha": proof_source_sha,
-                  "per_page": "100",
-                  "page": "1",
-              }
-              runs_url = (
-                  "https://api.github.com" + runs_path + "?"
-                  + urllib.parse.urlencode(runs_query)
-              )
-              runs, _ = public_json(
-                  runs_url, "api.github.com", runs_path, runs_query,
-                  "NATIVE_PROOF_RUNS",
-              )
-              if (
-                  not isinstance(runs, dict) or type(runs.get("total_count")) is not int
-                  or runs.get("total_count") != 1
-                  or not isinstance(runs.get("workflow_runs"), list)
-                  or len(runs["workflow_runs"]) != 1
-                  or not isinstance(runs["workflow_runs"][0], dict)
-                  or runs["workflow_runs"][0].get("id") != proof_run_id
-                  or runs["workflow_runs"][0].get("workflow_id") != 413329232
-                  or runs["workflow_runs"][0].get("path") != ".github/workflows/native-permission-api.yml"
-                  or runs["workflow_runs"][0].get("event") != "workflow_dispatch"
-                  or runs["workflow_runs"][0].get("head_branch") != "develop"
-                  or runs["workflow_runs"][0].get("head_sha") != proof_source_sha
-              ):
-                  raise SystemExit("NATIVE_PROOF_RUN_AMBIGUOUS")
               run_path = f"/repos/{repo}/actions/runs/{proof_run_id}"
               run_url = "https://api.github.com" + run_path
               run, _ = public_json(run_url, "api.github.com", run_path, {}, "NATIVE_PROOF_RUN")
@@ -1128,6 +2017,119 @@ jobs:
               )
               if not isinstance(workflow, dict) or workflow.get("type") != "file" or workflow.get("sha") != proof_workflow_blob:
                   raise SystemExit("NATIVE_PROOF_WORKFLOW_SOURCE_MISMATCH")
+          def recheck_fast_proof():
+              workflow_path = f"/repos/{repo}/actions/workflows/fast.yml"
+              workflow, _ = public_json(
+                  "https://api.github.com" + workflow_path,
+                  "api.github.com", workflow_path, {}, "FAST_WORKFLOW_METADATA",
+              )
+              canonical_workflow_id = workflow.get("id") if isinstance(workflow, dict) else None
+              if (
+                  not isinstance(workflow, dict)
+                  or workflow.get("path") != ".github/workflows/fast.yml"
+                  or type(canonical_workflow_id) is not int
+                  or canonical_workflow_id <= 0
+              ):
+                  raise SystemExit("FAST_WORKFLOW_METADATA_INVALID")
+              if fast_workflow_id != canonical_workflow_id:
+                  raise SystemExit("FAST_PROOF_WORKFLOW_ID_MISMATCH")
+              route = f"/repos/{repo}/actions/runs"
+              query = {
+                  "branch": "master", "event": "push",
+                  "head_sha": fast_source_sha, "per_page": "100", "page": "1",
+              }
+              runs, link = public_json(
+                  "https://api.github.com" + route + "?"
+                  + urllib.parse.urlencode(query),
+                  "api.github.com", route, query, "FAST_PROOF_RUNS",
+              )
+              if (
+                  link
+                  or not isinstance(runs, dict)
+                  or type(runs.get("total_count")) is not int
+                  or not isinstance(runs.get("workflow_runs"), list)
+                  or runs["total_count"] != len(runs["workflow_runs"])
+              ):
+                  raise SystemExit("FAST_PROOF_RUNS_INCOMPLETE")
+              records = runs["workflow_runs"]
+              if any(not isinstance(item, dict) for item in records):
+                  raise SystemExit("FAST_PROOF_RUNS_INVALID")
+              matches = [
+                  item for item in records
+                  if type(item.get("workflow_id")) is int
+                  and item.get("workflow_id") == canonical_workflow_id
+              ]
+              if len(matches) != 1:
+                  raise SystemExit("FAST_PROOF_RUN_AMBIGUOUS")
+              listed = matches[0]
+              run_path = f"/repos/{repo}/actions/runs/{fast_run_id}"
+              run, _ = public_json(
+                  "https://api.github.com" + run_path,
+                  "api.github.com", run_path, {}, "FAST_PROOF_RUN",
+              )
+              for selected in (listed, run):
+                  if (
+                      not isinstance(selected, dict)
+                      or type(selected.get("id")) is not int
+                      or selected.get("id") != fast_run_id
+                      or type(selected.get("run_attempt")) is not int
+                      or selected.get("run_attempt") != fast_attempt
+                      or type(selected.get("workflow_id")) is not int
+                      or selected.get("workflow_id") != canonical_workflow_id
+                      or selected.get("path") != ".github/workflows/fast.yml"
+                      or selected.get("name") != "CI / FAST"
+                      or selected.get("event") != "push"
+                      or selected.get("head_branch") != "master"
+                      or selected.get("head_sha") != fast_source_sha
+                      or selected.get("status") != "completed"
+                      or selected.get("conclusion") != "success"
+                      or not isinstance(selected.get("repository"), dict)
+                      or (selected["repository"].get("full_name") or "").casefold() != repo.casefold()
+                      or not isinstance(selected.get("head_repository"), dict)
+                      or (selected["head_repository"].get("full_name") or "").casefold() != repo.casefold()
+                      or selected.get("referenced_workflows") not in (None, [])
+                  ):
+                      raise SystemExit("FAST_PROOF_RUN_INVALID")
+              jobs_path = (
+                  f"/repos/{repo}/actions/runs/{fast_run_id}/attempts/"
+                  f"{fast_attempt}/jobs"
+              )
+              jobs_query = {"per_page": "100", "page": "1"}
+              jobs_url = (
+                  "https://api.github.com" + jobs_path + "?"
+                  + urllib.parse.urlencode(jobs_query)
+              )
+              jobs, jobs_link = public_json(
+                  jobs_url, "api.github.com", jobs_path, jobs_query,
+                  "FAST_PROOF_JOBS",
+              )
+              if (
+                  jobs_link
+                  or not isinstance(jobs, dict)
+                  or type(jobs.get("total_count")) is not int
+                  or not isinstance(jobs.get("jobs"), list)
+                  or jobs["total_count"] != len(jobs["jobs"])
+              ):
+                  raise SystemExit("FAST_PROOF_JOBS_INCOMPLETE")
+              matches = [
+                  job for job in jobs["jobs"]
+                  if isinstance(job, dict) and job.get("name") == "FAST / Windows"
+              ]
+              if len(matches) != 1:
+                  raise SystemExit("FAST_PROOF_JOB_INVALID")
+              job = matches[0]
+              if (
+                  job.get("workflow_name") != "CI / FAST"
+                  or type(job.get("run_id")) is not int
+                  or job.get("run_id") != fast_run_id
+                  or type(job.get("run_attempt")) is not int
+                  or job.get("run_attempt") != fast_attempt
+                  or job.get("head_sha") != fast_source_sha
+                  or job.get("head_branch") != "master"
+                  or job.get("status") != "completed"
+                  or job.get("conclusion") != "success"
+              ):
+                  raise SystemExit("FAST_PROOF_JOB_INVALID")
           def latest_stable_v2():
               route = "/repos/anomalyco/opencode/releases"
               releases = []
@@ -1215,7 +2217,24 @@ jobs:
                   or parsed_tarball.query or parsed_tarball.fragment
               ):
                   raise SystemExit("OPENCODE_NPM_MANIFEST_INVALID")
-              return target
+              tag = f"v{target}"
+              release_path = f"/repos/anomalyco/opencode/releases/tags/{urllib.parse.quote(tag, safe='')}"
+              release, _ = public_json(
+                  "https://api.github.com" + release_path,
+                  "api.github.com", release_path, {}, "OPENCODE_RELEASE",
+              )
+              published_at = release.get("published_at") if isinstance(release, dict) else None
+              try:
+                  published = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+              except (AttributeError, ValueError):
+                  published = None
+              if (
+                  not isinstance(release, dict) or release.get("tag_name") != tag
+                  or release.get("draft") is not False or release.get("prerelease") is not False
+                  or published is None or published.tzinfo is None or published.utcoffset() is None
+              ):
+                  raise SystemExit("OPENCODE_RELEASE_MISMATCH")
+              return {"version": target, "tag": tag, "npm_integrity": integrity}
           def checked_current_runtime():
               try:
                   return latest_stable_v2()
@@ -1294,20 +2313,21 @@ jobs:
           if latest_before is not None and semver(latest_before.get("tag_name")) >= semver(version):
               raise SystemExit("RELEASE_VERSION_NOT_LATEST")
           current_runtime = checked_current_runtime()
-          if current_runtime != runtime_version:
+          if current_runtime != expected_runtime:
               raise SystemExit("OPENCODE_RELEASE_TARGET_STALE: update both README badges and rerun native qualification before retrying publication")
           try:
               recheck_native_proof()
+              recheck_fast_proof()
           except SystemExit as error:
               raise SystemExit(
-                  f"{error}: exact native proof must match this candidate's source, workflow, "
-                  "attempt, and approved runtime; preserve the draft and retry only with valid proof"
+                  f"{error}: exact native and FAST proofs must match this candidate's source, "
+                  "workflow, attempt, and approved runtime; preserve the draft and retry only with valid proof"
               ) from None
           current = api("GET", "/git/ref/heads/master")
           if (current.get("object") or {}).get("sha") != sha:
               raise SystemExit("STALE_MASTER_SHA")
           current_runtime = checked_current_runtime()
-          if current_runtime != runtime_version:
+          if current_runtime != expected_runtime:
               raise SystemExit("OPENCODE_RELEASE_TARGET_STALE: update both README badges and rerun native qualification before retrying publication")
           published = api("PATCH", f"/releases/{release['id']}", {"draft": False, "make_latest": "true"})
           latest = api("GET", "/releases/latest")
@@ -1359,7 +2379,7 @@ jobs:
       - name: Checkout exact event source read-only
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.candidate.outputs.sha }}
           persist-credentials: false
 
       - name: Python 3.12

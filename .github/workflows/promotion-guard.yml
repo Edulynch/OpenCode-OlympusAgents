@@ -44,6 +44,8 @@ jobs:
           base_repo = (base.get("repo") or {}).get("full_name", "")
           head_repo = (head.get("repo") or {}).get("full_name", "")
           sha = head.get("sha", "")
+          head_ref = head.get("ref")
+          source_ref_allowed = head_ref == "develop"
           if not isinstance(sha, str) or re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha) is None:
               raise SystemExit("PROMOTION_HEAD_SHA_INVALID")
           valid = (
@@ -54,10 +56,10 @@ jobs:
               and base_repo.casefold() == repository.casefold()
               and base.get("ref") == "master"
               and head_repo.casefold() == repository.casefold()
-              and head.get("ref") == "develop"
+              and source_ref_allowed
           )
           state = "success" if valid else "failure"
-          description = "Canonical develop to master source" if valid else "PR must be canonical develop to master"
+          description = "Canonical same-repository master source" if valid else "PR must use a canonical same-repository source branch"
           payload = json.dumps({
               "state": state,
               "context": "Promotion source",

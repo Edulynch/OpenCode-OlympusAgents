@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import errno
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -10,6 +12,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,7 +25,17 @@ if str(ROOT) not in sys.path:
 
 from olympus import (config_apply, config_apply_transaction, global_apply, global_cli,
                      global_install, models_catalog, source_edit, user_config)
-from olympus.cli import load_renderer, release_version
+from olympus.cli import CLIError, load_renderer, release_version
+
+
+_LAUNCHER_SPEC = importlib.util.spec_from_file_location(
+    "olympus_linux_release_launcher", ROOT / "scripts/launch-latest.py",
+)
+if _LAUNCHER_SPEC is None or _LAUNCHER_SPEC.loader is None:
+    raise RuntimeError("Cannot load the Linux release launcher fixture.")
+_LAUNCHER = importlib.util.module_from_spec(_LAUNCHER_SPEC)
+sys.modules[_LAUNCHER_SPEC.name] = _LAUNCHER
+_LAUNCHER_SPEC.loader.exec_module(_LAUNCHER)
 
 
 def _extended_posix_acl_xattr() -> bytes:
@@ -120,10 +133,8 @@ class LinuxGlobalCli(unittest.TestCase):
         (scripts / "launch-latest.ps1").write_text("not part of the Linux package\n", encoding="utf-8")
 
         install_text = (ROOT / "install.ps1").read_text(encoding="utf-8")
-        current = release_version(ROOT)
-        install_text = install_text.replace(f"$Version = '{current}'", f"$Version = '{version}'", 1)
-        install_text = install_text.replace(f"$ReleaseVersion = '{current}'", f"$ReleaseVersion = '{version}'", 1)
         (source / "install.ps1").write_text(install_text, encoding="utf-8")
+        (source / ".project-version").write_text(version + "\n", encoding="ascii")
 
         if change_kael:
             models = source / "olympus/core/models.toml"
@@ -195,6 +206,221 @@ class LinuxGlobalCli(unittest.TestCase):
                 if attributes & {"system.posix_acl_access", "system.posix_acl_default"}:
                     self.skipTest("mode-only force repair fixture already has POSIX ACL policy")
 
+    def test_immutable_v015_archive_uses_only_its_legacy_payload_and_markers(self):
+        commit = _LAUNCHER._LEGACY_RELEASE_COMMIT
+        tree_sha = "b" * 40
+        legacy_files = _LAUNCHER._LEGACY_RELEASE_FILES
+        contents = {path: b"fixture source\n" for path in legacy_files}
+        contents["install.ps1"] = (
+            b"[CmdletBinding()]\n"
+            b"param(\n"
+            b"    [string]$Version = 'v0.15.0',\n"
+            b")\n"
+            b"$ReleaseVersion = 'v0.15.0'\n"
+        )
+        tree_entries = [
+            {
+                "path": path,
+                "type": "blob",
+                "mode": "100644",
+                "sha": _LAUNCHER._git_blob_sha(raw),
+            }
+            for path, raw in sorted(contents.items())
+        ]
+
+        class Transport:
+            def __init__(self, *, immutable=True):
+                self.immutable = immutable
+
+            def get(self, url, *, limit):
+                if url == f"{_LAUNCHER._API}/releases/latest":
+                    payload = {
+                        "id": _LAUNCHER._LEGACY_RELEASE_ID,
+                        "immutable": self.immutable,
+                        "draft": False,
+                        "prerelease": False,
+                        "tag_name": "v0.15.0",
+                        "published_at": "2020-01-01T00:00:00Z",
+                    }
+                elif url == f"{_LAUNCHER._API}/commits/v0.15.0":
+                    payload = {
+                        "sha": commit,
+                        "commit": {"tree": {"sha": tree_sha}},
+                    }
+                elif url == f"{_LAUNCHER._API}/git/trees/{tree_sha}?recursive=1":
+                    payload = {"sha": tree_sha, "truncated": False, "tree": tree_entries}
+                else:
+                    raise AssertionError(f"Unexpected release fixture request: {url}")
+                return url, json.dumps(payload).encode("utf-8")
+
+        transport = Transport()
+        release = _LAUNCHER._select_latest(transport)
+        self.assertEqual(("v0.15.0", commit, tree_sha), (
+            release.version, release.commit, release.tree,
+        ))
+        tree = _LAUNCHER._fetch_tree(transport, release)
+        self.assertEqual(legacy_files, frozenset(tree))
+        self.assertNotIn(".project-version", tree)
+        self.assertNotIn("olympus/project_version.py", tree)
+
+        legacy_with_missing_markers = _LAUNCHER.Release(
+            "v0.15.1", commit, tree_sha, release.published_at,
+        )
+        with self.assertRaises(_LAUNCHER.ReleaseError):
+            _LAUNCHER._fetch_tree(transport, legacy_with_missing_markers)
+        with self.assertRaises(_LAUNCHER.ReleaseError):
+            _LAUNCHER._select_latest(Transport(immutable=False))
+
+        archive = io.BytesIO()
+        root_prefix, _ = _LAUNCHER._archive_root_name(commit)
+        root = root_prefix + commit
+        with tarfile.open(fileobj=archive, mode="w:gz") as bundle:
+            root_info = tarfile.TarInfo(root + "/")
+            root_info.type = tarfile.DIRTYPE
+            root_info.size = 0
+            bundle.addfile(root_info)
+            for path, raw in sorted(contents.items()):
+                item = tarfile.TarInfo(root + "/" + path)
+                item.type = tarfile.REGTYPE
+                item.mode = 0o644
+                item.size = len(raw)
+                bundle.addfile(item, io.BytesIO(raw))
+
+        legacy_source = self.sandbox / "legacy-v0.15.0"
+        _LAUNCHER._extract_archive(archive.getvalue(), release, tree, legacy_source)
+        self.assertEqual(legacy_files, frozenset(
+            path.relative_to(legacy_source).as_posix()
+            for path in legacy_source.rglob("*") if path.is_file()
+        ))
+        self.assertEqual("v0.15.0", release_version(
+            legacy_source, allow_legacy="v0.15.0",
+        ))
+        with self.assertRaises(CLIError):
+            release_version(legacy_source)
+        with self.assertRaises(CLIError):
+            release_version(legacy_source, allow_legacy="v0.15.1")
+
+    def test_v015_source_payload_requires_authenticated_legacy_identity(self):
+        source = self._source("legacy-v015-source", "v0.15.0")
+        (source / ".project-version").unlink()
+        (source / "olympus/project_version.py").unlink()
+        (source / "install.ps1").write_text(
+            "[CmdletBinding()]\n"
+            "param(\n"
+            "    [string]$Version = 'v0.15.0',\n"
+            ")\n"
+            "$ReleaseVersion = 'v0.15.0'\n",
+            encoding="utf-8",
+        )
+        commit = _LAUNCHER._LEGACY_RELEASE_COMMIT
+
+        with self.assertRaises(global_cli.GlobalCliError):
+            global_cli._build_source_payload(source, "v0.15.0", commit)
+        with self.assertRaises(global_cli.GlobalCliError):
+            global_cli._build_source_payload(
+                source, "v0.15.0", "c" * 40, allow_legacy=True,
+            )
+
+        payload = global_cli._build_source_payload(
+            source, "v0.15.0", commit, allow_legacy=True,
+        )
+        self.assertNotIn(".project-version", payload)
+        self.assertNotIn("olympus/project_version.py", payload)
+        self.assertEqual(
+            set(global_cli._PACKAGE_INPUTS) - {".project-version", "olympus/project_version.py"}
+            | set(global_cli._generated_paths(
+                source, load_renderer(source), set(global_cli._ROLE_NAMES),
+            )),
+            set(payload),
+        )
+
+        (source / ".project-version").write_text("not-a-version\n", encoding="ascii")
+        with self.assertRaises(global_cli.GlobalCliError):
+            global_cli._build_source_payload(
+                source, "v0.15.0", commit, allow_legacy=True,
+            )
+        (source / ".project-version").unlink()
+        (source / "olympus/project_version.py").write_text(
+            "raise RuntimeError('fixture only')\n", encoding="utf-8",
+        )
+        with self.assertRaises(global_cli.GlobalCliError):
+            global_cli._build_source_payload(
+                source, "v0.15.0", commit, allow_legacy=True,
+            )
+        (source / "olympus/project_version.py").unlink()
+        (source / "install.ps1").write_text(
+            "[CmdletBinding()]\n"
+            "param(\n"
+            "    [string]$Version = 'v0.15.0',\n"
+            ")\n"
+            "$ReleaseVersion = 'v0.14.0'\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(global_cli.GlobalCliError):
+            global_cli._build_source_payload(
+                source, "v0.15.0", commit, allow_legacy=True,
+            )
+
+    def test_v015_receipt_acceptance_is_exact_and_requires_matching_legacy_markers(self):
+        source = self._source("legacy-package-source", "v0.15.0")
+        payload, _ = global_cli._collect_payload_once(source)
+        payload.pop(".project-version")
+        payload.pop("olympus/project_version.py")
+        legacy_installer = (
+            b"[CmdletBinding()]\n"
+            b"param(\n"
+            b"    [string]$Version = 'v0.15.0',\n"
+            b")\n"
+            b"$ReleaseVersion = 'v0.15.0'\n"
+        )
+        legacy_commit = _LAUNCHER._LEGACY_RELEASE_COMMIT
+
+        def package_with(installer_bytes, name, commit=legacy_commit):
+            package = self.sandbox / name
+            package.mkdir()
+            package_payload = dict(payload)
+            package_payload["install.ps1"] = installer_bytes
+            for relative, raw in sorted(package_payload.items()):
+                path = package.joinpath(*relative.split("/"))
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(raw)
+                path.chmod(0o444)
+            (package / global_cli._RECEIPT).write_bytes(
+                global_cli._package_receipt("v0.15.0", commit, package_payload),
+            )
+            (package / global_cli._RECEIPT).chmod(0o444)
+            for directory in sorted(
+                (item for item in package.rglob("*") if item.is_dir()),
+                key=lambda item: len(item.parts),
+                reverse=True,
+            ):
+                directory.chmod(0o555)
+            package.chmod(0o555)
+            return package
+
+        accepted = global_cli._validate_package(
+            package_with(legacy_installer, "legacy-package-valid"),
+            version="v0.15.0", commit=legacy_commit, allow_historical=True,
+        )
+        self.assertEqual(("v0.15.0", legacy_commit), (accepted.version, accepted.commit))
+        with self.assertRaises(global_cli.GlobalCliError):
+            global_cli._validate_package(
+                package_with(legacy_installer, "legacy-package-default"),
+                version="v0.15.0", commit=legacy_commit,
+            )
+
+        conflicting = legacy_installer.replace(b"Version = 'v0.15.0'", b"Version = 'v0.14.0'")
+        with self.assertRaises(global_cli.GlobalCliError):
+            global_cli._validate_package(
+                package_with(conflicting, "legacy-package-conflicting-markers"),
+                version="v0.15.0", commit=legacy_commit, allow_historical=True,
+            )
+        with self.assertRaises(global_cli.GlobalCliError):
+            global_cli._validate_package(
+                package_with(legacy_installer, "legacy-package-wrong-commit", self.commit1),
+                version="v0.15.0", commit=self.commit1, allow_historical=True,
+            )
+
     def test_fresh_package_runs_externally_and_omits_unowned_assets(self):
         source = self._source("source-v1", self.v1)
         before_source = self._snapshot(source)
@@ -211,6 +437,8 @@ class LinuxGlobalCli(unittest.TestCase):
         )
         expected_paths = set(global_cli._PACKAGE_INPUTS) | set(generated)
         self.assertEqual(expected_paths, paths, "receipt must match the exact repository-owned inventory")
+        self.assertIn(".project-version", paths)
+        self.assertIn("olympus/project_version.py", paths)
         self.assertEqual(
             set(global_cli._PYTHON_INPUTS),
             {path for path in paths if path.startswith("olympus/") and path.endswith(".py")},
@@ -251,12 +479,34 @@ class LinuxGlobalCli(unittest.TestCase):
         )
         self.assertEqual(0, probe.returncode, "external launcher test requires Python 3.11+")
         result = subprocess.run(
-            [str(launcher), "version"], cwd=self.outside, env=self.env,
+            [str(launcher), "--help"], cwd=self.outside, env=self.env,
             capture_output=True, text=True, encoding="utf-8", timeout=20, check=False,
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertEqual([f"olympus {self.v1}"], result.stdout.splitlines())
+        self.assertIn("Olympus global CLI", result.stdout)
         self.assertEqual("", result.stderr)
+
+        offline = self.sandbox / "offline-python"
+        offline.mkdir()
+        (offline / "sitecustomize.py").write_text(
+            "import urllib.request\n"
+            "class OfflineOpener:\n"
+            "    def open(self, *args, **kwargs):\n"
+            "        raise OSError('offline version fixture')\n"
+            "urllib.request.build_opener = lambda *args, **kwargs: OfflineOpener()\n",
+            encoding="utf-8",
+        )
+        version = subprocess.run(
+            [str(launcher), "version"], cwd=self.outside,
+            env={**self.env, "PYTHONPATH": str(offline)},
+            capture_output=True, text=True, encoding="utf-8", timeout=20, check=False,
+        )
+        self.assertEqual(0, version.returncode, version.stdout + version.stderr)
+        self.assertEqual(
+            [f"olympus {self.v1} (Update check unavailable)"],
+            version.stdout.splitlines(),
+        )
+        self.assertEqual("", version.stderr)
 
         identity = global_cli.recorded_identity()
         self.assertEqual((self.v1, self.commit1), (identity.version, identity.commit))

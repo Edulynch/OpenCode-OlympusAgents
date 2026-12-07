@@ -120,7 +120,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $head = (git rev-parse HEAD | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'PR candidate checkout mismatch' }
-          $version = python -B -c 'import sys; from pathlib import Path; sys.path.insert(0, ".github"); import release; version = release.extract_release_version(Path("install.ps1").read_text(encoding="utf-8-sig"), "candidate"); release.extract_release_notes(Path("CHANGELOG.md").read_text(encoding="utf-8-sig"), version); print(version)'
+          $version = python -B -c 'import sys; from pathlib import Path; sys.path.insert(0, ".github"); import release; version = release.extract_release_version(Path(".project-version").read_text(encoding="utf-8-sig"), "candidate"); release.extract_release_notes(Path("CHANGELOG.md").read_text(encoding="utf-8-sig"), version); print(version)'
           if ($LASTEXITCODE -ne 0 -or $version -isnot [string] -or $version -notmatch '^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$') { throw 'Invalid release candidate identity or notes' }
           pwsh -NoProfile -File ./tests/release/qualify.ps1 -MockOpenCode -ExpectedVersion $version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -3,6 +3,8 @@ name: Native V2 / Permission API
 on:
   pull_request:
     branches: [develop, master]
+  push:
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -119,7 +121,7 @@ jobs:
 
       - name: Prepare reusable native qualification marker
         id: prepare_native_proof
-        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.repository == 'Edulynch/OpenCode-OlympusAgents' && github.base_ref == 'develop' && startsWith(github.head_ref, 'release/') && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.repo.full_name == github.repository)) }}
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.repository == 'Edulynch/OpenCode-OlympusAgents' && github.base_ref == 'develop' && startsWith(github.head_ref, 'release/') && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'pull_request' && github.repository == 'Edulynch/OpenCode-OlympusAgents' && github.base_ref == 'master' && github.head_ref == 'develop' && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.repository == 'Edulynch/OpenCode-OlympusAgents' && github.ref == 'refs/heads/master')) }}
         shell: pwsh
         env:
           CHECKOUT_RESULT: ${{ steps.checkout.conclusion }}
@@ -133,6 +135,8 @@ jobs:
           NATIVE_C5_RESULT: ${{ steps.native_c5.conclusion }}
           VERIFY_CLEAN_RESULT: ${{ steps.verify_clean.conclusion }}
           OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}
+          OPENCODE_RUNTIME_TAG: ${{ steps.resolve_runtime.outputs.tag }}
+          OPENCODE_RUNTIME_NPM_INTEGRITY: ${{ steps.resolve_runtime.outputs.npm_integrity }}
         run: |
           $ErrorActionPreference = 'Stop'
           $requiredResults = @(
@@ -151,13 +155,29 @@ jobs:
           $isPreparation = ($env:GITHUB_EVENT_NAME -ceq 'pull_request' -and
               $env:GITHUB_BASE_REF -ceq 'develop' -and $env:GITHUB_HEAD_REF -clike 'release/*' -and
               $env:GITHUB_REF -cmatch '^refs/pull/[1-9][0-9]*/merge$')
+          $isPromotion = ($env:GITHUB_EVENT_NAME -ceq 'pull_request' -and
+              $env:GITHUB_BASE_REF -ceq 'master' -and $env:GITHUB_HEAD_REF -ceq 'develop' -and
+              $env:GITHUB_REF -cmatch '^refs/pull/[1-9][0-9]*/merge$')
+          $isMasterPush = ($env:GITHUB_EVENT_NAME -ceq 'push' -and
+              $env:GITHUB_REF -ceq 'refs/heads/master')
           if ($env:GITHUB_REPOSITORY -cne 'Edulynch/OpenCode-OlympusAgents' -or
-              (-not $isDispatch -and -not $isPreparation) -or
+              (-not $isDispatch -and -not $isPreparation -and -not $isPromotion -and -not $isMasterPush) -or
               $env:GITHUB_WORKFLOW_REF -cne $expectedWorkflowRef) {
-            throw 'Native proof requires canonical develop dispatch or release preparation PR context.'
+            throw 'Native proof requires canonical master push, develop dispatch, or canonical release/promotion PR context.'
           }
-          if ($env:OPENCODE_RUNTIME_VERSION -cnotmatch '^2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$') {
-            throw 'Reusable proof runtime version is not canonical stable V2.'
+          if ($env:OPENCODE_RUNTIME_VERSION -cnotmatch '^2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$' -or
+              $env:OPENCODE_RUNTIME_TAG -cne "v$env:OPENCODE_RUNTIME_VERSION" -or
+              $env:OPENCODE_RUNTIME_NPM_INTEGRITY -cnotmatch '^sha512-[A-Za-z0-9+/]+={0,2}$') {
+            throw 'Reusable proof full runtime identity is not canonical stable V2.'
+          }
+          try {
+            $integrityBytes = [Convert]::FromBase64String($env:OPENCODE_RUNTIME_NPM_INTEGRITY.Substring(7))
+          } catch {
+            throw 'Reusable proof npm integrity is malformed.'
+          }
+          if ($integrityBytes.Length -ne 64 -or
+              [Convert]::ToBase64String($integrityBytes) -cne $env:OPENCODE_RUNTIME_NPM_INTEGRITY.Substring(7)) {
+            throw 'Reusable proof npm integrity is not canonical SHA-512.'
           }
           if ($env:GITHUB_SHA -cnotmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$' -or
               $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]*$' -or
@@ -176,7 +196,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $workflowBlob -cnotmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
             throw 'Reusable proof workflow source blob is invalid.'
           }
-          $marker = "OLYMPUS_NATIVE_V2_PROOF|v1|sha=$candidate|tree=$tree|workflow=$workflowBlob|runtime=$env:OPENCODE_RUNTIME_VERSION|run=$env:GITHUB_RUN_ID|attempt=$env:GITHUB_RUN_ATTEMPT"
+          $marker = "OLYMPUS_NATIVE_V2_PROOF|v2|sha=$candidate|tree=$tree|workflow=$workflowBlob|runtime=$env:OPENCODE_RUNTIME_VERSION|tag=$env:OPENCODE_RUNTIME_TAG|integrity=$env:OPENCODE_RUNTIME_NPM_INTEGRITY|run=$env:GITHUB_RUN_ID|attempt=$env:GITHUB_RUN_ATTEMPT"
           Add-Content -Path $env:GITHUB_OUTPUT -Value "marker=$marker" -Encoding utf8
 
       - name: ${{ steps.prepare_native_proof.outputs.marker }}

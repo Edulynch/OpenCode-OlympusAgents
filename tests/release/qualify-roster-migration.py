@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import stat
 import subprocess
@@ -18,6 +17,11 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from olympus.project_version import parse_project_version
+
 REPO = "Edulynch/OpenCode-OlympusAgents"
 OLD_VERSION = "v0.12.10"
 OLD_COMMIT = "c8a4eb442b274dcf6dd6ce674d1986d7c28f3c74"
@@ -45,8 +49,7 @@ def archive_source(bundle, name, sha, tag, cwd):
 
 def archive_candidate(bundle: Path, commit: str, cwd=ROOT) -> str:
     bundle.mkdir()
-    installer = git("show", f"{commit}:install.ps1", cwd=cwd)
-    version = re.search(rb"(?m)^\$ReleaseVersion = '(v[0-9.]+)'", installer)[1].decode()
+    version = parse_project_version(git("show", f"{commit}:.project-version", cwd=cwd))
     tree = git("rev-parse", f"{commit}^{{tree}}", cwd=cwd).strip().decode()
     entries = []
     for raw in git("ls-tree", "-rz", commit, cwd=cwd).split(b"\0"):
@@ -54,6 +57,7 @@ def archive_candidate(bundle: Path, commit: str, cwd=ROOT) -> str:
             info, path = raw.decode().split("\t", 1)
             mode, kind, sha = info.split()
             entries.append(dict(mode=mode, type=kind, sha=sha, path=path))
+    assert {".project-version", "olympus/project_version.py"} <= {entry["path"] for entry in entries}
     archive_source(bundle, "candidate", commit, version, cwd)
     (bundle / "candidate.json").write_text(json.dumps(dict(version=version, commit=commit, tree=tree, entries=entries)))
     return version
@@ -72,17 +76,16 @@ def build_bundle(bundle: Path, candidate: str) -> None:
     # exist in disposable fixtures, with no tag, ref update, or release publication.
     with tempfile.TemporaryDirectory(prefix="oa239-followup-") as repository:
         git("clone", "--quiet", "--shared", "--no-checkout", str(ROOT), repository)
-        installer = git("show", f"{commit}:install.ps1")
+        identity = git("show", f"{commit}:.project-version")
+        assert parse_project_version(identity) == version
         prefix, patch = version.rsplit(".", 1)
         next_version = f"{prefix}.{int(patch) + 1}".encode()
-        installer, replacements = re.subn(
-            rb"(?m)(^\s*\[string\]\$Version\s*=\s*'|^\$ReleaseVersion\s*=\s*')" + re.escape(version.encode()) + rb"'",
-            lambda match: match[1] + next_version + b"'", installer,
-        )
-        assert replacements == 2
-        blob = git("hash-object", "-w", "--stdin", cwd=repository, input=installer).strip().decode()
+        line_ending = b"\r\n" if identity.endswith(b"\r\n") else b"\n" if identity.endswith(b"\n") else b""
+        followup_identity = next_version + line_ending
+        assert parse_project_version(followup_identity) == next_version.decode()
+        blob = git("hash-object", "-w", "--stdin", cwd=repository, input=followup_identity).strip().decode()
         git("read-tree", commit, cwd=repository)
-        git("update-index", "--cacheinfo", f"100644,{blob},install.ps1", cwd=repository)
+        git("update-index", "--cacheinfo", f"100644,{blob},.project-version", cwd=repository)
         tree = git("write-tree", cwd=repository).strip().decode()
         followup = git("-c", "user.name=Olympus Fixture", "-c", "user.email=fixture@example.invalid",
                        "commit-tree", tree, "-p", commit, "-m", "Disposable follow-up release", cwd=repository)

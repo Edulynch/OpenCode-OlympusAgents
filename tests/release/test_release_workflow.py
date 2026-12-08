@@ -765,8 +765,10 @@ class ReleasePreparationNativeProofTests(unittest.TestCase):
 
 
 class ReleasePreparationCompatibilityTests(unittest.TestCase):
-    def invoke(self, *, version="v1.2.4", parents=None, foreign=False, stale=False):
+    def invoke(self, *, version="v1.2.4", parents=None, foreign=False, stale=False, historical_master=False):
         base_sha, head_sha, merge_sha, master_sha = "a"*40, "b"*40, "c"*40, "d"*40
+        if historical_master:
+            master_sha = release.HISTORICAL_V0150_COMMIT
         identity = {"number": 42, "base_sha": base_sha,
                     "head_ref": "release/v1.2.4", "head_sha": head_sha}
         repo = {"full_name": release.REPOSITORY}
@@ -781,8 +783,14 @@ class ReleasePreparationCompatibilityTests(unittest.TestCase):
             "GITHUB_BASE_REF": "develop", "GITHUB_HEAD_REF": identity["head_ref"],
             "GITHUB_REF": "refs/pull/42/merge", "GITHUB_SHA": merge_sha,
         }
-        def project_version(selected):
-            return f"{selected}\n".encode()
+        def read_version(sha, path):
+            if historical_master and sha == master_sha:
+                if path == "install.ps1":
+                    return b"[string]$Version = 'v0.15.0',\n$ReleaseVersion = 'v0.15.0'\n"
+                release.reject("SOURCE_FILE_MISSING", path)
+            if path != ".project-version":
+                raise AssertionError(f"unexpected version source: {path}")
+            return f"{'v1.2.3' if sha == master_sha else version}\n".encode()
 
         def fake_git(command, **_):
             stdout = merge_sha if command[1:] == ["rev-parse", "HEAD"] else " ".join(
@@ -800,8 +808,7 @@ class ReleasePreparationCompatibilityTests(unittest.TestCase):
                     side_effect=release.ReleaseError("OPENCODE_PREPARATION_PR_STALE") if stale else None),
                 mock.patch.object(release, "_public_canonical_ref_sha",
                     side_effect=lambda branch: master_sha if branch == "master" else base_sha),
-                mock.patch.object(release, "git_bytes", side_effect=lambda sha, path:
-                    project_version("v1.2.3" if sha == master_sha else version)),
+                mock.patch.object(release, "git_bytes", side_effect=read_version),
                 mock.patch.object(release, "git_tree_sha", return_value="e"*40),
                 mock.patch.object(release, "verify_opencode_release_compatibility", return_value=(
                     {"version": "2.4.4"}, {"run_id": "12345", "attempt": "2"}
@@ -818,6 +825,11 @@ class ReleasePreparationCompatibilityTests(unittest.TestCase):
 
     def test_same_version_does_not_query_runtime_or_require_proof(self):
         output, verify, _ = self.invoke(version="v1.2.3")
+        self.assertIn("OPENCODE_PREPARATION_COMPATIBILITY_NOT_REQUIRED", output)
+        verify.assert_not_called()
+
+    def test_historical_master_same_version_preparation_is_noop(self):
+        output, verify, _ = self.invoke(version="v0.15.0", historical_master=True)
         self.assertIn("OPENCODE_PREPARATION_COMPATIBILITY_NOT_REQUIRED", output)
         verify.assert_not_called()
 
@@ -1952,6 +1964,33 @@ class CandidatePolicyTests(unittest.TestCase):
 
 
 class ProjectVersionSourceTests(unittest.TestCase):
+    def test_git_previous_master_legacy_reader_is_exact_and_opt_in(self):
+        historical = release.HISTORICAL_V0150_COMMIT
+        installer = b"[string]$Version = 'v0.15.0',\n$ReleaseVersion = 'v0.15.0'\n"
+
+        def read(sha, path):
+            if sha == historical and path == "install.ps1":
+                return installer
+            release.reject("SOURCE_FILE_MISSING", path)
+
+        with mock.patch.object(release, "git_bytes", side_effect=read) as read_bytes:
+            self.assertEqual(
+                release._git_project_version(historical, "previous master", allow_historical=True),
+                "v0.15.0",
+            )
+            read_bytes.assert_called_once_with(historical, "install.ps1")
+            read_bytes.reset_mock()
+            with self.assertRaisesRegex(release.ReleaseError, "SOURCE_FILE_MISSING"):
+                release._git_project_version(historical, "candidate")
+            read_bytes.assert_called_once_with(historical, ".project-version")
+            read_bytes.reset_mock()
+            with self.assertRaisesRegex(release.ReleaseError, "SOURCE_FILE_MISSING"):
+                release._git_project_version("a" * 40, "previous master", allow_historical=True)
+            read_bytes.assert_called_once_with("a" * 40, ".project-version")
+        with mock.patch.object(release, "git_bytes", return_value=installer.replace(b"$ReleaseVersion = 'v0.15.0'", b"$ReleaseVersion = 'v0.15.1'")):
+            with self.assertRaisesRegex(release.ReleaseError, "RELEASE_VERSION_FILE_MISSING"):
+                release._git_project_version(historical, "previous master", allow_historical=True)
+
     def test_only_authenticated_exact_historical_v0150_can_fall_back_to_installer(self):
         sha = "a" * 40
         installer = (
@@ -2524,6 +2563,7 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
         parents=None,
         ref_reads=None,
         tree_values=None,
+        historical_installer=None,
     ):
         event = self.event() if event is None else event
         ref_values = ref_values or {
@@ -2565,14 +2605,17 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
                 self.source_sha: versions[1],
             }
             contents = {
-                sha: f"{version}\n".encode()
-                for sha, version in project_versions.items()
+                (sha, ".project-version"): f"{version}\n".encode()
+                for sha, version in project_versions.items() if version is not None
             }
+            if historical_installer is not None:
+                contents.pop((self.base_sha, ".project-version"), None)
+                contents[self.base_sha, "install.ps1"] = historical_installer
 
             def fake_git_bytes(sha, path):
-                if path != ".project-version":
-                    raise AssertionError(f"unexpected version source: {path}")
-                return contents[sha]
+                if (sha, path) not in contents:
+                    release.reject("SOURCE_FILE_MISSING", path)
+                return contents[sha, path]
 
             output = io.StringIO()
             with (
@@ -2635,6 +2678,18 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
         ) as verify:
             output = self.invoke(versions=("v1.2.3", "v1.2.3"))
         self.assertIn("OPENCODE_PROMOTION_COMPATIBILITY_NOT_REQUIRED", output)
+        verify.assert_not_called()
+
+    def test_historical_master_to_canonical_same_version_promotion_is_noop(self):
+        self.base_sha = release.HISTORICAL_V0150_COMMIT
+        installer = b"[string]$Version = 'v0.15.0',\n$ReleaseVersion = 'v0.15.0'\n"
+        with mock.patch.object(release, "verify_opencode_release_compatibility") as verify:
+            output = self.invoke(versions=(None, "v0.15.0"), historical_installer=installer)
+            self.assertIn("OPENCODE_PROMOTION_COMPATIBILITY_NOT_REQUIRED", output)
+            with self.assertRaisesRegex(release.ReleaseError, "SOURCE_FILE_MISSING"):
+                self.invoke(versions=(None, None), historical_installer=installer)
+            with self.assertRaisesRegex(release.ReleaseError, "RELEASE_VERSION_FILE_INVALID"):
+                self.invoke(versions=(None, "invalid"), historical_installer=installer)
         verify.assert_not_called()
 
     def test_noncanonical_context_event_and_fork_are_rejected_before_api_reads(self):

@@ -11,7 +11,12 @@ $originalPath = $env:PATH
 $script:downloads = @()
 $script:dispatches = @()
 $script:metadataCalls = 0
-$script:installerText = "[string]`$Version = 'v9.8.7'`n`$ReleaseVersion = 'v9.8.7'`n"
+$script:installerText = @'
+[string]$Version = ''
+function Get-CanonicalProjectVersion([string]$Source) {
+    return [pscustomobject]@{ Found=$true; Value='v9.8.7' }
+}
+'@
 $script:legacyLauncher = $false
 
 function Check([string]$Id, [bool]$Condition, [string]$Evidence = '') {
@@ -38,6 +43,8 @@ function Set-UpdateFixture([string]$GlobalVersion, [string]$CliVersion) {
     $versionRoot = Join-Path $installRoot "versions/$CliVersion"
     $files = @(
         @{ path='install.ps1'; content="[string]`$Version = '$CliVersion',`n`$ReleaseVersion = '$CliVersion'`n" },
+        @{ path='.project-version'; content="$CliVersion`n" },
+        @{ path='olympus/project_version.py'; content="PROJECT_VERSION = '$CliVersion'`n" },
         @{ path='scripts/olympus_cli.py'; content="# fixture CLI $CliVersion`n" },
         @{ path='scripts/launch-latest.ps1'; content="# fixture launcher $CliVersion`n" }
     )
@@ -68,13 +75,15 @@ function Invoke-WebRequest {
     [CmdletBinding()]
     param([string]$Uri, [string]$OutFile, [hashtable]$Headers)
     $script:downloads += $Uri
-    if ($Uri -eq 'https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1') {
+    if ($Uri -ceq 'https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1') {
         Copy-Item (Join-Path $source 'install-olympus.ps1') $OutFile
-    } elseif ($Uri -eq 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/v9.8.7/scripts/launch-latest.ps1') {
+    } elseif ($Uri -ceq 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/v9.8.7/scripts/launch-latest.ps1') {
         if ($script:legacyLauncher) { [IO.File]::WriteAllText($OutFile, '# obsolete launcher') }
         else { Copy-Item (Join-Path $source 'scripts/launch-latest.ps1') $OutFile }
-    } elseif ($Uri -eq 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/v9.8.7/install.ps1') {
+    } elseif ($Uri -ceq 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/v9.8.7/install.ps1') {
         [IO.File]::WriteAllText($OutFile, $script:installerText)
+    } elseif ($Uri -ceq 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/v9.8.7/.project-version') {
+        [IO.File]::WriteAllText($OutFile, "v9.8.7`n", [Text.Encoding]::ASCII)
     } else { throw "UNEXPECTED_DOWNLOAD: $Uri" }
 }
 
@@ -156,14 +165,24 @@ try {
         ) $result.Text
     }
 
+    $expectedTagDownloads = @(
+        'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/v9.8.7/install.ps1',
+        'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/v9.8.7/.project-version'
+    )
     foreach ($action in @('install','uninstall')) {
         $result = Invoke-Subject 'scripts/launch-latest.ps1' @{ Action=$action }
         Check "LAUNCHER_${action}_TAG_IDENTITY_AND_FIXED_TARGET" (
             $result.Code -eq 0 -and $result.Dispatched -and
             $result.Dispatch.Contains('-Scope global -Harness opencode') -and
             $result.Dispatch.Contains('-Version v9.8.7') -and $result.Dispatch -notmatch '-Target' -and
-            $result.Text.Contains('OLYMPUS_RELEASE_EXECUTED: tag=v9.8.7 exit_code=0')
+            $result.Text.Contains('OLYMPUS_RELEASE_EXECUTED: tag=v9.8.7 exit_code=0') -and
+            $script:metadataCalls -eq 1
         ) $result.Text
+        Check "LAUNCHER_${action}_TAG_DOWNLOADS_INSTALLER_THEN_PROJECT_VERSION" (
+            $script:downloads.Count -eq $expectedTagDownloads.Count -and
+            $script:downloads[0] -ceq $expectedTagDownloads[0] -and
+            $script:downloads[1] -ceq $expectedTagDownloads[1]
+        ) ($script:downloads -join ' -> ')
         foreach ($selection in @(@{Scope='project'}, @{Harness='codex'}, @{Target='C:\not-used'}, @{Version='v9.8.7'})) {
             $parameters = @{ Action=$action }
             foreach ($key in $selection.Keys) { $parameters[$key] = $selection[$key] }

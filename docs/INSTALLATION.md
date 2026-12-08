@@ -6,7 +6,7 @@ Quick guides: [English](../README.md) · [Español](../README.ES.md).
 
 The [Fast Install](../README.md#fast-install) is per-user, global, and OpenCode-only. It has no project/harness selectors or menus, and the current directory never selects the installation target. It installs the `olympus` CLI and exactly `/olympus.ultra`, `/olympus.performance`, and `/olympus.performance-ultra` as global OpenCode commands; bare aliases are not provided.
 
-Choose the latest release below or [install a specific version](#install-a-specific-version). Do not execute installers from a mutable `master` URL.
+Choose the latest stable release below or [install a specific version](#install-a-specific-version). Do not execute installers from a mutable `master` URL.
 
 Then use `olympus version` and `olympus update` from any directory. [Fast Uninstall](../README.md#fast-uninstall) removes managed resources and, on Windows, Olympus's PATH entry.
 
@@ -30,7 +30,7 @@ olympus uninstall
 
 Invoke the downloaded script block with `&` as shown.
 
-Both source entrypoints, `install-olympus.ps1` and `uninstall-olympus.ps1`, are fixed to global OpenCode. Install accepts `-DryRun`, `-Update`, or `-Force`; `-Force` selects update. Uninstall has no selection arguments. No interactive selection is required.
+Both source entrypoints, `install-olympus.ps1` and `uninstall-olympus.ps1`, are fixed to global OpenCode. Install accepts `-DryRun`, `-Update`, or `-Force`; `-Force` selects update. Uninstall has no selection arguments. No interactive selection is required. The unqualified install bootstrap selects the latest published immutable stable release; a tag-specific `install-olympus.ps1` URL still selects latest. These latest/update routes do not select prereleases.
 
 ## Linux `sh` entrypoint
 
@@ -65,10 +65,10 @@ curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/do
 #### Windows
 
 ```powershell
-& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/vX.Y.Z/install.ps1')))
+& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/vX.Y.Z/install.ps1'))) -Version 'vX.Y.Z'
 ```
 
-Replace `vX.Y.Z` with the exact tag of a published stable release. The tagged `install.ps1` defaults to its embedded version and downloads the exact tag archive, so no extra `-Version` argument is needed. This bypasses `latest` selection. A versioned URL for `install-olympus.ps1` would not pin the installed version: that bootstrap still selects the latest release.
+Replace both `vX.Y.Z` values with the same exact tag of a published immutable stable release. The tagged `install.ps1` and explicit `-Version` must match; this selects that release rather than latest. A versioned URL for `install-olympus.ps1` would not pin the installed version: that bootstrap still selects the latest stable release. The public pin instructions cover stable tags; do not assume a prerelease supports the same bootstrap or update route.
 
 #### Linux
 
@@ -82,13 +82,17 @@ Replace `vX.Y.Z` with the release tag. Add `--dry-run` after the tag to preview.
 
 ### Migrate a v0.12.10 installation
 
-On Windows, run `olympus update` from the installed CLI. On Linux, the v0.12.10 launcher expects the previous roster in the release archive. For the one-time transition, run the official Linux bootstrap with its explicit update action after a release supporting this migration is published.
+For the historical v0.12.10 → v0.15.0 transition, use the matching published tag when pinning. Windows runs the tagged `install.ps1` with the same explicit `-Version` and `-Update`; Linux uses that tag's official bootstrap with its explicit update action:
 
-```sh
-curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.sh | sh -s -- update
+```powershell
+& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/v0.15.0/install.ps1'))) -Version 'v0.15.0' -Update
 ```
 
-Add `--dry-run` for a read-only destination preview. Pass `update vX.Y.Z` to select an exact stable, immutable release that supports this action. The bootstrap and launcher both verify the selected release and launcher bytes before staging the release. After the migration, use `olympus update` for routine upgrades.
+```sh
+curl -fsSL https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/v0.15.0/install-olympus.sh | sh -s -- update v0.15.0
+```
+
+The Linux `update vX.Y.Z` action selects an exact stable, immutable release that supports this action. Add `--dry-run` for a read-only destination preview. The bootstrap and launcher both verify the selected release and launcher bytes before staging the release. After the migration, use `olympus update` for routine upgrades.
 
 The migration requires the exact v0.12.10 OpenCode ownership inventory and a committed `default_agent` receipt. It removes the manifest-owned Argus and Orin files after checking their hashes, and adds the Performance Ultra command only if its destination is free. Missing or modified retired files and command collisions block migration, even with force. Olympus keeps valid Argus and Orin preferences in the original global or project preference file. They remain inactive in the nine-agent roster. The migration preserves the active role preferences, `max_children`, OpenCode configuration, credentials, permissions, projects, and history.
 

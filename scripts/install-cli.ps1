@@ -96,17 +96,41 @@ function Remove-EmptyCliDirectory([string]$Path) {
     }
 }
 
-function Get-ReleaseIdentity([string]$Root) {
+function Get-ReleaseIdentity([string]$Root, [switch]$AllowLegacy) {
     $path = Join-Path $Root 'install.ps1'
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Fail 'SOURCE_INVALID' 'The Olympus release identity is missing.' }
     $text = [IO.File]::ReadAllText($path)
     $default = [regex]::Match($text, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']+)''')
     $marker = [regex]::Match($text, '(?m)^\s*\$ReleaseVersion\s*=\s*''([^'']+)''')
-    if (-not $default.Success -or -not $marker.Success -or $default.Groups[1].Value -cne $marker.Groups[1].Value -or
-        $default.Groups[1].Value -notmatch '^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?$') {
-        Fail 'SOURCE_INVALID' 'The Olympus release identity is malformed or contradictory.'
+    $projectPath = Join-Path $Root '.project-version'
+    $projectItem = Get-ExistingCliItem $projectPath
+    if ($null -ne $projectItem) {
+        if ($projectItem.PSIsContainer -or ($projectItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            Fail 'SOURCE_INVALID' 'Canonical .project-version must be a regular, non-linked file.'
+        }
+        try { $bytes = [IO.File]::ReadAllBytes($projectPath) }
+        catch { Fail 'SOURCE_INVALID' 'Canonical .project-version cannot be read.' }
+        if ($bytes.Length -gt 128 -or @($bytes | Where-Object { $_ -gt 127 }).Count -gt 0) {
+            Fail 'SOURCE_INVALID' 'Canonical .project-version must be a small ASCII file.'
+        }
+        $version = [Text.Encoding]::ASCII.GetString($bytes)
+        if ($version.EndsWith("`r`n", [StringComparison]::Ordinal)) {
+            $version = $version.Substring(0, $version.Length - 2)
+        } elseif ($version.EndsWith("`n", [StringComparison]::Ordinal)) {
+            $version = $version.Substring(0, $version.Length - 1)
+        }
+        if ($version -notmatch '\Av(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?\z' -or
+            ($default.Success -and $default.Groups[1].Value -cne $version) -or
+            ($marker.Success -and $marker.Groups[1].Value -cne $version)) {
+            Fail 'SOURCE_INVALID' 'Canonical .project-version is malformed or contradicts the legacy installer marker.'
+        }
+        return $version
     }
-    return $default.Groups[1].Value
+    if (-not $AllowLegacy -or -not $default.Success -or -not $marker.Success -or
+        $default.Groups[1].Value -cne 'v0.15.0' -or $marker.Groups[1].Value -cne 'v0.15.0') {
+        Fail 'SOURCE_INVALID' 'The canonical .project-version is missing or the legacy release identity is unsupported.'
+    }
+    return 'v0.15.0'
 }
 
 function Get-FileSha256([string]$Path) { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
@@ -133,7 +157,8 @@ function Compare-ReleaseTag([string]$Left, [string]$Right) {
 function Test-ManagedRelative([string]$Relative) {
     $value = $Relative.Replace('\','/')
     return (-not [IO.Path]::IsPathRooted($value) -and $value -notmatch '(^|/)\.\.(/|$)' -and
-         ($value.StartsWith('olympus/') -or $value.StartsWith('scripts/') -or $value -ceq 'install.ps1' -or
+          ($value.StartsWith('olympus/') -or $value.StartsWith('scripts/') -or $value -ceq 'install.ps1' -or
+           $value -ceq '.project-version' -or
            $value -match '^\.opencode/agents/[^/]+\.md$' -or
            $value -match '^\.opencode/plugins/olympus-activity/(activity\.ts|tui\.tsx)$' -or
            $value -ceq '.opencode/scripts/worktree-setup.ps1' -or
@@ -397,6 +422,9 @@ function Get-SourceFiles([string]$Root) {
     $installer = Join-Path $Root 'install.ps1'
     if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { Fail 'SOURCE_INVALID' 'Release source is missing install.ps1.' }
     $files.Add($installer)
+    $projectVersion = Join-Path $Root '.project-version'
+    if (-not (Test-Path -LiteralPath $projectVersion -PathType Leaf)) { Fail 'SOURCE_INVALID' 'Release source is missing .project-version.' }
+    $files.Add($projectVersion)
     foreach ($relative in (Get-GeneratedSourceFiles $Root)) {
         $files.Add((Join-Path $Root ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)))
     }
@@ -462,9 +490,18 @@ function Get-InstalledOfficialWrapper([string]$ReleaseVersion) {
     }
     $manifest = Get-VersionManifest $releaseRoot
     if ($null -eq $manifest -or [string]$manifest.version -cne $ReleaseVersion -or
-        (Get-ReleaseIdentity $releaseRoot) -cne $ReleaseVersion) {
+        (Get-ReleaseIdentity $releaseRoot -AllowLegacy) -cne $ReleaseVersion) {
         Fail 'CLI_VERSION_CONFLICT' "The active CLI release receipt does not prove version $ReleaseVersion."
     }
+    $expectedFiles = Get-SourceFileMap $source
+    if (-not (Test-Path -LiteralPath (Join-Path $releaseRoot '.project-version') -PathType Leaf)) {
+        if ($ReleaseVersion -cne 'v0.15.0') {
+            Fail 'CLI_VERSION_CONFLICT' 'Only the authenticated v0.15.0 CLI receipt may omit .project-version.'
+        }
+        [void]$expectedFiles.Remove('.project-version')
+        [void]$expectedFiles.Remove('olympus/project_version.py')
+    }
+    Assert-ExactVersionInventory $releaseRoot $manifest $expectedFiles
     $entries = @($manifest.files | Where-Object { ([string]$_.path).Replace('\','/') -ceq 'scripts/olympus.cmd' })
     if ($entries.Count -ne 1 -or [string]$entries[0].sha256 -notmatch '^(?i:[0-9a-f]{64})$') {
         Fail 'CLI_VERSION_CONFLICT' 'The active CLI release receipt does not prove ownership of its official launcher.'

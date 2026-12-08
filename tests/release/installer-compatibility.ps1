@@ -11,9 +11,36 @@ $originalFixtureOpenCodeRoot = [Environment]::GetEnvironmentVariable('OLYMPUS_GL
 $isolatedEnvironment = $null
 $testEnvironment = $null
 $projectInstaller = Join-Path $source 'scripts/bootstrap.ps1'
-function Check([string]$id, [bool]$valid) {
-    if (-not $valid) { throw "$id FAIL" }
+function Check([string]$id, [bool]$valid, [string]$evidence = '') {
+    if (-not $valid) { throw "$id FAIL`n$evidence" }
     Write-Output "$id PASS"
+}
+function Get-BoundedEvidence([string]$Text) {
+    $safe = [regex]::Replace(
+        $Text, [regex]::Escape($run), '<FIXTURE>', [Text.RegularExpressions.RegexOptions]::IgnoreCase
+    )
+    $safe = [regex]::Replace(
+        $safe, [regex]::Escape($source), '<SOURCE>', [Text.RegularExpressions.RegexOptions]::IgnoreCase
+    )
+    $safe = $safe -replace '[\r\n]+', ' '
+    if ($safe.Length -gt 1600) { $safe = $safe.Substring(0, 1600) + '...<truncated>' }
+    return $safe
+}
+function Get-ManifestEvidence([string]$Path, [string]$Kind, [string]$ExpectedPath) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return 'MISSING' }
+    try {
+        $manifest = [IO.File]::ReadAllText($Path) | ConvertFrom-Json
+        $entries = @($manifest.$Kind)
+        $entry = @($entries | Where-Object { $_.path -ceq $ExpectedPath })
+        $sha256 = if ($entry.Count -eq 1) { [string]$entry[0].sha256 } else { '<missing-or-duplicate>' }
+        $version = if ($Kind -ceq 'files') { [string]$manifest.version } else { [string]$manifest.installed_version }
+        return (Get-BoundedEvidence(
+            "schema=$($manifest.schema_version); version=$version; entries=$($entries.Count); " +
+            "expected_path=$ExpectedPath; expected_sha256=$sha256"
+        ))
+    } catch {
+        return (Get-BoundedEvidence("INVALID: $($_.Exception.Message)"))
+    }
 }
 function Get-Python311 {
     foreach ($name in @('python3.11','python3','python')) {
@@ -73,11 +100,15 @@ try {
         OLYMPUS_CONFIG_FILE = $env:OLYMPUS_CONFIG_FILE
     }
     $text = [IO.File]::ReadAllText($installer)
-    $defaultVersion = [regex]::Match($text, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']+)''')
+    $canonicalVersion = [IO.File]::ReadAllText((Join-Path $source '.project-version')).TrimEnd([char[]]@([char]13, [char]10))
+    $defaultVersion = [regex]::Match($text, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']*)''')
     $releaseVersion = [regex]::Match($text, '(?m)^\s*\$ReleaseVersion\s*=\s*''([^'']+)''')
-    Check 'P6_RELEASE_IDENTITY' ($defaultVersion.Success -and $releaseVersion.Success -and
-        $defaultVersion.Groups[1].Value -ceq $releaseVersion.Groups[1].Value)
-    $script:CandidateVersion = $defaultVersion.Groups[1].Value
+    $legacyDefault = $defaultVersion.Success -and -not [string]::IsNullOrEmpty($defaultVersion.Groups[1].Value)
+    Check 'P6_RELEASE_IDENTITY' ($defaultVersion.Success -and
+        $canonicalVersion -match '^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$' -and
+        (-not $legacyDefault -or $defaultVersion.Groups[1].Value -ceq $canonicalVersion) -and
+        (-not $releaseVersion.Success -or $releaseVersion.Groups[1].Value -ceq $canonicalVersion))
+    $script:CandidateVersion = $canonicalVersion
     $candidatePattern = [regex]::Escape($script:CandidateVersion)
     Check 'P3_STRICT_MODE' ($text -match 'Set-StrictMode\s+-Version\s+Latest')
     Check 'P5_NO_ISWINDOWS' ($text -notmatch '\$IsWindows' -and $text -match 'OSVersion\.Platform' -and $text -match 'PLATFORM_UNQUALIFIED')
@@ -234,7 +265,7 @@ try {
     foreach ($relative in @('olympus','scripts','.opencode','docs')) {
         Copy-Item -LiteralPath (Join-Path $source $relative) -Destination $archiveRoot -Recurse -Force
     }
-    foreach ($relative in @('install.ps1','opencode.jsonc')) {
+    foreach ($relative in @('install.ps1','.project-version','opencode.jsonc')) {
         Copy-Item -LiteralPath (Join-Path $source $relative) -Destination $archiveRoot -Force
     }
     $canary = 'ARCHIVE_RENDER_CANARY_' + [guid]::NewGuid().ToString('N')
@@ -315,13 +346,41 @@ try {
         $globalKovanPath = Join-Path $archiveGlobalRoot 'agents/kovan.md'
         $cliKovanPath = Join-Path $archiveCliRoot ('versions/' + $script:CandidateVersion + '/.opencode/agents/kovan.md')
         $cliManifestPath = Join-Path $archiveCliRoot ('versions/' + $script:CandidateVersion + '/olympus-cli-manifest.json')
+        $globalManifestEvidence = Get-ManifestEvidence $globalManifestPath 'managed_files' 'agents/kovan.md'
+        $cliManifestEvidence = Get-ManifestEvidence $cliManifestPath 'files' '.opencode/agents/kovan.md'
+        $rendererPass = $archiveInstall -match 'OLYMPUS_SOURCE_RENDER: PASS \(18 generated files; isolated stage checked read-only before install\)'
+        $globalManifestValid = $false
+        $cliManifestValid = $false
+        if (Test-Path -LiteralPath $globalManifestPath -PathType Leaf) {
+            try {
+                $globalManifest = Get-Content -LiteralPath $globalManifestPath -Raw | ConvertFrom-Json
+                $globalKovanEntry = @($globalManifest.managed_files | Where-Object { $_.path -ceq 'agents/kovan.md' })
+                $globalManifestValid = $globalKovanEntry.Count -eq 1 -and
+                    $globalKovanEntry[0].sha256 -ceq $expectedArchiveKovanHash.ToLowerInvariant()
+            } catch { $globalManifestValid = $false }
+        }
+        if (Test-Path -LiteralPath $cliManifestPath -PathType Leaf) {
+            try {
+                $cliManifest = Get-Content -LiteralPath $cliManifestPath -Raw | ConvertFrom-Json
+                $cliKovanEntry = @($cliManifest.files | Where-Object { $_.path -ceq '.opencode/agents/kovan.md' })
+                $cliManifestValid = $cliKovanEntry.Count -eq 1 -and
+                    $cliKovanEntry[0].sha256 -ceq $expectedArchiveKovanHash.ToLowerInvariant()
+            } catch { $cliManifestValid = $false }
+        }
+        Write-Output "$($hostEntry.Id)_ARCHIVE_DIAGNOSTIC child_exit=$archiveInstallCode; renderer=$(Get-BoundedEvidence $archiveInstall); global_manifest=$globalManifestEvidence; cli_manifest=$cliManifestEvidence"
+        Check ($hostEntry.Id + '_ARCHIVE_CHILD_EXIT') ($archiveInstallCode -eq 0) (
+            "exit=$archiveInstallCode; output=$(Get-BoundedEvidence $archiveInstall)"
+        )
+        Check ($hostEntry.Id + '_ARCHIVE_RENDERER') $rendererPass (
+            "renderer_match=$rendererPass; output=$(Get-BoundedEvidence $archiveInstall)"
+        )
+        Check ($hostEntry.Id + '_ARCHIVE_GLOBAL_MANIFEST') $globalManifestValid $globalManifestEvidence
+        Check ($hostEntry.Id + '_ARCHIVE_CLI_MANIFEST') $cliManifestValid $cliManifestEvidence
         Check ($hostEntry.Id + '_ARCHIVE_INSTALL_RENDERED_CANARY') ($archiveInstallCode -eq 0 -and
-            $archiveInstall -match 'OLYMPUS_SOURCE_RENDER: PASS \(18 generated files; isolated stage checked read-only before install\)' -and
+            $rendererPass -and
             (Test-Path -LiteralPath $globalManifestPath -PathType Leaf) -and
             (Test-Path -LiteralPath $cliManifestPath -PathType Leaf))
-        $globalManifest = Get-Content -LiteralPath $globalManifestPath -Raw | ConvertFrom-Json
         $globalKovanEntry = @($globalManifest.managed_files | Where-Object { $_.path -ceq 'agents/kovan.md' })
-        $cliManifest = Get-Content -LiteralPath $cliManifestPath -Raw | ConvertFrom-Json
         $cliKovanEntry = @($cliManifest.files | Where-Object { $_.path -ceq '.opencode/agents/kovan.md' })
         Check ($hostEntry.Id + '_ARCHIVE_RENDERED_BYTES_REACH_BOTH_CONSUMERS') (
             $globalKovanEntry.Count -eq 1 -and $cliKovanEntry.Count -eq 1 -and

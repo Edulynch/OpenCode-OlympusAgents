@@ -65,11 +65,13 @@ _PYTHON_FILES = (
     "olympus/install_routing.py",
     "olympus/model_edit.py",
     "olympus/models_catalog.py",
+    "olympus/project_version.py",
     "olympus/source_edit.py",
     "olympus/system_cli.py",
     "olympus/user_config.py",
 )
 _STATIC_FILES = (
+    ".project-version",
     "olympus/core/models.toml",
     "olympus/core/identities.toml",
     "olympus/core/models-dev.json",
@@ -115,6 +117,12 @@ _GENERATED_FILES = frozenset(
     }
 )
 _RELEASE_FILES = _PACKAGE_FILES | _GENERATED_FILES
+# The only published immutable release predating the canonical version files.
+_LEGACY_PROJECT_VERSION = "v0.15.0"
+_LEGACY_RELEASE_FILES = _RELEASE_FILES - {".project-version", "olympus/project_version.py"}
+_LEGACY_RELEASE_ID = 471012755
+_LEGACY_RELEASE_COMMIT = "e49c958a1bb29ee73e8e6d9521decb13da118b08"
+_LEGACY_IDENTITY_FILES = frozenset({".project-version", "olympus/project_version.py"})
 
 
 class ReleaseError(RuntimeError):
@@ -130,6 +138,20 @@ class Release:
     commit: str
     tree: str
     published_at: str
+    release_id: int | None = None
+
+
+def _is_legacy_release(release: Release) -> bool:
+    return (
+        release.version == _LEGACY_PROJECT_VERSION
+        and release.release_id == _LEGACY_RELEASE_ID
+        and release.commit == _LEGACY_RELEASE_COMMIT
+    )
+
+
+def _release_files(release: Release) -> frozenset[str]:
+    """Only the authentic immutable v0.15.0 release predates canonical identity files."""
+    return _LEGACY_RELEASE_FILES if _is_legacy_release(release) else _RELEASE_FILES
 
 
 class _OfficialRedirect(urllib.request.HTTPRedirectHandler):
@@ -242,7 +264,16 @@ def _select_release(transport, url: str, expected_tag: str | None = None) -> Rel
         raise ReleaseError("The selected immutable release does not resolve to a full commit SHA.")
     if not isinstance(tree, str) or _SHA.fullmatch(tree) is None:
         raise ReleaseError("The selected immutable release has no valid Git tree identity.")
-    return Release(version, commit, tree, timestamp.isoformat().replace("+00:00", "Z"))
+    release_id = metadata.get("id")
+    if version == _LEGACY_PROJECT_VERSION and (
+        type(release_id) is not int or release_id != _LEGACY_RELEASE_ID
+        or commit != _LEGACY_RELEASE_COMMIT
+    ):
+        raise ReleaseError("Historical v0.15.0 metadata does not match its canonical immutable release identity.")
+    return Release(
+        version, commit, tree, timestamp.isoformat().replace("+00:00", "Z"),
+        release_id if type(release_id) is int else None,
+    )
 
 
 def _select_latest(transport=None) -> Release:
@@ -326,6 +357,7 @@ def _fetch_tree(transport, release: Release) -> dict[str, str]:
         raise ReleaseError("Official release tree exceeds its bounded member inventory.")
     recorded: dict[str, str] = {}
     seen: set[str] = set()
+    required_files = _release_files(release)
     for entry in entries:
         if not isinstance(entry, dict):
             raise ReleaseError("Official release tree contains a malformed entry.")
@@ -333,15 +365,17 @@ def _fetch_tree(transport, release: Release) -> dict[str, str]:
         if path in seen:
             raise ReleaseError("Official release tree contains a duplicate path.")
         seen.add(path)
-        if path not in _RELEASE_FILES:
+        if _is_legacy_release(release) and path in _LEGACY_IDENTITY_FILES:
+            raise ReleaseError("Historical v0.15.0 tree unexpectedly contains canonical version identity files.")
+        if path not in required_files:
             continue
         if (entry.get("type") != "blob" or entry.get("mode") not in ("100644", "100755")
                 or not isinstance(entry.get("sha"), str)
                 or _GIT_BLOB_SHA.fullmatch(entry["sha"]) is None):
             raise ReleaseError(f"Required release source is not a regular Git blob: {path}")
         recorded[path] = entry["sha"]
-    if set(recorded) != _RELEASE_FILES:
-        missing = sorted(_RELEASE_FILES - set(recorded))
+    if set(recorded) != required_files:
+        missing = sorted(required_files - set(recorded))
         raise ReleaseError(f"Immutable release tree is missing required payload files: {', '.join(missing[:5])}")
     return recorded
 
@@ -406,7 +440,11 @@ def _extract_archive(raw: bytes, release: Release, tree: dict[str, str],
                     total_size += member.size
                     if total_size > _MAX_ARCHIVE_BYTES:
                         raise ReleaseError("Source archive exceeds its expanded-size bound.")
-                    if relative in _RELEASE_FILES:
+                    if _is_legacy_release(release) and relative in _LEGACY_IDENTITY_FILES:
+                        raise ReleaseError(
+                            "Historical v0.15.0 archive unexpectedly contains canonical version identity files.",
+                        )
+                    if relative in _release_files(release):
                         stream = archive.extractfile(member)
                         if stream is None:
                             raise ReleaseError(f"Required source archive member has no bytes: {relative}")
@@ -416,7 +454,7 @@ def _extract_archive(raw: bytes, release: Release, tree: dict[str, str],
                         selected[relative] = content
                 else:
                     raise ReleaseError("Source archive contains a link or special filesystem member.")
-        if root_name is None or not root_seen or set(selected) != _RELEASE_FILES:
+        if root_name is None or not root_seen or set(selected) != _release_files(release):
             raise ReleaseError("Source archive is missing one or more required canonical payload files.")
 
     try:
@@ -552,7 +590,7 @@ def _bootstrap_global_root() -> Path:
 def _validate_bootstrap_package(package_root: Path, tree: dict[str, str],
                                 receipt_sha256: str) -> None:
     receipt = "olympus-cli-package.json"
-    expected_files = _RELEASE_FILES | {receipt}
+    expected_files = set(tree) | {receipt}
     expected_directories = {""}
     for name in expected_files:
         parts = name.split("/")[:-1]
@@ -687,7 +725,7 @@ def _bootstrap_install_preflight(transport, release: Release):
     lifecycle = _load_lifecycle(package_root, isolated_name=uuid.uuid4().hex)
     global_cli = lifecycle[0]
     try:
-        identity = global_cli.recorded_identity()
+        identity = global_cli.recorded_identity(allow_historical=True)
         if identity is None or (identity.version, identity.commit) != (release.version, release.commit):
             raise ReleaseError("The installed CLI/global identity does not match the selected release.",
                                kind="lifecycle_blocked")
@@ -727,16 +765,28 @@ def _load_lifecycle(source_root: Path, *, isolated_name: str | None = None):
     )
 
 
-def _validate_source(source_root: Path, lifecycle, release: Release) -> None:
+def _validate_source(source_root: Path, lifecycle, release: Release,
+                     tree: dict[str, str]) -> None:
     global_cli, _, _ = lifecycle
+    legacy = _is_legacy_release(release)
+    if set(tree) != _release_files(release):
+        raise ReleaseError("Selected release payload does not match its exact authenticated inventory.")
     try:
         cli = importlib.import_module(global_cli.__package__ + ".cli")
-        declared = cli.release_version(source_root)
+        declared = (
+            cli.release_version(source_root, allow_legacy=release.version)
+            if legacy else cli.release_version(source_root)
+        )
         if declared != release.version:
             raise ReleaseError(
                 f"Staged install.ps1 identity is {declared}, not selected release {release.version}.",
             )
-        global_cli._validated_source(source_root, release.version, release.commit)
+        if legacy:
+            global_cli._validated_source(
+                source_root, release.version, release.commit, allow_legacy=True,
+            )
+        else:
+            global_cli._validated_source(source_root, release.version, release.commit)
     except ReleaseError:
         raise
     except Exception as error:
@@ -909,7 +959,7 @@ def _check_local_install(global_cli, release: Release, *, action: str,
                           force: bool = False):
     identity = (
         global_cli._force_update_identity() if force and action == "update"
-        else global_cli.recorded_identity()
+        else global_cli.recorded_identity(allow_historical=True)
     )
     if action == "install":
         if identity is None:
@@ -948,7 +998,7 @@ def _check_local_install(global_cli, release: Release, *, action: str,
 def _local_uninstall(global_cli, *, dry_run: bool, lifecycle) -> tuple[dict | None, list[dict] | None]:
     if not dry_run:
         return global_cli._uninstall_current(), None
-    identity = global_cli.recorded_identity()
+    identity = global_cli.recorded_identity(allow_historical=True)
     if identity is None:
         return None, []
     global_cli.verify(version=identity.version, commit=identity.commit)
@@ -1044,7 +1094,7 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
 
         if action == "verify" and source_root is not None and bootstrap is None:
             global_cli, _, _ = _load_lifecycle(source_root)
-            identity = global_cli.recorded_identity()
+            identity = global_cli.recorded_identity(allow_historical=True)
             if identity is None:
                 raise ReleaseError("No verified Linux CLI/global installation exists.",
                                    kind="lifecycle_blocked")
@@ -1119,7 +1169,7 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
         stage_root = Path(tempfile.mkdtemp(prefix="olympus-release-", dir=temp_parent))
         staged_source = _download_source(transport, release, tree, stage_root)
         lifecycle = _load_lifecycle(staged_source, isolated_name=uuid.uuid4().hex)
-        _validate_source(staged_source, lifecycle, release)
+        _validate_source(staged_source, lifecycle, release, tree)
         selected = (
             _select_tag(transport, release_selection_tag)
             if release_selection_tag is not None else _select_latest(transport)
@@ -1192,7 +1242,7 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
                     recovery_source = _download_source(
                         transport, target_release, recovery_tree, stage_root / "recovery",
                     )
-                    _validate_source(recovery_source, lifecycle, target_release)
+                    _validate_source(recovery_source, lifecycle, target_release, recovery_tree)
                     if _select_tag(transport, target_release.version) != target_release:
                         raise ReleaseError(
                             "Recorded interrupted release changed during acquisition; no recovery was started.",
@@ -1201,6 +1251,7 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
                     recovered_outcome = global_cli.update(
                         recovery_source, version=target_release.version,
                         commit=target_release.commit, force=True,
+                        **({"allow_legacy": True} if _is_legacy_release(target_release) else {}),
                     )
                     global_cli.verify(
                         version=target_release.version, commit=target_release.commit,
@@ -1212,12 +1263,17 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
                         )
             effects_started = True
             outcome = (
-                global_cli.install(staged_source, version=release.version, commit=release.commit)
+                global_cli.install(
+                    staged_source, version=release.version, commit=release.commit,
+                    **({"allow_legacy": True} if _is_legacy_release(release) else {}),
+                )
                 if action == "install"
                 else global_cli.update(
                     staged_source, version=release.version, commit=release.commit, force=True,
+                    **({"allow_legacy": True} if _is_legacy_release(release) else {}),
                 ) if force else global_cli.update(
                     staged_source, version=release.version, commit=release.commit,
+                    **({"allow_legacy": True} if _is_legacy_release(release) else {}),
                 )
             )
             global_cli.verify(version=release.version, commit=release.commit)
@@ -1237,7 +1293,7 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
 
         if action == "uninstall":
             if dry_run:
-                current = global_cli.recorded_identity()
+                current = global_cli.recorded_identity(allow_historical=True)
                 if current is None:
                     return _success(response, release, dry_run=True, result="preview", plan=[])
                 global_cli.verify(version=current.version, commit=current.commit)
@@ -1260,7 +1316,7 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
             return _success(response, release, dry_run=False, result="ok", outcome=outcome)
 
         if action == "verify":
-            identity = global_cli.recorded_identity()
+            identity = global_cli.recorded_identity(allow_historical=True)
             if identity is None:
                 raise ReleaseError("No verified Linux CLI/global installation exists.",
                                    kind="lifecycle_blocked")

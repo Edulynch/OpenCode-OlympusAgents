@@ -60,13 +60,15 @@ Validated on Ubuntu 24.04 with WSL 2. [Linux setup and verification →](docs/IN
 
 ## Install a specific version
 
-Choose a published stable tag and replace `vX.Y.Z` with that exact tag.
+Choose a published immutable stable tag and replace both `vX.Y.Z` values with that exact tag.
 
 **Windows:**
 
 ```powershell
-& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/vX.Y.Z/install.ps1')))
+& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/vX.Y.Z/install.ps1'))) -Version 'vX.Y.Z'
 ```
+
+The URL tag and `-Version` must match. Fast Install selects the latest stable release; a tag-specific `install-olympus.ps1` URL still selects latest.
 
 **Linux:** use the same selected stable tag when it supports Linux installation:
 

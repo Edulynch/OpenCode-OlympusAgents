@@ -7,15 +7,21 @@ $source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $genericUrl = 'https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1'
 $installCommand = "& ([scriptblock]::Create((irm '$genericUrl')))"
 $pinnedVersion = 'vX.Y.Z'
-$pinnedCommand = "& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$pinnedVersion/install.ps1')))"
+$pinnedCommand = "& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$pinnedVersion/install.ps1'))) -Version '$pinnedVersion'"
 $latestReleaseUrl = 'https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest'
 
 function Read-ReleaseDocs {
-    $paths = @('install.ps1','README.md','README.ES.md','CHANGELOG.md','docs/INSTALLATION.md','docs/DEVELOPMENT.md',
+    $paths = @('.project-version','README.md','README.ES.md','CHANGELOG.md','docs/INSTALLATION.md','docs/DEVELOPMENT.md',
         'docs/HARNESSES.md','docs/HARNESS-CAPABILITIES.md','olympus/harnesses/capabilities.toml')
     $docs = @{}
     foreach ($path in $paths) { $docs[$path] = [IO.File]::ReadAllText((Join-Path $source $path)) }
     return $docs
+}
+
+function Get-ProjectVersion([string]$Identity) {
+    $match = [regex]::Match($Identity, '\A(?<version>v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))(?:\r?\n)?\z')
+    if (-not $match.Success) { return '' }
+    return $match.Groups['version'].Value
 }
 
 function Get-PowerShellStatements([string]$Markdown) {
@@ -85,12 +91,9 @@ function Normalize-Documentation([string]$Text) {
 
 function Get-DocumentationErrors([hashtable]$Docs, [string]$Version) {
     $issues = [Collections.Generic.List[string]]::new()
-    $installer = $Docs['install.ps1']
-    $default = [regex]::Match($installer, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']+)''')
-    $marker = [regex]::Match($installer, '(?m)^\s*\$ReleaseVersion\s*=\s*''([^'']+)''')
+    $declaredVersion = Get-ProjectVersion $Docs['.project-version']
     if ($Version -notmatch '\Av(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z' -or
-        -not $default.Success -or -not $marker.Success -or
-        $default.Groups[1].Value -cne $Version -or $marker.Groups[1].Value -cne $Version) {
+        $declaredVersion -cne $Version) {
         $issues.Add('DOC_ACTIVE_RELEASE_IDENTITY_MISMATCH')
     }
     $section = Get-ChangelogSection $Docs['CHANGELOG.md'] $Version
@@ -244,7 +247,8 @@ function Assert-Rejected([hashtable]$Docs, [string]$Version, [string]$Expected) 
 }
 
 $docs = Read-ReleaseDocs
-$version = [regex]::Match($docs['install.ps1'], '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']+)''').Groups[1].Value
+$version = Get-ProjectVersion $docs['.project-version']
+if (-not $version) { throw 'DOC_ACTIVE_RELEASE_IDENTITY_MISMATCH' }
 foreach ($tagState in @('PRE_TAG','SIMULATED_POST_TAG')) {
     $issues = @(Get-DocumentationErrors $docs $version)
     if ($issues.Count) { throw "${tagState}_SEMANTIC_VALIDATION_FAIL: $($issues -join ',')" }
@@ -306,7 +310,8 @@ Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 foreach ($replacement in @(
     $pinnedCommand.Replace("/$pinnedVersion/", '/master/'),
     $pinnedCommand.Replace('/install.ps1', '/install-olympus.ps1'),
-    "$pinnedCommand -Version '$version'",
+    $pinnedCommand.Replace(" -Version '$pinnedVersion'", ''),
+    $pinnedCommand.Replace(" -Version '$pinnedVersion'", " -Version '$version'"),
     '# missing pinned installer'
 )) {
     $bad = $docs.Clone()
@@ -319,7 +324,7 @@ $bad['README.ES.md'] = $bad['README.ES.md'].Replace(
     $pinnedCommand.Replace("/$pinnedVersion/", '/master/'))
 Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 $bad = $docs.Clone()
-$bad['install.ps1'] = $bad['install.ps1'].Replace("`$ReleaseVersion = '$version'", "`$ReleaseVersion = 'v9.9.9'")
+$bad['.project-version'] = 'v9.9.9'
 Assert-Rejected $bad $version 'DOC_ACTIVE_RELEASE_IDENTITY_MISMATCH'
 $bad = $docs.Clone()
 $bad['CHANGELOG.md'] = $bad['CHANGELOG.md'].Replace("## $version", "## $version`n$version is not tagged; do not publish.")

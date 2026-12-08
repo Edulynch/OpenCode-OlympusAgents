@@ -4,15 +4,23 @@ param([string]$SourceRoot = (Join-Path $PSScriptRoot '../..'))
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath $SourceRoot -ErrorAction Stop).Path
-$installer = Join-Path $source 'install.ps1'
-$installerText = [IO.File]::ReadAllText($installer)
-$defaultVersion = [regex]::Match($installerText, "(?m)^\s*\[string\]\`$Version\s*=\s*'([^']+)'")
-$releaseVersion = [regex]::Match($installerText, "(?m)^\s*\`$ReleaseVersion\s*=\s*'([^']+)'")
-if (-not $defaultVersion.Success -or -not $releaseVersion.Success -or
-    $defaultVersion.Groups[1].Value -cne $releaseVersion.Groups[1].Value) {
-    throw 'TEST_SOURCE_VERSION_INVALID: installer identity fields are missing or disagree.'
+$projectVersionPath = Join-Path $source '.project-version'
+if (-not (Test-Path -LiteralPath $projectVersionPath -PathType Leaf)) {
+    throw 'TEST_SOURCE_VERSION_INVALID: canonical project version is unavailable.'
 }
-$candidateVersion = $defaultVersion.Groups[1].Value
+$versionBytes = [IO.File]::ReadAllBytes($projectVersionPath)
+if ($versionBytes.Length -gt 128) {
+    throw 'TEST_SOURCE_VERSION_INVALID: canonical project version is malformed.'
+}
+try { $projectVersionText = [Text.UTF8Encoding]::new($false, $true).GetString($versionBytes) }
+catch { throw 'TEST_SOURCE_VERSION_INVALID: canonical project version is malformed.' }
+$projectVersion = [regex]::Match(
+    $projectVersionText,
+    '\A(?<version>v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))(?:\r?\n)?\z')
+if (-not $projectVersion.Success) {
+    throw 'TEST_SOURCE_VERSION_INVALID: canonical project version is malformed.'
+}
+$candidateVersion = $projectVersion.Groups['version'].Value
 $candidateVersionPattern = [regex]::Escape($candidateVersion)
 $run = Join-Path (Join-Path ([IO.Path]::GetFullPath([IO.Path]::GetTempPath())) 'opencode') ('olympus-132-postinstall-' + [guid]::NewGuid().ToString('N'))
 $runCreated = $false

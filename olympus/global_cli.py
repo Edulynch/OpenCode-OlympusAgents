@@ -36,6 +36,9 @@ _HASH = re.compile(r"[0-9a-f]{64}\Z")
 _STAGING_NAME = re.compile(r"\.staging-[0-9a-f]{32}\Z")
 # SHA-256 of the sorted newline-terminated package paths from the v0.12.10 tag.
 _HISTORICAL_PACKAGE_INVENTORY = "e51e48c5c4b6d32313071b1e564583cc812a3a308bc2409b9b2d040fdb3d70a3"
+_LEGACY_PROJECT_VERSION = "v0.15.0"
+_LEGACY_PROJECT_COMMIT = "e49c958a1bb29ee73e8e6d9521decb13da118b08"
+_LEGACY_IDENTITY_FILES = frozenset({".project-version", "olympus/project_version.py"})
 _PYTHON_INPUTS = (
     "olympus/__init__.py",
     "olympus/__main__.py",
@@ -51,11 +54,13 @@ _PYTHON_INPUTS = (
     "olympus/install_routing.py",
     "olympus/model_edit.py",
     "olympus/models_catalog.py",
+    "olympus/project_version.py",
     "olympus/source_edit.py",
     "olympus/system_cli.py",
     "olympus/user_config.py",
 )
 _STATIC_INPUTS = (
+    ".project-version",
     "olympus/core/models.toml",
     "olympus/core/identities.toml",
     "olympus/core/models-dev.json",
@@ -305,7 +310,7 @@ def _generated_paths(source: Path, renderer, roles: set[str]) -> dict[str, str]:
     return {relative: actual[relative] for relative in sorted(renderer_inventory)}
 
 
-def _collect_payload_once(source: Path) -> tuple[dict[str, bytes], dict[str, tuple[int, ...]]]:
+def _collect_payload_once(source: Path, *, allow_legacy: bool = False) -> tuple[dict[str, bytes], dict[str, tuple[int, ...]]]:
     from . import cli
 
     payload: dict[str, bytes] = {}
@@ -326,7 +331,11 @@ def _collect_payload_once(source: Path) -> tuple[dict[str, bytes], dict[str, tup
         if len(payload) > _MAX_FILES or total > _MAX_PACKAGE_BYTES:
             raise GlobalCliError("Staged CLI package exceeds its bounded file or byte inventory.")
 
-    for relative in _PACKAGE_INPUTS:
+    package_inputs = (
+        (relative for relative in _PACKAGE_INPUTS if relative not in _LEGACY_IDENTITY_FILES)
+        if allow_legacy else _PACKAGE_INPUTS
+    )
+    for relative in package_inputs:
         add(relative)
 
     try:
@@ -345,24 +354,46 @@ def _collect_payload_once(source: Path) -> tuple[dict[str, bytes], dict[str, tup
     return payload, signatures
 
 
-def _build_source_payload(source: Path, version: str, commit: str) -> dict[str, bytes]:
+def _build_source_payload(source: Path, version: str, commit: str, *,
+                          allow_legacy: bool = False) -> dict[str, bytes]:
     from . import cli
 
     _identity(version, commit)
+    if allow_legacy and (
+        version != _LEGACY_PROJECT_VERSION or commit != _LEGACY_PROJECT_COMMIT
+    ):
+        raise GlobalCliError("Legacy v0.15.0 packaging requires its exact canonical release identity.")
     if not isinstance(source, Path) or not source.is_absolute():
         raise GlobalCliError("Staged source must be an absolute directory.")
     try:
         source = source.resolve(strict=True)
         source_edit._safe_root_metadata(source)
-        declared = cli.release_version(source)
+        if allow_legacy:
+            source_edit._checked_path(source, "olympus", kind="directory")
+            for relative in _LEGACY_IDENTITY_FILES:
+                try:
+                    source.joinpath(*relative.split("/")).lstat()
+                except FileNotFoundError:
+                    continue
+                except OSError as error:
+                    raise GlobalCliError(
+                        f"Cannot inspect legacy source identity resource: {relative}",
+                    ) from error
+                raise GlobalCliError(
+                    f"Legacy v0.15.0 source unexpectedly contains canonical identity resource: {relative}",
+                )
+        declared = (
+            cli.release_version(source, allow_legacy=version)
+            if allow_legacy else cli.release_version(source)
+        )
     except (OSError, RuntimeError, source_edit.BatchError, cli.CLIError) as error:
         raise GlobalCliError(f"Cannot validate staged source identity: {error}") from error
     if declared != version:
         raise GlobalCliError(
             f"Requested package version {version} does not match staged install.ps1 identity {declared}."
         )
-    first, first_signatures = _collect_payload_once(source)
-    second, second_signatures = _collect_payload_once(source)
+    first, first_signatures = _collect_payload_once(source, allow_legacy=allow_legacy)
+    second, second_signatures = _collect_payload_once(source, allow_legacy=allow_legacy)
     if first != second or first_signatures != second_signatures:
         raise GlobalCliError("Staged source bytes or path identities changed during package validation.")
     launcher = first["scripts/olympus"].replace(b"\r\n", b"\n")
@@ -372,13 +403,17 @@ def _build_source_payload(source: Path, version: str, commit: str) -> dict[str, 
     return first
 
 
-def _validated_source(source: Path, version: str, commit: str) -> tuple[Path, dict[str, bytes], tuple[int, int]]:
+def _validated_source(source: Path, version: str, commit: str, *,
+                      allow_legacy: bool = False) -> tuple[Path, dict[str, bytes], tuple[int, int]]:
     if not isinstance(source, Path) or not source.is_absolute():
         raise GlobalCliError("Staged source must be an absolute directory.")
     try:
         canonical = source.resolve(strict=True)
         before = source_edit._safe_root_metadata(canonical)
-        payload = _build_source_payload(canonical, version, commit)
+        payload = (
+            _build_source_payload(canonical, version, commit, allow_legacy=True)
+            if allow_legacy else _build_source_payload(canonical, version, commit)
+        )
         after = source_edit._safe_root_metadata(canonical)
     except (OSError, RuntimeError, source_edit.BatchError) as error:
         raise GlobalCliError(f"Cannot preserve staged source identity: {error}") from error
@@ -774,11 +809,22 @@ def _validate_package(package_root: Path, *, version: str | None = None,
         receipt_sha256=receipt_sha256,
     )
     historical = allow_historical and actual_version == global_readonly._HISTORICAL_VERSION
+    legacy_project_version = (
+        allow_historical
+        and actual_version == global_readonly._LEGACY_PROJECT_VERSION
+        and ".project-version" not in recorded
+    )
     if historical:
         inventory = ("\n".join(sorted(recorded)) + "\n").encode("utf-8")
         if (actual_commit != global_readonly._HISTORICAL_COMMIT
                 or _digest(inventory) != _HISTORICAL_PACKAGE_INVENTORY):
             raise GlobalCliError("Historical CLI package does not match the supported v0.12.10 identity and inventory.")
+    elif legacy_project_version:
+        legacy_paths = _known_package_paths() - {".project-version", "olympus/project_version.py"}
+        if actual_commit != _LEGACY_PROJECT_COMMIT or set(recorded) != legacy_paths:
+            raise GlobalCliError(
+                "Legacy v0.15.0 CLI package does not match its canonical identity and exact pre-project-version inventory.",
+            )
     else:
         _require_current_package_inventory(actual_version, recorded)
 
@@ -804,10 +850,14 @@ def _validate_package(package_root: Path, *, version: str | None = None,
         if stat.S_IMODE(metadata.st_mode) != 0o555:
             raise GlobalCliError(f"CLI package directory mode differs from its immutable receipt: {directory or '.'}")
 
-    if not historical and set(_package_input_paths(package_root)) != set(recorded):
+    if (not historical and not legacy_project_version
+            and set(_package_input_paths(package_root)) != set(recorded)):
         raise GlobalCliError("CLI package is outside the bounded Olympus source/payload inventory.")
     try:
-        declared_version = cli.release_version(package_root)
+        declared_version = cli.release_version(
+            package_root,
+            allow_legacy=actual_version if historical or legacy_project_version else None,
+        )
     except cli.CLIError as error:
         raise GlobalCliError(f"CLI package release provenance is invalid: {error}") from error
     if declared_version != actual_version:
@@ -829,6 +879,37 @@ def _known_package_paths() -> set[str]:
     )
 
 
+def _package_receipt_format(package_root: Path, *, version: str, commit: str,
+                            receipt_sha256: str) -> str:
+    info = _ensure_directory(package_root, create=False)
+    if info is None:
+        raise GlobalCliError(f"CLI package directory is missing: {package_root}")
+    package_root, identity = info
+    _verify_directory(package_root, identity)
+    raw_receipt, receipt_meta = _safe_read(package_root, _RECEIPT, limit=2_000_000)
+    actual_version, actual_commit, recorded, _ = _parse_package_receipt(
+        raw_receipt, receipt_meta, version=version, commit=commit,
+        receipt_sha256=receipt_sha256,
+    )
+    paths = set(recorded)
+    if paths == _known_package_paths():
+        return "current"
+    if (
+        actual_version == _LEGACY_PROJECT_VERSION
+        and actual_commit == _LEGACY_PROJECT_COMMIT
+        and paths == _known_package_paths() - _LEGACY_IDENTITY_FILES
+    ):
+        return "legacy"
+    if (
+        actual_version == global_readonly._HISTORICAL_VERSION
+        and actual_commit == global_readonly._HISTORICAL_COMMIT
+        and _digest(("\n".join(sorted(paths)) + "\n").encode("utf-8"))
+        == _HISTORICAL_PACKAGE_INVENTORY
+    ):
+        return "historical"
+    return "unknown"
+
+
 def _require_current_package_inventory(version: str, recorded: dict[str, str]) -> None:
     if set(recorded) != _known_package_paths():
         raise GlobalCliError(
@@ -840,7 +921,8 @@ def _require_current_package_inventory(version: str, recorded: dict[str, str]) -
 
 def _validate_force_package(package_root: Path, *, version: str | None = None,
                             commit: str | None = None,
-                            receipt_sha256: str | None = None) -> InstalledIdentity:
+                            receipt_sha256: str | None = None,
+                            allow_historical: bool = False) -> InstalledIdentity:
     """Recognize a damaged package only through its intact exact receipt and bounded tree."""
     info = _ensure_directory(package_root, create=False)
     if info is None:
@@ -852,7 +934,19 @@ def _validate_force_package(package_root: Path, *, version: str | None = None,
         raw_receipt, receipt_meta, version=version, commit=commit,
         receipt_sha256=receipt_sha256,
     )
-    _require_current_package_inventory(actual_version, recorded)
+    legacy_project_version = (
+        allow_historical
+        and actual_version == _LEGACY_PROJECT_VERSION
+        and ".project-version" not in recorded
+    )
+    if legacy_project_version:
+        legacy_paths = _known_package_paths() - _LEGACY_IDENTITY_FILES
+        if actual_commit != _LEGACY_PROJECT_COMMIT or set(recorded) != legacy_paths:
+            raise GlobalCliError(
+                "Legacy v0.15.0 CLI package does not match its canonical identity and exact pre-project-version inventory.",
+            )
+    else:
+        _require_current_package_inventory(actual_version, recorded)
     files, directories = _scan_package_tree(package_root)
     expected_files = set(recorded) | {_RECEIPT}
     expected_directories = {""}
@@ -868,9 +962,11 @@ def _validate_force_package(package_root: Path, *, version: str | None = None,
 
 def _preflight_force_package_repair(package_root: Path, payload: dict[str, bytes], *,
                                     version: str, commit: str,
-                                    receipt_sha256: str) -> bool:
+                                    receipt_sha256: str,
+                                    allow_historical: bool = False) -> bool:
     identity = _validate_force_package(
         package_root, version=version, commit=commit, receipt_sha256=receipt_sha256,
+        allow_historical=allow_historical,
     )
     if not _payload_matches_package(payload, identity):
         raise GlobalCliError("Installed CLI package receipt differs from the verified source payload.")
@@ -1462,7 +1558,8 @@ def _preflight_force_cli_update(data_root: Path, data_identity: tuple[int, int],
                                 bin_root: Path, bin_identity: tuple[int, int],
                                 previous: InstalledIdentity, *,
                                 version: str, commit: str,
-                                payload: dict[str, bytes]) -> None:
+                                payload: dict[str, bytes],
+                                allow_legacy: bool = False) -> None:
     versions_info = _ensure_directory(data_root / "versions", create=False)
     if versions_info is None:
         raise GlobalCliError("Versioned CLI package directory is missing.")
@@ -1478,12 +1575,15 @@ def _preflight_force_cli_update(data_root: Path, data_identity: tuple[int, int],
         destination_exists = True
 
     if destination_exists:
-        identity = _validate_force_package(destination, version=version, commit=commit)
+        identity = _validate_force_package(
+            destination, version=version, commit=commit, allow_historical=allow_legacy,
+        )
         if not _payload_matches_package(payload, identity):
             raise GlobalCliError("Existing CLI update package differs from the verified source payload.")
         _preflight_force_package_repair(
             destination, payload, version=version, commit=commit,
             receipt_sha256=identity.receipt_sha256,
+            allow_historical=allow_legacy,
         )
     else:
         global_install._require_no_posix_acl(
@@ -1619,9 +1719,11 @@ def _read_state(data_root: Path, bin_root: Path, *,
     if stat.S_IMODE(marker_meta.st_mode) != 0o600:
         raise GlobalCliError("The current CLI marker has an unexpected mode.")
     version, commit, receipt_hash = _parse_current(raw_current)
-    if allow_historical and version == global_readonly._HISTORICAL_VERSION:
-        allow_managed_drift = False
     package_root = data_root / "versions" / version
+    if allow_managed_drift and _package_receipt_format(
+        package_root, version=version, commit=commit, receipt_sha256=receipt_hash,
+    ) != "current":
+        allow_managed_drift = False
     identity = (
         _validate_force_package(
             package_root, version=version, commit=commit, receipt_sha256=receipt_hash,
@@ -1734,9 +1836,10 @@ def _stage_and_transition(source: Path, version: str, commit: str, operation: st
                           data_root: Path, data_identity: tuple[int, int],
                           versions_root: Path, versions_identity: tuple[int, int],
                           bin_root: Path, bin_identity: tuple[int, int],
-                           lock, lock_identity: tuple[int, int],
-                           previous: InstalledIdentity | None, *,
-                           force: bool = False) -> CliOutcome:
+                            lock, lock_identity: tuple[int, int],
+                            previous: InstalledIdentity | None, *,
+                            force: bool = False,
+                            allow_legacy: bool = False) -> CliOutcome:
     destination = versions_root / version
     package_published = False
     package_repaired: tuple[str, ...] = ()
@@ -1801,10 +1904,14 @@ def _stage_and_transition(source: Path, version: str, commit: str, operation: st
             )
         if destination_exists:
             package_identity = (
-                _validate_force_package(destination, version=version, commit=commit)
+                _validate_force_package(
+                    destination, version=version, commit=commit,
+                    allow_historical=allow_legacy,
+                )
                 if force else _validate_package(
                     destination, version=version, commit=commit, sync_durable=True,
                     lock=lock, lock_identity=lock_identity,
+                    allow_historical=allow_legacy,
                 )
             )
             if not _payload_matches_package(payload, package_identity):
@@ -1820,6 +1927,7 @@ def _stage_and_transition(source: Path, version: str, commit: str, operation: st
                 package_identity = _validate_package(
                     destination, version=version, commit=commit, sync_durable=True,
                     lock=lock, lock_identity=lock_identity,
+                    allow_historical=allow_legacy,
                 )
             _sync_directory_strict(
                 versions_root, versions_identity, lock, lock_identity,
@@ -1837,6 +1945,7 @@ def _stage_and_transition(source: Path, version: str, commit: str, operation: st
             package_published = True
             package_identity = _validate_package(
                 destination, version=version, commit=commit,
+                allow_historical=allow_legacy,
             )
             if not _payload_matches_package(payload, package_identity):
                 raise GlobalCliError(
@@ -1896,10 +2005,12 @@ def _stage_and_transition(source: Path, version: str, commit: str, operation: st
             package_published = True
             package_identity = _validate_package(
                 destination, version=version, commit=commit,
+                allow_historical=allow_legacy,
             )
         else:
             package_identity = _validate_package(
                 destination, version=version, commit=commit,
+                allow_historical=allow_legacy,
             )
             if not _payload_matches_package(payload, package_identity):
                 raise GlobalCliError(
@@ -1926,7 +2037,7 @@ def _stage_and_transition(source: Path, version: str, commit: str, operation: st
             if force else False
         )
         _verify_directory(data_root, data_identity)
-        activated = _read_state(data_root, bin_root)
+        activated = _read_state(data_root, bin_root, allow_historical=allow_legacy)
         if (activated is None or activated.version != version or activated.commit != commit):
             raise GlobalCliError("Activated CLI package identity did not verify.", 4)
         _require_global(destination, version, commit)
@@ -2193,7 +2304,9 @@ def _resume_pending_uninstall(record: _CleanupRecord, data_root: Path, bin_root:
                 "A different global Olympus identity blocks pending CLI uninstall cleanup; "
                 "preserve the record and reconcile explicitly.", 4,
             )
-        local = _read_state(data_root, bin_root, allow_cleanup_pending=True)
+        local = _read_state(
+            data_root, bin_root, allow_cleanup_pending=True, allow_historical=True,
+        )
         if local != identity or _inspect_cleanup_package(data_root, record) is None:
             raise GlobalCliError("Matching global uninstall cannot resume without the intact recorded CLI package.", 4)
         _require_global(identity.package_root, record.version, record.commit)
@@ -2256,7 +2369,7 @@ def _ensure_current_durable(*, version: str, commit: str) -> InstalledIdentity:
 
     lock, lock_identity = _acquire_package_lock(data_root, create=False)
     try:
-        current = _read_state(data_root, bin_root)
+        current = _read_state(data_root, bin_root, allow_historical=True)
         if current is None:
             raise GlobalCliError("No installed per-user Olympus CLI package exists.")
         if (current.version, current.commit) != (version, commit):
@@ -2270,7 +2383,7 @@ def _ensure_current_durable(*, version: str, commit: str) -> InstalledIdentity:
         _check_path_separation(None, data_root, bin_root, global_root)
         _require_global(current.package_root, current.version, current.commit)
         _sync_directory_strict(data_root, data_identity, lock, lock_identity)
-        if _read_state(data_root, bin_root) != current:
+        if _read_state(data_root, bin_root, allow_historical=True) != current:
             raise GlobalCliError("Per-user CLI identity changed during current-marker durable sync.", 4)
         return current
     finally:
@@ -2385,7 +2498,7 @@ def verify(*, version: str, commit: str) -> CliOutcome:
     """Read-only verification of launcher, current/package receipt, and global marker."""
     _require_linux()
     version, commit = _identity(version, commit)
-    identity = recorded_identity()
+    identity = recorded_identity(allow_historical=True)
     if identity is None:
         raise GlobalCliError("No installed per-user Olympus CLI package exists.")
     if (identity.version, identity.commit) != (version, commit):
@@ -2395,11 +2508,14 @@ def verify(*, version: str, commit: str) -> CliOutcome:
     return _outcome("verify", "verified", identity, global_root)
 
 
-def install(source: Path, *, version: str, commit: str) -> CliOutcome:
+def install(source: Path, *, version: str, commit: str,
+            allow_legacy: bool = False) -> CliOutcome:
     """Stage, install, then activate a fresh per-user Linux CLI package."""
     _require_linux()
     version, commit = _identity(version, commit)
-    source, payload, source_identity = _validated_source(source, version, commit)
+    source, payload, source_identity = _validated_source(
+        source, version, commit, allow_legacy=allow_legacy,
+    )
     data_root, bin_root = _user_paths()
     global_root = _configured_global_root()
     _check_path_separation(source, data_root, bin_root, global_root)
@@ -2443,17 +2559,20 @@ def install(source: Path, *, version: str, commit: str) -> CliOutcome:
         return _stage_and_transition(
             source, version, commit, "install", payload, data_root, data_identity,
             versions_root, versions_identity, bin_root, bin_identity,
-            lock, lock_identity, None,
+            lock, lock_identity, None, allow_legacy=allow_legacy,
         )
     finally:
         _release_package_lock(lock)
 
 
-def update(source: Path, *, version: str, commit: str, force: bool = False) -> CliOutcome:
+def update(source: Path, *, version: str, commit: str, force: bool = False,
+           allow_legacy: bool = False) -> CliOutcome:
     """Stage a newer release, or explicitly restore only receipted managed resources."""
     _require_linux()
     version, commit = _identity(version, commit)
-    source, payload, source_identity = _validated_source(source, version, commit)
+    source, payload, source_identity = _validated_source(
+        source, version, commit, allow_legacy=allow_legacy,
+    )
     data_root, bin_root = _user_paths()
     global_root = _configured_global_root()
     _check_path_separation(source, data_root, bin_root, global_root)
@@ -2481,7 +2600,7 @@ def update(source: Path, *, version: str, commit: str, force: bool = False) -> C
                     raise GlobalCliError(
                         "Same-version CLI source differs from its installed package receipt; refusing repair."
                     )
-                if _global_identity_without_package() != (version, commit):
+                if _global_identity_without_package(allow_historical=allow_legacy) != (version, commit):
                     raise GlobalCliError(
                         "Same-version force repair requires the exact global manifest identity."
                     )
@@ -2492,6 +2611,7 @@ def update(source: Path, *, version: str, commit: str, force: bool = False) -> C
                     data_root, data_identity, bin_root, bin_identity, previous,
                     version=version, commit=commit,
                     payload=payload,
+                    allow_legacy=allow_legacy,
                 )
                 lifecycle = global_install.update(
                     source, version=version, commit=commit, force=True,
@@ -2504,7 +2624,7 @@ def update(source: Path, *, version: str, commit: str, force: bool = False) -> C
                 launcher_changed = _repair_stable_launcher(
                     data_root, bin_root, bin_identity, lock, lock_identity,
                 )
-                repaired = _read_state(data_root, bin_root)
+                repaired = _read_state(data_root, bin_root, allow_historical=allow_legacy)
                 if repaired is None or (repaired.version, repaired.commit) != (version, commit):
                     raise GlobalCliError("Force-repaired CLI package identity did not verify.", 4)
                 global_root, _ = _require_global(repaired.package_root, version, commit)
@@ -2554,11 +2674,12 @@ def update(source: Path, *, version: str, commit: str, force: bool = False) -> C
                 data_root, data_identity, bin_root, bin_identity, previous,
                 version=version, commit=commit,
                 payload=payload,
+                allow_legacy=allow_legacy,
             )
         return _stage_and_transition(
             source, version, commit, "update", payload, data_root, data_identity,
             versions_root, versions_identity, bin_root, bin_identity,
-            lock, lock_identity, previous, force=force,
+            lock, lock_identity, previous, force=force, allow_legacy=allow_legacy,
         )
     finally:
         _release_package_lock(lock)
@@ -2578,17 +2699,17 @@ def _uninstall_identity(version: str | None, commit: str | None, *, current_only
     _check_path_separation(None, data_root, bin_root, global_root)
     data_info = _ensure_directory(data_root, create=False)
     if data_info is None:
-        _read_state(data_root, bin_root)
-        if _global_identity_without_package() is not None:
+        _read_state(data_root, bin_root, allow_historical=True)
+        if _global_identity_without_package(allow_historical=True) is not None:
             raise GlobalCliError("Cannot uninstall a global installation without its matching CLI package.")
         return CliOutcome(
             "uninstall", "no_changes", version or "", commit or "", "", str(global_root),
         )
     data_root, _ = data_info
     if _read_cleanup_record(data_root) is None:
-        existing = _read_state(data_root, bin_root)
+        existing = _read_state(data_root, bin_root, allow_historical=True)
         if existing is None:
-            if _global_identity_without_package() is not None:
+            if _global_identity_without_package(allow_historical=True) is not None:
                 raise GlobalCliError("Cannot uninstall a global installation without its matching CLI package.")
             return CliOutcome(
                 "uninstall", "no_changes", version or "", commit or "", "", str(global_root),
@@ -2605,9 +2726,9 @@ def _uninstall_identity(version: str | None, commit: str | None, *, current_only
                 pending, data_root, bin_root, global_root, lock, lock_identity,
             )
 
-        identity = _read_state(data_root, bin_root)
+        identity = _read_state(data_root, bin_root, allow_historical=True)
         if identity is None:
-            if _global_identity_without_package() is not None:
+            if _global_identity_without_package(allow_historical=True) is not None:
                 raise GlobalCliError("Cannot uninstall a global installation without its matching CLI package.")
             return CliOutcome(
                 "uninstall", "no_changes", version or "", commit or "", "", str(global_root),

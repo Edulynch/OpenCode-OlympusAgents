@@ -502,12 +502,12 @@ def main() -> int:
     ultra_section = renderer.markdown_section(
         routing, "## Ultra admission and writer ownership", ROOT / "olympus/policies/routing.md"
     )
-    admission = re.search(r"\bReport ([^.]+)\.", ultra_section)
+    admission = re.search(r"\bRecord ([^.]+)\.", ultra_section)
     check("ULTRA_CANONICAL_ADMISSION_EXACT_FIELDS", admission is not None
           and [field.partition(" = ")[0] for field in re.findall(r"`([^`]+)`", admission[1])] ==
           ["ULTRA_CEILING", "READY_WORKSTREAMS", "TARGET_ACTIVE", "CURRENT_ACTIVE"])
     receipt = re.search(
-        r"(?m)^The compact Ultra receipt reports ([^.]+)\..*?"
+        r"(?m)^The internal Ultra record tracks ([^.]+)\..*?"
         r"Underfill causes are limited to ([^;]+); use ([^.]+)\.",
         ultra_section,
     )
@@ -523,6 +523,15 @@ def main() -> int:
               "COORDINATION_COST_EXCEEDS_EXPECTED_LATENCY_BENEFIT",
           ]
           and re.findall(code, receipt[3]) == ["NONE", "UNKNOWN"])
+    check("ULTRA_COMPACT_DEFAULT_OUTPUT", all(term in ultra_section for term in (
+        "Finish with one human-readable line:",
+        "⚡ ULTRA · {sessions} sessions · Peak {peak}/{ceiling} · {workstreams} workstreams",
+        "use `UNKNOWN` for unavailable values",
+        "Keep routine admission counters, underfill reasons, writer worktrees and duplicate checks internal.",
+        "Explain material blockers in the task result, not in the HUD or default receipt.",
+        "For requested diagnostics or explicit `EXPECTED_OUTPUT`, preserve the exact requested fields and values.",
+        "Retain required performance measurements.",
+    )))
     primaries = {role: outputs[ROOT / ".opencode/agents" / f"{role}.md"] for role in ("kael", "atlas")}
     check("ULTRA_CANONICAL_RECEIPT_RENDERED_ONCE_IN_BOTH_PRIMARIES", all(
         prompt.count(ultra_section) == 1 and prompt.count("`UNDERFILL_REASON`") == 1

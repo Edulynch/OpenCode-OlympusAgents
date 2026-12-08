@@ -51,15 +51,7 @@ export default Plugin.define({
         return (
           <Show when={activity().observed > 0 || activity().attribution === "trusted"}>
             <box flexShrink={0} paddingLeft={1} paddingBottom={1}>
-              <text fg={context.theme.text.muted}>⚡ Olympus · {activity().active} active direct children</text>
-              <Show when={activity().active > activity().visibleRows.length}>
-                <text fg={context.theme.text.muted}>Showing {activity().visibleRows.length} of {activity().active}</text>
-              </Show>
-              <text fg={context.theme.text.muted}>
-                {activity().observed} direct child sessions observed · peak {activity().peak} · {activity().attribution === "trusted"
-                  ? "since last observed delivered user input"
-                  : "view-local, input boundary unknown"}
-              </text>
+              <text fg={context.theme.text.muted}>⚡ Olympus · Active {activity().active} · {activity().attribution === "trusted" ? "Turn" : "View"} {activity().observed} · Peak {activity().peak}{activity().active > activity().visibleRows.length ? ` · +${activity().active - activity().visibleRows.length} more` : ""}</text>
               <For each={activity().visibleRows}>{(child) =>
                 <text fg={context.theme.text.base}>● {child.agent} · {child.title}</text>
               }</For>

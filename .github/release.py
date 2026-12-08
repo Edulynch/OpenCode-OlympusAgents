@@ -36,6 +36,7 @@ PUBLIC_JSON_MAX_ATTEMPTS = 3
 PUBLIC_JSON_DEADLINE_SECONDS = 90
 PUBLIC_JSON_MAX_RETRY_WAIT_SECONDS = 60
 HISTORICAL_VERSION = "v0.15.0"
+HISTORICAL_V0150_COMMIT = "e49c958a1bb29ee73e8e6d9521decb13da118b08"
 NATIVE_WORKFLOW_ID = 413329232
 NATIVE_WORKFLOW_PATH = ".github/workflows/native-permission-api.yml"
 NATIVE_WORKFLOW_NAME = "Native V2 / Permission API"
@@ -830,7 +831,16 @@ def _api_project_version(
     return _authenticated_historical_v0150(legacy.removeprefix("\ufeff"), label)
 
 
-def _git_project_version(revision: str, label: str) -> str:
+def _git_project_version(
+    revision: str, label: str, *, allow_historical: bool = False
+) -> str:
+    # Only the exact immutable pre-canonical release may supply a previous-master identity.
+    if allow_historical and revision == HISTORICAL_V0150_COMMIT:
+        try:
+            installer = git_bytes(revision, "install.ps1").decode("utf-8-sig")
+        except UnicodeDecodeError:
+            reject("RELEASE_VERSION_FILE_INVALID", f"{label} historical installer is not valid UTF-8")
+        return _authenticated_historical_v0150(installer, label)
     try:
         content = git_bytes(revision, ".project-version").decode("utf-8")
     except UnicodeDecodeError:
@@ -2800,7 +2810,7 @@ def verify_opencode_preparation_pr_command(args: argparse.Namespace) -> None:
     if _public_canonical_ref_sha("develop") != preparation_pr["base_sha"]:
         reject("STALE_DEVELOP_SHA", "release preparation must use the current develop base")
 
-    previous_version = _git_project_version(master_sha, "current master")
+    previous_version = _git_project_version(master_sha, "current master", allow_historical=True)
     candidate_version = _git_project_version(sha, "release preparation candidate")
     if version_key(candidate_version) < version_key(previous_version):
         reject("RELEASE_VERSION_NOT_INCREASING", "release preparation version is older than master")
@@ -2907,7 +2917,7 @@ def verify_opencode_promotion_command(args: argparse.Namespace) -> None:
             "pull request merge parents do not equal the canonical master base and develop head",
         )
 
-    previous_version = _git_project_version(base_sha, "promotion base")
+    previous_version = _git_project_version(base_sha, "promotion base", allow_historical=True)
     candidate_version = _git_project_version(source_sha, "promotion candidate")
     if candidate_version == previous_version:
         if _public_canonical_ref_sha("master") != base_sha:

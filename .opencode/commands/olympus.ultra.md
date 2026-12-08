@@ -15,4 +15,4 @@ Otherwise treat the task above as the current request and follow the current pri
 
 Use the Ultra admission fields and exact `UNDERFILL_REASON` categories in the canonical routing policy: `ULTRA_CEILING`, `READY_WORKSTREAMS`, `TARGET_ACTIVE`, and observed `CURRENT_ACTIVE`. Dispatch ready, independent work up to `TARGET_ACTIVE`. Same-role sessions are permitted only for genuinely independent work. Use native background child sessions and keep filling available slots as work becomes ready, including across separate dispatch calls. Do not wait for a whole wave, require a single batch, poll, add a scheduler/controller, create artificial fan-out, or repeat checks. Apply the canonical one-mutative-writer-per-worktree rule and resolve shared-resource conflicts before dispatch.
 
-Finish with the canonical compact Ultra receipt. Preserve unknown counts or causes as `UNKNOWN`; never report blocked work as ready or invent counts.
+Apply the canonical Ultra output policy. Preserve unknown counts or causes as `UNKNOWN`; never report blocked work as ready or invent counts.

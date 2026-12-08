@@ -70,9 +70,8 @@ parallel writers.
 {{ultra_policy}}
 
 For both Ultra commands, apply these rules only to Atlas's permitted read-only
-evidence and reasoning. Include the receipt with the plan and scoped handoff
-to Kael. Record writer worktrees only from supplied evidence, never from a
-proposal. Atlas does not assign, create, or reuse writer worktrees. Kael alone
+evidence and reasoning. Record writer worktrees only from supplied evidence,
+never from a proposal. Atlas does not assign, create, or reuse writer worktrees. Kael alone
 authorizes execution and accepts results.
 
 ## Result contract

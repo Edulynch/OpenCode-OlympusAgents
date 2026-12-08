@@ -336,7 +336,8 @@ try {
         $ultra -match 'TARGET_ACTIVE' -and $ultra -match 'CURRENT_ACTIVE' -and
         @($ultra, $performanceUltra).Where({
             $_.Contains('exact `UNDERFILL_REASON` categories in the canonical routing policy') -and
-            $_.Contains('Finish with the canonical compact Ultra receipt')
+            $_.Contains('Apply the canonical Ultra output policy') -and
+            -not $_.Contains('Finish with the canonical compact Ultra receipt')
         }).Count -eq 2)
     Check 'ADAPTIVE_READY_SLOT_DISPATCH' (
         $routing -match 'Dispatch ready slots promptly and refill as slots become available' -and

@@ -518,9 +518,13 @@ def qualify_case(base: Path, bundle: Path, old: Path, pinned_source: Path,
         retired.write_bytes(raw + b"\nforeign edit\n")
         before = snapshot(*roots)
         run(backend_update, env, code=None, contains="agents/argus.md")
-        force = [*cli_update, "--force"] if WINDOWS else [*bootstrap_update, "--force"]
+        force = [*cli_update, "--force"] if WINDOWS else [
+            "sh", str(pinned_source / "install-olympus.sh"), "--force",
+        ]
         # The v0.12.10 force control can authenticate only the legacy v0.15.0 marker release.
-        force_env = windows_transport_env(env, bundle, base, sources, "pinned", pinned_source) if WINDOWS else env
+        force_env = windows_transport_env(env, bundle, base, sources, "pinned", pinned_source) if WINDOWS else {
+            **env, "OA239_LATEST": "pinned",
+        }
         run(force, force_env, code=None, contains="agents/argus.md")
         assert snapshot(*roots) == before
         retired.write_bytes(raw)

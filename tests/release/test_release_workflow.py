@@ -55,6 +55,7 @@ def promotion_fixture(head_ref="develop"):
 def master_release_rules_fixture(
     *,
     approvals=1,
+    extra_approval=False,
     contexts=("FAST / Windows", "Promotion source"),
     merge_methods=("merge",),
 ):
@@ -67,6 +68,7 @@ def master_release_rules_fixture(
                 "require_code_owner_review": False,
                 "require_last_push_approval": False,
                 "required_approving_review_count": approvals,
+                "require_extra_approval_for_unattributed_changes": extra_approval,
                 "required_review_thread_resolution": False,
                 "required_reviewers": [],
             },
@@ -104,7 +106,11 @@ def release_pr_detail_fixture(associated, *, author_id=101, merger=None):
         },
         "user": {"id": author_id, "login": "release-author", "type": "User"},
         "merged_by": merger
-        or {"id": 202, "login": "human-merger", "type": "User"},
+        or {
+            "id": release.RELEASE_MAINTAINER_ID,
+            "login": "human-merger",
+            "type": "User",
+        },
     }
 
 
@@ -1134,6 +1140,47 @@ class NativeQualificationProofTests(unittest.TestCase):
         self.assertEqual(result["source_tree"], self.expected["source_tree"])
         self.assertEqual(result["runtime_version"], "2.4.4")
 
+    def test_master_target_topic_proof_binds_exact_pr_and_head_branch(self):
+        branch = "release/v1.2.4"
+        head_sha = "d" * 40
+        run, jobs, expected = native_proof_fixture(
+            event="pull_request", branch=branch
+        )
+        repo = {"url": f"https://api.github.com/repos/{release.REPOSITORY}"}
+        run.update(
+            head_sha=head_sha,
+            pull_requests=[{
+                "number": 42,
+                "base": {"ref": "master", "sha": "e" * 40, "repo": repo},
+                "head": {"ref": branch, "sha": head_sha, "repo": repo},
+            }],
+        )
+        jobs[0].update(head_sha=head_sha)
+        promotion_pr = {
+            "number": 42,
+            "base_sha": "e" * 40,
+            "head_ref": branch,
+            "head_sha": head_sha,
+        }
+        proof = release.validate_native_qualification_proof(
+            run, jobs, **expected, promotion_pr=promotion_pr
+        )
+        self.assertEqual(proof["source_sha"], expected["source_sha"])
+
+        wrong_association = {
+            **run,
+            "pull_requests": [{
+                **run["pull_requests"][0],
+                "head": {**run["pull_requests"][0]["head"], "ref": "develop"},
+            }],
+        }
+        with self.assertRaisesRegex(
+            release.ReleaseError, "NATIVE_PROOF_RUN_INVALID"
+        ):
+            release.validate_native_qualification_proof(
+                wrong_association, jobs, **expected, promotion_pr=promotion_pr
+            )
+
     def test_completed_dispatch_remains_valid_when_promotion_is_associated_later(self):
         before = self.validate()
         associated = {
@@ -1443,16 +1490,59 @@ class PromotionSourceTests(unittest.TestCase):
         )
         self.assertEqual(accepted["number"], 12)
 
-    def test_master_accepts_only_exact_develop_source(self):
-        _, sha, before, head_sha, pr = promotion_fixture("develop")
-        accepted = release.validate_master_promotion(
-            release.REPOSITORY, sha, [before, head_sha], [pr], sha
+    def test_canonical_source_ref_is_read_from_its_exact_public_branch_route(self):
+        branch = "topic/change#42"
+        route = (
+            f"/repos/{release.REPOSITORY}/git/ref/heads/"
+            "topic/change%2342"
         )
-        self.assertEqual(accepted["head"]["ref"], "develop")
+        url = f"https://api.github.com{route}"
+
+        def fake_open(request, timeout):
+            self.assertEqual(request.full_url, url)
+            self.assertEqual(request.get_method(), "GET")
+            return FakeUrlResponse(
+                {
+                    "ref": f"refs/heads/{branch}",
+                    "object": {"type": "commit", "sha": "a" * 40},
+                },
+                url,
+            )
+
+        self.assertEqual(
+            release._public_canonical_ref_sha(branch, opener=fake_open),
+            "a" * 40,
+        )
+
+    def test_master_accepts_valid_same_repository_nonmaster_source_refs(self):
         for head_ref in (
-            "feature/change", "fix/regression", "release/v1.2.3",
-            "feature/", "fix/ ", "release//candidate", "develop/topic",
-            "bugfix/change", "Develop",
+            "develop",
+            "feature/change",
+            "fix/regression",
+            "release/v1.2.3",
+            "develop/topic",
+            "bugfix/change",
+            "Develop",
+        ):
+            with self.subTest(head_ref=head_ref):
+                _, sha, before, head_sha, pr = promotion_fixture(head_ref)
+                accepted = release.validate_master_promotion(
+                    release.REPOSITORY, sha, [before, head_sha], [pr], sha
+                )
+                self.assertEqual(accepted["head"]["ref"], head_ref)
+
+    def test_master_rejects_invalid_or_self_source_refs(self):
+        for head_ref in (
+            "master",
+            "",
+            None,
+            "@",
+            "feature/",
+            "fix/ ",
+            "release//candidate",
+            "bad..name",
+            ".hidden",
+            "topic.lock",
         ):
             with self.subTest(head_ref=head_ref):
                 _, sha, before, head_sha, pr = promotion_fixture(head_ref)
@@ -1550,9 +1640,18 @@ class ReleaseAdmissionPolicyTests(unittest.TestCase):
             contexts=("FAST / Windows", "Promotion source", "Optional evidence"),
         )
         self.assertEqual(release._required_master_release_approvals(rules), 2)
+        self.assertEqual(
+            release._required_master_release_approvals(
+                master_release_rules_fixture(approvals=0, extra_approval=True)
+            ),
+            0,
+        )
         cases = (
             ([], "MASTER_RELEASE_RULES_INVALID"),
-            (master_release_rules_fixture(approvals=0), "MASTER_RELEASE_APPROVAL_POLICY_INVALID"),
+            (master_release_rules_fixture(approvals=True), "MASTER_RELEASE_APPROVAL_POLICY_INVALID"),
+            (master_release_rules_fixture(approvals=11), "MASTER_RELEASE_APPROVAL_POLICY_INVALID"),
+            (master_release_rules_fixture(extra_approval="true"), "MASTER_RELEASE_RULES_INVALID"),
+            (master_release_rules_fixture(extra_approval=True), "MASTER_RELEASE_POLICY_UNSUPPORTED"),
             (master_release_rules_fixture(merge_methods=("merge", "squash")), "MASTER_RELEASE_APPROVAL_POLICY_INVALID"),
             (master_release_rules_fixture(contexts=("FAST / Windows",)), "MASTER_RELEASE_STATUS_POLICY_INVALID"),
             (master_release_rules_fixture()[:1], "MASTER_RELEASE_STATUS_POLICY_INVALID"),
@@ -1685,14 +1784,13 @@ class ReleaseAdmissionPolicyTests(unittest.TestCase):
         )
         self.assertTrue(all("Authorization" not in headers for _, _, headers in calls))
 
-    def test_release_admission_rejects_non_develop_sources_before_reviews(self):
+    def test_release_admission_accepts_canonical_topic_and_release_sources(self):
         rules_path = f"/repos/{release.REPOSITORY}/rules/branches/master"
         pull_path = f"/repos/{release.REPOSITORY}/pulls/12"
         for head_ref in (
             "feature/release-admission",
-            "fix/release-guard",
             "release/v1.2.3",
-            "develop/topic",
+            "topic/without-prefix-policy",
         ):
             with self.subTest(head_ref=head_ref):
                 associated = {
@@ -1709,40 +1807,52 @@ class ReleaseAdmissionPolicyTests(unittest.TestCase):
                         payload = master_release_rules_fixture()
                     elif path == pull_path:
                         payload = detail
+                    elif path == f"{pull_path}/reviews":
+                        payload = [release_review_fixture(commit_id=self.head_sha)]
                     else:
                         raise AssertionError(f"unexpected public route: {request.full_url}")
                     return FakeUrlResponse(payload, request.full_url)
 
-                with self.assertRaisesRegex(
-                    release.ReleaseError, "RELEASE_PR_METADATA_INVALID"
-                ):
-                    release._verify_release_admission(
-                        associated,
-                        self.merge_sha,
-                        [self.before, self.head_sha],
-                        opener=fake_open,
-                    )
-                self.assertEqual(calls, [rules_path, pull_path])
+                release._verify_release_admission(
+                    associated,
+                    self.merge_sha,
+                    [self.before, self.head_sha],
+                    opener=fake_open,
+                )
+                self.assertEqual(
+                    calls,
+                    [rules_path, pull_path, f"{pull_path}/reviews"],
+                )
 
-    def test_release_admission_rejects_zero_approval_policy_before_pr_or_reviews(self):
+    def test_zero_approval_plus_unattributed_flag_uses_maintainer_without_reviews(self):
+        rules_path = f"/repos/{release.REPOSITORY}/rules/branches/master"
+        pull_path = f"/repos/{release.REPOSITORY}/pulls/12"
+        detail = release_pr_detail_fixture(self.pr)
         calls = []
 
         def fake_open(request, timeout):
-            calls.append(request.full_url)
-            return FakeUrlResponse(
-                master_release_rules_fixture(approvals=0), request.full_url
-            )
+            path = urllib.parse.urlparse(request.full_url).path
+            calls.append(path)
+            if path == rules_path:
+                payload = master_release_rules_fixture(
+                    approvals=0, extra_approval=True
+                )
+            elif path == pull_path:
+                payload = detail
+            else:
+                raise AssertionError(f"unexpected public route: {request.full_url}")
+            return FakeUrlResponse(payload, request.full_url)
 
-        with self.assertRaisesRegex(
-            release.ReleaseError, "MASTER_RELEASE_APPROVAL_POLICY_INVALID"
-        ):
+        output = io.StringIO()
+        with redirect_stdout(output):
             release._verify_release_admission(
                 self.pr,
                 self.merge_sha,
                 [self.before, self.head_sha],
                 opener=fake_open,
             )
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls, [rules_path, pull_path])
+        self.assertIn(f"maintainer={release.RELEASE_MAINTAINER_ID} approvals=0", output.getvalue())
 
     def test_release_admission_rejects_bot_merger_and_association_mismatch(self):
         detail = release_pr_detail_fixture(
@@ -1750,6 +1860,16 @@ class ReleaseAdmissionPolicyTests(unittest.TestCase):
             merger={"id": 404, "login": "automation[bot]", "type": "Bot"},
         )
         with self.assertRaisesRegex(release.ReleaseError, "RELEASE_MERGER_NOT_HUMAN"):
+            release._validate_release_pr_for_approval(
+                self.pr, detail, self.merge_sha, [self.before, self.head_sha]
+            )
+        detail = release_pr_detail_fixture(
+            self.pr,
+            merger={"id": 404, "login": "other-human", "type": "User"},
+        )
+        with self.assertRaisesRegex(
+            release.ReleaseError, "RELEASE_MERGER_UNAUTHORIZED"
+        ):
             release._validate_release_pr_for_approval(
                 self.pr, detail, self.merge_sha, [self.before, self.head_sha]
             )
@@ -2533,7 +2653,7 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
         self.merge_sha = "d" * 40
         self.tree_sha = "e" * 40
 
-    def event(self):
+    def event(self, head_ref="develop"):
         return {
             "repository": {"full_name": release.REPOSITORY},
             "pull_request": {
@@ -2546,7 +2666,7 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
                     "repo": {"full_name": release.REPOSITORY},
                 },
                 "head": {
-                    "ref": "develop",
+                    "ref": head_ref,
                     "sha": self.source_sha,
                     "repo": {"full_name": release.REPOSITORY},
                 },
@@ -2564,11 +2684,13 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
         ref_reads=None,
         tree_values=None,
         historical_installer=None,
+        head_ref="develop",
     ):
-        event = self.event() if event is None else event
+        event = self.event(head_ref) if event is None else event
+        event_head_ref = event["pull_request"]["head"]["ref"]
         ref_values = ref_values or {
             "master": [self.base_sha, self.base_sha],
-            "develop": [self.source_sha, self.source_sha],
+            event_head_ref: [self.source_sha, self.source_sha],
         }
         ref_reads = [] if ref_reads is None else ref_reads
         with tempfile.TemporaryDirectory() as temp:
@@ -2578,7 +2700,7 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
                 "GITHUB_REPOSITORY": release.REPOSITORY,
                 "GITHUB_EVENT_NAME": "pull_request",
                 "GITHUB_BASE_REF": "master",
-                "GITHUB_HEAD_REF": "develop",
+                "GITHUB_HEAD_REF": event_head_ref,
                 "GITHUB_REF": "refs/pull/42/merge",
                 "GITHUB_SHA": self.merge_sha,
                 **(env_updates or {}),
@@ -2672,6 +2794,39 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
             "native_run=12345 attempt=2",
         )
 
+    def test_release_branch_into_master_uses_exact_branch_and_merge_candidate_proof(self):
+        branch = "release/v1.2.4"
+        refs = []
+        with mock.patch.object(
+            release,
+            "verify_opencode_release_compatibility",
+            return_value=(
+                {"version": "2.4.4"},
+                {"run_id": "12345", "attempt": "2"},
+            ),
+        ) as verify:
+            output = self.invoke(
+                head_ref=branch,
+                ref_reads=refs,
+                tree_values={self.merge_sha: self.tree_sha, self.source_sha: "f" * 40},
+            )
+        verify.assert_called_once_with(
+            self.merge_sha,
+            self.tree_sha,
+            "v1.2.4",
+            promotion_pr={
+                "number": 42,
+                "base_sha": self.base_sha,
+                "head_ref": branch,
+                "head_sha": self.source_sha,
+            },
+        )
+        self.assertEqual(
+            refs,
+            ["master", branch, "master", branch],
+        )
+        self.assertIn("OPENCODE_PROMOTION_COMPATIBILITY:", output)
+
     def test_same_product_version_is_not_gated_on_runtime_or_native_proof(self):
         with mock.patch.object(
             release, "verify_opencode_release_compatibility"
@@ -2718,6 +2873,16 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
                 self.event(),
                 "OPENCODE_PROMOTION_EVENT_INVALID",
             ),
+            (
+                {},
+                self.event("master"),
+                "OPENCODE_PROMOTION_CONTEXT_INVALID",
+            ),
+            (
+                {"GITHUB_HEAD_REF": "different-branch"},
+                self.event(),
+                "OPENCODE_PROMOTION_EVENT_INVALID",
+            ),
         ):
             with self.subTest(reason=reason, updates=updates):
                 refs = []
@@ -2756,6 +2921,21 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
                     with self.assertRaisesRegex(release.ReleaseError, reason):
                         self.invoke(ref_values=refs, parents=parents)
                 verify.assert_not_called()
+
+        with mock.patch.object(
+            release, "verify_opencode_release_compatibility"
+        ) as verify:
+            with self.assertRaisesRegex(
+                release.ReleaseError, "STALE_PROMOTION_SOURCE_SHA"
+            ):
+                self.invoke(
+                    head_ref="release/v1.2.4",
+                    ref_values={
+                        "master": [self.base_sha],
+                        "release/v1.2.4": ["f" * 40],
+                    },
+                )
+        verify.assert_not_called()
 
         with (
             mock.patch.object(
@@ -3244,7 +3424,7 @@ class PreTagReleaseConflictTests(unittest.TestCase):
                     release,
                     "_fetch_active_master_rules",
                     side_effect=[
-                        master_release_rules_fixture(approvals=0),
+                        master_release_rules_fixture(approvals=True),
                         master_release_rules_fixture(),
                     ],
                 ) as rules_read,
@@ -4678,18 +4858,24 @@ class PromotionGuardEventPathTests(unittest.TestCase):
                         exec(compile(extract_promotion_guard_script(), "promotion-guard.yml", "exec"), {})
                     urlopen.assert_not_called()
 
-    def test_guard_accepts_only_develop_source_and_rejects_other_refs(self):
+    def test_guard_accepts_valid_same_repository_nonmaster_refs(self):
         script = extract_promotion_guard_script()
         for head_ref, expected_state in (
             ("develop", "success"),
-            ("feature/release-admission", "failure"),
-            ("fix/release-guard", "failure"),
-            ("release/v1.2.3", "failure"),
+            ("feature/release-admission", "success"),
+            ("fix/release-guard", "success"),
+            ("release/v1.2.3", "success"),
+            ("develop/topic", "success"),
+            ("topic/without-prefix-policy", "success"),
+            ("Develop", "success"),
+            ("master", "failure"),
+            ("", "failure"),
+            (None, "failure"),
             ("feature/", "failure"),
             ("fix/ ", "failure"),
             ("release//candidate", "failure"),
-            ("develop/topic", "failure"),
-            ("bugfix/change", "failure"),
+            ("bad..name", "failure"),
+            ("refs/heads/topic", "success"),
         ):
             with self.subTest(head_ref=head_ref):
                 with tempfile.TemporaryDirectory() as temp:
@@ -4805,7 +4991,7 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertNotIn("actions: read", fast)
         self.assertNotIn("actions: read", native)
 
-    def test_canonical_promotion_compatibility_is_selected_inside_existing_fast_lane(self):
+    def test_canonical_master_pr_compatibility_uses_existing_fast_and_native_lanes(self):
         workflow = (ROOT / ".github/workflows/fast.yml").read_text(encoding="utf-8")
         lane = re.search(
             r"(?ms)^  release-qualification-windows:\n(?P<body>.*?)(?=^  global-cli-windows:\n)",
@@ -4814,7 +5000,7 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertIsNotNone(lane)
         lane_body = lane.group("body")
         step = re.search(
-            r"(?ms)^      - name: Require current native OpenCode proof for canonical promotion\n"
+            r"(?ms)^      - name: Require current native OpenCode proof for canonical master PR\n"
             r"(?P<body>.*?)(?=^      - name:|\Z)",
             lane_body,
         )
@@ -4823,7 +5009,7 @@ class WorkflowBoundaryTests(unittest.TestCase):
         selector = (
             "github.event_name == 'pull_request' && "
             "github.repository == 'Edulynch/OpenCode-OlympusAgents' && "
-            "github.base_ref == 'master' && github.head_ref == 'develop' && "
+            "github.base_ref == 'master' && github.head_ref != 'master' && "
             "github.event.pull_request.base.repo.full_name == github.repository && "
             "github.event.pull_request.head.repo.full_name == github.repository"
         )
@@ -4837,6 +5023,9 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertNotIn("  opencode-promotion:", workflow)
         self.assertRegex(workflow, r"permissions:\s*\n\s+contents: read")
         self.assertNotIn("actions: read", workflow)
+        native = (ROOT / ".github/workflows/native-permission-api.yml").read_text(encoding="utf-8")
+        self.assertIn("github.base_ref == 'master' && github.head_ref != 'master'", native)
+        self.assertIn("$env:GITHUB_BASE_REF -ceq 'master' -and $env:GITHUB_HEAD_REF -cne 'master'", native)
 
     def test_pull_request_target_guard_is_metadata_only_and_sets_exact_head_status(self):
         text = (ROOT / ".github/workflows/promotion-guard.yml").read_text(encoding="utf-8")

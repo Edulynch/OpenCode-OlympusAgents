@@ -58,13 +58,13 @@ def assert_historical_installer_identity(commit: str, version: str, cwd=ROOT) ->
         raise ValueError(f"Historical installer identity does not match {version} at {commit}.")
 
 
-def assert_project_source_identity(commit: str, version: str, cwd=ROOT) -> str:
+def assert_project_source_identity(commit: str, version: str | None = None, cwd=ROOT) -> str:
     try:
         actual = parse_project_version(git("show", f"{commit}:.project-version", cwd=cwd))
         installer = git("show", f"{commit}:install.ps1", cwd=cwd).decode("utf-8-sig")
     except (UnicodeError, ValueError, subprocess.CalledProcessError) as error:
         raise ValueError(f"Invalid canonical source identity at {commit}: {error}") from error
-    if actual != version:
+    if version is not None and actual != version:
         raise ValueError(f"Canonical .project-version at {commit} is {actual}, expected {version}.")
     default = re.search(r"(?m)^\s*\[string\]\$Version\s*=\s*'([^']*)'\s*,?\s*$", installer)
     release = re.search(r"(?m)^\s*\$ReleaseVersion\s*=\s*'([^']+)'\s*(?:#.*)?$", installer)
@@ -157,14 +157,26 @@ def build_bundle(bundle: Path, candidate: str) -> None:
                                   require_project_version=False),
     }
     candidate_commit = git("rev-parse", f"{candidate}^{{commit}}").strip().decode()
-    candidate_version = assert_project_source_identity(candidate_commit, PINNED_VERSION)
-    major, minor, patch = map(int, candidate_version[1:].split("."))
-    first_version, second_version = f"v{major}.{minor}.{patch + 1}", f"v{major}.{minor}.{patch + 2}"
+    candidate_version = assert_project_source_identity(candidate_commit)
+    candidate_key = tuple(map(int, candidate_version[1:].split(".")))
+    pinned_key = tuple(map(int, PINNED_VERSION[1:].split(".")))
+    if candidate_key < pinned_key:
+        raise ValueError(f"Candidate {candidate_version} predates the pinned migration release {PINNED_VERSION}.")
     with tempfile.TemporaryDirectory(prefix="oa284-followup-") as repository:
         git("clone", "--quiet", "--shared", "--no-checkout", str(ROOT), repository)
-        sources["latest"] = make_fixture_release(bundle, "latest", candidate_commit, first_version, repository)
+        if candidate_key == pinned_key:
+            major, minor, patch = candidate_key
+            first_version = f"v{major}.{minor}.{patch + 1}"
+            sources["latest"] = make_fixture_release(bundle, "latest", candidate_commit, first_version, repository)
+        else:
+            # Exercise the exact unpublished candidate, not an invented version of it.
+            sources["latest"] = archive_release(
+                bundle, "latest", candidate_version, candidate_commit, repository,
+                fixture_only=True, require_project_version=True,
+            )
+        major, minor, patch = map(int, sources["latest"]["version"][1:].split("."))
         sources["later"] = make_fixture_release(
-            bundle, "later", sources["latest"]["commit"], second_version, repository
+            bundle, "later", sources["latest"]["commit"], f"v{major}.{minor}.{patch + 1}", repository
         )
     (bundle / "releases.json").write_text(json.dumps({"sources": sources}))
 

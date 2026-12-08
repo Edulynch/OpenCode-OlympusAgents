@@ -371,9 +371,9 @@ try {
         $ultra -match 'follow the current primary.s canonical role, authority, ownership, validation, result, and completion rules')
     Check AC10 ($activity -match 'active:\s*activeRows\.length' -and
         $activity -match 'visibleRows:\s*activeRows\.slice\(0, 8\)' -and
-        $hud -match '\{activity\(\)\.active\} active direct children' -and
-        $hud -match '<Show when=\{activity\(\)\.active > activity\(\)\.visibleRows\.length\}>' -and
-        $hud -match 'Showing \{activity\(\)\.visibleRows\.length\} of \{activity\(\)\.active\}' -and
+        $hud -match '⚡ Olympus · Active \{activity\(\)\.active\} · \{activity\(\)\.attribution === "trusted" \? "Turn" : "View"\} \{activity\(\)\.observed\} · Peak \{activity\(\)\.peak\}' -and
+        $hud -match 'activity\(\)\.active > activity\(\)\.visibleRows\.length' -and
+        $hud -match 'activity\(\)\.active - activity\(\)\.visibleRows\.length' -and
         $hud -match 'context\.data\.session\.status' -and $activity -match 'current\.parentID != null' -and
         $activity -match 'status\(session\.id\) === "running"' -and $hud -notmatch 'setInterval|setTimeout|spawn|schedule')
     $commandDocs = [regex]::Match($readme, '(?ms)^<a id="task-parallelism"></a>\s+^## [^\r\n]+\r?\n(?<body>.*?)(?=^## |\z)').Groups['body'].Value

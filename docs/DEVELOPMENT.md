@@ -1017,7 +1017,10 @@ Explicitly bootstrapped projects are treated as trusted. Kovan can edit and use 
 ## Activity HUD
 
 The passive, read-only plugin keeps the existing root-only, direct-child rows
-and labels. A row is active when the child session is running or, when the
+and labels. Its compact header shows `Active`, `Turn`, and `Peak`, using `View`
+instead of `Turn` when the input boundary is not verified. These are observed
+activity counters, not permission or orchestration diagnostics. A row is active
+when the child session is running or, when the
 reactive TUI store exposes `data.job.list(rootSessionID)`, while that child's
 represented session tree owns a running job of kind `shell`, `subagent`,
 `image`, `video`, or `codemode`; subagent jobs follow `childSessionID`, and

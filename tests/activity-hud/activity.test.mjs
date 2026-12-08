@@ -132,12 +132,11 @@ test("H8 slot is passive and only reads native state", () => {
   assert.doesNotMatch(view, /context\.data\.(?:pending|message)\.|context\.data\.session\.(?:pending|message)\./)
   assert.doesNotMatch(view, /\b(?:onMouse\w*|onKey\w*|keymap|navigate|interrupt|cancel|setInterval|setTimeout|client\.)\b/)
   assert.match(view, /visibleRows/)
-  assert.match(view, /active direct children/)
+  assert.match(view, /⚡ Olympus · Active \{activity\(\)\.active\} · \{activity\(\)\.attribution === "trusted" \? "Turn" : "View"\} \{activity\(\)\.observed\} · Peak \{activity\(\)\.peak\}/)
   assert.match(view, /activity\(\)\.active > activity\(\)\.visibleRows\.length/)
-  assert.match(view, /Showing \{activity\(\)\.visibleRows\.length\} of \{activity\(\)\.active\}/)
-  assert.match(view, /direct child sessions observed · peak/)
-  assert.match(view, /view-local, input boundary unknown/)
-  assert.match(view, /since last observed delivered user input/)
+  assert.match(view, /activity\(\)\.active - activity\(\)\.visibleRows\.length/)
+  assert.doesNotMatch(view, /active direct children|direct child sessions observed|view-local, input boundary unknown|since last observed delivered user input/)
+  assert.match(view, /● \{child\.agent\} · \{child\.title\}/)
 })
 
 test("OA268 wired listener handles gaps and fresh input, falls back when unavailable, and disposes", () => {

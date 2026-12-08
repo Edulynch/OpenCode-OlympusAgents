@@ -188,8 +188,8 @@ dependency, validation, reconciliation, and completion boundaries.
 `/olympus.ultra` is latency-first: admit only ready, independent work and
 dispatch/refill slots as they become available. Before dispatch, Kael or Atlas
 records `ULTRA_CEILING`, `READY_WORKSTREAMS`,
-`TARGET_ACTIVE = min(ULTRA_CEILING, READY_WORKSTREAMS)`, and observed
-`CURRENT_ACTIVE`. The final receipt records `ULTRA_WORKSTREAMS`,
+`TARGET_ACTIVE = min(ULTRA_CEILING, ELIGIBLE_CONCURRENT_DEMAND)`, and observed
+`CURRENT_ACTIVE`. The internal record tracks `ULTRA_WORKSTREAMS`,
 `PEAK_ACTIVE_CHILDREN`, `TOTAL_CHILD_SESSIONS`, `WRITER_WORKTREES`,
 `DUPLICATE_CHECKS`, and `UNDERFILL_REASON`. Underfill must use the canonical
 reason: `ONLY_N_INDEPENDENT_WORKSTREAMS` (with observed N),
@@ -197,8 +197,12 @@ reason: `ONLY_N_INDEPENDENT_WORKSTREAMS` (with observed N),
 `NO_ELIGIBLE_ROLE`, or `COORDINATION_COST_EXCEEDS_EXPECTED_LATENCY_BENEFIT`;
 use `NONE` when there is no underfill and `UNKNOWN` only when the cause cannot
 be established. Never invent counts or add a scheduler, controller, or
-artificial fan-out. For Atlas, Ultra ends in read-only analysis and a scoped
-handoff; it does not authorize execution.
+artificial fan-out. Both Ultra commands default to one line, e.g.
+`⚡ ULTRA · 4 sessions · Peak 2/4 · 8 workstreams`, using actual counts or
+`UNKNOWN`. Internal details are available for requested diagnostics or exact
+structured output; material blockers belong in the task result. Performance
+measurements remain required. For Atlas, Ultra ends in read-only analysis and
+a scoped handoff; it does not authorize execution.
 
 `/olympus.performance` is explicit optimization intent. Helios supplies the
 exclusive method. Kael routes missing measurements to Nox; Atlas requests that

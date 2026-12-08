@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+## v0.15.1
+
+### Highlights
+
+- Compact the Activity HUD into one activity-only header showing Active, Turn (or View when the input boundary is unverified), and Peak. Keep active direct-child rows, task titles, and concise overflow without adding permission or orchestration diagnostics (#268, #292).
+- Remove the automatic Ultra receipt from user-facing responses for both Ultra commands; keep observed agent activity in the separate HUD. Preserve the exact admission, workstream, reconciliation, ownership, and underfill fields for internal use and requested diagnostics, explicit EXPECTED_OUTPUT contracts, and required performance measurements (#272, #292).
+- Use protected master as the trunk for canonical same-repository pull requests. Automate immutable release publication from the exact integrated master candidate and its successful FAST and native OpenCode qualification proofs. Unchanged versions are a no-op; version-increasing releases retain the protected PR and maintainer admission requirements (#284, #287, #289, #290).
+- Centralize the stable product version in `.project-version`. Both `olympus version` and `olympus --version` report the selected local version and its update status against the eligible published stable release, distinguishing an unavailable lookup from an available update (#284).
+- Align Windows and Linux installer and update flows with canonical source-version identity and historical compatibility checks. Retain fail-closed release selection, existing preference preservation, and ownership-scoped repair (#284).
+
+### Capability limits
+
+- The Activity HUD remains passive, observational, and root-local. View does not establish a verified turn boundary. Compact presentation does not qualify actual rolling native concurrency, persistent orchestration, or capacity beyond eight direct children (#268).
+- Ultra remains prompt-mediated rather than a native scheduler. No production model or effort defaults, role topology, concurrency ceilings, or native permission rules change; compact output is not proof of latency, token, or cost improvements (#272).
+- The historical native ASK delegation stall was not reproduced in the current-source read and shell-hash baselines. No defect fix or complete native consent qualification is claimed (#286).
+- Installation remains global and OpenCode-only. Existing automated mocked and native Windows qualification scopes do not establish interactive agent behavior, full public installer lifecycle acceptance, or native Linux/macOS qualification. Deferred native capabilities remain tracked in #280.
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.15.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.1/docs/INSTALLATION.md). Use the documented update command to upgrade an existing installation while retaining preferences.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
+
 ## v0.15.0
 
 ### Highlights

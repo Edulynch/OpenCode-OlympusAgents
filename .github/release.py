@@ -2166,7 +2166,7 @@ def fetch_native_qualification_proof(
         "native qualification jobs",
         opener=opener,
     )
-    if preparation_pr is not None:
+    if pull_request is not None:
         # Do not accept a superseded successful attempt after a rerun starts.
         run_route = f"/repos/{REPOSITORY}/actions/runs/{run['id']}"
         current, _, final_url = _request_public_actions_json(

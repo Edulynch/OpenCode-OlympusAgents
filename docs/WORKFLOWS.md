@@ -197,11 +197,11 @@ reason: `ONLY_N_INDEPENDENT_WORKSTREAMS` (with observed N),
 `NO_ELIGIBLE_ROLE`, or `COORDINATION_COST_EXCEEDS_EXPECTED_LATENCY_BENEFIT`;
 use `NONE` when there is no underfill and `UNKNOWN` only when the cause cannot
 be established. Never invent counts or add a scheduler, controller, or
-artificial fan-out. Both Ultra commands default to one line, e.g.
-`⚡ ULTRA · 4 sessions · Peak 2/4 · 8 workstreams`, using actual counts or
-`UNKNOWN`. Internal details are available for requested diagnostics or exact
-structured output; material blockers belong in the task result. Performance
-measurements remain required. For Atlas, Ultra ends in read-only analysis and
+artificial fan-out. Neither Ultra command appends a receipt or routine activity
+metrics to the response by default. The Activity HUD separately displays
+observed agent activity. Internal details are available for requested diagnostics
+or exact structured output, using `UNKNOWN` when evidence is unavailable.
+Material blockers belong in the task result. Performance measurements remain required. For Atlas, Ultra ends in read-only analysis and
 a scoped handoff; it does not authorize execution.
 
 `/olympus.performance` is explicit optimization intent. Helios supplies the

@@ -15,6 +15,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $Utf8NoBom = [Text.UTF8Encoding]::new($false)
+# Opt-in loopback HTTP diagnostic: pwsh -NoProfile -Command '$env:TEMP = "C:\Users\eduma\AppData\Local\Temp\opencode"; $env:OLYMPUS_SMOKE_HTTP_FIXTURE = "1"; & .\tests\global-cli\smoke.ps1'
 
 function Assert([string]$Name, [bool]$Condition, [string]$Evidence = '') {
     if (-not $Condition) { throw "$Name FAIL`n$Evidence" }
@@ -39,8 +40,15 @@ function Invoke-PowerShellResult([string[]]$Arguments) {
 }
 
 function Invoke-Olympus([string]$Name, [string[]]$CommandArguments, [string]$Expected) {
-    $output = (& olympus @CommandArguments 2>&1 | Out-String)
-    $code = $LASTEXITCODE
+    $oldHttpCli = [Environment]::GetEnvironmentVariable('OLYMPUS_SMOKE_HTTP_CLI', 'Process')
+    try {
+        [Environment]::SetEnvironmentVariable(
+            'OLYMPUS_SMOKE_HTTP_CLI', 'olympus ' + ($CommandArguments -join ' '), 'Process')
+        $output = (& olympus @CommandArguments 2>&1 | Out-String)
+        $code = $LASTEXITCODE
+    } finally {
+        [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_HTTP_CLI', $oldHttpCli, 'Process')
+    }
     if ($code -ne 0) { throw "CLI_FAILED: $Name exit=$code`n$output" }
     if ($Expected -and $output.TrimEnd() -notmatch $Expected) { throw "CLI_OUTPUT_MISMATCH: $Name`n$output" }
     Write-Host "CLI $Name PASS"
@@ -48,8 +56,15 @@ function Invoke-Olympus([string]$Name, [string[]]$CommandArguments, [string]$Exp
 }
 
 function Invoke-OlympusFailure([string]$Name, [string[]]$CommandArguments, [int]$ExpectedExitCode, [string]$Expected) {
-    $output = (& olympus @CommandArguments 2>&1 | Out-String)
-    $code = $LASTEXITCODE
+    $oldHttpCli = [Environment]::GetEnvironmentVariable('OLYMPUS_SMOKE_HTTP_CLI', 'Process')
+    try {
+        [Environment]::SetEnvironmentVariable(
+            'OLYMPUS_SMOKE_HTTP_CLI', 'olympus ' + ($CommandArguments -join ' '), 'Process')
+        $output = (& olympus @CommandArguments 2>&1 | Out-String)
+        $code = $LASTEXITCODE
+    } finally {
+        [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_HTTP_CLI', $oldHttpCli, 'Process')
+    }
     if ($code -ne $ExpectedExitCode -or $output -notmatch $Expected) {
         throw "CLI_FAILURE_MISMATCH: $Name exit=$code expected=$ExpectedExitCode`n$output"
     }
@@ -97,22 +112,117 @@ function Set-ProtectedFixtureDacl([string]$Path) {
 $script:Pwsh = (Get-Command pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 
 if ($MockLatest) {
+    function global:Invoke-SmokeFixtureHttp(
+        [string]$Caller, [string]$UpstreamUri, [string]$Route,
+        [hashtable]$Headers = @{}, [string]$OutFile = ''
+    ) {
+        $installerUri = $env:OLYMPUS_SMOKE_RAW_BASE + '/' +
+            $env:OLYMPUS_SMOKE_RELEASE_VERSION + '/install.ps1'
+        $versionUri = $env:OLYMPUS_SMOKE_RAW_BASE + '/' +
+            $env:OLYMPUS_SMOKE_RELEASE_VERSION + '/.project-version'
+        $expectedRoute = if ($Caller -ceq 'Invoke-RestMethod' -and
+            $UpstreamUri -ceq $env:OLYMPUS_SMOKE_METADATA_URI) {
+            '/api/releases/latest'
+        } elseif ($Caller -ceq 'Invoke-WebRequest' -and $UpstreamUri -ceq $installerUri) {
+            '/raw/' + $env:OLYMPUS_SMOKE_RELEASE_VERSION + '/install.ps1'
+        } elseif ($Caller -ceq 'Invoke-WebRequest' -and $UpstreamUri -ceq $versionUri) {
+            '/raw/' + $env:OLYMPUS_SMOKE_RELEASE_VERSION + '/.project-version'
+        } else { $null }
+        if ($null -eq $expectedRoute -or $Route -cne $expectedRoute) {
+            throw "Unexpected stable-update upstream request blocked: $Caller $UpstreamUri"
+        }
+        $base = [string]$env:OLYMPUS_SMOKE_HTTP_BASE
+        if ($base -notmatch '\Ahttp://127\.0\.0\.1:[1-9][0-9]*\z') {
+            throw 'SMOKE_LOOPBACK_FIXTURE_NOT_READY: No owned loopback endpoint was handed to the launcher fixture.'
+        }
+        $fixtureUri = $base + $Route
+        if ($OutFile) {
+            $root = [IO.Path]::GetFullPath($env:OLYMPUS_SMOKE_FIXTURE_ROOT).TrimEnd('\','/')
+            $destination = [IO.Path]::GetFullPath($OutFile)
+            if (-not $destination.StartsWith(
+                    $root + [IO.Path]::DirectorySeparatorChar,
+                    [StringComparison]::OrdinalIgnoreCase)) {
+                throw 'SMOKE_LOOPBACK_OUTPUT_ESCAPES_FIXTURE: Launcher output must remain inside the unique smoke run.'
+            }
+        }
+        $request = @{
+            Uri = $fixtureUri
+            Headers = $Headers
+            NoProxy = $true
+            SkipHttpErrorCheck = $true
+            ConnectionTimeoutSeconds = 5
+            OperationTimeoutSeconds = 10
+            ErrorAction = 'Stop'
+        }
+        if ($OutFile) {
+            $request.OutFile = $OutFile
+            $request.PassThru = $true
+        }
+        $request.MaximumRedirection = 0
+        $logicalCli = if ($env:OLYMPUS_SMOKE_HTTP_CLI) {
+            $env:OLYMPUS_SMOKE_HTTP_CLI
+        } else { 'smoke-fixture' }
+        try {
+            $response = Microsoft.PowerShell.Utility\Invoke-WebRequest @request
+        } catch {
+            [IO.File]::AppendAllText($env:OLYMPUS_SMOKE_HTTP_TRACE,
+                "response fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"$logicalCli`" caller=$Caller upstream_uri=$UpstreamUri fixture_uri=$fixtureUri status_code=unavailable error=$($_.Exception.GetType().Name)`n",
+                [Text.UTF8Encoding]::new($false))
+            throw "SMOKE_LOOPBACK_REQUEST_FAILED: $Caller $UpstreamUri via $fixtureUri"
+        }
+        $status = [int]$response.StatusCode
+        [IO.File]::AppendAllText($env:OLYMPUS_SMOKE_HTTP_TRACE,
+            "response fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"$logicalCli`" caller=$Caller upstream_uri=$UpstreamUri fixture_uri=$fixtureUri status_code=$status`n",
+            [Text.UTF8Encoding]::new($false))
+        if ($status -ne 200) {
+            throw "SMOKE_LOOPBACK_STATUS_INVALID: $Caller $UpstreamUri via $fixtureUri returned $status."
+        }
+        return $response
+    }
+
     function global:Invoke-RestMethod {
         [CmdletBinding()]
         param([string]$Uri, [hashtable]$Headers)
         [IO.File]::AppendAllText($env:OLYMPUS_SMOKE_REQUEST_LOG, "metadata $Uri`n", [Text.UTF8Encoding]::new($false))
         if ($Uri -cne $env:OLYMPUS_SMOKE_METADATA_URI) { throw "Unexpected metadata request blocked: $Uri" }
         if ($env:OLYMPUS_SMOKE_METADATA_FAIL -eq '1') { throw 'SMOKE_METADATA_UNAVAILABLE' }
+        if ($env:OLYMPUS_SMOKE_HTTP_FIXTURE -eq '1') {
+            $response = Invoke-SmokeFixtureHttp -Caller 'Invoke-RestMethod' `
+                -UpstreamUri $Uri -Route '/api/releases/latest' -Headers $Headers
+            return ($response.Content | ConvertFrom-Json -Depth 20 -ErrorAction Stop)
+        }
         return [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_METADATA_FIXTURE) | ConvertFrom-Json -Depth 20 -ErrorAction Stop
     }
 
     function global:Invoke-WebRequest {
         [CmdletBinding()]
         param([string]$Uri, [string]$OutFile, [hashtable]$Headers)
-        [IO.File]::AppendAllText($env:OLYMPUS_SMOKE_REQUEST_LOG, "installer $Uri`n", [Text.UTF8Encoding]::new($false))
-        $expected = $env:OLYMPUS_SMOKE_RAW_BASE + '/' + $env:OLYMPUS_SMOKE_RELEASE_VERSION + '/install.ps1'
-        if ($Uri -cne $expected) { throw "Unexpected installer request blocked: $Uri" }
-        [IO.File]::Copy($env:OLYMPUS_SMOKE_RELEASE_INSTALLER, $OutFile, $true)
+        $installerUri = $env:OLYMPUS_SMOKE_RAW_BASE + '/' + $env:OLYMPUS_SMOKE_RELEASE_VERSION + '/install.ps1'
+        if ($Uri -ceq $installerUri) {
+            [IO.File]::AppendAllText($env:OLYMPUS_SMOKE_REQUEST_LOG, "installer $Uri`n", [Text.UTF8Encoding]::new($false))
+            if ($env:OLYMPUS_SMOKE_HTTP_FIXTURE -eq '1') {
+                [void](Invoke-SmokeFixtureHttp -Caller 'Invoke-WebRequest' -UpstreamUri $Uri `
+                    -Route ('/raw/' + $env:OLYMPUS_SMOKE_RELEASE_VERSION + '/install.ps1') `
+                    -Headers $Headers -OutFile $OutFile)
+                return
+            }
+            [IO.File]::Copy($env:OLYMPUS_SMOKE_RELEASE_INSTALLER, $OutFile, $true)
+            return
+        }
+        $versionUri = $env:OLYMPUS_SMOKE_RAW_BASE + '/' + $env:OLYMPUS_SMOKE_RELEASE_VERSION + '/.project-version'
+        if ($Uri -ceq $versionUri) {
+            [IO.File]::AppendAllText($env:OLYMPUS_SMOKE_REQUEST_LOG, "version $Uri`n", [Text.UTF8Encoding]::new($false))
+            if ($env:OLYMPUS_SMOKE_HTTP_FIXTURE -eq '1') {
+                [void](Invoke-SmokeFixtureHttp -Caller 'Invoke-WebRequest' -UpstreamUri $Uri `
+                    -Route ('/raw/' + $env:OLYMPUS_SMOKE_RELEASE_VERSION + '/.project-version') `
+                    -Headers $Headers -OutFile $OutFile)
+                return
+            }
+            $versionPath = Join-Path (Split-Path -Parent $env:OLYMPUS_SMOKE_RELEASE_INSTALLER) '.project-version'
+            [IO.File]::Copy($versionPath, $OutFile, $true)
+            return
+        }
+        throw "Unexpected release request blocked: $Uri"
     }
 
     if (-not $env:OLYMPUS_SMOKE_LAUNCHER) { throw 'SMOKE_LAUNCHER_MISSING' }
@@ -130,7 +240,16 @@ if ($Child) {
     Assert 'CHILD_CWD_ISOLATED' ((Get-Location).Path -ceq $env:OLYMPUS_SMOKE_OTHER_DIR)
     Assert 'ISOLATED_LAUNCHER_RESOLVES' ((Get-Command olympus -CommandType Application -ErrorAction Stop).Source -ieq $env:OLYMPUS_SMOKE_LAUNCHER_PATH)
 
-    [void](Invoke-Olympus 'version-before-update' @('version') '^olympus v[0-9]+\.[0-9]+\.[0-9]+$')
+    [void](Invoke-Olympus 'version-before-update' @('version') (
+        '\Aolympus ' + [regex]::Escape($env:OLYMPUS_SMOKE_SOURCE_VERSION) +
+        ' \(Update available: ' + [regex]::Escape($env:OLYMPUS_SMOKE_RELEASE_VERSION) +
+        '\)\r?\nRun olympus update to upgrade\.\z'
+    ))
+    $earlyPythonLatest = @([IO.File]::ReadAllLines($env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG))
+    Assert 'PYTHON_LATEST_EARLY_VERSION_MOCKED' (
+        $earlyPythonLatest.Count -eq 1 -and $earlyPythonLatest[0] -ceq
+            'python-latest https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest'
+    ) ("requests=$($earlyPythonLatest -join ',')")
     [void](Invoke-Olympus 'help' @('help') 'Olympus global CLI')
     [void](Invoke-Olympus 'agents-list' @('agents', 'list') '(?m)^[ \t]+nox[ \t]+openai/gpt-6-luna[ \t]+max[ \t]+canonical default\r?$')
     [void](Invoke-Olympus 'nox-set-model' @('nox', 'set-model', 'openai/gpt-6.1-sol') 'openai/gpt-6\.1-sol')
@@ -162,7 +281,17 @@ if ($Child) {
         [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_UPDATE_HOOK', $oldHook, 'Process')
     }
 
-    [void](Invoke-Olympus 'version-after-update' @('version') ("^olympus " + [regex]::Escape($env:OLYMPUS_SMOKE_RELEASE_VERSION) + '$'))
+    [void](Invoke-Olympus 'version-after-update' @('version') (
+        '\Aolympus ' + [regex]::Escape($env:OLYMPUS_SMOKE_RELEASE_VERSION) +
+        ' \(Up to date\)\z'
+    ))
+    $allPythonLatest = @([IO.File]::ReadAllLines($env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG))
+    Assert 'PYTHON_LATEST_VERSION_MOCKS_REMAIN_CONTAINED' (
+        $allPythonLatest.Count -eq 2 -and
+        @($allPythonLatest | Where-Object {
+            $_ -cne 'python-latest https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest'
+        }).Count -eq 0
+    ) ("requests=$($allPythonLatest -join ',')")
     [void](Invoke-Olympus 'agents-list-after-update' @('agents', 'list') '(?m)^[ \t]+nox[ \t]+openai/gpt-6\.1-sol[ \t]+high[ \t]+global override\r?$')
     [void](Invoke-Olympus 'doctor' @('doctor') 'doctor: ok')
 
@@ -261,12 +390,14 @@ if ($Child) {
         $failingInstaller = @"
 [CmdletBinding()]
 param(
-    [string]`$Version = '$($env:OLYMPUS_SMOKE_RELEASE_VERSION)',
+    [string]`$Version = '',
     [string]`$Scope = 'global',
     [string]`$Harness = 'opencode',
     [switch]`$Update
 )
-`$ReleaseVersion = '$($env:OLYMPUS_SMOKE_RELEASE_VERSION)'
+function Get-CanonicalProjectVersion([string]`$Source) {
+    return [IO.File]::ReadAllText((Join-Path `$Source '.project-version')).Trim()
+}
 exit 23
 "@
         [IO.File]::WriteAllText($env:OLYMPUS_SMOKE_RELEASE_INSTALLER, $failingInstaller, $Utf8NoBom)
@@ -290,7 +421,8 @@ exit 23
     Assert 'INSTALLER_FAILURE_IS_FIXTURED_WITHOUT_ARCHIVE' (
         @($requestsAfterInstallerFailure | Where-Object { $_ -like 'installer *' }).Count -eq 3 -and
         @($requestsAfterInstallerFailure | Where-Object { $_ -like 'archive *' }).Count -eq 1 -and
-        $requestsAfterInstallerFailure.Count -eq ($requestCountBeforeInstallerFailure + 4)
+        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'version *' }).Count -eq 3 -and
+        $requestsAfterInstallerFailure.Count -eq ($requestCountBeforeInstallerFailure + 6)
     )
 
     $wrapper = Join-Path $env:OLYMPUS_SMOKE_INSTALL_ROOT 'bin/olympus.cmd'
@@ -473,9 +605,17 @@ function global:Invoke-RestMethod {
 function global:Invoke-WebRequest {
     [CmdletBinding()]
     param([string]$Uri, [string]$OutFile, [hashtable]$Headers)
-    $expected = "https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$($env:OLYMPUS_SMOKE_RELEASE_VERSION)/install.ps1"
-    if ($Uri -cne $expected) { throw "Unexpected fixture installer request: $Uri" }
-    [IO.File]::Copy($env:OLYMPUS_SMOKE_BOOTSTRAP_INSTALLER, $OutFile, $true)
+    $installerUri = "https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$($env:OLYMPUS_SMOKE_RELEASE_VERSION)/install.ps1"
+    if ($Uri -ceq $installerUri) {
+        [IO.File]::Copy($env:OLYMPUS_SMOKE_BOOTSTRAP_INSTALLER, $OutFile, $true)
+        return
+    }
+    $versionUri = "https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$($env:OLYMPUS_SMOKE_RELEASE_VERSION)/.project-version"
+    if ($Uri -ceq $versionUri) {
+        [IO.File]::Copy((Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT '.project-version'), $OutFile, $true)
+        return
+    }
+    throw "Unexpected fixture release request: $Uri"
 }
 '@
     $bootstrapLauncherMock = $bootstrapLauncherMock.Replace("`n", $bootstrapNewline) + $bootstrapNewline
@@ -490,13 +630,15 @@ function global:Invoke-WebRequest {
     $bootstrapInstallerText = @'
 [CmdletBinding()]
 param(
-    [string]$Version = '__OLYMPUS_SMOKE_RELEASE_VERSION__',
+    [string]$Version = '',
     [string]$Scope,
     [string]$Harness,
     [switch]$Update,
     [switch]$Force
 )
-$ReleaseVersion = '__OLYMPUS_SMOKE_RELEASE_VERSION__'
+function Get-CanonicalProjectVersion([string]$Source) {
+    return [IO.File]::ReadAllText((Join-Path $Source '.project-version')).Trim()
+}
 if (-not $Force) { exit 41 }
 [IO.File]::WriteAllText($env:OLYMPUS_SMOKE_BOOTSTRAP_LOG, "force=$($Force.IsPresent);version=$Version")
 $cliArgs = @(
@@ -507,8 +649,6 @@ $cliArgs = @(
 & $env:OLYMPUS_SMOKE_PWSH @cliArgs
 exit $LASTEXITCODE
 '@
-    $bootstrapInstallerText = $bootstrapInstallerText.Replace(
-        '__OLYMPUS_SMOKE_RELEASE_VERSION__', $env:OLYMPUS_SMOKE_RELEASE_VERSION)
     [IO.File]::WriteAllText($bootstrapInstallerFixture, $bootstrapInstallerText, $Utf8NoBom)
 
     $bootstrapFixture = Join-Path $fixtureRoot 'official-install-olympus.ps1'
@@ -673,13 +813,16 @@ if ($LASTEXITCODE -ne 0 -or [int]($powerShellVersion | Select-Object -Last 1) -l
 }
 
 $identityText = [IO.File]::ReadAllText((Join-Path $source 'install.ps1'))
-$defaultVersion = [regex]::Match($identityText, '(?m)^\s*\[string\]\$Version\s*=\s*''(?<version>[^'']+)''')
+$sourceVersion = [IO.File]::ReadAllText((Join-Path $source '.project-version')).TrimEnd([char[]]@([char]13, [char]10))
+$defaultVersion = [regex]::Match($identityText, '(?m)^\s*\[string\]\$Version\s*=\s*''(?<version>[^'']*)''')
 $releaseVersionMatch = [regex]::Match($identityText, '(?m)^\s*\$ReleaseVersion\s*=\s*''(?<version>[^'']+)''')
-if (-not $defaultVersion.Success -or -not $releaseVersionMatch.Success -or
-    $defaultVersion.Groups['version'].Value -cne $releaseVersionMatch.Groups['version'].Value) {
-    throw 'SOURCE_VERSION_INVALID: install.ps1 release markers disagree.'
+if (-not $defaultVersion.Success -or
+    $sourceVersion -notmatch '^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$' -or
+    (-not [string]::IsNullOrEmpty($defaultVersion.Groups['version'].Value) -and
+        $defaultVersion.Groups['version'].Value -cne $sourceVersion) -or
+    ($releaseVersionMatch.Success -and $releaseVersionMatch.Groups['version'].Value -cne $sourceVersion)) {
+    throw 'SOURCE_VERSION_INVALID: Canonical version and meaningful legacy installer markers disagree.'
 }
-$sourceVersion = $defaultVersion.Groups['version'].Value
 $stableVersion = [regex]::Match($sourceVersion, '^v(?<major>0|[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)$')
 if (-not $stableVersion.Success) { throw "SOURCE_VERSION_UNSUPPORTED: $sourceVersion" }
 $nextVersion = 'v{0}.{1}.{2}' -f $stableVersion.Groups['major'].Value, $stableVersion.Groups['minor'].Value,
@@ -697,14 +840,16 @@ $repository = $apiRepo.Groups['repo'].Value
 $tempRoot = if ($env:TEMP) { [IO.Path]::GetFullPath($env:TEMP) } else { [IO.Path]::GetFullPath([IO.Path]::GetTempPath()) }
 $fixtureParent = Join-Path $tempRoot 'olympus-cli-smoke'
 $run = Join-Path $fixtureParent ('run-' + [guid]::NewGuid().ToString('N'))
-$createdParent = $false
 $runCreated = $false
 $environmentNames = @(
     'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOME', 'OPENCODE_CONFIG_DIR', 'OLYMPUS_CONFIG_HOME',
     'OLYMPUS_CONFIG_FILE', 'PYTHONDONTWRITEBYTECODE', 'OLYMPUS_SMOKE_INSTALL_ROOT',
     'OLYMPUS_SMOKE_PATH_STORE', 'OLYMPUS_SMOKE_RELEASE_VERSION', 'OLYMPUS_SMOKE_RELEASE_INSTALLER',
     'OLYMPUS_SMOKE_RELEASE_ARCHIVE', 'OLYMPUS_SMOKE_SOURCE_ROOT', 'OLYMPUS_SMOKE_METADATA_FIXTURE', 'OLYMPUS_SMOKE_REQUEST_LOG',
-    'OLYMPUS_SMOKE_METADATA_URI', 'OLYMPUS_SMOKE_RAW_BASE', 'OLYMPUS_SMOKE_ARCHIVE_URI', 'OLYMPUS_SMOKE_PWSH',
+    'OLYMPUS_SMOKE_METADATA_URI', 'OLYMPUS_SMOKE_METADATA_TAG_URI', 'OLYMPUS_SMOKE_RAW_BASE',
+    'OLYMPUS_SMOKE_ARCHIVE_URI', 'OLYMPUS_SMOKE_PWSH',
+    'OLYMPUS_SMOKE_HTTP_FIXTURE', 'OLYMPUS_SMOKE_HTTP_BASE', 'OLYMPUS_SMOKE_HTTP_TRACE', 'OLYMPUS_SMOKE_HTTP_CLI',
+    'OLYMPUS_SMOKE_PYTHON_LATEST_FIXTURE', 'OLYMPUS_SMOKE_PYTHON_LATEST_LOG', 'OLYMPUS_SMOKE_FIXTURE_ROOT',
     'OLYMPUS_SMOKE_METADATA_FAIL', 'OLYMPUS_SMOKE_SOURCE_VERSION',
     'OLYMPUS_UPDATE_COMPACT', 'OLYMPUS_CLI_UPDATE_COMPACT',
     'OLYMPUS_SMOKE_SCRIPT', 'OLYMPUS_SMOKE_HOOK_DIR', 'OLYMPUS_SMOKE_OTHER_DIR', 'OLYMPUS_SMOKE_LAUNCHER_PATH',
@@ -715,13 +860,21 @@ $environmentNames = @(
 )
 $originalEnvironment = @{}
 foreach ($name in $environmentNames) { $originalEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
+$httpFixtureEnabled = $originalEnvironment['OLYMPUS_SMOKE_HTTP_FIXTURE'] -ceq '1'
+$httpFixtureProcess = $null
+$httpFixtureStderrTask = $null
+$httpFixtureStopped = $true
+$httpTracePath = Join-Path $run 'http-fixture-trace.log'
+$httpStopPath = Join-Path $run 'http-fixture.stop'
 $originalProcessPath = $env:PATH
 $originalUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 
 try {
+    foreach ($name in @('OLYMPUS_SMOKE_HTTP_BASE', 'OLYMPUS_SMOKE_HTTP_TRACE', 'OLYMPUS_SMOKE_HTTP_CLI')) {
+        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+    }
     if (-not (Test-Path -LiteralPath $fixtureParent -PathType Container)) {
         [IO.Directory]::CreateDirectory($fixtureParent) | Out-Null
-        $createdParent = $true
     }
     [IO.Directory]::CreateDirectory($run) | Out-Null
     $runCreated = $true
@@ -739,6 +892,7 @@ try {
     $releaseArchive = Join-Path $run ("release-$nextVersion.zip")
     $metadataFixture = Join-Path $run 'release-metadata.json'
     $requestLog = Join-Path $run 'requests.log'
+    $pythonLatestLog = Join-Path $run 'python-latest-requests.log'
     $hookDirectory = Join-Path $run 'python-hook'
     $opencodeConfig = Join-Path $opencodeRoot 'opencode.jsonc'
     $globalMarker = Join-Path $opencodeRoot 'user-owned.txt'
@@ -779,16 +933,27 @@ try {
         Copy-Item -LiteralPath (Join-Path $source $relative) -Destination $releaseSource -Recurse
     }
     Copy-Item -LiteralPath (Join-Path $source 'opencode.jsonc') -Destination $releaseSource
+    Copy-Item -LiteralPath (Join-Path $source '.project-version') -Destination $releaseSource
     Copy-Item -LiteralPath (Join-Path $source 'install.ps1') -Destination $releaseSource
     Copy-Item -LiteralPath (Join-Path $source 'install-olympus.ps1') -Destination $releaseSource
 
     $fixtureInstallerPath = Join-Path $releaseSource 'install.ps1'
+    [IO.File]::WriteAllText(
+        (Join-Path $releaseSource '.project-version'), $nextVersion + "`n", [Text.Encoding]::ASCII
+    )
     $fixtureInstaller = [IO.File]::ReadAllText($fixtureInstallerPath)
-    $fixtureInstaller = $fixtureInstaller.Replace("[string]`$Version = '$sourceVersion',", "[string]`$Version = '$nextVersion',")
-    $fixtureInstaller = $fixtureInstaller.Replace("`$ReleaseVersion = '$sourceVersion'", "`$ReleaseVersion = '$nextVersion'")
-    if ($fixtureInstaller -notmatch [regex]::Escape("[string]`$Version = '$nextVersion',") -or
-        $fixtureInstaller -notmatch [regex]::Escape("`$ReleaseVersion = '$nextVersion'")) {
-        throw 'FIXTURE_VERSION_PATCH_FAILED: Could not create the controlled next-version source.'
+    $fixtureDefault = [regex]::Match(
+        $fixtureInstaller, '(?m)^\s*\[string\]\$Version\s*=\s*''(?<version>[^'']*)'''
+    )
+    $fixtureLegacyRelease = [regex]::Match(
+        $fixtureInstaller, '(?m)^\s*\$ReleaseVersion\s*=\s*''(?<version>[^'']+)'''
+    )
+    if (-not $fixtureDefault.Success -or
+        (-not [string]::IsNullOrEmpty($fixtureDefault.Groups['version'].Value) -and
+            $fixtureDefault.Groups['version'].Value -cne $nextVersion) -or
+        ($fixtureLegacyRelease.Success -and
+            $fixtureLegacyRelease.Groups['version'].Value -cne $nextVersion)) {
+        throw 'FIXTURE_VERSION_PATCH_FAILED: Current installer markers contradict the canonical fixture version.'
     }
 
     $newline = if ($fixtureInstaller.Contains("`r`n")) { "`r`n" } else { "`n" }
@@ -798,12 +963,83 @@ try {
     $tryPosition = $fixtureInstaller.LastIndexOf('try {', $platformPosition, [StringComparison]::Ordinal)
     if ($tryPosition -lt 0) { throw 'FIXTURE_SOURCE_ARCHIVE_MOCK_SCOPE_MISSING' }
     $archiveMock = @'
-function global:Invoke-WebRequest {
-    [CmdletBinding()]
-    param([string]$Uri, [string]$OutFile)
-    [IO.File]::AppendAllText($env:OLYMPUS_SMOKE_REQUEST_LOG, "archive $Uri`n", [Text.UTF8Encoding]::new($false))
-    if ($Uri -cne $env:OLYMPUS_SMOKE_ARCHIVE_URI) { throw "Unexpected source archive request blocked: $Uri" }
-    [IO.File]::Copy($env:OLYMPUS_SMOKE_RELEASE_ARCHIVE, $OutFile, $true)
+    function global:Invoke-RestMethod {
+        [CmdletBinding()]
+        param([string]$Uri, [hashtable]$Headers)
+        throw "Unexpected installer metadata transport blocked: Invoke-RestMethod $Uri"
+    }
+
+    function global:Invoke-WebRequest {
+        [CmdletBinding()]
+        param([string]$Uri, [string]$OutFile, [hashtable]$Headers)
+        if ($Uri -ceq $env:OLYMPUS_SMOKE_METADATA_TAG_URI) {
+            [IO.File]::AppendAllText($env:OLYMPUS_SMOKE_REQUEST_LOG,
+                "auth $Uri`n", [Text.UTF8Encoding]::new($false))
+            if ($env:OLYMPUS_SMOKE_HTTP_FIXTURE -eq '1') {
+                $base = [string]$env:OLYMPUS_SMOKE_HTTP_BASE
+                if ($base -notmatch '\Ahttp://127\.0\.0\.1:[1-9][0-9]*\z') {
+                    throw 'SMOKE_LOOPBACK_FIXTURE_NOT_READY: Installer metadata has no owned loopback endpoint.'
+                }
+                $route = '/api/releases/tags/' + $env:OLYMPUS_SMOKE_RELEASE_VERSION
+                $fixtureUri = $base + $route
+                $root = [IO.Path]::GetFullPath($env:OLYMPUS_SMOKE_FIXTURE_ROOT).TrimEnd('\','/')
+                $trace = [IO.Path]::GetFullPath($env:OLYMPUS_SMOKE_HTTP_TRACE)
+                if (-not $trace.StartsWith(
+                        $root + [IO.Path]::DirectorySeparatorChar,
+                        [StringComparison]::OrdinalIgnoreCase)) {
+                    throw 'SMOKE_LOOPBACK_TRACE_ESCAPES_FIXTURE: Installer trace must remain inside the unique smoke run.'
+                }
+                $request = @{
+                    Uri = $fixtureUri
+                    Headers = $Headers
+                    NoProxy = $true
+                    SkipHttpErrorCheck = $true
+                    ConnectionTimeoutSeconds = 5
+                    OperationTimeoutSeconds = 10
+                    MaximumRedirection = 0
+                    ErrorAction = 'Stop'
+                }
+                $logicalCli = if ($env:OLYMPUS_SMOKE_HTTP_CLI) {
+                    $env:OLYMPUS_SMOKE_HTTP_CLI
+                } else { 'smoke-installer' }
+                try {
+                    $response = Microsoft.PowerShell.Utility\Invoke-WebRequest @request
+                } catch {
+                    [IO.File]::AppendAllText($trace,
+                        "response fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"$logicalCli`" caller=Invoke-WebRequest upstream_uri=$Uri fixture_uri=$fixtureUri status_code=unavailable error=$($_.Exception.GetType().Name)`n",
+                        [Text.UTF8Encoding]::new($false))
+                    throw "SMOKE_LOOPBACK_REQUEST_FAILED: Invoke-WebRequest $Uri via $fixtureUri"
+                }
+                $status = [int]$response.StatusCode
+                $rawTimestampMatch = [regex]::Match(
+                    [string]$response.Content, '"published_at"\s*:\s*"(?<value>[^"\\]*)"'
+                )
+                $rawTimestamp = if ($rawTimestampMatch.Success) {
+                    $rawTimestampMatch.Groups['value'].Value
+                } else { '<missing-or-escaped>' }
+                [IO.File]::AppendAllText($trace,
+                    "response fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"$logicalCli`" caller=Invoke-WebRequest upstream_uri=$Uri fixture_uri=$fixtureUri status_code=$status published_at_raw=$rawTimestamp`n",
+                    [Text.UTF8Encoding]::new($false))
+                if ($status -ne 200) {
+                    throw "SMOKE_LOOPBACK_STATUS_INVALID: Invoke-WebRequest $Uri via $fixtureUri returned $status."
+                }
+                return $response
+            }
+            $root = [IO.Path]::GetFullPath($env:OLYMPUS_SMOKE_FIXTURE_ROOT).TrimEnd('\','/')
+            $fixture = [IO.Path]::GetFullPath($env:OLYMPUS_SMOKE_METADATA_FIXTURE)
+            if (-not $fixture.StartsWith(
+                    $root + [IO.Path]::DirectorySeparatorChar,
+                    [StringComparison]::OrdinalIgnoreCase)) {
+                throw 'SMOKE_METADATA_FIXTURE_ESCAPES_RUN: Installer metadata must remain inside the unique smoke run.'
+            }
+            return [pscustomobject]@{ Content = [IO.File]::ReadAllText($fixture) }
+        }
+        if ($Uri -cne $env:OLYMPUS_SMOKE_ARCHIVE_URI) {
+            throw "Unexpected source archive request blocked: $Uri"
+        }
+        [IO.File]::AppendAllText($env:OLYMPUS_SMOKE_REQUEST_LOG,
+            "archive $Uri`n", [Text.UTF8Encoding]::new($false))
+        [IO.File]::Copy($env:OLYMPUS_SMOKE_RELEASE_ARCHIVE, $OutFile, $true)
 }
 '@
     $archiveMock = $archiveMock.Replace("`n", $newline) + $newline
@@ -839,21 +1075,70 @@ if ($env:OLYMPUS_SMOKE_INSTALL_ROOT -and $env:OLYMPUS_SMOKE_PATH_STORE) {
         $releaseSource, $releaseArchive, [IO.Compression.CompressionLevel]::Optimal, $true
     )
 
-    $metadata = [ordered]@{
-        immutable = $true
-        draft = $false
-        prerelease = $false
-        tag_name = $nextVersion
-        published_at = [DateTimeOffset]::UtcNow.AddMinutes(-1).ToString('o')
-    } | ConvertTo-Json -Depth 5
-    [IO.File]::WriteAllText($metadataFixture, $metadata, $Utf8NoBom)
-    [IO.File]::WriteAllText($requestLog, '', $Utf8NoBom)
+$metadata = [ordered]@{
+    id = 987654321
+    immutable = $true
+    draft = $false
+    prerelease = $false
+    tag_name = $nextVersion
+    html_url = "https://github.com/$repository/releases/tag/$nextVersion"
+    published_at = [DateTimeOffset]::UtcNow.AddMinutes(-1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
+} | ConvertTo-Json -Depth 5
+[IO.File]::WriteAllText($metadataFixture, $metadata, $Utf8NoBom)
+[IO.File]::WriteAllText($requestLog, '', $Utf8NoBom)
+[IO.File]::WriteAllText($pythonLatestLog, '', $Utf8NoBom)
 
     $pythonHook = @'
 import os
 import subprocess
+import urllib.error
+import urllib.request
 
 _real_run = subprocess.run
+_real_build_opener = urllib.request.build_opener
+_latest_url = "https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest"
+
+class _FixtureResponse:
+    def __init__(self, url, raw):
+        self._url = url
+        self._raw = raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def geturl(self):
+        return self._url
+
+    def getcode(self):
+        return 200
+
+    def read(self, size=-1):
+        return self._raw if size < 0 else self._raw[:size]
+
+class _LatestFixtureOpener:
+    def open(self, request, timeout=None):
+        url = getattr(request, "full_url", request)
+        if url != _latest_url:
+            raise urllib.error.URLError("Unexpected smoke Python request blocked: " + str(url))
+        root = os.path.realpath(os.environ["OLYMPUS_SMOKE_FIXTURE_ROOT"])
+        fixture = os.path.realpath(os.environ["OLYMPUS_SMOKE_METADATA_FIXTURE"])
+        if os.path.normcase(os.path.commonpath((root, fixture))) != os.path.normcase(root):
+            raise urllib.error.URLError("Smoke metadata fixture escaped its unique run directory")
+        with open(fixture, "rb") as source:
+            raw = source.read(1024 * 1024 + 1)
+        with open(os.environ["OLYMPUS_SMOKE_PYTHON_LATEST_LOG"], "a", encoding="ascii") as log:
+            log.write("python-latest " + url + "\n")
+        return _FixtureResponse(url, raw)
+
+def _build_opener(*handlers):
+    if os.environ.get("OLYMPUS_SMOKE_PYTHON_LATEST_FIXTURE") == "1":
+        return _LatestFixtureOpener()
+    return _real_build_opener(*handlers)
+
+urllib.request.build_opener = _build_opener
 
 def _run(command, *positional, **options):
     if os.environ.get("OLYMPUS_SMOKE_UPDATE_HOOK") == "1" and isinstance(command, (list, tuple)):
@@ -883,6 +1168,7 @@ subprocess.run = _run
     [IO.File]::WriteAllText((Join-Path $hookDirectory 'sitecustomize.py'), $pythonHook, $Utf8NoBom)
 
     $apiUri = "https://api.github.com/repos/$repository/releases/latest"
+    $tagMetadataUri = "https://api.github.com/repos/$repository/releases/tags/$nextVersion"
     $rawBase = "https://raw.githubusercontent.com/$repository"
     $archiveUri = "https://github.com/$repository/archive/refs/tags/$nextVersion.zip"
     $env:OLYMPUS_SMOKE_INSTALL_ROOT = $installRoot
@@ -896,9 +1182,13 @@ subprocess.run = _run
     $env:OLYMPUS_SMOKE_METADATA_FIXTURE = $metadataFixture
     $env:OLYMPUS_SMOKE_REQUEST_LOG = $requestLog
     $env:OLYMPUS_SMOKE_METADATA_URI = $apiUri
+    $env:OLYMPUS_SMOKE_METADATA_TAG_URI = $tagMetadataUri
     $env:OLYMPUS_SMOKE_RAW_BASE = $rawBase
     $env:OLYMPUS_SMOKE_ARCHIVE_URI = $archiveUri
     $env:OLYMPUS_SMOKE_PWSH = $script:Pwsh
+    $env:OLYMPUS_SMOKE_PYTHON_LATEST_FIXTURE = '1'
+    $env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG = $pythonLatestLog
+    $env:OLYMPUS_SMOKE_FIXTURE_ROOT = $run
     $env:OLYMPUS_SMOKE_SCRIPT = [IO.Path]::GetFullPath($PSCommandPath)
     $env:OLYMPUS_SMOKE_HOOK_DIR = $hookDirectory
     $env:OLYMPUS_SMOKE_OTHER_DIR = $otherDirectory
@@ -963,6 +1253,72 @@ subprocess.run = _run
         (Join-Path $env:SystemRoot 'System32')
     ) | Select-Object -Unique
     $childPath = $necessaryPath -join ';'
+    if ($httpFixtureEnabled) {
+        $httpServerScript = Join-Path $run 'http-fixture-server.py'
+        $httpServerSource = @'
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+import sys
+
+version, metadata_path, installer_path, version_path, stop_path = sys.argv[1:]
+routes = {
+    "/api/releases/latest": (Path(metadata_path), "application/json; charset=utf-8"),
+    f"/api/releases/tags/{version}": (Path(metadata_path), "application/json; charset=utf-8"),
+    f"/raw/{version}/install.ps1": (Path(installer_path), "text/plain; charset=utf-8"),
+    f"/raw/{version}/.project-version": (Path(version_path), "text/plain; charset=utf-8"),
+}
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        fixture = routes.get(self.path)
+        if fixture is None:
+            self.send_response(404)
+            self.end_headers()
+            return
+        body = fixture[0].read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", fixture[1])
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        pass
+
+server = HTTPServer(("127.0.0.1", 0), Handler)
+server.timeout = 0.25
+print(f"http://127.0.0.1:{server.server_port}", flush=True)
+try:
+    while not Path(stop_path).exists():
+        server.handle_request()
+finally:
+    server.server_close()
+'@
+        [IO.File]::WriteAllText($httpServerScript, $httpServerSource, $Utf8NoBom)
+        [IO.File]::WriteAllText($httpTracePath, '', $Utf8NoBom)
+        $httpServerStart = [Diagnostics.ProcessStartInfo]::new([IO.Path]::GetFullPath($python))
+        $httpServerStart.UseShellExecute = $false
+        $httpServerStart.CreateNoWindow = $true
+        $httpServerStart.RedirectStandardOutput = $true
+        $httpServerStart.RedirectStandardError = $true
+        foreach ($argument in @('-B', '-u', $httpServerScript, $nextVersion, $metadataFixture,
+                $fixtureInstallerPath, (Join-Path $releaseSource '.project-version'), $httpStopPath)) {
+            $httpServerStart.ArgumentList.Add($argument)
+        }
+        $httpFixtureProcess = [Diagnostics.Process]::new()
+        $httpFixtureProcess.StartInfo = $httpServerStart
+        if (-not $httpFixtureProcess.Start()) { throw 'SMOKE_HTTP_FIXTURE_START_FAILED' }
+        $httpFixtureStderrTask = $httpFixtureProcess.StandardError.ReadToEndAsync()
+        $httpReadyTask = $httpFixtureProcess.StandardOutput.ReadLineAsync()
+        if (-not $httpReadyTask.Wait(10000)) { throw 'SMOKE_HTTP_FIXTURE_START_TIMEOUT' }
+        $httpBase = $httpReadyTask.Result
+        if ($httpBase -notmatch '\Ahttp://127\.0\.0\.1:[1-9][0-9]*\z') {
+            $httpError = if ($httpFixtureStderrTask.IsCompleted) { $httpFixtureStderrTask.Result.Trim() } else { '' }
+            throw "SMOKE_HTTP_FIXTURE_READY_INVALID: $httpError"
+        }
+        $env:OLYMPUS_SMOKE_HTTP_BASE = $httpBase
+        $env:OLYMPUS_SMOKE_HTTP_TRACE = $httpTracePath
+    }
     $start = [Diagnostics.ProcessStartInfo]::new([IO.Path]::GetFullPath($script:Pwsh))
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
@@ -984,11 +1340,14 @@ subprocess.run = _run
     $start.Environment['TMP'] = $tempDirectory
     $start.Environment['OPENCODE_CONFIG_DIR'] = $opencodeRoot
     $start.Environment['PYTHONDONTWRITEBYTECODE'] = '1'
+    $start.Environment['PYTHONPATH'] = $hookDirectory
     $start.Environment['OLYMPUS_PYTHON'] = [IO.Path]::GetFullPath($python)
     foreach ($name in @('OLYMPUS_SMOKE_INSTALL_ROOT', 'OLYMPUS_SMOKE_PATH_STORE', 'OLYMPUS_SMOKE_RELEASE_VERSION',
             'OLYMPUS_SMOKE_RELEASE_INSTALLER', 'OLYMPUS_SMOKE_RELEASE_ARCHIVE', 'OLYMPUS_SMOKE_SOURCE_ROOT', 'OLYMPUS_SMOKE_METADATA_FIXTURE',
-            'OLYMPUS_SMOKE_REQUEST_LOG', 'OLYMPUS_SMOKE_METADATA_URI', 'OLYMPUS_SMOKE_RAW_BASE',
+            'OLYMPUS_SMOKE_REQUEST_LOG', 'OLYMPUS_SMOKE_METADATA_URI', 'OLYMPUS_SMOKE_METADATA_TAG_URI', 'OLYMPUS_SMOKE_RAW_BASE',
             'OLYMPUS_SMOKE_ARCHIVE_URI', 'OLYMPUS_SMOKE_PWSH', 'OLYMPUS_SMOKE_METADATA_FAIL',
+            'OLYMPUS_SMOKE_HTTP_FIXTURE', 'OLYMPUS_SMOKE_HTTP_BASE', 'OLYMPUS_SMOKE_HTTP_TRACE', 'OLYMPUS_SMOKE_HTTP_CLI',
+            'OLYMPUS_SMOKE_PYTHON_LATEST_FIXTURE', 'OLYMPUS_SMOKE_PYTHON_LATEST_LOG', 'OLYMPUS_SMOKE_FIXTURE_ROOT',
             'OLYMPUS_SMOKE_SOURCE_VERSION',
             'OLYMPUS_SMOKE_SCRIPT', 'OLYMPUS_SMOKE_HOOK_DIR', 'OLYMPUS_SMOKE_EXPECTED_GLOBAL_AGENT',
             'OLYMPUS_SMOKE_OTHER_DIR', 'OLYMPUS_SMOKE_LAUNCHER_PATH', 'OLYMPUS_SMOKE_LAUNCHER', 'OLYMPUS_SMOKE_OPENCODE_CONFIG',
@@ -1009,20 +1368,61 @@ subprocess.run = _run
         Write-Output $stdout.GetAwaiter().GetResult()
         $childError = $stderr.GetAwaiter().GetResult()
         if ($childError) { Write-Output $childError }
-        if ($childProcess.ExitCode -ne 0) { throw "CHILD_SMOKE_FAILED: exit=$($childProcess.ExitCode)" }
+        $childExitCode = $childProcess.ExitCode
+        $httpTraceFailure = $null
+        if ($httpFixtureEnabled) {
+            $httpTraceText = if (Test-Path -LiteralPath $httpTracePath -PathType Leaf) {
+                [IO.File]::ReadAllText($httpTracePath)
+            } else { '' }
+            $expectedTimestampMatch = [regex]::Match(
+                $metadata, '"published_at"\s*:\s*"(?<value>[^"\\]*)"'
+            )
+            if (-not $expectedTimestampMatch.Success) { throw 'SMOKE_METADATA_TIMESTAMP_FIXTURE_INVALID' }
+            $expectedPublishedAtRaw = $expectedTimestampMatch.Groups['value'].Value
+            $expectedResponses = @(
+                "fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"olympus update`" caller=Invoke-RestMethod upstream_uri=$apiUri fixture_uri=$httpBase/api/releases/latest status_code=200",
+                "fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"olympus update`" caller=Invoke-WebRequest upstream_uri=$rawBase/$nextVersion/install.ps1 fixture_uri=$httpBase/raw/$nextVersion/install.ps1 status_code=200",
+                "fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"olympus update`" caller=Invoke-WebRequest upstream_uri=$rawBase/$nextVersion/.project-version fixture_uri=$httpBase/raw/$nextVersion/.project-version status_code=200",
+                "fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"olympus update`" caller=Invoke-WebRequest upstream_uri=$tagMetadataUri fixture_uri=$httpBase/api/releases/tags/$nextVersion status_code=200 published_at_raw=$expectedPublishedAtRaw"
+            )
+            $traceHasJourney = @($expectedResponses | Where-Object {
+                $httpTraceText -match [regex]::Escape("response $_")
+            }).Count -eq $expectedResponses.Count
+            try {
+                Assert 'HTTP_FIXTURE_REQUIRED_JOURNEY_TRACED' $traceHasJourney
+            } catch {
+                $httpTraceFailure = $_.Exception.Message
+            }
+        }
+        if ($childExitCode -ne 0) {
+            if ($httpTraceFailure) {
+                throw "CHILD_SMOKE_FAILED: exit=$childExitCode; $httpTraceFailure"
+            }
+            throw "CHILD_SMOKE_FAILED: exit=$childExitCode"
+        }
+        if ($httpTraceFailure) { throw $httpTraceFailure }
     } finally { $childProcess.Dispose() }
 
     $requests = [IO.File]::ReadAllText($requestLog)
     $requestLines = @($requests -split "`n" | Where-Object { $_ })
     Assert 'MOCKED_STABLE_RELEASE_METADATA' ($requests -match ('(?m)^metadata ' + [regex]::Escape($apiUri) + '$'))
+    Assert 'MOCKED_INSTALLER_RELEASE_METADATA' ($requests -match ('(?m)^auth ' + [regex]::Escape($tagMetadataUri) + '$'))
     Assert 'MOCKED_RELEASE_INSTALLER' ($requests -match ('(?m)^installer ' + [regex]::Escape("$rawBase/$nextVersion/install.ps1") + '$'))
+    Assert 'MOCKED_RELEASE_VERSION_FILE' ($requests -match ('(?m)^version ' + [regex]::Escape("$rawBase/$nextVersion/.project-version") + '$'))
     Assert 'MOCKED_RELEASE_ARCHIVE' ($requests -match ('(?m)^archive ' + [regex]::Escape($archiveUri) + '$'))
+    $pythonLatestRequests = @([IO.File]::ReadAllLines($pythonLatestLog))
+    Assert 'PYTHON_LATEST_ENDPOINT_MOCK_TAKEN' (
+        $pythonLatestRequests.Count -eq 2 -and
+        @($pythonLatestRequests | Where-Object { $_ -cne "python-latest $apiUri" }).Count -eq 0
+    ) ("count=$($pythonLatestRequests.Count); requests=$($pythonLatestRequests -join ',')")
     Assert 'ALL_RELEASE_REQUESTS_FIXTURED' (
-        $requestLines.Count -eq 20 -and
+        $requestLines.Count -eq 30 -and
         @($requestLines | Where-Object { $_ -like 'metadata *' }).Count -eq 10 -and
+        @($requestLines | Where-Object { $_ -like 'auth *' }).Count -eq 4 -and
         @($requestLines | Where-Object { $_ -like 'installer *' }).Count -eq 6 -and
+        @($requestLines | Where-Object { $_ -like 'version *' }).Count -eq 6 -and
         @($requestLines | Where-Object { $_ -like 'archive *' }).Count -eq 4
-    ) ("total=$($requestLines.Count); metadata=$(@($requestLines | Where-Object { $_ -like 'metadata *' }).Count); installer=$(@($requestLines | Where-Object { $_ -like 'installer *' }).Count); archive=$(@($requestLines | Where-Object { $_ -like 'archive *' }).Count)")
+    ) ("total=$($requestLines.Count); metadata=$(@($requestLines | Where-Object { $_ -like 'metadata *' }).Count); auth=$(@($requestLines | Where-Object { $_ -like 'auth *' }).Count); installer=$(@($requestLines | Where-Object { $_ -like 'installer *' }).Count); version=$(@($requestLines | Where-Object { $_ -like 'version *' }).Count); archive=$(@($requestLines | Where-Object { $_ -like 'archive *' }).Count)")
 
     Assert 'USER_OPENCODE_CONFIG_UNCHANGED' ([Convert]::ToBase64String($savedOpenCodeConfig) -ceq
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($opencodeConfig)))
@@ -1045,14 +1445,47 @@ subprocess.run = _run
     Assert 'PROCESS_PATH_UNCHANGED' ($env:PATH -ceq $originalProcessPath)
     Write-Output "GLOBAL_CLI_SMOKE: PASS (source=$sourceVersion fixture-release=$nextVersion; no published release or API used)"
 } finally {
+    if ($httpFixtureProcess) {
+        try {
+            if (-not $httpFixtureProcess.HasExited) {
+                try { [IO.File]::WriteAllText($httpStopPath, 'stop', $Utf8NoBom) } catch {}
+                if (-not $httpFixtureProcess.WaitForExit(5000)) {
+                    $httpFixtureProcess.Kill()
+                    if (-not $httpFixtureProcess.WaitForExit(5000)) {
+                        $httpFixtureStopped = $false
+                        Write-Warning 'SMOKE_HTTP_FIXTURE_STOP_TIMEOUT: Fixture temp files are being retained.'
+                    }
+                }
+            }
+            if ($httpFixtureProcess.HasExited -and $httpFixtureStderrTask -and $httpFixtureStderrTask.IsCompleted) {
+                $serverError = $httpFixtureStderrTask.Result.Trim()
+                if ($serverError) { Write-Warning "SMOKE_HTTP_FIXTURE_STDERR: $serverError" }
+            }
+        } catch {
+            $httpFixtureStopped = $false
+            Write-Warning "SMOKE_HTTP_FIXTURE_STOP_FAILED: $($_.Exception.GetType().Name); fixture temp files are being retained."
+        } finally {
+            $httpFixtureProcess.Dispose()
+        }
+    }
+    if ($httpFixtureEnabled) {
+        Write-Output 'SMOKE_HTTP_FIXTURE_TRACE_BEGIN'
+        if (Test-Path -LiteralPath $httpTracePath -PathType Leaf) {
+            foreach ($traceLine in [IO.File]::ReadAllLines($httpTracePath)) { Write-Output $traceLine }
+            if ((Get-Item -LiteralPath $httpTracePath).Length -eq 0) {
+                Write-Output 'no loopback HTTP responses were served'
+            }
+        } else {
+            Write-Output 'trace file missing; no response status is inferred'
+        }
+        Write-Output 'SMOKE_HTTP_FIXTURE_TRACE_END'
+    }
     foreach ($name in $environmentNames) {
         [Environment]::SetEnvironmentVariable($name, $originalEnvironment[$name], 'Process')
     }
-    if ($runCreated -and (Test-Path -LiteralPath $run -PathType Container)) {
+    if ($runCreated -and $httpFixtureStopped -and (Test-Path -LiteralPath $run -PathType Container)) {
         Remove-Item -LiteralPath $run -Recurse -Force
-    }
-    if ($createdParent -and (Test-Path -LiteralPath $fixtureParent -PathType Container) -and
-        @(Get-ChildItem -LiteralPath $fixtureParent -Force).Count -eq 0) {
-        [IO.Directory]::Delete($fixtureParent)
+    } elseif ($runCreated -and -not $httpFixtureStopped) {
+        Write-Warning "SMOKE_HTTP_FIXTURE_TEMP_RETAINED: $run"
     }
 }

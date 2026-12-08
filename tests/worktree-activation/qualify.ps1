@@ -23,10 +23,20 @@ $originalTarget = [Environment]::GetEnvironmentVariable('OPENCODE_WORKTREE_PATH'
 $utf8 = [Text.UTF8Encoding]::new($false)
 . (Join-Path $root 'tests/installer-test-environment.ps1')
 $isolatedEnvironment = $null
-$candidateVersionMatch = [regex]::Match([IO.File]::ReadAllText((Join-Path $root 'install.ps1')),
-    '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']+)''')
-if (-not $candidateVersionMatch.Success) { throw 'CANDIDATE_VERSION_MISSING' }
-$candidateVersion = $candidateVersionMatch.Groups[1].Value
+$identityTokens = $null
+$identityParseErrors = $null
+$identityAst = [Management.Automation.Language.Parser]::ParseFile(
+    (Join-Path $root 'install.ps1'), [ref]$identityTokens, [ref]$identityParseErrors
+)
+if ($identityParseErrors.Count) { throw 'CANONICAL_VERSION_SOURCE_PARSE_FAILED' }
+foreach ($name in @('Get-InstallItemOrNull','Get-CanonicalProjectVersion','Get-DeclaredReleaseVersion')) {
+    $definition = $identityAst.Find({ param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name
+    }.GetNewClosure(), $true)
+    if ($null -eq $definition) { throw "CANONICAL_VERSION_HELPER_MISSING: $name" }
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+$candidateVersion = Get-DeclaredReleaseVersion $root
 
 function Check([string]$Id, [bool]$Condition, [string]$Evidence = '') {
     if (-not $Condition) {

@@ -1,8 +1,7 @@
 # Windows-qualified release acquisition; scripts/bootstrap.ps1 owns all target checks.
 [CmdletBinding()]
 param(
-    [ValidatePattern('^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?$')]
-    [string]$Version = 'v0.15.0',
+    [string]$Version = '',
     [ValidateSet('global')]
     [string]$Scope = 'global',
     [ValidateSet('opencode')]
@@ -22,7 +21,6 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$ReleaseVersion = 'v0.15.0' # Must equal this installer's default and the release target tag.
 $owned = $null
 $ArchiveGeneratedPaths = @(
     'opencode.jsonc',
@@ -45,23 +43,114 @@ $ArchiveGeneratedPaths = @(
     'docs/HARNESS-CAPABILITIES.md'
 )
 
-function Get-DeclaredReleaseVersion([string]$Source) {
+function Get-CanonicalProjectVersion([string]$Source) {
+    $path = Join-Path $Source '.project-version'
+    $item = Get-InstallItemOrNull $path
+    if ($null -eq $item) { return [pscustomobject]@{ Found=$false; Value=$null } }
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'SOURCE_INVALID: Canonical .project-version must be a regular, non-linked file.'
+    }
+    try { $bytes = [IO.File]::ReadAllBytes($path) }
+    catch { throw "SOURCE_INVALID: Cannot read canonical project version: $path" }
+    if ($bytes.Length -gt 128 -or @($bytes | Where-Object { $_ -gt 127 }).Count -gt 0) {
+        throw 'SOURCE_INVALID: Canonical .project-version must be a small ASCII file.'
+    }
+    $text = [Text.Encoding]::ASCII.GetString($bytes)
+    if ($text.EndsWith("`r`n", [StringComparison]::Ordinal)) {
+        $text = $text.Substring(0, $text.Length - 2)
+    } elseif ($text.EndsWith("`n", [StringComparison]::Ordinal)) {
+        $text = $text.Substring(0, $text.Length - 1)
+    }
+    if ($text -notmatch '\Av(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?\z') {
+        throw 'SOURCE_INVALID: Canonical .project-version must be one stable or supported prerelease version line.'
+    }
+    return [pscustomobject]@{ Found=$true; Value=$text }
+}
+
+function Get-OfficialReleaseTag([string]$RequestedVersion) {
+    $endpoint = if ($RequestedVersion) {
+        "https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/tags/$([Uri]::EscapeDataString($RequestedVersion))"
+    } else {
+        'https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest'
+    }
+    $headers = @{ 'Accept'='application/vnd.github+json'; 'User-Agent'='OlympusAgents-Installer' }
+    try {
+        $response = Invoke-WebRequest -Uri $endpoint -Headers $headers -ErrorAction Stop
+        $releaseJson = [string]$response.Content
+        $release = $releaseJson | ConvertFrom-Json -ErrorAction Stop
+        $releaseDocument = [System.Text.Json.JsonDocument]::Parse($releaseJson)
+    }
+    catch { throw "RELEASE_METADATA_UNAVAILABLE: Cannot authenticate the selected published release: $($_.Exception.Message)" }
+    # ConvertFrom-Json may coerce ISO strings; restore the unchanged wire token for strict checks.
+    $publishedAt = $null
+    try {
+        if ($releaseDocument.RootElement.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
+            try {
+                $publishedElement = $releaseDocument.RootElement.GetProperty('published_at')
+                if ($publishedElement.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+                    $publishedAtMatch = [regex]::Match(
+                        $publishedElement.GetRawText(), '\A"(?<value>[^"\\]*)"\z'
+                    )
+                    if ($publishedAtMatch.Success) { $publishedAt = $publishedAtMatch.Groups['value'].Value }
+                }
+            } catch {}
+        }
+    } finally { $releaseDocument.Dispose() }
+    $publishedProperty = $release.PSObject.Properties['published_at']
+    if ($null -ne $publishedProperty) { $publishedProperty.Value = $publishedAt }
+    $tag = [string]$release.tag_name
+    $tagPattern = '\Av(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?\z'
+    if ($tag -notmatch $tagPattern -or ($RequestedVersion -and $tag -cne $RequestedVersion) -or
+        (-not $RequestedVersion -and $tag -match '-(?:alpha|beta|rc)\.')) {
+        throw 'RELEASE_METADATA_INVALID: Published release tag is malformed or differs from the requested pin.'
+    }
+    $isPrerelease = $tag -match '-(?:alpha|beta|rc)\.'
+    if ($release.immutable -isnot [bool] -or -not $release.immutable -or
+        $release.draft -isnot [bool] -or $release.draft -or
+        $release.prerelease -isnot [bool] -or $release.prerelease -ne $isPrerelease -or
+        (($release.id -isnot [long]) -and ($release.id -isnot [int])) -or $release.id -le 0 -or
+        $release.html_url -cne "https://github.com/Edulynch/OpenCode-OlympusAgents/releases/tag/$tag") {
+        throw 'RELEASE_METADATA_INVALID: Published release metadata does not authenticate the selected tag.'
+    }
+    $published = [DateTimeOffset]::MinValue
+    if ($release.published_at -isnot [string] -or
+        $release.published_at -notmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})$' -or
+        -not [DateTimeOffset]::TryParse(
+            $release.published_at,
+            [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::None,
+            [ref]$published
+        ) -or $published -gt [DateTimeOffset]::UtcNow.AddMinutes(5)) {
+        throw 'RELEASE_METADATA_INVALID: Published release timestamp is missing, invalid, or in the future.'
+    }
+    return $tag
+}
+
+function Get-DeclaredReleaseVersion([string]$Source, [switch]$AllowLegacy) {
     $scriptPath = Join-Path $Source 'install.ps1'
     if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
         throw 'SOURCE_INVALID: Release source has no install.ps1 identity.'
     }
     $text = [IO.File]::ReadAllText($scriptPath)
-    $defaultMatch = [regex]::Match($text, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']+)''\s*,?\s*$')
-    if (-not $defaultMatch.Success) { throw 'SOURCE_INVALID: Cannot identify the source release version.' }
-    $defaultVersion = $defaultMatch.Groups[1].Value
+    $projectVersion = Get-CanonicalProjectVersion $Source
+    $defaultMatch = [regex]::Match($text, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']*)''\s*,?\s*$')
     $releaseMatch = [regex]::Match($text, '(?m)^\s*\$ReleaseVersion\s*=\s*''([^'']+)''\s*(?:#.*)?$')
-    if ($releaseMatch.Success -and $releaseMatch.Groups[1].Value -cne $defaultVersion) {
-        throw 'SOURCE_VERSION_MISMATCH: Release marker and installer default disagree.'
+    if ($projectVersion.Found) {
+        if (($releaseMatch.Success -and $releaseMatch.Groups[1].Value -cne $projectVersion.Value) -or
+            ($defaultMatch.Success -and $defaultMatch.Groups[1].Value -and
+                $defaultMatch.Groups[1].Value -cne $projectVersion.Value)) {
+            throw 'SOURCE_VERSION_MISMATCH: Canonical project version contradicts a legacy installer marker.'
+        }
+        return $projectVersion.Value
     }
-    if ($defaultVersion -notmatch '^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?$') {
-        throw "SOURCE_INVALID: Source release version is malformed: $defaultVersion"
+    if (-not $AllowLegacy -or -not $defaultMatch.Success -or -not $releaseMatch.Success) {
+        throw 'SOURCE_INVALID: Canonical .project-version is missing; legacy identity is not authorized here.'
     }
-    return $defaultVersion
+    $legacyVersion = $defaultMatch.Groups[1].Value
+    if ($legacyVersion -cne $releaseMatch.Groups[1].Value -or $legacyVersion -cne 'v0.15.0') {
+        throw 'SOURCE_VERSION_MISMATCH: Authenticated legacy installer markers are contradictory or unsupported.'
+    }
+    return $legacyVersion
 }
 
 function Set-UpGlobalCli([string]$Source, [string]$Version, [string]$Action,
@@ -301,9 +390,8 @@ function Invoke-ArchiveRender([string]$Source, [string]$OwnedRoot) {
 
 try {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'PLATFORM_UNQUALIFIED: Olympus installer is Windows-qualified only.' }
-    if ($ReleaseVersion -notmatch '^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?$') {
-        throw 'INSTALLER_RELEASE_VERSION_INVALID: Embedded release identity is malformed.'
-    }
+    $versionPattern = '^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?$'
+    if ($Version -and $Version -notmatch $versionPattern) { throw 'VERSION_INVALID: Requested release version is malformed.' }
     if ($Version -cne $Version.Trim()) { throw 'VERSION_INVALID: Whitespace is not allowed.' }
     if ($VerifyOnly -and $DryRun) { throw 'VERIFY_MODE_INVALID: -VerifyOnly and -DryRun cannot be combined.' }
     if ($VerifyOnly -and $Uninstall) { throw 'VERIFY_MODE_INVALID: -VerifyOnly and -Uninstall cannot be combined.' }
@@ -320,11 +408,20 @@ try {
     if (-not $pwsh) { throw 'OLYMPUS_REQUIRES_POWERSHELL_7: PowerShell 7 (pwsh) is required. Install PowerShell 7 and run this command again.' }
 
     $origin = ''
+    $allowLegacy = $false
     if ($SourceRoot) {
         $source = (Resolve-Path -LiteralPath $SourceRoot -ErrorAction Stop).Path
         if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw 'SOURCE_INVALID: SourceRoot must be a directory.' }
+        if (-not $Version) { $Version = Get-DeclaredReleaseVersion $source }
         $origin = 'LOCAL_SOURCE'
     } else {
+        if ($SourceArchive -and -not $Version) {
+            throw 'VERSION_REQUIRED: -SourceArchive requires an explicit release version.'
+        }
+        if (-not $SourceArchive) {
+            $Version = Get-OfficialReleaseTag $Version
+            $allowLegacy = $true
+        }
         $tempBase = Join-Path ([IO.Path]::GetFullPath([IO.Path]::GetTempPath())) 'opencode'
         [IO.Directory]::CreateDirectory($tempBase) | Out-Null
         $owned = Join-Path $tempBase ('olympus-install-' + [guid]::NewGuid().ToString('N'))
@@ -350,7 +447,7 @@ try {
         $source = $entries[0].FullName
     }
 
-    $resolvedVersion = Get-DeclaredReleaseVersion $source
+    $resolvedVersion = Get-DeclaredReleaseVersion $source -AllowLegacy:$allowLegacy
     if ($resolvedVersion -cne $Version) {
         throw "SOURCE_VERSION_MISMATCH: requested '$Version' but resolved source reports '$resolvedVersion'."
     }

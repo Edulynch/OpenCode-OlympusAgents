@@ -4,55 +4,142 @@ For Olympus maintainers, contributors, installation debugging, qualification, an
 
 ## Promotion and automatic releases
 
-Contributor work targets `develop`; only a human manually merges a canonical
-same-repository `develop` → `master` PR. There is no automatic merge, PAT, or
-release dispatch. CI covers PRs to both branches while retaining the exact
-required `FAST / Windows` name. Standalone FAST includes the offline
-tag-transition documentation gate. PRs into master and PRs from
-`release/` branches also run the complete mocked Windows release qualifier
-against the exact PR merge candidate. The required FAST aggregate fails
-unless that selected lane succeeds; an unexpected skip is not a pass.
-Ordinary contributor PRs do not run the full release qualifier by default.
-The master-push release workflow still requalifies the exact promoted SHA
-before writing a tag or release. On 2026-11-23, the observed `master` ruleset
-required a PR and `FAST / Windows`, required zero independent approvals, and
-blocked branch deletion and force pushes. Recheck the live ruleset before
-rollout; this source change does not alter GitHub settings. The observed
-repository also deleted branches on merge. Disable that setting for `develop`
-before the first promotion, or GitHub can delete the long-lived source branch.
+Contributor work remains on the long-lived `develop` branch; protected
+`master` is the release branch. The checked-in promotion guard accepts only a
+canonical same-repository `develop` → `master` PR, and the merge must be made by
+a human through the protected PR flow. Do not retire `develop`.
 
-PRs targeting `master` run `Promotion source` from base-owned
-`pull_request_target` metadata only: no checkout, PR code, or secrets. The job
-checks the canonical repository and exact `develop` head / `master` base, then
-sets that status on the PR head SHA using `statuses: write`. A status name alone
-does not prove which GitHub App supplied it. First observe same-repository and
-fork allow/deny outcomes and the status's source-app attribution; only then
-consider requiring `Promotion source` in the ruleset with its GitHub Actions
-integration bound. Until that hosted evidence exists, retain the existing
-required checks and treat the source-status/ruleset integration as a rollout
-gate, not as proved by local YAML tests.
+### Protected master cutover
 
-The release workflow is push-only on exact `master` in the canonical repository.
-It remains off unless repository variable `OLYMPUS_RELEASE_ENABLED` is exactly
-`true` (unset is off). It rejects created/deleted/forced refs, stale SHAs,
-direct pushes, other branches/forks, non-merge commits, ambiguous PR metadata,
-and anything other than one merged canonical `develop` → `master` PR whose
-merge SHA, first parent, second parent, and event `before` SHA agree. It also
-requires that exact SHA still be current `master` before each write boundary.
-An unchanged installer version is a successful no-op, including when a
-historical tag already exists; migration does not select or bump a version.
-For a new version, aligned stable installer markers, a reviewed versioned
-changelog block, monotonicity over the prior candidate and latest public
-release, and a collision-free tag are required.
+The following is a source-only rollout procedure, not evidence that live GitHub
+settings have changed. Keep the current stable version at **v0.15.0** during the
+consumer bootstrap and branch transition; do not add a version bump just to
+exercise Actions.
+
+1. Bootstrap the new consumer from the **current default branch** at the exact
+   `v0.15.0` version recorded in [`.project-version`](../.project-version).
+   Verify the consumer's resolved version and source identity before activation.
+   This bootstrap is not permission to point public installer downloads at a
+   branch URL.
+2. Before an integration merge, inspect the live `master` ruleset and branch
+   settings. Confirm that PRs are required, the exact **`FAST / Windows`**
+   aggregate remains required, and the configured review/approval requirements
+   are present and unchanged. `FAST / Windows` requires the mocked Windows
+   release-qualification lane for PRs into `master`; a skipped or failed lane is
+   not a pass. **Native V2 / Permission API** also runs on master-target PRs in
+   source, but count it as a merge prerequisite only if the live ruleset
+   explicitly requires it. Do not weaken PR, review, or required CI protections
+   to make the transition pass.
+3. Use an open, ready-for-review, same-repository `develop` → `master` PR. Check
+   the exact required contexts and the PR-specific `Release qualification /
+   Windows (mocked)` result. If the product version is changing, its exact
+   native compatibility proof must also pass; for this v0.15.0 cutover, do not
+   invent a version change to manufacture that condition.
+4. Handle the existing `Promotion source` context without a protection gap.
+   The checked-in `pull_request_target` workflow reads base-owned PR metadata
+   only (no checkout or PR code) and writes a status to the exact PR head for
+   canonical `develop` → `master`. If the live ruleset still requires this
+   status, retain it while its applicability and GitHub Actions source
+   attribution are verified. If it must be replaced or removed, first establish
+   and hosted-verify equivalent protected PR/source checks; only then transition
+   that one context. Never remove the PR, review, or `FAST / Windows`
+   requirements as a shortcut. A status name or local YAML test alone does not
+   prove status-app identity or ruleset enforcement.
+5. Before merging, verify that `develop` will be retained. Check the live
+   automatic-delete-merged-branches setting and disable automatic deletion
+   before a merge that could delete `develop`. Do not assume branch protection
+   alone prevents automatic deletion without hosted proof; if retention cannot
+   be established, stop before merging. A 2026-11-23 hosted observation
+   reported that merged branches were deleted, but that is historical evidence,
+   not the current setting. Preserve `develop` as the contributor branch.
+6. Confirm the PR is actually approvable under the live ruleset, then have the
+   authorized human merge it normally. Verify that the exact resulting
+   `master` push starts **Native V2 / Permission API** and that the run checks
+   out and successfully qualifies that exact merge SHA. A draft PR, a status
+   name, or the existence of a workflow file is not trigger evidence. Do not
+   merge a probe solely to test Actions: the successful chain can publish a
+   release if the target version is new.
+7. Verify the subsequent **Release / immutable master promotion**
+   `workflow_run` starts from either successful canonical producer completion
+   (**Native V2 / Permission API** or **CI / FAST**) and joins both exact proofs
+   for the same candidate before any release writer runs. Then verify the exact
+   release outcome described below. Only after the approvable human
+   integration and the Actions chain are evidenced should a default-branch
+   change be considered. Switching the default branch is a separate,
+   separately authorized GitHub maintenance action; verify the workflow files
+   are available from the resulting default branch and keep `develop`. This
+   documentation task changes no settings, refs, releases, or branches.
+
+The historical 2026-11-23 `master` ruleset snapshot required a PR and
+`FAST / Windows`, allowed zero independent approvals, and blocked force pushes
+and branch deletion. It is not current hosted evidence. In particular, do not
+assume the review gate exists: verify the current required-review policy and
+resolve any gap through authorized maintenance before declaring the cutover
+ready.
+
+### Stable version and routine release
+
+The stable installer version comes from [`.project-version`](../.project-version).
+A routine stable release changes exactly two files in its reviewed release
+preparation: `.project-version` and the corresponding reviewed version block in
+`CHANGELOG.md`. Keep the version monotonic and the notes valid; do not hand-edit
+generated tags/releases or add installer-version copies. The cutover itself
+stays at v0.15.0.
+
+The production workflow has **no `OLYMPUS_RELEASE_ENABLED` switch and no manual
+release dispatch**. It listens for completion of **Native V2 / Permission API**
+or **CI / FAST** on canonical `master`; either successful master-push producer
+starts **Release / immutable master promotion**. The read-only candidate joins
+both independently validated proofs for that exact source SHA before producing
+a release plan. The candidate is the producer's `workflow_run.head_sha`, not
+the release consumer workflow's `github.sha`. It must be the exact current
+`master` SHA and is revalidated at write boundaries.
+
+Before the human merge, inspect the target version's existing tag/release state:
+the integration can publish automatically if the version is new. An unchanged
+version is expected to be a no-op; do not assume that v0.15.0 is already
+published or immutable without checking hosted evidence. Promote one PR at a
+time and wait for its complete release chain; Actions concurrency retains only
+one pending run, not a FIFO queue.
+
+The candidate binds the successful canonical native run and exact attempt to
+the workflow ID/path and workflow blob, and the successful FAST run and exact
+attempt to its canonical workflow ID/path and `FAST / Windows` job. Both proofs
+bind the producer SHA; the native proof also binds the source tree and resolved
+stable OpenCode V2 version/tag/npm integrity, and the source tree must match the
+release candidate tree. A missing proof leaves the candidate waiting; a failed,
+stale, ambiguous, or mismatched proof fails closed. Before a tag or publication
+write, the workflow rechecks the current `master` SHA, version ordering, both
+proofs, workflow content, runtime target, and immutable-release state. The
+`tag`, `draft`, and `publish` jobs isolate their write permissions; the tagged
+archive is qualified on Windows before the matching draft is prepared.
+
+If GitHub's immutable-release setting endpoint is readable, it must report
+enabled. If an administrator read is unavailable (401/403), the explicit
+`OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED=true` variable is only an owner
+precondition; it is not a release-enable switch or platform proof. A 404 or
+other unexpected error fails closed, and publication must still report
+`immutable=true`.
+
+On any missing, stale, ambiguous, conflicting, or failed gate, stop at the
+exact failed job and preserve its run ID, attempt, producer SHA, tag, and draft
+state for diagnosis. Do not manually publish, delete or rewrite a tag, recreate
+an orphan tag, or repair an immutable release. A matching draft for the same
+version/SHA can use the workflow's supported resume path after all read-only
+proofs pass; a mismatched draft, orphan tag, or published conflict is not
+resumable. After publication, use the distinct read-only public verification
+job; do not repeat publication to repair a verification failure.
 
 ### Hosted read-only qualification
 
-After the separate qualification workflow is merged to the protected default
-`develop`, a maintainer may manually dispatch **Release / read-only hosted
-qualification** from `develop` while `OLYMPUS_RELEASE_ENABLED` is exactly
-`false`. The job is limited to the canonical repository and `develop`; it has
-only `contents: read` and `pull-requests: read`, does not persist checkout
-credentials, and its dedicated API client can issue only GET requests.
+The checked-in **Release / read-only hosted qualification** workflow is a
+separate optional rehearsal. It accepts a manual dispatch only for the
+canonical repository's `develop` ref while `OLYMPUS_RELEASE_ENABLED` is exactly
+`false`; it has read-only permissions and does not publish. That variable is
+not consulted by the production master-push release workflow. Use this
+rehearsal only if its workflow remains available on the current default branch
+and its current evidence is still required; it does not activate or authorize
+production release.
 
 The run checks the dispatch SHA against current `develop`, then reads current
 `master`, its two parents, and associated PR metadata. It requires the current
@@ -80,8 +167,8 @@ reporting success; the checks do not constitute an atomic snapshot.
 This workflow creates or changes no tag or release and cannot verify
 `contents: write` draft visibility or the public installer endpoint lifecycle.
 It does not enable release, select a version, or replace the production
-`master`-push workflow. It is a hosted read-only metadata rehearsal, not release
-authorization or an installability claim.
+master-push/native-workflow-run chain. It is a hosted read-only metadata
+rehearsal, not release authorization or an installability claim.
 
 ### OpenCode V2 release compatibility proof
 
@@ -97,13 +184,13 @@ fixed-schema final step name containing the
 checked-out commit and tree, native workflow blob, exact resolved runtime
 version, run ID, and attempt.
 
-Next, dispatch **Release / read-only hosted qualification** from canonical
-`develop` with `OLYMPUS_RELEASE_ENABLED=false`. Its current-master promotion
-and tag-conflict rehearsal supports both no-op and versioned promotions. If
-the develop installer version is
-unchanged from master, the added compatibility check is not applicable and
-does not resolve or gate on current OpenCode drift. For a new product version,
-it requires current stable V2 GitHub/npm agreement, matching badges in both
+Optionally, dispatch **Release / read-only hosted qualification** from canonical
+`develop` with `OLYMPUS_RELEASE_ENABLED=false` when that rehearsal is still
+available and useful. Its current-master promotion and tag-conflict rehearsal
+supports no-op and versioned promotions. If the develop installer version is
+unchanged from master, the compatibility check is not applicable and does not
+resolve or gate on current OpenCode drift. For a new product version, it
+requires current stable V2 GitHub/npm agreement, matching badges in both
 READMEs, and the exact successful native run for the current develop commit.
 Dispatch the native lane once for that source SHA and reuse its successful
 attempt; another distinct dispatch for the same SHA is ambiguous and blocks.
@@ -112,7 +199,8 @@ GitHub may add pull request associations to historical dispatch metadata after
 a promotion PR opens. These associations do not establish or invalidate a
 canonical dispatch: its exact event, repository, source, workflow, attempt
 and successful proof marker remain mandatory. Release-preparation PR proof
-still requires the exact PR association.
+still requires the exact PR association. This rehearsal remains optional and
+does not gate or manually publish a production release.
 
 The required `FAST / Windows` release-qualification lane checks an open
 canonical `release/` → `develop` preparation PR when its installer version
@@ -135,12 +223,10 @@ preparation or promotion and do not select these native gates.
 Unchanged installer versions report compatibility as not required without
 consulting upstream runtime freshness.
 
-The master-push candidate independently checks that its canonical develop
-source has the same Git tree as the promoted merge, then rechecks current
-runtime target, both README badges, workflow file content, and the anonymous
-read-only Actions run/jobs/attempt evidence before creating or resuming a tag
-or draft. Immediately before publication, the publisher rechecks the same
-run/attempt and source tree plus the current stable V2 target. The proof lookup
+The master-push candidate rechecks the exact native run/jobs/attempt, source
+SHA/tree, workflow blob, and current stable runtime before creating or resuming
+a tag or draft. Immediately before publication, the publisher repeats the
+proof, current-master, immutable-state, and runtime checks. The proof lookup
 uses the fixed canonical workflow ID/path and official public REST API without
 an Actions/Checks token permission. It requires the successful native job and
 each required step; missing, skipped, partial, failed, ambiguous, stale, or
@@ -165,18 +251,24 @@ proof; remove it before changing the setting. A 404, unset assertion, or any
 other API error fails closed. The workflow additionally requires GitHub to
 report `immutable=true` after publication.
 
-Each new release run first qualifies the exact push SHA and compatibility proof
-read-only, then creates an annotated tag, fetches and peels that remote tag, and
-runs the tagged source archive through the isolated Windows release qualifier
-before creating a **draft**. The draft contains only `install-olympus.ps1` and
+The automated chain qualifies the exact producer SHA and native compatibility
+proof read-only, creates or verifies an annotated tag, and runs the exact tagged
+source archive through the isolated Windows release qualifier before preparing
+a **draft**. The draft contains only `install-olympus.ps1` and
 `install-olympus.sh` bytes read from that exact commit; their SHA-256 values and
-the reviewed notes are checked before publishing. Separate jobs hold
+the reviewed notes are checked before publication. Separate jobs hold
 `contents: write` only for tag creation, draft/assets, or publication. Those
 jobs do not check out repository code or execute tests/assets; there is no PAT
 and no second workflow triggered by the `GITHUB_TOKEN` tag/release writes.
 Existing mismatched tags, releases, asset digests, ownership, or immutable
 state are conflicts; the workflow never moves, deletes, recreates, or edits a
-published release.
+published release. These steps are automatic: do not manually create or publish
+the draft or attach assets. After tag qualification, the workflow creates or resumes the matching **draft**,
+attaches both assets **before publishing**, and checks each uploaded asset's
+reported SHA-256 digest and size against the tagged source to verify its bytes match the tag; it does not download
+the uploaded files for a byte-for-byte comparison. Publication remains
+workflow-only, requires immutability enabled, and verifies the release's
+immutable status afterward.
 
 The release workflow serializes its runs but GitHub keeps only one pending
 concurrency run and a newer pending run may replace it; this is not a FIFO
@@ -187,13 +279,11 @@ precondition. If a failed run left an orphan tag, do not delete or recreate it;
 investigate and advance only through an authorized new version. A matching
 draft for the same SHA can resume after the read-only gates pass.
 
-Create the matching **draft**, attach both assets **before publishing**, and
-verify its bytes match the tag; publish only with immutability enabled.
-
 After publication, the workflow verifies `releases/latest`, immutable stable
 metadata, the exact annotated tag and both public asset bytes. This is not a
-complete installer lifecycle. The Linux v0.12.8 route has separately passed;
-the Windows public latest-endpoint install/VerifyOnly/uninstall check remains
+complete installer lifecycle. Historical evidence recorded here says the Linux
+v0.12.8 route passed; no Windows public latest-endpoint
+install/VerifyOnly/uninstall pass is established here. Treat that lifecycle as
 pending until its hosted run passes. Mocked or local tag qualification is not
 equivalent to that endpoint gate. Do not announce availability until the
 separate lifecycle evidence is complete; never point executable installation
@@ -224,6 +314,24 @@ The intended public URL is:
 `https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1`.
 This procedure is documentation, not authorization to change a version, tag,
 release setting, PATH, or real installation.
+
+### Source and hosted-state boundaries
+
+The checked-in source still constrains `Promotion source` and reusable
+promotion proof to canonical `develop` → `master`; the separate read-only
+qualification is still a manual `develop` dispatch gated by
+`OLYMPUS_RELEASE_ENABLED=false`. Neither is a production release switch. The
+production release workflow itself has no manual dispatch or
+`OLYMPUS_RELEASE_ENABLED` gate.
+
+Local workflow definitions do not establish the current default branch, file
+availability from that branch, live required-check/review settings, status-app
+attribution, whether an eligible human merge starts the full Actions chain,
+`develop` retention/automatic branch deletion, immutable-release settings, or
+public endpoint lifecycle. Verify each hosted prerequisite before the separate
+maintenance action. The public Windows latest-endpoint install,
+VerifyOnly/uninstall lifecycle remains a distinct hosted gate; static or
+mocked qualification is not a substitute.
 
 ## Optional native Git hooks
 

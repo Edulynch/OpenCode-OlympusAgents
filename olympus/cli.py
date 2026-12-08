@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
+import http.client
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from .project_version import ProjectVersionError, read_project_version
 
 
 class CLIError(Exception):
@@ -23,11 +31,16 @@ class Parser(argparse.ArgumentParser):
 
 _ROLE_NAMES = ("kael", "veyra", "atlas", "kovan", "nox", "vera",
                "talos", "thales", "helios")
+_LATEST_RELEASE_URL = "https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest"
+_RELEASE_VERSION = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
+_MAX_RELEASE_VERSION_LENGTH = 128
+_LATEST_RELEASE_MAX_BYTES = 1024 * 1024
+_LATEST_RELEASE_TIMEOUT = 3
 
 
 class RootParser(Parser):
     def format_usage(self) -> str:
-        return "usage: olympus [--source CHECKOUT] [--version] [--verbose] COMMAND [ARGS ...]\n"
+        return "usage: olympus [--source CHECKOUT] [--version [--json]] [--verbose] COMMAND [ARGS ...]\n"
 
     def format_help(self) -> str:
         return (
@@ -49,7 +62,7 @@ class RootParser(Parser):
             "\n"
             "Options:\n"
             "  --source CHECKOUT  use an absolute trusted source checkout (before command)\n"
-            "  --version          show the source release version\n"
+            "  --version [--json] show local and latest published release versions\n"
             "  --verbose          show technical response details\n"
             "  -h, --help         show help for this command\n"
             "\n"
@@ -77,6 +90,7 @@ def parser() -> Parser:
     root.add_argument("--source", type=Path, metavar="CHECKOUT",
                       help="use an absolute trusted source checkout (before command)")
     root.add_argument("--version", action="store_true", help="show the source release version")
+    root.add_argument("--json", action="store_true", help="emit version data as JSON (with --version)")
     root.add_argument("--verbose", action="store_true", help="show technical response details")
     commands = root.add_subparsers(dest="command", parser_class=Parser)
     help_command = commands.add_parser(
@@ -86,8 +100,9 @@ def parser() -> Parser:
     _set_help(help_command, help_command.description, "olympus --help")
     version = commands.add_parser(
         "version", help="print the source release version", allow_abbrev=False,
-        description="Print the source-declared Olympus release version. No files are changed.",
+        description="Print the local release version and check the latest published release.",
     )
+    version.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     _set_help(version, version.description, "olympus version")
     update = commands.add_parser(
         "update", aliases=["upgrade"], help="update the global OpenCode installation",
@@ -577,16 +592,154 @@ def recovery_source_root(requested: Path | None) -> Path:
     return source
 
 
-def release_version(source: Path) -> str:
-    # Reuse the existing release identity; do not execute the installer.
-    text = (source / "install.ps1").read_text(encoding="utf-8")
-    default = re.search(r"(?m)^\s*\[string\]\$Version\s*=\s*'([^']+)'\s*,?\s*$", text)
-    marker = re.search(r"(?m)^\s*\$ReleaseVersion\s*=\s*'([^']+)'\s*(?:#.*)?$", text)
-    if default is None or marker is None or default[1] != marker[1]:
-        raise CLIError("Source release identity is missing or contradictory in install.ps1")
-    if re.fullmatch(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?", marker[1]) is None:
-        raise CLIError("Source release identity in install.ps1 is malformed")
-    return marker[1]
+def release_version(source: Path, *, allow_legacy: str | None = None) -> str:
+    try:
+        return read_project_version(source)
+    except ProjectVersionError as error:
+        if allow_legacy is None:
+            raise CLIError(str(error)) from error
+        try:
+            (source / ".project-version").lstat()
+        except FileNotFoundError:
+            pass
+        except OSError as stat_error:
+            raise CLIError("Cannot inspect canonical project version metadata.") from stat_error
+        else:
+            raise CLIError(str(error)) from error
+        installer = source / "install.ps1"
+        try:
+            text = installer.read_text(encoding="utf-8")
+        except OSError as read_error:
+            raise CLIError(f"Cannot read legacy release identity: {installer}") from read_error
+        default = re.search(r"(?m)^\s*\[string\]\$Version\s*=\s*'([^']+)'\s*,?\s*$", text)
+        marker = re.search(r"(?m)^\s*\$ReleaseVersion\s*=\s*'([^']+)'\s*(?:#.*)?$", text)
+        legacy_pattern = (
+            r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+            r"(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?"
+        )
+        if (default is None or marker is None or default[1] != marker[1]
+                or default[1] != allow_legacy or re.fullmatch(legacy_pattern, default[1]) is None):
+            raise CLIError(
+                "Legacy release identity is unsupported or contradictory; "
+                "the canonical .project-version file is required."
+            ) from error
+        return default[1]
+
+
+class _RejectRedirects(HTTPRedirectHandler):
+    def redirect_request(self, request, file_pointer, code, message, headers, new_url):
+        return None
+
+
+def _unique_json_pairs(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate JSON field")
+        value[key] = item
+    return value
+
+
+def latest_published_version(*, opener=None) -> str | None:
+    """Read one bounded official latest-release response; failures are unavailable."""
+    request = Request(
+        _LATEST_RELEASE_URL,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "OlympusAgents-version-check",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    try:
+        client = opener or build_opener(_RejectRedirects())
+        with client.open(request, timeout=_LATEST_RELEASE_TIMEOUT) as response:
+            final_url = urlsplit(response.geturl())
+            if (final_url.scheme != "https" or final_url.netloc != "api.github.com"
+                    or final_url.path != "/repos/Edulynch/OpenCode-OlympusAgents/releases/latest"
+                    or final_url.query or final_url.fragment):
+                return None
+            if response.getcode() != 200:
+                return None
+            raw = response.read(_LATEST_RELEASE_MAX_BYTES + 1)
+        if len(raw) > _LATEST_RELEASE_MAX_BYTES:
+            return None
+        metadata = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_pairs)
+        if not isinstance(metadata, dict):
+            return None
+        version = metadata.get("tag_name")
+        if (not isinstance(version, str) or len(version) > _MAX_RELEASE_VERSION_LENGTH
+                or _RELEASE_VERSION.fullmatch(version) is None
+                or metadata.get("html_url") !=
+                f"https://github.com/Edulynch/OpenCode-OlympusAgents/releases/tag/{version}"
+                or type(metadata.get("id")) is not int or metadata["id"] <= 0
+                or metadata.get("immutable") is not True
+                or metadata.get("draft") is not False
+                or metadata.get("prerelease") is not False
+                or not isinstance(metadata.get("published_at"), str)
+                or not metadata["published_at"].strip()):
+            return None
+        published_at = metadata["published_at"]
+        if not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})",
+            published_at,
+        ):
+            return None
+        published = dt.datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+        if (published.tzinfo is None or published.utcoffset() is None
+                or published > dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)):
+            return None
+        return version
+    except (HTTPError, URLError, TimeoutError, OSError, http.client.HTTPException,
+            ValueError, TypeError, OverflowError, RecursionError):
+        return None
+
+
+def _version_parts(version: str) -> tuple[tuple[int, str], ...]:
+    return tuple((len(part), part) for part in version[1:].split("."))
+
+
+def _version_result(source: Path, as_json: bool) -> int:
+    local = release_version(source)
+    latest = latest_published_version()
+    comparison = _version_parts(latest) > _version_parts(local) if latest else None
+    equal = _version_parts(latest) == _version_parts(local) if latest else False
+    state = (
+        "unavailable" if latest is None else
+        "update_available" if comparison else
+        "up_to_date" if equal else
+        "local_newer"
+    )
+    response = {
+        "schema_version": 1,
+        "operation": "version",
+        "result": "ok",
+        "context": {"source": str(source), "kind": "canonical_source"},
+        "data": {
+            "local_version": local,
+            "latest_published_version": latest,
+            "update_check": state,
+        },
+        "issues": [],
+    }
+    if as_json:
+        emit(response, True)
+        return 0
+    if state == "update_available":
+        text = f"olympus {local} (Update available: {latest})"
+        if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
+            text = f"\033[33m{text}\033[0m"
+        print(text)
+        print("Run olympus update to upgrade.")
+    elif state == "up_to_date":
+        text = f"olympus {local} (Up to date)"
+        if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
+            text = f"\033[32m{text}\033[0m"
+        print(text)
+    elif state == "local_newer":
+        print(f"olympus {local} (Newer than published release: {latest})")
+    else:
+        print(f"olympus {local} (Update check unavailable)")
+    return 0
 
 
 def load_renderer(source: Path):
@@ -1301,8 +1454,7 @@ def _main(argv: list[str] | None = None) -> int:
             print(_COMPLETION_POWERSHELL if args.shell == "powershell" else _COMPLETION_BASH)
             return 0
         if args.version or args.command == "version":
-            print(f"olympus {release_version(source)}")
-            return 0
+            return _version_result(source, bool(args.json))
         if args.command == "update":
             from . import system_cli
 

@@ -12,13 +12,28 @@ $ErrorActionPreference = 'Stop'
 $source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $installer = Join-Path $source 'install.ps1'
 $installerText = [IO.File]::ReadAllText($installer)
-$defaultVersionMatch = [regex]::Match($installerText, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']+)''\s*,?\s*$')
-$releaseVersionMatch = [regex]::Match($installerText, '(?m)^\s*\$ReleaseVersion\s*=\s*''([^'']+)''')
-if (-not $defaultVersionMatch.Success -or -not $releaseVersionMatch.Success -or
-    $defaultVersionMatch.Groups[1].Value -cne $releaseVersionMatch.Groups[1].Value) {
-    throw 'RELEASE_IDENTITY_INVALID: Installer default and release version marker must agree.'
+# Reuse current source identity guards without executing the global installer body.
+$tokens = $null; $parseErrors = $null
+$installerAst = [Management.Automation.Language.Parser]::ParseFile($installer, [ref]$tokens, [ref]$parseErrors)
+if ($parseErrors.Count) { throw 'QUALIFICATION_INSTALLER_PARSE_FAILED' }
+foreach ($name in @('Get-InstallItemOrNull','Get-CanonicalProjectVersion','Get-DeclaredReleaseVersion','Assert-ArchiveTag')) {
+    $definition = $installerAst.Find({ param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name
+    }.GetNewClosure(), $true)
+    if ($null -eq $definition) { throw "QUALIFICATION_SOURCE_GUARD_MISSING: $name" }
+    . ([scriptblock]::Create($definition.Extent.Text))
 }
-$script:CandidateVersion = $defaultVersionMatch.Groups[1].Value
+$cliInstaller = Join-Path $source 'scripts/install-cli.ps1'
+$cliAst = [Management.Automation.Language.Parser]::ParseFile($cliInstaller, [ref]$tokens, [ref]$parseErrors)
+if ($parseErrors.Count) { throw 'QUALIFICATION_CLI_INSTALLER_PARSE_FAILED' }
+foreach ($name in @('Fail','Get-ExistingCliItem','Get-ReleaseIdentity')) {
+    $definition = $cliAst.Find({ param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name
+    }.GetNewClosure(), $true)
+    if ($null -eq $definition) { throw "QUALIFICATION_CLI_SOURCE_GUARD_MISSING: $name" }
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+$script:CandidateVersion = Get-DeclaredReleaseVersion $source
 $script:CandidateRegex = [regex]::Escape($script:CandidateVersion)
 $script:CandidateHeading = "## $($script:CandidateVersion)"
 if ($PSBoundParameters.ContainsKey('ExpectedVersion')) {
@@ -102,6 +117,9 @@ function Read-SourceInventory([string]$InventoryPath, [string]$SourceRoot) {
             }
             $separator = $relative.IndexOf('/', $separator + 1)
         }
+    }
+    foreach ($required in @('.project-version','olympus/project_version.py')) {
+        if (-not $seen.Contains($required)) { throw 'SOURCE_INVENTORY_MEMBER_MISSING' }
     }
     return $validated.ToArray()
 }
@@ -206,6 +224,8 @@ function New-SourceArchive(
         }
         # Include only these new release resources before they are committed, not arbitrary untracked files.
         foreach ($relative in @(
+            '.project-version',
+            'olympus/project_version.py',
             'olympus/harnesses/opencode/commands/olympus.ultra.md',
             'olympus/harnesses/opencode/commands/olympus.performance.md',
             'olympus/harnesses/opencode/commands/olympus.performance-ultra.md',
@@ -226,17 +246,9 @@ function New-SourceArchive(
         Copy-Item -LiteralPath $sourceFile -Destination $destination -Force
     }
     if ($MisreportVersion) {
-        $path = Join-Path $top 'install.ps1'
-        $text = [IO.File]::ReadAllText($path)
-        $text = $text.Replace("[string]`$Version = '$($script:CandidateVersion)'", "[string]`$Version = 'v0.2.0'")
-        $text = $text.Replace("`$ReleaseVersion = '$($script:CandidateVersion)'", "`$ReleaseVersion = 'v0.2.0'")
-        [IO.File]::WriteAllText($path, $text, $utf8)
+        [IO.File]::WriteAllText((Join-Path $top '.project-version'), "v0.2.0`n", $utf8)
     } elseif ($tag -in @('v0.3.0-alpha.1','v0.3.0-beta.2','v0.3.0-rc.1')) {
-        $path = Join-Path $top 'install.ps1'
-        $text = [IO.File]::ReadAllText($path)
-        $text = $text.Replace("[string]`$Version = '$($script:CandidateVersion)'", "[string]`$Version = '$tag'")
-        $text = $text.Replace("`$ReleaseVersion = '$($script:CandidateVersion)'", "`$ReleaseVersion = '$tag'")
-        [IO.File]::WriteAllText($path, $text, $utf8)
+        [IO.File]::WriteAllText((Join-Path $top '.project-version'), "$tag`n", $utf8)
     }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory($pack, $archivePath)
@@ -301,18 +313,6 @@ function Verify([string]$target, [string]$archive, [string]$version) {
         $reason = if ($message -match '^([A-Z_]+):') { $Matches[1] } else { 'VERIFY_FAILED' }
         return [pscustomobject]@{ Text="OLYMPUS_VERIFY: $version FAIL`nOLYMPUS_VERIFY_REASON: $reason`n$message"; Code=1 }
     }
-}
-
-# Reuse current source identity guards without executing the global installer body.
-$tokens = $null; $parseErrors = $null
-$installerAst = [Management.Automation.Language.Parser]::ParseFile($installer, [ref]$tokens, [ref]$parseErrors)
-if ($parseErrors.Count) { throw 'QUALIFICATION_INSTALLER_PARSE_FAILED' }
-foreach ($name in @('Get-DeclaredReleaseVersion','Assert-ArchiveTag')) {
-    $definition = $installerAst.Find({ param($node)
-        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name
-    }.GetNewClosure(), $true)
-    if ($null -eq $definition) { throw "QUALIFICATION_SOURCE_GUARD_MISSING: $name" }
-    . ([scriptblock]::Create($definition.Extent.Text))
 }
 
 function Expand-ProjectQualificationSource([string]$Archive, [string]$Version) {
@@ -410,9 +410,8 @@ try {
     $mismatchArchive = New-SourceArchive $source $script:CandidateVersion (Join-Path $run "mismatch-$($script:CandidateVersion)-to-v020.zip") -MisreportVersion @archiveSourceArguments
 
     $versionText = $installerText
-    $releaseIdentityValid = ($versionText -match "(?m)^\s*\[string\]\`$Version\s*=\s*'$($script:CandidateRegex)'" -and
-        $versionText -match "(?m)^\`$ReleaseVersion\s*=\s*'$($script:CandidateRegex)'")
-    $patternMatch = [regex]::Match($versionText, "(?s)\[ValidatePattern\('([^']+)'\)\]\s*\[string\]\`$Version")
+    $releaseIdentityValid = (Get-DeclaredReleaseVersion $source) -ceq $script:CandidateVersion
+    $patternMatch = [regex]::Match($versionText, "(?s)\`$tagPattern\s*=\s*'([^']+)'")
     $versionPattern = if ($patternMatch.Success) { $patternMatch.Groups[1].Value } else { '' }
     $acceptedSyntax = @('v1.2.3','v0.3.0-alpha.1',$script:CandidateVersion,'v2.4.0-rc.12' | Where-Object { $_ -match $versionPattern }).Count -eq 4
     if (-not ($ResumeAtR1 -or $ResumeAtPermissions)) {
@@ -558,6 +557,35 @@ try {
             $result.Text -match ('OLYMPUS_SOURCE: requested=' + [regex]::Escape($entry[1]) + ' resolved=' + [regex]::Escape($entry[1])) -and
             $null -ne $semverManifest -and $semverManifest.installed_version -eq $entry[1])
     }
+    function New-SourceIdentityFixture([string]$Name, [string]$CanonicalVersion, [string]$InstallerVersion = '') {
+        $identityRoot = Join-Path $run ('source-identity-' + $Name)
+        [IO.Directory]::CreateDirectory($identityRoot) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $identityRoot 'install.ps1'),
+            "[string]`$Version = '$InstallerVersion'`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $identityRoot '.project-version'), "$CanonicalVersion`n", $utf8)
+        return $identityRoot
+    }
+    function Test-SourceIdentityRejected(
+        [string]$Fixture, [string]$RootError, [string]$CliError
+    ) {
+        $rootRejected = $false
+        try { [void](Get-DeclaredReleaseVersion $Fixture) }
+        catch { $rootRejected = $_.Exception.Message.StartsWith($RootError + ':', [StringComparison]::Ordinal) }
+        $cliRejected = $false
+        try { [void](Get-ReleaseIdentity $Fixture) }
+        catch { $cliRejected = $_.Exception.Message.StartsWith($CliError + ':', [StringComparison]::Ordinal) }
+        return ($rootRejected -and $cliRejected)
+    }
+    $unsupportedIdentity = New-SourceIdentityFixture 'unsupported' 'v0.3.0-preview.1'
+    $malformedIdentity = New-SourceIdentityFixture 'malformed' 'v0.3.0-alpha.01'
+    Check 'R14_INVALID_PRERELEASE_IDENTITIES_REJECTED' (
+        (Test-SourceIdentityRejected $unsupportedIdentity 'SOURCE_INVALID' 'SOURCE_INVALID') -and
+        (Test-SourceIdentityRejected $malformedIdentity 'SOURCE_INVALID' 'SOURCE_INVALID')
+    )
+    $contradictoryIdentity = New-SourceIdentityFixture 'contradictory' 'v0.3.0-alpha.1' 'v0.3.0-beta.2'
+    Check 'R14_CONTRADICTORY_PRERELEASE_IDENTITY_REJECTED' (
+        Test-SourceIdentityRejected $contradictoryIdentity 'SOURCE_VERSION_MISMATCH' 'SOURCE_INVALID'
+    )
 
     $otherBetaTarget = New-Target 'verify-other-beta'
     $otherBetaInstall = Install $otherBetaTarget $betaArchive 'v0.3.0-beta.2'
@@ -810,13 +838,59 @@ try {
         $gateText -match 'release\.body' -and $gateText -match 'RELEASE_NOTES_EXECUTABLE_COMMANDS_MOVED' -and
         $gateText -match 'RELEASE_NOTES_HARNESS_VERIFY_MISSING')
 
-    $badVersionTarget = New-Target 'bad-version'
+    $badVersionProject = New-Target 'bad-version'
+    $badVersionUserConfigRoot = Split-Path -Parent $env:OLYMPUS_CONFIG_FILE
+    if (Test-Path -LiteralPath $env:OLYMPUS_CONFIG_FILE) {
+        if (-not (Test-Path -LiteralPath $env:OLYMPUS_CONFIG_FILE -PathType Leaf)) {
+            throw 'R17_FIXTURE_TARGET_INVALID: olympusUserConfig'
+        }
+    } else {
+        [IO.Directory]::CreateDirectory($badVersionUserConfigRoot) | Out-Null
+        $badVersionUserConfig = [ordered]@{ schema_version = 1; overrides = [ordered]@{} }
+        [IO.File]::WriteAllText($env:OLYMPUS_CONFIG_FILE,
+            (($badVersionUserConfig | ConvertTo-Json -Depth 10) + "`n"), $utf8)
+    }
+    $badVersionSnapshotRoots = [ordered]@{
+        appData = $env:APPDATA
+        localAppData = $env:LOCALAPPDATA
+        xdgConfig = $env:XDG_CONFIG_HOME
+        openCodeGlobal = $env:OPENCODE_CONFIG_DIR
+        codex = $env:CODEX_HOME
+        environmentCli = $env:OLYMPUS_CLI_ROOT
+        olympusUserConfig = $badVersionUserConfigRoot
+        cliInstall = $cliInstallRoot
+        projectTarget = $badVersionProject
+    }
+    $badVersionRunPrefix = [IO.Path]::GetFullPath($run).TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
+    $badVersionSnapshotsBefore = @{}
+    foreach ($name in $badVersionSnapshotRoots.Keys) {
+        $root = [IO.Path]::GetFullPath([string]$badVersionSnapshotRoots[$name])
+        if (-not $root.StartsWith($badVersionRunPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+            -not (Test-Path -LiteralPath $root -PathType Container)) {
+            throw "R17_FIXTURE_TARGET_INVALID: $name"
+        }
+        $badVersionSnapshotsBefore[$name] = Get-ProjectSnapshot $root
+    }
+    # TEMP contains transient installer scratch, not stable destination state.
     Assert-QualificationCliTargets $cliInstallRoot $cliPathStorePath
-    $badVersion = (& pwsh -NoProfile -File $installer -Version 'v1.2.3-preview.1' -SourceArchive $candidateArchive `
-        -CliInstallRoot $cliInstallRoot -CliPathStorePath $cliPathStorePath 2>&1 | Out-String)
-    Check 'R17_MALFORMED_VERSION_REJECTED' ($LASTEXITCODE -ne 0 -and $badVersion -match 'v1\.2\.3-preview\.1' -and
-        $badVersion -match 'no coincide|does not match|validation pattern' -and
-        -not (Test-Path -LiteralPath (Join-Path $badVersionTarget '.opencode/orchestrator-install.json')))
+    Push-Location -LiteralPath $badVersionProject
+    try {
+        $badVersion = (& pwsh -NoProfile -File $installer -Version 'v1.2.3-preview.1' -SourceArchive $candidateArchive `
+            -CliInstallRoot $cliInstallRoot -CliPathStorePath $cliPathStorePath 2>&1 | Out-String)
+        $badVersionExitCode = $LASTEXITCODE
+    } finally { Pop-Location }
+    $badVersionDestinationsUnchanged = $true
+    foreach ($name in $badVersionSnapshotRoots.Keys) {
+        $root = [string]$badVersionSnapshotRoots[$name]
+        $rootExists = Test-Path -LiteralPath $root -PathType Container
+        $snapshotMatches = $false
+        if ($rootExists) { $snapshotMatches = (Get-ProjectSnapshot $root) -ceq $badVersionSnapshotsBefore[$name] }
+        $badVersionDestinationsUnchanged = $badVersionDestinationsUnchanged -and $rootExists -and $snapshotMatches
+    }
+    Check 'R17_MALFORMED_VERSION_REJECTED' ($badVersionExitCode -ne 0 -and
+        $badVersion.Contains('VERSION_INVALID: Requested release version is malformed.') -and
+        $badVersionDestinationsUnchanged) `
+        "exit=$badVersionExitCode; isolated destinations unchanged=$badVersionDestinationsUnchanged"
 
     $mismatchTarget = New-Target 'candidate-resolves-v020-negative'
     $mismatch = Install $mismatchTarget $mismatchArchive $script:CandidateVersion

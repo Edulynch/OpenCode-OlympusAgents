@@ -62,13 +62,15 @@ Validado en Ubuntu 24.04 con WSL 2. [Configuración y verificación en Linux (en
 
 ## 📌 Instala una versión específica
 
-Elige un tag estable publicado y sustituye `vX.Y.Z` por ese tag exacto.
+Elige un tag estable e inmutable publicado y sustituye ambos valores `vX.Y.Z` por ese tag exacto.
 
 **Windows:**
 
 ```powershell
-& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/vX.Y.Z/install.ps1')))
+& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/vX.Y.Z/install.ps1'))) -Version 'vX.Y.Z'
 ```
+
+El tag de la URL y `-Version` deben coincidir. El inicio rápido selecciona la última versión estable; una URL con tag para `install-olympus.ps1` también selecciona la última.
 
 **Linux:** usa el mismo tag estable seleccionado si admite la instalación en Linux:
 

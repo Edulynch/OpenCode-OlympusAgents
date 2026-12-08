@@ -11,10 +11,20 @@ $installer = Join-Path $source 'install.ps1'
 $globalInstaller = Join-Path $source 'scripts/global-install.ps1'
 $projectInstaller = Join-Path $source 'scripts/bootstrap.ps1'
 $projectUninstaller = Join-Path $source 'scripts/project-uninstall.ps1'
-$installerText = [IO.File]::ReadAllText($installer)
-$candidateVersionMatch = [regex]::Match($installerText, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']+)''')
-if (-not $candidateVersionMatch.Success) { throw 'RELEASE_IDENTITY_INVALID: Installer default version is unavailable.' }
-$candidateVersion = $candidateVersionMatch.Groups[1].Value
+$identityTokens = $null
+$identityParseErrors = $null
+$identityAst = [Management.Automation.Language.Parser]::ParseFile(
+    $installer, [ref]$identityTokens, [ref]$identityParseErrors
+)
+if ($identityParseErrors.Count) { throw 'CANONICAL_VERSION_SOURCE_PARSE_FAILED' }
+foreach ($name in @('Get-InstallItemOrNull','Get-CanonicalProjectVersion','Get-DeclaredReleaseVersion')) {
+    $definition = $identityAst.Find({ param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name
+    }.GetNewClosure(), $true)
+    if ($null -eq $definition) { throw "CANONICAL_VERSION_HELPER_MISSING: $name" }
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+$candidateVersion = Get-DeclaredReleaseVersion $source
 $run = Join-Path ([IO.Path]::GetFullPath([IO.Path]::GetTempPath())) ('opencode\olympus-global-installer-' + [guid]::NewGuid().ToString('N'))
 $originalPath = $env:PATH
 $originalOpenCodeRoot = $env:OPENCODE_CONFIG_DIR

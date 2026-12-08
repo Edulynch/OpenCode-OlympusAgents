@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import email.utils
 import hashlib
 import json
 import os
@@ -27,23 +28,32 @@ ASSET_PATHS = {
 }
 OPENCODE_REPOSITORY = "anomalyco/opencode"
 OPENCODE_NPM_PACKAGE = "@opencode/cli"
-OPENCODE_RELEASES_ROUTE = f"/repos/{OPENCODE_REPOSITORY}/releases"
-OPENCODE_RELEASE_PAGE_SIZE = 100
-OPENCODE_RELEASE_MAX_PAGES = 100
+OPENCODE_RELEASE_ROUTE = f"/repos/{OPENCODE_REPOSITORY}/releases/tags"
 OPENCODE_STABLE_V2_VERSION = re.compile(
     r"\Av2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z"
 )
+PUBLIC_JSON_MAX_ATTEMPTS = 3
+PUBLIC_JSON_DEADLINE_SECONDS = 90
+PUBLIC_JSON_MAX_RETRY_WAIT_SECONDS = 60
+HISTORICAL_VERSION = "v0.15.0"
+HISTORICAL_V0150_COMMIT = "e49c958a1bb29ee73e8e6d9521decb13da118b08"
 NATIVE_WORKFLOW_ID = 413329232
 NATIVE_WORKFLOW_PATH = ".github/workflows/native-permission-api.yml"
+NATIVE_WORKFLOW_NAME = "Native V2 / Permission API"
 NATIVE_WORKFLOW_REF = (
     f"{REPOSITORY}/{NATIVE_WORKFLOW_PATH}@refs/heads/develop"
 )
 NATIVE_JOB_NAME = "Global-only ASK/DENY / Windows V2 API"
-NATIVE_PROOF_PREFIX = "OLYMPUS_NATIVE_V2_PROOF|v1"
+NATIVE_PROOF_PREFIX = "OLYMPUS_NATIVE_V2_PROOF|v2"
 NATIVE_PROOF_MAX_PAGES = 10
 NATIVE_PR_PROOF_WAIT_ATTEMPTS = 20
 NATIVE_PR_PROOF_WAIT_SECONDS = 15
+FAST_WORKFLOW_PATH = ".github/workflows/fast.yml"
+FAST_WORKFLOW_NAME = "CI / FAST"
+FAST_JOB_NAME = "FAST / Windows"
 MAX_PUBLIC_JSON_BYTES = 8 * 1024 * 1024
+RELEASE_ADMISSION_MAX_PAGES = 10
+MASTER_REQUIRED_STATUS_CONTEXTS = ("FAST / Windows", "Promotion source")
 NATIVE_REQUIRED_STEPS = (
     "Checkout without credentials",
     "Verify exact candidate checkout",
@@ -73,6 +83,10 @@ class ApiError(ReleaseError):
         self.status = status
 
 
+class ProofNotReady(ReleaseError):
+    """A required producer has not completed yet; a later completion event retries."""
+
+
 def reject(code: str, detail: str) -> None:
     raise ReleaseError(f"{code}: {detail}")
 
@@ -84,52 +98,22 @@ def version_key(version: str) -> tuple[int, int, int]:
     return tuple(int(value) for value in match.groups())
 
 
-def resolve_opencode_runtime(
-    releases: object, npm_manifest: object
-) -> dict[str, str]:
-    """Select the newest stable V2 release and corroborate npm's exact package."""
-    if not isinstance(releases, list) or not releases:
-        reject("OPENCODE_RELEASES_INVALID", "release inventory is missing or malformed")
-
-    candidates: dict[tuple[int, int, int], str] = {}
-    seen: set[tuple[int, int, int]] = set()
-    for release in releases:
-        if not isinstance(release, dict):
-            reject("OPENCODE_RELEASES_INVALID", "release inventory contains a malformed entry")
-        tag = release.get("tag_name")
-        if not isinstance(tag, str) or not tag:
-            reject("OPENCODE_RELEASES_INVALID", "release entry has no tag name")
-        match = OPENCODE_STABLE_V2_VERSION.fullmatch(tag)
-        if match is None:
-            continue
-        key = (2, *(int(value) for value in match.groups()))
-        if key in seen:
-            reject("OPENCODE_RELEASE_AMBIGUOUS", f"multiple releases use tag {tag}")
-        seen.add(key)
-        draft = release.get("draft")
-        prerelease = release.get("prerelease")
-        if type(draft) is not bool or type(prerelease) is not bool:
-            reject("OPENCODE_RELEASES_INVALID", f"stable V2 candidate {tag} has malformed flags")
-        if not draft and not prerelease:
-            candidates[key] = tag
-    if not candidates:
-        reject("OPENCODE_RELEASE_MISSING", "no published stable V2 release was found")
-
-    key = max(candidates)
-    version = ".".join(str(part) for part in key)
-    tag = candidates[key]
+def _opencode_npm_identity(npm_manifest: object) -> tuple[str, str]:
     if (
         not isinstance(npm_manifest, dict)
         or npm_manifest.get("name") != OPENCODE_NPM_PACKAGE
-        or npm_manifest.get("version") != version
     ):
-        reject(
-            "OPENCODE_NPM_MISMATCH",
-            "npm latest name or version does not match the selected stable release",
+        reject("OPENCODE_NPM_MISMATCH", "npm latest is not the exact OpenCode CLI package")
+    version = npm_manifest.get("version")
+    if (
+        not isinstance(version, str)
+        or OPENCODE_STABLE_V2_VERSION.fullmatch(f"v{version}") is None
+        or (
+            npm_manifest.get("_id") is not None
+            and npm_manifest.get("_id") != f"{OPENCODE_NPM_PACKAGE}@{version}"
         )
-    npm_id = npm_manifest.get("_id")
-    if npm_id is not None and npm_id != f"{OPENCODE_NPM_PACKAGE}@{version}":
-        reject("OPENCODE_NPM_MISMATCH", "npm manifest identity does not match its name/version")
+    ):
+        reject("OPENCODE_NPM_MISMATCH", "npm latest package identity is malformed")
 
     dist = npm_manifest.get("dist")
     integrity = dist.get("integrity") if isinstance(dist, dict) else None
@@ -148,7 +132,9 @@ def resolve_opencode_runtime(
     except (ValueError, TypeError):
         digest = b""
     try:
-        parsed_tarball = urllib.parse.urlparse(tarball) if isinstance(tarball, str) else None
+        parsed_tarball = (
+            urllib.parse.urlparse(tarball) if isinstance(tarball, str) else None
+        )
     except ValueError:
         parsed_tarball = None
     if (
@@ -156,15 +142,64 @@ def resolve_opencode_runtime(
         or base64.b64encode(digest).decode("ascii") != integrity_match.group(1)
         or parsed_tarball is None
         or parsed_tarball.scheme != "https"
-        or parsed_tarball.hostname != "registry.npmjs.org"
         or parsed_tarball.netloc != "registry.npmjs.org"
-        or parsed_tarball.port is not None
-        or not parsed_tarball.path.endswith(".tgz")
+        or parsed_tarball.path != f"/@opencode/cli/-/cli-{version}.tgz"
+        or parsed_tarball.query
+        or parsed_tarball.fragment
         or parsed_tarball.username is not None
         or parsed_tarball.password is not None
     ):
-        reject("OPENCODE_NPM_MANIFEST_INVALID", "npm latest lacks an official exact-package integrity manifest")
+        reject(
+            "OPENCODE_NPM_MANIFEST_INVALID",
+            "npm latest lacks the canonical exact-package tarball and SHA-512 integrity",
+        )
+    return version, integrity
+
+
+def resolve_opencode_runtime(
+    release_metadata: object, npm_manifest: object
+) -> dict[str, str]:
+    """Bind npm latest to its exact published GitHub stable V2 release."""
+    version, integrity = _opencode_npm_identity(npm_manifest)
+    tag = f"v{version}"
+    if (
+        not isinstance(release_metadata, dict)
+        or release_metadata.get("tag_name") != tag
+        or release_metadata.get("draft") is not False
+        or release_metadata.get("prerelease") is not False
+        or not _valid_timestamp(release_metadata.get("published_at"))
+    ):
+        reject(
+            "OPENCODE_RELEASE_MISMATCH",
+            "the exact npm latest version lacks a published non-draft stable GitHub release",
+        )
     return {"version": version, "tag": tag, "npm_integrity": integrity}
+
+
+def _public_retry_delay(headers: object, retry_number: int) -> float | None:
+    values: list[float] = []
+    for name in ("Retry-After", "X-RateLimit-Reset"):
+        value = headers.get(name) if hasattr(headers, "get") else None
+        if value is None:
+            continue
+        text = str(value).strip()
+        if not text:
+            return None
+        if name == "Retry-After" and re.fullmatch(r"[0-9]+", text):
+            values.append(float(text))
+        elif name == "Retry-After":
+            try:
+                retry_at = email.utils.parsedate_to_datetime(text)
+            except (TypeError, ValueError, OverflowError):
+                return None
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            values.append(max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds()))
+        elif re.fullmatch(r"[0-9]+", text):
+            values.append(max(0.0, float(text) - time.time()))
+        else:
+            return None
+    return max(values) if values else min(float(2 ** retry_number), 5.0)
 
 
 def _request_public_json(url: str, purpose: str, *, opener=None):
@@ -176,147 +211,125 @@ def _request_public_json(url: str, purpose: str, *, opener=None):
         },
     )
     open_url = urllib.request.urlopen if opener is None else opener
-    try:
-        with open_url(request, timeout=30) as response:
-            raw = response.read(MAX_PUBLIC_JSON_BYTES + 1)
-            if len(raw) > MAX_PUBLIC_JSON_BYTES:
-                reject("OPENCODE_RUNTIME_METADATA_INVALID", f"{purpose} exceeded the response limit")
-            try:
-                payload = json.loads(raw)
-            except (UnicodeDecodeError, json.JSONDecodeError, TypeError):
-                reject("OPENCODE_RUNTIME_METADATA_INVALID", f"{purpose} returned malformed JSON")
-            final_url = response.geturl() if hasattr(response, "geturl") else url
-            return payload, response.headers.get("Link"), final_url
-    except urllib.error.HTTPError as error:
-        reject("OPENCODE_RUNTIME_NETWORK_ERROR", f"{purpose} returned HTTP {error.code}")
-    except (urllib.error.URLError, TimeoutError, OSError):
-        reject("OPENCODE_RUNTIME_NETWORK_ERROR", f"{purpose} request failed")
+    deadline = time.monotonic() + PUBLIC_JSON_DEADLINE_SECONDS
+
+    def retry(delay: float | None, attempt: int) -> bool:
+        remaining = deadline - time.monotonic()
+        if (
+            attempt >= PUBLIC_JSON_MAX_ATTEMPTS
+            or delay is None
+            or delay > PUBLIC_JSON_MAX_RETRY_WAIT_SECONDS
+            or delay >= remaining
+        ):
+            return False
+        time.sleep(delay)
+        return True
+
+    for attempt in range(1, PUBLIC_JSON_MAX_ATTEMPTS + 1):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            with open_url(request, timeout=min(30.0, remaining)) as response:
+                if time.monotonic() >= deadline:
+                    reject(
+                        "OPENCODE_RUNTIME_NETWORK_ERROR",
+                        f"{purpose} exceeded the public-read deadline",
+                    )
+                status = getattr(response, "status", 200)
+                if type(status) is int and not 200 <= status < 300:
+                    raise urllib.error.HTTPError(
+                        url, status, "public response status", response.headers, None
+                    )
+                raw = response.read(MAX_PUBLIC_JSON_BYTES + 1)
+                if time.monotonic() > deadline:
+                    reject(
+                        "OPENCODE_RUNTIME_NETWORK_ERROR",
+                        f"{purpose} exceeded the public-read deadline",
+                    )
+                if len(raw) > MAX_PUBLIC_JSON_BYTES:
+                    reject(
+                        "OPENCODE_RUNTIME_METADATA_INVALID",
+                        f"{purpose} exceeded the response limit",
+                    )
+                try:
+                    payload = json.loads(raw)
+                except (UnicodeDecodeError, json.JSONDecodeError, TypeError):
+                    reject(
+                        "OPENCODE_RUNTIME_METADATA_INVALID",
+                        f"{purpose} returned malformed JSON",
+                    )
+                final_url = response.geturl() if hasattr(response, "geturl") else url
+                return payload, response.headers, final_url
+        except urllib.error.HTTPError as error:
+            status = error.code
+            headers = error.headers
+            transient = status in (408, 425, 429, 500, 502, 503, 504)
+            if status == 403 and (
+                (headers.get("X-RateLimit-Remaining", "") if headers else "") == "0"
+                or (headers.get("Retry-After") if headers else None) is not None
+            ):
+                transient = True
+            delay = (
+                _public_retry_delay(headers, attempt - 1)
+                if transient
+                else None
+            )
+            if transient and retry(delay, attempt):
+                continue
+            reject(
+                "OPENCODE_RUNTIME_NETWORK_ERROR",
+                f"{purpose} returned HTTP {status}",
+            )
+        except (urllib.error.URLError, TimeoutError, OSError):
+            if retry(_public_retry_delay(None, attempt - 1), attempt):
+                continue
+            reject("OPENCODE_RUNTIME_NETWORK_ERROR", f"{purpose} request failed")
+    reject("OPENCODE_RUNTIME_NETWORK_ERROR", f"{purpose} exceeded the public-read deadline")
 
 
-def _split_link_header(
-    value: str, error_code: str = "OPENCODE_RELEASE_PAGINATION_INVALID"
-) -> list[str]:
-    entries: list[str] = []
-    start = 0
-    in_angle = False
-    in_quote = False
-    escaped = False
-    for index, char in enumerate(value):
-        if escaped:
-            escaped = False
-        elif char == "\\" and in_quote:
-            escaped = True
-        elif char == '"' and not in_angle:
-            in_quote = not in_quote
-        elif char == "<" and not in_quote:
-            if in_angle:
-                reject(error_code, "malformed GitHub Link header")
-            in_angle = True
-        elif char == ">" and not in_quote:
-            if not in_angle:
-                reject(error_code, "malformed GitHub Link header")
-            in_angle = False
-        elif char == "," and not in_angle and not in_quote:
-            entries.append(value[start:index].strip())
-            start = index + 1
-    if in_angle or in_quote or escaped:
-        reject(error_code, "malformed GitHub Link header")
-    entries.append(value[start:].strip())
-    if any(not entry for entry in entries):
-        reject(error_code, "malformed GitHub Link header")
-    return entries
-
-
-def _validate_opencode_release_page_url(url: str, expected_page: int) -> None:
+def _validate_opencode_npm_url(url: str) -> None:
     try:
         parsed = urllib.parse.urlparse(url)
     except (TypeError, ValueError):
-        reject("OPENCODE_RELEASE_PAGINATION_INVALID", "release page URL is malformed")
+        reject("OPENCODE_NPM_MANIFEST_INVALID", "npm latest response URL is malformed")
     if (
         parsed.scheme != "https"
-        or parsed.netloc.casefold() != "api.github.com"
+        or parsed.netloc != "registry.npmjs.org"
+        or urllib.parse.unquote(parsed.path) != "/@opencode/cli/latest"
+        or parsed.query
         or parsed.fragment
         or parsed.username is not None
         or parsed.password is not None
-        or not (
-            parsed.path == OPENCODE_RELEASES_ROUTE
-            or re.fullmatch(r"/repositories/[0-9]+/releases", parsed.path)
-        )
     ):
-        reject("OPENCODE_RELEASE_PAGINATION_INVALID", "release page URL left the official inventory route")
+        reject("OPENCODE_NPM_MANIFEST_INVALID", "npm latest response left the exact official package route")
+
+
+def fetch_opencode_release_tag(tag: str, *, opener=None) -> dict:
+    if not isinstance(tag, str) or OPENCODE_STABLE_V2_VERSION.fullmatch(tag) is None:
+        reject("OPENCODE_RELEASE_INVALID", "requested OpenCode release tag is not stable v2.X.Y")
+    route = f"{OPENCODE_RELEASE_ROUTE}/{urllib.parse.quote(tag, safe='')}"
+    url = f"https://api.github.com{route}"
+    payload, _, final_url = _request_public_json(
+        url, f"OpenCode release {tag}", opener=opener
+    )
     try:
-        query = urllib.parse.parse_qs(parsed.query, strict_parsing=True)
-    except ValueError:
-        reject("OPENCODE_RELEASE_PAGINATION_INVALID", "release page query is malformed")
+        parsed = urllib.parse.urlparse(final_url)
+    except (TypeError, ValueError):
+        reject("OPENCODE_RELEASE_INVALID", "GitHub release response URL is malformed")
     if (
-        set(query) != {"per_page", "page"}
-        or query.get("per_page") != [str(OPENCODE_RELEASE_PAGE_SIZE)]
-        or query.get("page") != [str(expected_page)]
+        parsed.scheme != "https"
+        or parsed.netloc != "api.github.com"
+        or parsed.path != route
+        or parsed.query
+        or parsed.fragment
+        or parsed.username is not None
+        or parsed.password is not None
     ):
-        reject("OPENCODE_RELEASE_PAGINATION_INVALID", "release page URL has unexpected pagination")
-
-
-def _next_opencode_release_page(link_header: object, current_page: int) -> int | None:
-    if link_header is None or link_header == "":
-        return None
-    if not isinstance(link_header, str):
-        reject("OPENCODE_RELEASE_PAGINATION_INVALID", "GitHub Link header is malformed")
-
-    next_urls: list[str] = []
-    for entry in _split_link_header(link_header):
-        match = re.fullmatch(r"\s*<([^<>]+)>\s*(.*)", entry)
-        if match is None:
-            reject("OPENCODE_RELEASE_PAGINATION_INVALID", "malformed GitHub Link entry")
-        target, parameters = match.groups()
-        if parameters and not parameters.startswith(";"):
-            reject("OPENCODE_RELEASE_PAGINATION_INVALID", "malformed GitHub Link parameters")
-        relations = re.findall(
-            r'(?:^|;)\s*rel\s*=\s*(?:"([^"]*)"|([^;\s]+))',
-            parameters,
-        )
-        if len(relations) != 1:
-            reject("OPENCODE_RELEASE_PAGINATION_INVALID", "GitHub Link relation is missing or ambiguous")
-        relation = next(value for value in relations[0] if value)
-        if "next" in relation.split():
-            next_urls.append(target)
-    if len(next_urls) > 1:
-        reject("OPENCODE_RELEASE_PAGINATION_INVALID", "GitHub returned multiple next pages")
-    if not next_urls:
-        return None
-
-    _validate_opencode_release_page_url(next_urls[0], current_page + 1)
-    return current_page + 1
-
-
-def fetch_opencode_release_inventory(*, opener=None) -> list[dict]:
-    """Fetch every public release page while pinning requests to the named repo."""
-    releases: list[dict] = []
-    page = 1
-    while page <= OPENCODE_RELEASE_MAX_PAGES:
-        url = (
-            f"https://api.github.com{OPENCODE_RELEASES_ROUTE}"
-            f"?per_page={OPENCODE_RELEASE_PAGE_SIZE}&page={page}"
-        )
-        payload, link_header, final_url = _request_public_json(
-            url, f"OpenCode release page {page}", opener=opener
-        )
-        _validate_opencode_release_page_url(final_url, page)
-        if not isinstance(payload, list) or len(payload) > OPENCODE_RELEASE_PAGE_SIZE:
-            reject("OPENCODE_RELEASES_INVALID", f"release page {page} is malformed")
-        if page > 1 and not payload:
-            reject("OPENCODE_RELEASE_PAGINATION_INVALID", "GitHub returned an empty linked release page")
-        if any(not isinstance(item, dict) for item in payload):
-            reject("OPENCODE_RELEASES_INVALID", f"release page {page} contains a malformed entry")
-        releases.extend(payload)
-        next_page = _next_opencode_release_page(link_header, page)
-        if next_page is None:
-            if len(payload) == OPENCODE_RELEASE_PAGE_SIZE:
-                reject("OPENCODE_RELEASE_PAGINATION_INCOMPLETE", "full release page has no numeric next link")
-            return releases
-        if len(payload) != OPENCODE_RELEASE_PAGE_SIZE:
-            reject("OPENCODE_RELEASE_PAGINATION_INVALID", "GitHub linked a page after a partial release page")
-        page = next_page
-    reject("OPENCODE_RELEASE_PAGINATION_INCOMPLETE", "release inventory exceeds the page limit")
+        reject("OPENCODE_RELEASE_INVALID", "GitHub release response left the exact official tag route")
+    if not isinstance(payload, dict):
+        reject("OPENCODE_RELEASE_INVALID", "GitHub exact-tag response is malformed")
+    return payload
 
 
 def fetch_opencode_npm_latest(*, opener=None) -> dict:
@@ -324,21 +337,26 @@ def fetch_opencode_npm_latest(*, opener=None) -> dict:
     payload, _, final_url = _request_public_json(
         url, "npm @opencode/cli latest", opener=opener
     )
-    try:
-        parsed = urllib.parse.urlparse(final_url)
-    except (TypeError, ValueError):
-        reject("OPENCODE_NPM_MANIFEST_INVALID", "npm latest response URL is malformed")
-    if (
-        parsed.scheme != "https"
-        or parsed.netloc != "registry.npmjs.org"
-        or urllib.parse.unquote(parsed.path).casefold() != "/@opencode/cli/latest"
-        or parsed.query
-        or parsed.fragment
-    ):
-        reject("OPENCODE_NPM_MANIFEST_INVALID", "npm latest response left the official package route")
+    _validate_opencode_npm_url(final_url)
     if not isinstance(payload, dict):
         reject("OPENCODE_NPM_MANIFEST_INVALID", "npm latest response is malformed")
     return payload
+
+
+def fetch_opencode_runtime(*, opener=None) -> dict[str, str]:
+    npm_manifest = fetch_opencode_npm_latest(opener=opener)
+    version, _ = _opencode_npm_identity(npm_manifest)
+    release = fetch_opencode_release_tag(f"v{version}", opener=opener)
+    return resolve_opencode_runtime(release, npm_manifest)
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
 
 
 def _request_public_actions_json(url: str, purpose: str, *, opener=None):
@@ -357,8 +375,8 @@ def _request_public_actions_json(url: str, purpose: str, *, opener=None):
             if len(raw) > MAX_PUBLIC_JSON_BYTES:
                 reject("NATIVE_PROOF_API_INVALID", f"{purpose} exceeded the response limit")
             try:
-                payload = json.loads(raw)
-            except (UnicodeDecodeError, json.JSONDecodeError, TypeError):
+                payload = json.loads(raw, object_pairs_hook=_unique_json_object)
+            except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
                 reject("NATIVE_PROOF_API_INVALID", f"{purpose} returned malformed JSON")
             final_url = response.geturl() if hasattr(response, "geturl") else url
             return payload, response.headers.get("Link"), final_url
@@ -432,6 +450,45 @@ def _next_public_actions_page(
     return current_page + 1
 
 
+def _fetch_public_list_pages(
+    route: str,
+    purpose: str,
+    *,
+    opener=None,
+) -> list[dict]:
+    records: list[dict] = []
+    page = 1
+    while page <= RELEASE_ADMISSION_MAX_PAGES:
+        query = {"per_page": "100", "page": str(page)}
+        url = f"https://api.github.com{route}?" + urllib.parse.urlencode(query)
+        payload, link, final_url = _request_public_actions_json(
+            url, f"{purpose} page {page}", opener=opener
+        )
+        _validate_public_actions_url(final_url, route, query)
+        if (
+            not isinstance(payload, list)
+            or len(payload) > 100
+            or any(not isinstance(item, dict) for item in payload)
+        ):
+            reject("RELEASE_ADMISSION_METADATA_INVALID", f"{purpose} page {page} is malformed")
+        if page > 1 and not payload:
+            reject("RELEASE_ADMISSION_METADATA_INVALID", f"{purpose} linked an empty page")
+        records.extend(payload)
+        next_page = _next_public_actions_page(link, route, {}, page)
+        if next_page is None:
+            if len(payload) == 100:
+                reject("RELEASE_ADMISSION_METADATA_INCOMPLETE", f"{purpose} pagination is ambiguous")
+            return records
+        if len(payload) != 100:
+            reject("RELEASE_ADMISSION_METADATA_INVALID", f"{purpose} linked after a partial page")
+        page = next_page
+    reject("RELEASE_ADMISSION_METADATA_INCOMPLETE", f"{purpose} exceeded the page limit")
+
+
+def _valid_master_source_ref(ref: object) -> bool:
+    return isinstance(ref, str) and ref == "develop"
+
+
 def _fetch_public_actions_pages(
     route: str,
     fixed_query: dict[str, str],
@@ -484,6 +541,135 @@ def _fetch_public_actions_pages(
             reject("NATIVE_PROOF_API_INVALID", f"{purpose} linked after a partial page")
         page = next_page
     reject("NATIVE_PROOF_API_INCOMPLETE", f"{purpose} exceeded the page limit")
+
+
+def _fetch_active_master_rules(*, opener=None) -> list[dict]:
+    route = f"/repos/{REPOSITORY}/rules/branches/master"
+    return _fetch_public_list_pages(route, "active master rules", opener=opener)
+
+
+def _required_master_release_approvals(rules: object) -> int:
+    if (
+        not isinstance(rules, list)
+        or not rules
+        or any(not isinstance(rule, dict) for rule in rules)
+    ):
+        reject("MASTER_RELEASE_RULES_INVALID", "active master rules are missing or malformed")
+
+    approval_counts: list[int] = []
+    required_contexts: set[str] = set()
+    for rule in rules:
+        rule_type = rule.get("type")
+        parameters = rule.get("parameters")
+        if not isinstance(rule_type, str) or not rule_type:
+            reject("MASTER_RELEASE_RULES_INVALID", "an active master rule has no type")
+        if parameters is not None and not isinstance(parameters, dict):
+            reject("MASTER_RELEASE_RULES_INVALID", f"active {rule_type} rule parameters are malformed")
+        if rule_type == "pull_request":
+            if not isinstance(parameters, dict):
+                reject("MASTER_RELEASE_RULES_INVALID", "active pull_request rule has no parameters")
+            merge_methods = parameters.get("allowed_merge_methods")
+            approvals = parameters.get("required_approving_review_count")
+            required_booleans = (
+                "dismiss_stale_reviews_on_push",
+                "require_code_owner_review",
+                "require_last_push_approval",
+                "required_review_thread_resolution",
+            )
+            if (
+                not isinstance(merge_methods, list)
+                or merge_methods != ["merge"]
+                or type(approvals) is not int
+                or approvals < 1
+                or any(type(parameters.get(name)) is not bool for name in required_booleans)
+            ):
+                reject(
+                    "MASTER_RELEASE_APPROVAL_POLICY_INVALID",
+                    "active master pull_request rule must require merge-only and at least one approval",
+                )
+            extra_approval = parameters.get(
+                "require_extra_approval_for_unattributed_changes", False
+            )
+            if type(extra_approval) is not bool:
+                reject("MASTER_RELEASE_RULES_INVALID", "extra-approval rule flag is malformed")
+            if (
+                parameters["require_code_owner_review"]
+                or parameters["require_last_push_approval"]
+                or extra_approval
+            ):
+                reject(
+                    "MASTER_RELEASE_POLICY_UNSUPPORTED",
+                    "active reviewer rules exceed the exact-review evidence this planner can verify",
+                )
+            reviewers = parameters.get("required_reviewers", [])
+            if not isinstance(reviewers, list):
+                reject("MASTER_RELEASE_RULES_INVALID", "required reviewer rules are malformed")
+            for required in reviewers:
+                reviewer = required.get("reviewer") if isinstance(required, dict) else None
+                patterns = required.get("file_patterns") if isinstance(required, dict) else None
+                minimum = required.get("minimum_approvals") if isinstance(required, dict) else None
+                if (
+                    not isinstance(reviewer, dict)
+                    or reviewer.get("type") != "Team"
+                    or type(reviewer.get("id")) is not int
+                    or reviewer["id"] <= 0
+                    or not isinstance(patterns, list)
+                    or any(not isinstance(pattern, str) or not pattern for pattern in patterns)
+                    or type(minimum) is not int
+                    or minimum < 0
+                ):
+                    reject("MASTER_RELEASE_RULES_INVALID", "required reviewer rule is malformed")
+                if minimum:
+                    reject(
+                        "MASTER_RELEASE_POLICY_UNSUPPORTED",
+                        "active team-specific approval rules cannot be attributed from public review metadata",
+                    )
+            approval_counts.append(approvals)
+        elif rule_type == "required_status_checks":
+            if not isinstance(parameters, dict):
+                reject("MASTER_RELEASE_RULES_INVALID", "active status-check rule has no parameters")
+            checks = parameters.get("required_status_checks")
+            strict = parameters.get("strict_required_status_checks_policy")
+            if (
+                not isinstance(checks, list)
+                or not checks
+                or type(strict) is not bool
+            ):
+                reject("MASTER_RELEASE_RULES_INVALID", "active required status checks are malformed")
+            local_contexts: set[str] = set()
+            for check in checks:
+                context = check.get("context") if isinstance(check, dict) else None
+                integration_id = check.get("integration_id") if isinstance(check, dict) else None
+                if (
+                    not isinstance(context, str)
+                    or not context
+                    or (
+                        integration_id is not None
+                        and type(integration_id) is not int
+                    )
+                    or context in local_contexts
+                ):
+                    reject("MASTER_RELEASE_RULES_INVALID", "required status context is malformed or ambiguous")
+                local_contexts.add(context)
+            required_contexts.update(local_contexts)
+
+    if not approval_counts:
+        reject("MASTER_RELEASE_APPROVAL_POLICY_INVALID", "active master rules do not require pull requests")
+    missing_contexts = set(MASTER_REQUIRED_STATUS_CONTEXTS) - required_contexts
+    if missing_contexts:
+        reject(
+            "MASTER_RELEASE_STATUS_POLICY_INVALID",
+            "active master rules omit required status contexts: "
+            + ", ".join(sorted(missing_contexts)),
+        )
+    return max(approval_counts)
+
+
+def _fetch_public_pull_request_reviews(number: int, *, opener=None) -> list[dict]:
+    if type(number) is not int or number <= 0:
+        reject("RELEASE_PR_METADATA_INVALID", "pull request number is malformed")
+    route = f"/repos/{REPOSITORY}/pulls/{number}/reviews"
+    return _fetch_public_list_pages(route, "release pull request reviews", opener=opener)
 
 
 def _public_canonical_commit(source_sha: str, *, opener=None) -> tuple[str, str]:
@@ -549,10 +735,7 @@ def _public_canonical_ref_sha(branch: str, *, opener=None) -> str:
 
 
 def resolve_opencode_runtime_command(_: argparse.Namespace) -> None:
-    resolved = resolve_opencode_runtime(
-        fetch_opencode_release_inventory(),
-        fetch_opencode_npm_latest(),
-    )
+    resolved = fetch_opencode_runtime()
     write_output(resolved)
     print(
         f"OPENCODE_RUNTIME_RESOLVED: tag={resolved['tag']} "
@@ -561,17 +744,108 @@ def resolve_opencode_runtime_command(_: argparse.Namespace) -> None:
     )
 
 
-def extract_release_version(installer: str, source: str) -> str:
+def extract_release_version(project_version: str, source: str) -> str:
+    """Parse the sole current release-version source, .project-version."""
+    if not isinstance(project_version, str):
+        reject("RELEASE_VERSION_FILE_INVALID", f"{source} .project-version is malformed")
+    match = re.fullmatch(
+        r"(v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))(?:\r?\n)?",
+        project_version,
+    )
+    if match is None:
+        reject(
+            "RELEASE_VERSION_FILE_INVALID",
+            f"{source} .project-version must contain exactly one stable vX.Y.Z line",
+        )
+    version_key(match.group(1))
+    return match.group(1)
+
+
+def _authenticated_historical_v0150(installer: str, source: str) -> str:
     defaults = re.findall(
-        r"(?m)^\s*\[string\]\$Version\s*=\s*'([^']+)'\s*,?\s*$", installer
+        r"(?m)^[ \t]*\[string\]\$Version[ \t]*=[ \t]*'([^']+)'[ \t]*,?[ \t]*$",
+        installer,
     )
     markers = re.findall(
-        r"(?m)^\s*\$ReleaseVersion\s*=\s*'([^']+)'\s*(?:#.*)?$", installer
+        r"(?m)^[ \t]*\$ReleaseVersion[ \t]*=[ \t]*'([^']+)'[ \t]*(?:#.*)?$",
+        installer,
     )
-    if len(defaults) != 1 or len(markers) != 1 or defaults[0] != markers[0]:
-        reject("RELEASE_MARKERS_MISMATCH", f"{source} installer markers must agree")
-    version_key(defaults[0])
-    return defaults[0]
+    if (
+        len(defaults) != 1
+        or len(markers) != 1
+        or defaults[0] != HISTORICAL_VERSION
+        or markers[0] != HISTORICAL_VERSION
+    ):
+        reject(
+            "RELEASE_VERSION_FILE_MISSING",
+            f"{source} has no .project-version; only authenticated historical {HISTORICAL_VERSION} is supported",
+        )
+    return HISTORICAL_VERSION
+
+
+def _decode_api_version_file(response: object, path: str, label: str) -> str:
+    if (
+        not isinstance(response, dict)
+        or response.get("type") != "file"
+        or response.get("path") != path
+        or response.get("encoding") != "base64"
+        or not isinstance(response.get("content"), str)
+    ):
+        reject("HOSTED_VERSION_METADATA_INVALID", f"{label} {path} is unavailable or malformed")
+    try:
+        content = base64.b64decode(
+            "".join(response["content"].split()), validate=True
+        ).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        reject("HOSTED_VERSION_METADATA_INVALID", f"{label} {path} is malformed")
+    return content
+
+
+def _api_project_version(
+    api: ReadOnlyGitHub | GitHub,
+    sha: str,
+    label: str,
+    *,
+    allow_historical: bool = False,
+) -> str:
+    if not isinstance(sha, str) or not SHA.fullmatch(sha):
+        reject("HOSTED_VERSION_METADATA_INVALID", f"{label} commit identity is malformed")
+    ref = urllib.parse.quote(sha, safe="")
+    response = api.get(f"/contents/.project-version?ref={ref}", optional=True)
+    if response is not None:
+        return extract_release_version(
+            _decode_api_version_file(response, ".project-version", label), label
+        )
+    if not allow_historical:
+        reject(
+            "RELEASE_VERSION_FILE_MISSING",
+            f"{label} .project-version is missing at the exact authenticated commit",
+        )
+    installer = api.get(f"/contents/install.ps1?ref={ref}", optional=True)
+    if installer is None:
+        reject(
+            "RELEASE_VERSION_FILE_MISSING",
+            f"{label} has no .project-version or authenticated historical installer",
+        )
+    legacy = _decode_api_version_file(installer, "install.ps1", label)
+    return _authenticated_historical_v0150(legacy.removeprefix("\ufeff"), label)
+
+
+def _git_project_version(
+    revision: str, label: str, *, allow_historical: bool = False
+) -> str:
+    # Only the exact immutable pre-canonical release may supply a previous-master identity.
+    if allow_historical and revision == HISTORICAL_V0150_COMMIT:
+        try:
+            installer = git_bytes(revision, "install.ps1").decode("utf-8-sig")
+        except UnicodeDecodeError:
+            reject("RELEASE_VERSION_FILE_INVALID", f"{label} historical installer is not valid UTF-8")
+        return _authenticated_historical_v0150(installer, label)
+    try:
+        content = git_bytes(revision, ".project-version").decode("utf-8")
+    except UnicodeDecodeError:
+        reject("RELEASE_VERSION_FILE_INVALID", f"{label} .project-version is not valid UTF-8")
+    return extract_release_version(content, label)
 
 
 def validate_promotion(
@@ -582,7 +856,7 @@ def validate_promotion(
     associated_prs: list[dict],
     current_master_sha: str,
 ) -> dict:
-    """Validate the exact canonical develop -> master merge push."""
+    """Validate an exact canonical master merge push."""
     if not isinstance(repository, str) or repository.casefold() != REPOSITORY.casefold():
         reject("REPOSITORY_MISMATCH", "release runs only in the canonical repository")
     event_repository = event.get("repository") or {}
@@ -612,6 +886,10 @@ def _validate_promotion_merge(
     *,
     before: str | None = None,
 ) -> dict:
+    if not isinstance(associated_prs, list) or any(
+        not isinstance(pr, dict) for pr in associated_prs
+    ):
+        reject("PROMOTION_PR_METADATA_INVALID", "associated PR response contains malformed entries")
     if (
         not isinstance(parents, list)
         or len(parents) != 2
@@ -633,24 +911,31 @@ def _validate_promotion_merge(
     if len(exact) != 1:
         reject("PROMOTION_PR_AMBIGUOUS", "expected exactly one associated PR for this merge SHA")
     pr = exact[0]
-    base, head = pr.get("base") or {}, pr.get("head") or {}
-    base_repo_data = base.get("repo") or {} if isinstance(base, dict) else {}
-    head_repo_data = head.get("repo") or {} if isinstance(head, dict) else {}
-    base_repo = base_repo_data.get("full_name", "") if isinstance(base_repo_data, dict) else ""
-    head_repo = head_repo_data.get("full_name", "") if isinstance(head_repo_data, dict) else ""
+    base, head = pr.get("base"), pr.get("head")
+    base_repo_data = base.get("repo") if isinstance(base, dict) else None
+    head_repo_data = head.get("repo") if isinstance(head, dict) else None
+    base_repo = base_repo_data.get("full_name") if isinstance(base_repo_data, dict) else None
+    head_repo = head_repo_data.get("full_name") if isinstance(head_repo_data, dict) else None
     if (
-        pr.get("state") != "closed"
-        or not pr.get("merged_at")
+        type(pr.get("number")) is not int
+        or pr["number"] <= 0
+        or pr.get("state") != "closed"
+        or not _valid_timestamp(pr.get("merged_at"))
+        or not isinstance(base, dict)
+        or not isinstance(head, dict)
+        or not isinstance(base_repo, str)
         or base_repo.casefold() != REPOSITORY.casefold()
         or base.get("ref") != "master"
+        or not isinstance(head_repo, str)
         or head_repo.casefold() != REPOSITORY.casefold()
-        or head.get("ref") != "develop"
+        or not _valid_master_source_ref(head.get("ref"))
         or not isinstance(head.get("sha"), str)
-        or head.get("sha") != parents[1]
+        or not SHA.fullmatch(head["sha"])
+        or head["sha"] != parents[1]
     ):
         reject(
             "PROMOTION_SOURCE_INVALID",
-            "the associated merged PR must be canonical develop -> master with the exact second parent",
+            "the associated merged PR must use a canonical same-repository source and exact second parent",
         )
     return pr
 
@@ -662,7 +947,7 @@ def validate_master_promotion(
     associated_prs: list[dict],
     current_master_sha: str,
 ) -> dict:
-    """Validate current master as an exact canonical develop -> master merge."""
+    """Validate current master as an exact canonical same-repository PR merge."""
     if not isinstance(repository, str) or repository.casefold() != REPOSITORY.casefold():
         reject("REPOSITORY_MISMATCH", "qualification runs only in the canonical repository")
     if current_master_sha != sha:
@@ -716,6 +1001,235 @@ def _valid_timestamp(value: object) -> bool:
     except ValueError:
         return False
     return parsed.tzinfo is not None and parsed.utcoffset() is not None
+
+
+def _parse_release_timestamp(value: object, label: str) -> datetime:
+    if not _valid_timestamp(value):
+        reject("RELEASE_PR_METADATA_INVALID", f"{label} timestamp is missing or malformed")
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def _release_user_id(user: object, label: str) -> int:
+    if (
+        not isinstance(user, dict)
+        or type(user.get("id")) is not int
+        or user["id"] <= 0
+        or not isinstance(user.get("login"), str)
+        or not user["login"]
+        or user["login"] != user["login"].strip()
+        or not isinstance(user.get("type"), str)
+        or not user["type"]
+    ):
+        reject("RELEASE_PR_METADATA_INVALID", f"{label} user metadata is missing or malformed")
+    return user["id"]
+
+
+def _fetch_public_pull_request(number: int, *, opener=None) -> dict:
+    if type(number) is not int or number <= 0:
+        reject("RELEASE_PR_METADATA_INVALID", "pull request number is malformed")
+    route = f"/repos/{REPOSITORY}/pulls/{number}"
+    payload, _, final_url = _request_public_actions_json(
+        f"https://api.github.com{route}", "release pull request", opener=opener
+    )
+    _validate_public_actions_url(final_url, route, {})
+    if not isinstance(payload, dict):
+        reject("RELEASE_PR_METADATA_INVALID", "release pull request response is malformed")
+    return payload
+
+
+def _validate_release_pr_for_approval(
+    associated: object,
+    pull_request: object,
+    merge_sha: str,
+    parents: list[str],
+) -> tuple[int, str, datetime, int]:
+    if (
+        not isinstance(associated, dict)
+        or not isinstance(pull_request, dict)
+        or not isinstance(merge_sha, str)
+        or not SHA.fullmatch(merge_sha)
+        or not isinstance(parents, list)
+        or len(parents) != 2
+        or any(not isinstance(parent, str) or not SHA.fullmatch(parent) for parent in parents)
+    ):
+        reject("RELEASE_PR_METADATA_INVALID", "associated or exact pull request metadata is missing")
+    number = associated.get("number")
+    base = pull_request.get("base")
+    head = pull_request.get("head")
+    author = pull_request.get("user")
+    merger = pull_request.get("merged_by")
+    base_repo = base.get("repo") if isinstance(base, dict) else None
+    head_repo = head.get("repo") if isinstance(head, dict) else None
+    associated_base = associated.get("base")
+    associated_head = associated.get("head")
+    associated_base_repo = (
+        associated_base.get("repo") if isinstance(associated_base, dict) else None
+    )
+    associated_head_repo = (
+        associated_head.get("repo") if isinstance(associated_head, dict) else None
+    )
+    merge_time = _parse_release_timestamp(
+        pull_request.get("merged_at"), "merged_at"
+    )
+    associated_merge_time = _parse_release_timestamp(
+        associated.get("merged_at"), "associated merged_at"
+    )
+    if (
+        type(number) is not int
+        or number <= 0
+        or type(pull_request.get("number")) is not int
+        or pull_request.get("number") != number
+        or associated.get("merge_commit_sha") != merge_sha
+        or pull_request.get("merge_commit_sha") != merge_sha
+        or associated.get("state") != "closed"
+        or pull_request.get("state") != "closed"
+        or pull_request.get("merged") is not True
+        or merge_time != associated_merge_time
+        or not isinstance(base, dict)
+        or base.get("ref") != "master"
+        or not isinstance(base_repo, dict)
+        or str(base_repo.get("full_name", "")).casefold() != REPOSITORY.casefold()
+        or not isinstance(head, dict)
+        or not _valid_master_source_ref(head.get("ref"))
+        or not isinstance(head_repo, dict)
+        or str(head_repo.get("full_name", "")).casefold() != REPOSITORY.casefold()
+        or not isinstance(head.get("sha"), str)
+        or not SHA.fullmatch(head["sha"])
+        or head["sha"] != parents[1]
+        or not isinstance(associated_base, dict)
+        or associated_base.get("ref") != base.get("ref")
+        or not isinstance(associated_base_repo, dict)
+        or str(associated_base_repo.get("full_name", "")).casefold()
+        != str(base_repo.get("full_name", "")).casefold()
+        or not isinstance(associated_head, dict)
+        or associated_head.get("ref") != head.get("ref")
+        or associated_head.get("sha") != head.get("sha")
+        or not isinstance(associated_head_repo, dict)
+        or str(associated_head_repo.get("full_name", "")).casefold()
+        != str(head_repo.get("full_name", "")).casefold()
+    ):
+        reject(
+            "RELEASE_PR_METADATA_INVALID",
+            "the exact associated PR is not the canonical merged source of this master commit",
+        )
+
+    author_id = _release_user_id(author, "PR author")
+    merger_id = _release_user_id(merger, "PR merger")
+    # GitHub's User/Bot metadata cannot prove who operated a human-owned account.
+    if (
+        merger.get("type") != "User"
+        or merger["login"].casefold().endswith("[bot]")
+        or merger_id <= 0
+    ):
+        reject(
+            "RELEASE_MERGER_NOT_HUMAN",
+            "the merged PR must identify a non-bot GitHub User account",
+        )
+    return number, head["sha"], merge_time, author_id
+
+
+def _require_effective_release_approvals(
+    reviews: object,
+    author_id: int,
+    head_sha: str,
+    merged_at: datetime,
+    required_approvals: int,
+) -> int:
+    if (
+        not isinstance(reviews, list)
+        or any(not isinstance(review, dict) for review in reviews)
+        or type(author_id) is not int
+        or author_id <= 0
+        or not isinstance(head_sha, str)
+        or not SHA.fullmatch(head_sha)
+        or not isinstance(merged_at, datetime)
+        or merged_at.tzinfo is None
+        or merged_at.utcoffset() is None
+        or type(required_approvals) is not int
+        or required_approvals < 1
+    ):
+        reject("RELEASE_REVIEW_METADATA_INVALID", "review evidence is missing or malformed")
+
+    seen_review_ids: set[int] = set()
+    latest: dict[int, tuple[datetime, dict, str, str]] = {}
+    previous_time: datetime | None = None
+    for review in reviews:
+        review_id = review.get("id")
+        state = review.get("state")
+        commit_id = review.get("commit_id")
+        user = review.get("user")
+        reviewer_id = _release_user_id(user, "reviewer")
+        login = user["login"]
+        user_type = user["type"]
+        if (
+            type(review_id) is not int
+            or review_id <= 0
+            or review_id in seen_review_ids
+            or state not in ("APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED", "PENDING")
+            or not isinstance(commit_id, str)
+            or not SHA.fullmatch(commit_id)
+        ):
+            reject("RELEASE_REVIEW_METADATA_INVALID", "a pull request review is malformed or duplicated")
+        seen_review_ids.add(review_id)
+        if state == "PENDING":
+            if review.get("submitted_at") is not None:
+                reject("RELEASE_REVIEW_METADATA_INVALID", "pending review has a submission timestamp")
+            continue
+        submitted_at = _parse_release_timestamp(
+            review.get("submitted_at"), "review submitted_at"
+        )
+        if previous_time is not None and submitted_at < previous_time:
+            reject("RELEASE_REVIEW_METADATA_INVALID", "review pages are not chronological")
+        previous_time = submitted_at
+        if submitted_at > merged_at:
+            continue
+        previous = latest.get(reviewer_id)
+        if previous is not None and submitted_at == previous[0]:
+            reject("RELEASE_REVIEW_METADATA_INVALID", "reviewer history is timestamp-ambiguous")
+        latest[reviewer_id] = (submitted_at, review, login, user_type)
+
+    approvals = sum(
+        1
+        for reviewer_id, (_, review, login, user_type) in latest.items()
+        if reviewer_id != author_id
+        and user_type == "User"
+        and not login.casefold().endswith("[bot]")
+        and review.get("state") == "APPROVED"
+        and review.get("commit_id") == head_sha
+    )
+    if approvals < required_approvals:
+        reject(
+            "RELEASE_APPROVALS_INSUFFICIENT",
+            f"need {required_approvals} effective nonauthor human approval(s) for the exact PR head before merge",
+        )
+    return approvals
+
+
+def _verify_release_admission(
+    associated_pr: dict,
+    merge_sha: str,
+    parents: list[str],
+    *,
+    opener=None,
+) -> None:
+    if not isinstance(associated_pr, dict):
+        reject("RELEASE_PR_METADATA_INVALID", "associated merged PR metadata is missing")
+    required_approvals = _required_master_release_approvals(
+        _fetch_active_master_rules(opener=opener)
+    )
+    number = associated_pr.get("number")
+    pull_request = _fetch_public_pull_request(number, opener=opener)
+    number, head_sha, merged_at, author_id = _validate_release_pr_for_approval(
+        associated_pr, pull_request, merge_sha, parents
+    )
+    reviews = _fetch_public_pull_request_reviews(number, opener=opener)
+    approvals = _require_effective_release_approvals(
+        reviews, author_id, head_sha, merged_at, required_approvals
+    )
+    print(
+        f"RELEASE_ADMISSION_VERIFIED: pr=#{number} approvals={approvals} "
+        f"head={head_sha}"
+    )
 
 
 def _validate_release_identity(
@@ -816,12 +1330,64 @@ def extract_release_notes(changelog: str, version: str) -> str:
         reject("RELEASE_NOTES_SECTION_INVALID", f"expected one changelog section for {version}")
     start = matches[0].start()
     tail = changelog[matches[0].end():]
-    next_section = re.search(r"(?m)^## v(?:0|[1-9][0-9]*)\.", tail)
+    next_section = re.search(
+        r"(?m)^## v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)[ \t]*$",
+        tail,
+    )
     body = tail[:next_section.start()] if next_section else tail
     section = changelog[start:matches[0].end()] + body
-    for heading in ("### Highlights", "### Capability limits", "## Installation", "## Verify installation"):
-        if heading not in section:
-            reject("RELEASE_NOTES_SECTION_INVALID", f"{version} notes lack {heading}")
+
+    if re.search(
+        r"(?i)\b(?:TODO|TBD|TBA|PLACEHOLDER)\b|\[(?:insert|placeholder)[^\]]*\]",
+        section,
+    ):
+        reject("RELEASE_NOTES_SECTION_INVALID", f"{version} notes contain a placeholder")
+
+    required = (
+        "### Highlights",
+        "### Capability limits",
+        "## Installation",
+        "## Verify installation",
+    )
+    contents: dict[str, str] = {}
+    headings = list(re.finditer(r"(?m)^#{1,6}[ \t]+\S.*$", section))
+    for heading in required:
+        found = list(re.finditer(r"(?m)^" + re.escape(heading) + r"[ \t]*$", section))
+        if len(found) != 1:
+            reject(
+                "RELEASE_NOTES_SECTION_INVALID",
+                f"{version} notes must contain exactly one {heading} section",
+            )
+        match = found[0]
+        next_heading = next(
+            (item for item in headings if item.start() > match.start()),
+            None,
+        )
+        content = section[match.end():next_heading.start() if next_heading else len(section)]
+        if not re.sub(r"(?m)^\s*(?:[-*+]|\d+\.)\s*$", "", content).strip():
+            reject(
+                "RELEASE_NOTES_SECTION_INVALID",
+                f"{version} {heading} section is empty",
+            )
+        contents[heading] = content
+
+    install_url = (
+        f"https://github.com/{REPOSITORY}/blob/{version}/docs/INSTALLATION.md"
+    )
+    verify_url = (
+        install_url + "#release-selection-identity-and-executable-source"
+    )
+    markdown_links = lambda value: re.findall(r"\[[^\]]+\]\(([^)\s]+)\)", value)
+    if install_url not in markdown_links(contents["## Installation"]):
+        reject(
+            "RELEASE_NOTES_SECTION_INVALID",
+            f"{version} installation notes need the exact-tag installation guide link",
+        )
+    if verify_url not in markdown_links(contents["## Verify installation"]):
+        reject(
+            "RELEASE_NOTES_SECTION_INVALID",
+            f"{version} verification notes need the exact-tag verification link",
+        )
     return section.rstrip() + "\n"
 
 
@@ -906,26 +1472,6 @@ def _api_ref_sha(ref: object, name: str) -> str:
     return sha
 
 
-def _api_installer_version(api: ReadOnlyGitHub, sha: str, label: str) -> str:
-    response = api.get(
-        "/contents/install.ps1?ref=" + urllib.parse.quote(sha, safe="")
-    )
-    if (
-        not isinstance(response, dict)
-        or response.get("type") != "file"
-        or response.get("encoding") != "base64"
-        or not isinstance(response.get("content"), str)
-    ):
-        reject("HOSTED_INSTALLER_METADATA_INVALID", f"{label} install.ps1 is unavailable")
-    try:
-        content = base64.b64decode(
-            "".join(response["content"].split()), validate=True
-        ).decode("utf-8-sig")
-    except (ValueError, UnicodeDecodeError):
-        reject("HOSTED_INSTALLER_METADATA_INVALID", f"{label} install.ps1 is malformed")
-    return extract_release_version(content, label)
-
-
 def qualify_hosted_readonly(_: argparse.Namespace) -> None:
     """Qualify the current master promotion and rehearse an existing tag conflict."""
     repository = os.environ.get("GITHUB_REPOSITORY", "")
@@ -987,8 +1533,10 @@ def qualify_hosted_readonly(_: argparse.Namespace) -> None:
     if not isinstance(promotion_number, int) or promotion_number <= 0:
         reject("PROMOTION_PR_METADATA_INVALID", "associated promotion PR has no valid number")
 
-    version_before = _api_installer_version(api, parents[0], "previous")
-    version_after = _api_installer_version(api, master_sha, "candidate")
+    version_before = _api_project_version(
+        api, parents[0], "previous", allow_historical=True
+    )
+    version_after = _api_project_version(api, master_sha, "candidate")
     mode = classify_existing_release(
         version_before=version_before,
         version_after=version_after,
@@ -1255,18 +1803,32 @@ def _native_proof_marker(
     source_tree: str,
     workflow_blob: str,
     runtime_version: str,
+    runtime_tag: str,
+    runtime_npm_integrity: str,
     run_id: int,
     attempt: int,
 ) -> str:
     return (
         f"{NATIVE_PROOF_PREFIX}|sha={source_sha}|tree={source_tree}"
         f"|workflow={workflow_blob}|runtime={runtime_version}"
+        f"|tag={runtime_tag}|integrity={runtime_npm_integrity}"
         f"|run={run_id}|attempt={attempt}"
     )
 
 
 def _matches_preparation_pr_association(run: object, preparation_pr: dict) -> bool:
     """Bind Actions metadata to the same canonical release-preparation PR."""
+    return _matches_pull_request_association(run, preparation_pr, "develop")
+
+
+def _matches_promotion_pr_association(run: object, promotion_pr: dict) -> bool:
+    """Bind Actions metadata to the same canonical develop-to-master PR."""
+    return _matches_pull_request_association(run, promotion_pr, "master")
+
+
+def _matches_pull_request_association(
+    run: object, pull_request: dict, base_ref: str
+) -> bool:
     associations = run.get("pull_requests") if isinstance(run, dict) else None
     if not isinstance(associations, list):
         return False
@@ -1285,9 +1847,9 @@ def _matches_preparation_pr_association(run: object, preparation_pr: dict) -> bo
     matches = [
         item for item in associations
         if isinstance(item, dict)
-        and item.get("number") == preparation_pr["number"]
-        and matches_side(item.get("base"), "develop", preparation_pr["base_sha"])
-        and matches_side(item.get("head"), preparation_pr["head_ref"], preparation_pr["head_sha"])
+        and item.get("number") == pull_request["number"]
+        and matches_side(item.get("base"), base_ref, pull_request["base_sha"])
+        and matches_side(item.get("head"), pull_request["head_ref"], pull_request["head_sha"])
     ]
     return len(matches) == 1
 
@@ -1300,19 +1862,30 @@ def validate_native_qualification_proof(
     source_tree: str,
     workflow_blob: str,
     runtime_version: str,
+    runtime_tag: str,
+    runtime_npm_integrity: str,
     run_id: int | None = None,
     attempt: int | None = None,
     preparation_pr: dict | None = None,
+    promotion_pr: dict | None = None,
+    event: str = "workflow_dispatch",
+    branch: str = "develop",
 ) -> dict[str, str]:
-    """Validate an exact native attempt, distinguishing release PRs from develop proof."""
-    expected_event = "workflow_dispatch" if preparation_pr is None else "pull_request"
-    expected_branch = "develop" if preparation_pr is None else preparation_pr["head_ref"]
-    expected_head = source_sha if preparation_pr is None else preparation_pr["head_sha"]
+    """Validate one exact native attempt and its complete OpenCode runtime identity."""
+    if preparation_pr is not None and promotion_pr is not None:
+        reject("NATIVE_PROOF_EXPECTATION_INVALID", "only one PR association may be expected")
+    pull_request = preparation_pr or promotion_pr
+    expected_event = "pull_request" if pull_request is not None else event
+    expected_branch = pull_request["head_ref"] if pull_request is not None else branch
+    expected_head = pull_request["head_sha"] if pull_request is not None else source_sha
     if (
         not SHA.fullmatch(source_sha)
         or not SHA.fullmatch(source_tree)
         or not SHA.fullmatch(workflow_blob)
         or not OPENCODE_STABLE_V2_VERSION.fullmatch(f"v{runtime_version}")
+        or runtime_tag != f"v{runtime_version}"
+        or not isinstance(runtime_npm_integrity, str)
+        or not re.fullmatch(r"sha512-[A-Za-z0-9+/]+={0,2}", runtime_npm_integrity)
     ):
         reject("NATIVE_PROOF_EXPECTATION_INVALID", "expected source or runtime identity is malformed")
     if (
@@ -1325,6 +1898,7 @@ def validate_native_qualification_proof(
         or (attempt is not None and run["run_attempt"] != attempt)
         or run.get("workflow_id") != NATIVE_WORKFLOW_ID
         or run.get("path") != NATIVE_WORKFLOW_PATH
+        or run.get("name") != NATIVE_WORKFLOW_NAME
         or run.get("event") != expected_event
         or run.get("head_branch") != expected_branch
         or run.get("head_sha") != expected_head
@@ -1340,6 +1914,10 @@ def validate_native_qualification_proof(
             preparation_pr is not None
             and not _matches_preparation_pr_association(run, preparation_pr)
         )
+        or (
+            promotion_pr is not None
+            and not _matches_promotion_pr_association(run, promotion_pr)
+        )
         or run.get("referenced_workflows") not in (None, [])
     ):
         reject("NATIVE_PROOF_RUN_INVALID", "run identity, source, or conclusion is not canonical")
@@ -1348,7 +1926,7 @@ def validate_native_qualification_proof(
     job = jobs[0]
     if (
         job.get("name") != NATIVE_JOB_NAME
-        or job.get("workflow_name") not in (None, "Native V2 / Permission API")
+        or job.get("workflow_name") not in (None, NATIVE_WORKFLOW_NAME)
         or type(job.get("run_id")) is not int
         or job.get("run_id") != run["id"]
         or type(job.get("run_attempt")) is not int
@@ -1383,6 +1961,8 @@ def validate_native_qualification_proof(
         source_tree,
         workflow_blob,
         runtime_version,
+        runtime_tag,
+        runtime_npm_integrity,
         run["id"],
         run["run_attempt"],
     )
@@ -1390,20 +1970,26 @@ def validate_native_qualification_proof(
         reject("NATIVE_PROOF_MARKER_INVALID", "structured proof marker is absent or ambiguous")
     marker = marker_names[0]
     marker_match = re.fullmatch(
-        r"OLYMPUS_NATIVE_V2_PROOF\|v1"
+        r"OLYMPUS_NATIVE_V2_PROOF\|v2"
         r"\|sha=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
         r"\|tree=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
         r"\|workflow=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
         r"\|runtime=(2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+        r"\|tag=(v2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+        r"\|integrity=(sha512-[A-Za-z0-9+/]+={0,2})"
         r"\|run=([1-9][0-9]*)\|attempt=([1-9][0-9]*)",
         marker,
     )
     if marker_match is None:
         reject("NATIVE_PROOF_MARKER_INVALID", "structured proof marker has an unknown schema")
-    if marker_match.group(4) != runtime_version:
+    if (
+        marker_match.group(4) != runtime_version
+        or marker_match.group(5) != runtime_tag
+        or marker_match.group(6) != runtime_npm_integrity
+    ):
         reject(
             "OPENCODE_RELEASE_TARGET_STALE",
-            "stable V2 target changed since native qualification; update both README badges and qualify the candidate with the current runtime",
+            "stable V2 version, tag, or npm integrity changed since native qualification",
         )
     if marker != expected_marker or len(by_name[marker]) != 1:
         reject("NATIVE_PROOF_MARKER_INVALID", "structured proof marker is mismatched")
@@ -1414,7 +2000,50 @@ def validate_native_qualification_proof(
         "source_tree": source_tree,
         "workflow_blob": workflow_blob,
         "runtime_version": runtime_version,
+        "runtime_tag": runtime_tag,
+        "runtime_npm_integrity": runtime_npm_integrity,
     }
+
+
+def _native_marker_runtime_identity(jobs: object) -> tuple[str, str, str]:
+    if not isinstance(jobs, list) or len(jobs) != 1 or not isinstance(jobs[0], dict):
+        reject("NATIVE_PROOF_JOB_INVALID", "the expected native qualification job is absent or ambiguous")
+    steps = jobs[0].get("steps")
+    if not isinstance(steps, list):
+        reject("NATIVE_PROOF_STEPS_INVALID", "native qualification steps are malformed")
+    markers = [
+        step.get("name")
+        for step in steps
+        if isinstance(step, dict)
+        and isinstance(step.get("name"), str)
+        and step["name"].startswith(NATIVE_PROOF_PREFIX + "|")
+    ]
+    if len(markers) != 1:
+        reject("NATIVE_PROOF_MARKER_INVALID", "structured proof marker is absent or ambiguous")
+    match = re.fullmatch(
+        r"OLYMPUS_NATIVE_V2_PROOF\|v2"
+        r"\|sha=(?:[0-9a-f]{40}|[0-9a-f]{64})"
+        r"\|tree=(?:[0-9a-f]{40}|[0-9a-f]{64})"
+        r"\|workflow=(?:[0-9a-f]{40}|[0-9a-f]{64})"
+        r"\|runtime=(2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+        r"\|tag=(v2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+        r"\|integrity=(sha512-[A-Za-z0-9+/]+={0,2})"
+        r"\|run=[1-9][0-9]*\|attempt=[1-9][0-9]*",
+        markers[0],
+    )
+    if match is None or match.group(2) != f"v{match.group(1)}":
+        reject("NATIVE_PROOF_MARKER_INVALID", "structured proof marker has an unknown runtime identity")
+    integrity = match.group(3)
+    try:
+        digest = base64.b64decode(integrity.removeprefix("sha512-"), validate=True)
+    except (ValueError, TypeError):
+        digest = b""
+    if (
+        len(digest) != 64
+        or "sha512-" + base64.b64encode(digest).decode("ascii") != integrity
+    ):
+        reject("NATIVE_PROOF_MARKER_INVALID", "structured proof npm integrity is malformed")
+    return match.group(1), match.group(2), integrity
 
 
 def fetch_native_qualification_proof(
@@ -1422,21 +2051,27 @@ def fetch_native_qualification_proof(
     source_tree: str,
     workflow_blob: str,
     runtime_version: str,
+    runtime_tag: str,
+    runtime_npm_integrity: str,
     *,
     opener=None,
     preparation_pr: dict | None = None,
+    promotion_pr: dict | None = None,
 ) -> dict[str, str]:
+    if preparation_pr is not None and promotion_pr is not None:
+        reject("NATIVE_PROOF_EXPECTATION_INVALID", "only one PR association may be expected")
+    pull_request = preparation_pr or promotion_pr
     runs_route = (
         f"/repos/{REPOSITORY}/actions/workflows/{NATIVE_WORKFLOW_ID}/runs"
     )
     query = {
-        "branch": "develop" if preparation_pr is None else preparation_pr["head_ref"],
-        "event": "workflow_dispatch" if preparation_pr is None else "pull_request",
-        "head_sha": source_sha if preparation_pr is None else preparation_pr["head_sha"],
+        "branch": "develop" if pull_request is None else pull_request["head_ref"],
+        "event": "workflow_dispatch" if pull_request is None else "pull_request",
+        "head_sha": source_sha if pull_request is None else pull_request["head_sha"],
     }
     # FAST and the native PR lane start independently. Wait only for this exact
     # PR run to appear or finish; never launch another native campaign.
-    attempts = 1 if preparation_pr is None else NATIVE_PR_PROOF_WAIT_ATTEMPTS
+    attempts = 1 if pull_request is None else NATIVE_PR_PROOF_WAIT_ATTEMPTS
     for index in range(attempts):
         runs = _fetch_public_actions_pages(
             runs_route, query, "workflow_runs", "native qualification runs", opener=opener
@@ -1446,9 +2081,14 @@ def fetch_native_qualification_proof(
                 item for item in runs
                 if _matches_preparation_pr_association(item, preparation_pr)
             ]
+        elif promotion_pr is not None:
+            runs = [
+                item for item in runs
+                if _matches_promotion_pr_association(item, promotion_pr)
+            ]
         if len(runs) > 1:
             reject("NATIVE_PROOF_RUN_AMBIGUOUS", "multiple native runs match the exact source")
-        if preparation_pr is None:
+        if pull_request is None:
             if len(runs) != 1:
                 reject(
                     "NATIVE_PROOF_RUN_AMBIGUOUS",
@@ -1506,7 +2146,10 @@ def fetch_native_qualification_proof(
         return validate_native_qualification_proof(
             current, jobs, source_sha=source_sha, source_tree=source_tree,
             workflow_blob=workflow_blob, runtime_version=runtime_version,
+            runtime_tag=runtime_tag,
+            runtime_npm_integrity=runtime_npm_integrity,
             run_id=run["id"], attempt=run["run_attempt"], preparation_pr=preparation_pr,
+            promotion_pr=promotion_pr,
         )
     return validate_native_qualification_proof(
         run,
@@ -1515,7 +2158,417 @@ def fetch_native_qualification_proof(
         source_tree=source_tree,
         workflow_blob=workflow_blob,
         runtime_version=runtime_version,
+        runtime_tag=runtime_tag,
+        runtime_npm_integrity=runtime_npm_integrity,
     )
+
+
+def native_push_event_identity(event: object, repository: str) -> dict[str, object]:
+    producer = event.get("workflow_run") if isinstance(event, dict) else None
+    event_repository = event.get("repository") if isinstance(event, dict) else None
+    producer_repository = (
+        producer.get("repository") if isinstance(producer, dict) else None
+    )
+    head_repository = (
+        producer.get("head_repository") if isinstance(producer, dict) else None
+    )
+    run_id = producer.get("id") if isinstance(producer, dict) else None
+    attempt = producer.get("run_attempt") if isinstance(producer, dict) else None
+    source_sha = producer.get("head_sha") if isinstance(producer, dict) else None
+    if (
+        repository.casefold() != REPOSITORY.casefold()
+        or not isinstance(event_repository, dict)
+        or str(event_repository.get("full_name", "")).casefold() != REPOSITORY.casefold()
+        or not isinstance(event, dict)
+        or event.get("action") != "completed"
+        or not isinstance(producer, dict)
+        or type(run_id) is not int
+        or run_id <= 0
+        or type(attempt) is not int
+        or attempt <= 0
+        or producer.get("workflow_id") != NATIVE_WORKFLOW_ID
+        or producer.get("path") != NATIVE_WORKFLOW_PATH
+        or producer.get("name") != NATIVE_WORKFLOW_NAME
+        or producer.get("event") != "push"
+        or producer.get("head_branch") != "master"
+        or producer.get("status") != "completed"
+        or producer.get("conclusion") != "success"
+        or not isinstance(source_sha, str)
+        or not SHA.fullmatch(source_sha)
+        or not isinstance(producer_repository, dict)
+        or str(producer_repository.get("full_name", "")).casefold() != REPOSITORY.casefold()
+        or not isinstance(head_repository, dict)
+        or str(head_repository.get("full_name", "")).casefold() != REPOSITORY.casefold()
+    ):
+        reject(
+            "NATIVE_PROOF_EVENT_INVALID",
+            "workflow_run event must select one successful canonical native master push",
+        )
+    return {"run_id": run_id, "attempt": attempt, "source_sha": source_sha}
+
+
+def fast_push_event_identity(event: object, repository: str) -> dict[str, object]:
+    producer = event.get("workflow_run") if isinstance(event, dict) else None
+    event_repository = event.get("repository") if isinstance(event, dict) else None
+    producer_repository = (
+        producer.get("repository") if isinstance(producer, dict) else None
+    )
+    head_repository = (
+        producer.get("head_repository") if isinstance(producer, dict) else None
+    )
+    run_id = producer.get("id") if isinstance(producer, dict) else None
+    attempt = producer.get("run_attempt") if isinstance(producer, dict) else None
+    workflow_id = producer.get("workflow_id") if isinstance(producer, dict) else None
+    source_sha = producer.get("head_sha") if isinstance(producer, dict) else None
+    if (
+        repository.casefold() != REPOSITORY.casefold()
+        or not isinstance(event_repository, dict)
+        or str(event_repository.get("full_name", "")).casefold() != REPOSITORY.casefold()
+        or not isinstance(event, dict)
+        or event.get("action") != "completed"
+        or not isinstance(producer, dict)
+        or type(run_id) is not int
+        or run_id <= 0
+        or type(attempt) is not int
+        or attempt <= 0
+        or type(workflow_id) is not int
+        or workflow_id <= 0
+        or producer.get("path") != FAST_WORKFLOW_PATH
+        or producer.get("name") != FAST_WORKFLOW_NAME
+        or producer.get("event") != "push"
+        or producer.get("head_branch") != "master"
+        or producer.get("status") != "completed"
+        or producer.get("conclusion") != "success"
+        or not isinstance(source_sha, str)
+        or not SHA.fullmatch(source_sha)
+        or not isinstance(producer_repository, dict)
+        or str(producer_repository.get("full_name", "")).casefold() != REPOSITORY.casefold()
+        or not isinstance(head_repository, dict)
+        or str(head_repository.get("full_name", "")).casefold() != REPOSITORY.casefold()
+        or producer.get("referenced_workflows") not in (None, [])
+    ):
+        reject(
+            "FAST_PROOF_EVENT_INVALID",
+            "workflow_run event must select one successful canonical FAST master push",
+        )
+    return {
+        "run_id": run_id,
+        "attempt": attempt,
+        "workflow_id": workflow_id,
+        "source_sha": source_sha,
+    }
+
+
+def _canonical_fast_workflow_id(*, opener=None) -> int:
+    route = f"/repos/{REPOSITORY}/actions/workflows/fast.yml"
+    workflow, _, final_url = _request_public_actions_json(
+        f"https://api.github.com{route}",
+        "FAST canonical workflow metadata",
+        opener=opener,
+    )
+    _validate_public_actions_url(final_url, route, {})
+    workflow_id = workflow.get("id") if isinstance(workflow, dict) else None
+    if (
+        not isinstance(workflow, dict)
+        or workflow.get("path") != FAST_WORKFLOW_PATH
+        or type(workflow_id) is not int
+        or workflow_id <= 0
+    ):
+        reject(
+            "FAST_WORKFLOW_METADATA_INVALID",
+            "canonical FAST workflow metadata must provide its exact path and positive integer ID",
+        )
+    return workflow_id
+
+
+def _integrated_push_run(
+    source_sha: str,
+    workflow_path: str,
+    workflow_name: str,
+    label: str,
+    *,
+    workflow_id: int | None = None,
+    run_id: int | None = None,
+    attempt: int | None = None,
+    opener=None,
+) -> dict:
+    if (
+        not isinstance(source_sha, str)
+        or not SHA.fullmatch(source_sha)
+        or (run_id is None) != (attempt is None)
+        or (run_id is not None and (type(run_id) is not int or run_id <= 0))
+        or (attempt is not None and (type(attempt) is not int or attempt <= 0))
+    ):
+        reject(f"{label}_PROOF_EXPECTATION_INVALID", "integrated push selector is malformed")
+    route = f"/repos/{REPOSITORY}/actions/runs"
+    query = {"branch": "master", "event": "push", "head_sha": source_sha}
+    runs = _fetch_public_actions_pages(
+        route, query, "workflow_runs", f"{label} integrated push runs", opener=opener
+    )
+    if workflow_id is not None:
+        candidates = [
+            item for item in runs
+            if type(item.get("workflow_id")) is int
+            and item.get("workflow_id") == workflow_id
+        ]
+    else:
+        candidates = [
+            item for item in runs
+            if item.get("path") == workflow_path or item.get("name") == workflow_name
+        ]
+    if not candidates:
+        if workflow_id is not None and any(
+            item.get("path") == workflow_path or item.get("name") == workflow_name
+            for item in runs
+        ):
+            reject(
+                f"{label}_PROOF_RUN_INVALID",
+                "producer workflow path or name is associated with a noncanonical workflow ID",
+            )
+        raise ProofNotReady(
+            f"{label}_PROOF_NOT_READY: no canonical push run is visible for {source_sha}"
+        )
+    if len(candidates) != 1:
+        reject(
+            f"{label}_PROOF_RUN_AMBIGUOUS",
+            "multiple producer runs match the integrated master SHA",
+        )
+    run = candidates[0]
+    actual_workflow_id = run.get("workflow_id")
+    if (
+        type(run.get("id")) is not int
+        or run["id"] <= 0
+        or type(run.get("run_attempt")) is not int
+        or run["run_attempt"] <= 0
+        or type(actual_workflow_id) is not int
+        or actual_workflow_id <= 0
+        or (workflow_id is not None and actual_workflow_id != workflow_id)
+        or (run_id is not None and run["id"] != run_id)
+        or (attempt is not None and run["run_attempt"] != attempt)
+        or run.get("path") != workflow_path
+        or run.get("name") != workflow_name
+        or run.get("event") != "push"
+        or run.get("head_branch") != "master"
+        or run.get("head_sha") != source_sha
+        or not isinstance(run.get("repository"), dict)
+        or str(run["repository"].get("full_name", "")).casefold() != REPOSITORY.casefold()
+        or not isinstance(run.get("head_repository"), dict)
+        or str(run["head_repository"].get("full_name", "")).casefold() != REPOSITORY.casefold()
+        or run.get("referenced_workflows") not in (None, [])
+    ):
+        reject(
+            f"{label}_PROOF_RUN_INVALID",
+            "producer run identity, repository, branch, SHA, or attempt is not canonical",
+        )
+    if run.get("status") in (
+        "queued", "in_progress", "requested", "waiting", "pending"
+    ):
+        if run.get("conclusion") is not None:
+            reject(f"{label}_PROOF_RUN_INVALID", "unfinished producer has a conclusion")
+        raise ProofNotReady(
+            f"{label}_PROOF_NOT_READY: canonical producer run has not completed"
+        )
+    if run.get("status") != "completed" or run.get("conclusion") != "success":
+        reject(
+            f"{label}_PROOF_RUN_INVALID",
+            "producer run did not complete successfully",
+        )
+    return run
+
+
+def _recheck_integrated_push_run(
+    source_sha: str,
+    run_id: int,
+    attempt: int,
+    workflow_id: int,
+    workflow_path: str,
+    workflow_name: str,
+    label: str,
+    *,
+    opener=None,
+) -> dict:
+    route = f"/repos/{REPOSITORY}/actions/runs/{run_id}"
+    run, _, final_url = _request_public_actions_json(
+        f"https://api.github.com{route}",
+        f"{label} current integrated push run",
+        opener=opener,
+    )
+    _validate_public_actions_url(final_url, route, {})
+    if (
+        not isinstance(run, dict)
+        or type(run.get("id")) is not int
+        or run.get("id") != run_id
+        or type(run.get("run_attempt")) is not int
+        or run.get("run_attempt") != attempt
+        or type(run.get("workflow_id")) is not int
+        or run.get("workflow_id") != workflow_id
+        or run.get("path") != workflow_path
+        or run.get("name") != workflow_name
+        or run.get("event") != "push"
+        or run.get("head_branch") != "master"
+        or run.get("head_sha") != source_sha
+        or not isinstance(run.get("repository"), dict)
+        or str(run["repository"].get("full_name", "")).casefold() != REPOSITORY.casefold()
+        or not isinstance(run.get("head_repository"), dict)
+        or str(run["head_repository"].get("full_name", "")).casefold() != REPOSITORY.casefold()
+        or run.get("referenced_workflows") not in (None, [])
+    ):
+        reject(
+            f"{label}_PROOF_RUN_INVALID",
+            "current producer run no longer matches its exact selected attempt",
+        )
+    if run.get("status") in (
+        "queued", "in_progress", "requested", "waiting", "pending"
+    ):
+        raise ProofNotReady(
+            f"{label}_PROOF_NOT_READY: selected producer attempt is no longer completed"
+        )
+    if run.get("status") != "completed" or run.get("conclusion") != "success":
+        reject(
+            f"{label}_PROOF_RUN_INVALID",
+            "current producer attempt did not complete successfully",
+        )
+    return run
+
+
+def fetch_native_push_qualification_proof(
+    source_sha: str,
+    run_id: int | None = None,
+    attempt: int | None = None,
+    *,
+    opener=None,
+) -> dict[str, str]:
+    """Validate the unique exact native master-push run and its marker."""
+    selected = _integrated_push_run(
+        source_sha,
+        NATIVE_WORKFLOW_PATH,
+        NATIVE_WORKFLOW_NAME,
+        "NATIVE",
+        workflow_id=NATIVE_WORKFLOW_ID,
+        run_id=run_id,
+        attempt=attempt,
+        opener=opener,
+    )
+    run_id, attempt = selected["id"], selected["run_attempt"]
+    tree, workflow_blob = _public_canonical_commit(source_sha, opener=opener)
+    jobs_route = (
+        f"/repos/{REPOSITORY}/actions/runs/{run_id}/attempts/{attempt}/jobs"
+    )
+    jobs = _fetch_public_actions_pages(
+        jobs_route, {}, "jobs", "native master-push jobs", opener=opener
+    )
+    run = _recheck_integrated_push_run(
+        source_sha,
+        run_id,
+        attempt,
+        NATIVE_WORKFLOW_ID,
+        NATIVE_WORKFLOW_PATH,
+        NATIVE_WORKFLOW_NAME,
+        "NATIVE",
+        opener=opener,
+    )
+    runtime_version, runtime_tag, runtime_integrity = (
+        _native_marker_runtime_identity(jobs)
+    )
+    proof = validate_native_qualification_proof(
+        run,
+        jobs,
+        source_sha=source_sha,
+        source_tree=tree,
+        workflow_blob=workflow_blob,
+        runtime_version=runtime_version,
+        runtime_tag=runtime_tag,
+        runtime_npm_integrity=runtime_integrity,
+        run_id=run_id,
+        attempt=attempt,
+        event="push",
+        branch="master",
+    )
+    if _public_canonical_ref_sha("master", opener=opener) != source_sha:
+        reject("STALE_MASTER_SHA", "native proof source is not the current master tip")
+    return proof
+
+
+def fetch_fast_push_qualification_proof(
+    source_sha: str,
+    run_id: int | None = None,
+    attempt: int | None = None,
+    workflow_id: int | None = None,
+    *,
+    opener=None,
+) -> dict[str, str]:
+    """Validate the unique canonical FAST aggregate run for the exact master SHA."""
+    canonical_workflow_id = _canonical_fast_workflow_id(opener=opener)
+    if workflow_id is not None and (
+        type(workflow_id) is not int or workflow_id != canonical_workflow_id
+    ):
+        reject(
+            "FAST_PROOF_EVENT_INVALID",
+            "completion event workflow ID differs from canonical FAST workflow metadata",
+        )
+    selected = _integrated_push_run(
+        source_sha,
+        FAST_WORKFLOW_PATH,
+        FAST_WORKFLOW_NAME,
+        "FAST",
+        workflow_id=canonical_workflow_id,
+        run_id=run_id,
+        attempt=attempt,
+        opener=opener,
+    )
+    selected_id = selected["id"]
+    selected_attempt = selected["run_attempt"]
+    selected_workflow_id = selected["workflow_id"]
+    jobs_route = (
+        f"/repos/{REPOSITORY}/actions/runs/{selected_id}/attempts/"
+        f"{selected_attempt}/jobs"
+    )
+    jobs = _fetch_public_actions_pages(
+        jobs_route, {}, "jobs", "FAST integrated master-push jobs", opener=opener
+    )
+    run = _recheck_integrated_push_run(
+        source_sha,
+        selected_id,
+        selected_attempt,
+        selected_workflow_id,
+        FAST_WORKFLOW_PATH,
+        FAST_WORKFLOW_NAME,
+        "FAST",
+        opener=opener,
+    )
+    matching_jobs = [
+        job for job in jobs
+        if isinstance(job, dict) and job.get("name") == FAST_JOB_NAME
+    ]
+    if len(matching_jobs) != 1:
+        reject(
+            "FAST_PROOF_JOB_INVALID",
+            "the exact producer attempt must contain one FAST / Windows aggregate job",
+        )
+    job = matching_jobs[0]
+    if (
+        job.get("workflow_name") != FAST_WORKFLOW_NAME
+        or type(job.get("run_id")) is not int
+        or job.get("run_id") != selected_id
+        or type(job.get("run_attempt")) is not int
+        or job.get("run_attempt") != selected_attempt
+        or job.get("head_sha") != source_sha
+        or job.get("head_branch") != "master"
+        or job.get("status") != "completed"
+        or job.get("conclusion") != "success"
+    ):
+        reject(
+            "FAST_PROOF_JOB_INVALID",
+            "FAST / Windows is failed or bound to another run, attempt, branch, or SHA",
+        )
+    if _public_canonical_ref_sha("master", opener=opener) != source_sha:
+        reject("STALE_MASTER_SHA", "FAST proof source is not the current master tip")
+    return {
+        "run_id": str(selected_id),
+        "attempt": str(selected_attempt),
+        "workflow_id": str(selected_workflow_id),
+        "source_sha": source_sha,
+    }
 
 
 def verify_opencode_release_compatibility(
@@ -1525,13 +2578,12 @@ def verify_opencode_release_compatibility(
     *,
     opener=None,
     preparation_pr: dict | None = None,
+    promotion_pr: dict | None = None,
+    native_proof: dict[str, str] | None = None,
 ) -> tuple[dict[str, str], dict[str, str]]:
     if not SHA.fullmatch(source_sha) or not SHA.fullmatch(source_tree):
         reject("NATIVE_PROOF_EXPECTATION_INVALID", "candidate source identity is malformed")
-    resolved = resolve_opencode_runtime(
-        fetch_opencode_release_inventory(opener=opener),
-        fetch_opencode_npm_latest(opener=opener),
-    )
+    resolved = fetch_opencode_runtime(opener=opener)
     badge = (
         f"[![OpenCode {resolved['tag']}]"
         f"(https://img.shields.io/badge/OpenCode-{resolved['tag']}-2563eb?style=flat-square)]"
@@ -1547,26 +2599,42 @@ def verify_opencode_release_compatibility(
                 "OPENCODE_README_RUNTIME_MISMATCH",
                 f"{path} must contain exactly one badge for current stable {resolved['tag']}",
             )
-    try:
-        source_installer = git_bytes(source_sha, "install.ps1").decode("utf-8-sig")
-    except UnicodeDecodeError:
-        reject("NATIVE_PROOF_SOURCE_INVALID", "candidate installer is not valid UTF-8")
-    if extract_release_version(source_installer, "native-proof source") != release_version:
-        reject("NATIVE_PROOF_SOURCE_MISMATCH", "installer version differs from the release candidate")
+    if _git_project_version(source_sha, "native-proof source") != release_version:
+        reject("NATIVE_PROOF_SOURCE_MISMATCH", "project version differs from the release candidate")
     workflow_blob = git_blob_sha(source_sha, NATIVE_WORKFLOW_PATH)
-    proof = fetch_native_qualification_proof(
-        source_sha,
-        source_tree,
-        workflow_blob,
-        resolved["version"],
-        opener=opener,
-        **({} if preparation_pr is None else {"preparation_pr": preparation_pr}),
-    )
-    latest = resolve_opencode_runtime(
-        fetch_opencode_release_inventory(opener=opener),
-        fetch_opencode_npm_latest(opener=opener),
-    )
-    if latest["version"] != resolved["version"]:
+    if native_proof is None:
+        proof = fetch_native_qualification_proof(
+            source_sha,
+            source_tree,
+            workflow_blob,
+            resolved["version"],
+            resolved["tag"],
+            resolved["npm_integrity"],
+            opener=opener,
+            **(
+                {"preparation_pr": preparation_pr}
+                if preparation_pr is not None
+                else {"promotion_pr": promotion_pr}
+                if promotion_pr is not None
+                else {}
+            ),
+        )
+    else:
+        proof = native_proof
+        if (
+            proof.get("source_sha") != source_sha
+            or proof.get("source_tree") != source_tree
+            or proof.get("workflow_blob") != workflow_blob
+            or proof.get("runtime_version") != resolved["version"]
+            or proof.get("runtime_tag") != resolved["tag"]
+            or proof.get("runtime_npm_integrity") != resolved["npm_integrity"]
+        ):
+            reject(
+                "NATIVE_PROOF_SOURCE_MISMATCH",
+                "native proof source or full runtime identity differs from the release candidate",
+            )
+    latest = fetch_opencode_runtime(opener=opener)
+    if latest != resolved:
         reject(
             "OPENCODE_RELEASE_TARGET_STALE",
             "stable V2 target changed during qualification; update both README badges and rerun the native lane",
@@ -1629,25 +2697,24 @@ def verify_opencode_release_compatibility_command(_: argparse.Namespace) -> None
     if develop_sha != sha:
         reject("STALE_DEVELOP_SHA", "preparation SHA is not the current develop tip")
     master_sha = _api_ref_sha(api.get("/git/ref/heads/master"), "master")
-    previous_version = _api_installer_version(api, master_sha, "current master")
-    candidate_version = extract_release_version(
-        git_bytes(sha, "install.ps1").decode("utf-8-sig"),
-        "develop candidate",
+    previous_version = _api_project_version(
+        api, master_sha, "current master", allow_historical=True
     )
+    candidate_version = _git_project_version(sha, "develop candidate")
     if candidate_version == previous_version:
         if _api_ref_sha(api.get("/git/ref/heads/develop"), "develop") != sha:
             reject("STALE_DEVELOP_SHA", "develop moved during compatibility preparation")
         if _api_ref_sha(api.get("/git/ref/heads/master"), "master") != master_sha:
             reject("STALE_MASTER_SHA", "master moved during compatibility preparation")
         print(
-            f"OPENCODE_COMPATIBILITY_NOT_REQUIRED: installer version "
+            f"OPENCODE_COMPATIBILITY_NOT_REQUIRED: project version "
             f"{candidate_version} is unchanged from master"
         )
         return
     if version_key(candidate_version) < version_key(previous_version):
         reject(
             "RELEASE_VERSION_NOT_INCREASING",
-            "develop installer version is older than current master",
+            "develop project version is older than current master",
         )
 
     source_tree = git_tree_sha(sha)
@@ -1743,16 +2810,12 @@ def verify_opencode_preparation_pr_command(args: argparse.Namespace) -> None:
     if _public_canonical_ref_sha("develop") != preparation_pr["base_sha"]:
         reject("STALE_DEVELOP_SHA", "release preparation must use the current develop base")
 
-    previous_version = extract_release_version(
-        git_bytes(master_sha, "install.ps1").decode("utf-8-sig"), "current master"
-    )
-    candidate_version = extract_release_version(
-        git_bytes(sha, "install.ps1").decode("utf-8-sig"), "release preparation candidate"
-    )
+    previous_version = _git_project_version(master_sha, "current master", allow_historical=True)
+    candidate_version = _git_project_version(sha, "release preparation candidate")
     if version_key(candidate_version) < version_key(previous_version):
         reject("RELEASE_VERSION_NOT_INCREASING", "release preparation version is older than master")
     if candidate_version == previous_version:
-        message = f"OPENCODE_PREPARATION_COMPATIBILITY_NOT_REQUIRED: installer version {candidate_version} is unchanged from master"
+        message = f"OPENCODE_PREPARATION_COMPATIBILITY_NOT_REQUIRED: project version {candidate_version} is unchanged from master"
     else:
         source_tree = git_tree_sha(sha)
         resolved, proof = verify_opencode_release_compatibility(
@@ -1854,46 +2917,48 @@ def verify_opencode_promotion_command(args: argparse.Namespace) -> None:
             "pull request merge parents do not equal the canonical master base and develop head",
         )
 
-    try:
-        previous_installer = git_bytes(base_sha, "install.ps1").decode("utf-8-sig")
-        candidate_installer = git_bytes(source_sha, "install.ps1").decode("utf-8-sig")
-    except UnicodeDecodeError:
-        reject("OPENCODE_PROMOTION_SOURCE_INVALID", "promotion installer source is not valid UTF-8")
-    previous_version = extract_release_version(previous_installer, "promotion base")
-    candidate_version = extract_release_version(candidate_installer, "promotion candidate")
+    previous_version = _git_project_version(base_sha, "promotion base", allow_historical=True)
+    candidate_version = _git_project_version(source_sha, "promotion candidate")
     if candidate_version == previous_version:
         if _public_canonical_ref_sha("master") != base_sha:
             reject("STALE_MASTER_SHA", "master moved during promotion qualification")
         if _public_canonical_ref_sha("develop") != source_sha:
             reject("STALE_DEVELOP_SHA", "develop moved during promotion qualification")
         print(
-            f"OPENCODE_PROMOTION_COMPATIBILITY_NOT_REQUIRED: installer version "
+            f"OPENCODE_PROMOTION_COMPATIBILITY_NOT_REQUIRED: project version "
             f"{candidate_version} is unchanged from master"
         )
         return
     if version_key(candidate_version) < version_key(previous_version):
         reject(
             "RELEASE_VERSION_NOT_INCREASING",
-            "develop installer version is older than current master",
+            "develop project version is older than current master",
         )
 
-    source_tree = git_tree_sha(source_sha)
-    if git_tree_sha(sha) != source_tree:
+    source_tree = git_tree_sha(sha)
+    if git_tree_sha(source_sha) != source_tree:
         reject(
             "NATIVE_PROOF_SOURCE_MISMATCH",
             "promotion merge tree differs from its canonical develop source tree",
         )
+    promotion_pr = {
+        "number": number,
+        "base_sha": base_sha,
+        "head_ref": "develop",
+        "head_sha": source_sha,
+    }
     resolved, proof = verify_opencode_release_compatibility(
-        source_sha,
+        sha,
         source_tree,
         candidate_version,
+        promotion_pr=promotion_pr,
     )
     if _public_canonical_ref_sha("master") != base_sha:
         reject("STALE_MASTER_SHA", "master moved during promotion compatibility qualification")
     if _public_canonical_ref_sha("develop") != source_sha:
         reject("STALE_DEVELOP_SHA", "develop moved during promotion compatibility qualification")
     print(
-        f"OPENCODE_PROMOTION_COMPATIBILITY: source={source_sha} tree={source_tree} "
+        f"OPENCODE_PROMOTION_COMPATIBILITY: source={sha} tree={source_tree} "
         f"version={candidate_version} runtime={resolved['version']} "
         f"native_run={proof['run_id']} attempt={proof['attempt']}"
     )
@@ -1901,18 +2966,35 @@ def verify_opencode_promotion_command(args: argparse.Namespace) -> None:
 
 def prepare(args: argparse.Namespace) -> None:
     repository = os.environ.get("GITHUB_REPOSITORY", "")
-    sha = os.environ.get("GITHUB_SHA", "").lower()
     token = os.environ.get("GITHUB_TOKEN", "")
     if not token:
         reject("GITHUB_TOKEN_MISSING", "read-only metadata token is required")
     with open(args.event, encoding="utf-8") as stream:
         event = json.load(stream)
-    if repository.casefold() != REPOSITORY.casefold() or os.environ.get("GITHUB_REF") != "refs/heads/master":
-        reject("RELEASE_EVENT_INVALID", "release workflow accepts only the canonical master push")
-    if os.environ.get("OLYMPUS_RELEASE_ENABLED") != "true":
-        reject("RELEASE_OPT_IN_DISABLED", "OLYMPUS_RELEASE_ENABLED must be exactly true")
+    if (
+        os.environ.get("GITHUB_EVENT_NAME") != "workflow_run"
+        or os.environ.get("GITHUB_REF") != "refs/heads/master"
+    ):
+        reject(
+            "RELEASE_EVENT_INVALID",
+            "release workflow accepts only the canonical master workflow_run context",
+        )
+    producer = event.get("workflow_run") if isinstance(event, dict) else None
+    producer_path = producer.get("path") if isinstance(producer, dict) else None
+    if producer_path == NATIVE_WORKFLOW_PATH:
+        producer_kind = "native"
+        selector = native_push_event_identity(event, repository)
+    elif producer_path == FAST_WORKFLOW_PATH:
+        producer_kind = "fast"
+        selector = fast_push_event_identity(event, repository)
+    else:
+        reject(
+            "RELEASE_EVENT_INVALID",
+            "workflow_run producer must be the canonical native or FAST workflow",
+        )
+    sha = str(selector["source_sha"])
     if not SHA.fullmatch(sha):
-        reject("RELEASE_SHA_INVALID", "workflow SHA must be a full Git object ID")
+        reject("RELEASE_SHA_INVALID", "producer workflow SHA must be a full Git object ID")
 
     api = GitHub(token, repository)
     checked_out_sha = subprocess.run(
@@ -1923,7 +3005,7 @@ def prepare(args: argparse.Namespace) -> None:
         stderr=subprocess.DEVNULL,
     ).stdout.strip()
     if checked_out_sha != sha:
-        reject("CHECKOUT_SHA_MISMATCH", "candidate checkout must equal the push SHA")
+        reject("CHECKOUT_SHA_MISMATCH", "candidate checkout must equal the producer workflow SHA")
     current_master = api.get("/git/ref/heads/master")
     current_master_sha = (current_master.get("object") or {}).get("sha", "")
     parent_text = subprocess.run(
@@ -1937,16 +3019,81 @@ def prepare(args: argparse.Namespace) -> None:
     associated = api.get(f"/commits/{sha}/pulls?per_page=100")
     if not isinstance(associated, list):
         reject("PROMOTION_PR_METADATA_INVALID", "associated PR response is malformed")
-    validate_promotion(event, repository, sha, parents, associated, current_master_sha)
+    promotion_pr = validate_master_promotion(
+        repository, sha, parents, associated, current_master_sha
+    )
 
-    before_installer = git_bytes(event["before"], "install.ps1").decode("utf-8-sig")
-    candidate_installer = git_bytes(sha, "install.ps1").decode("utf-8-sig")
-    version_before = extract_release_version(before_installer, "previous")
-    version_after = extract_release_version(candidate_installer, "candidate")
+    version_after = _git_project_version(sha, "candidate")
+    candidate_tree = git_tree_sha(sha)
+    workflow_blob = git_blob_sha(sha, NATIVE_WORKFLOW_PATH)
+    try:
+        if producer_kind == "native":
+            native_proof = fetch_native_push_qualification_proof(
+                sha, int(selector["run_id"]), int(selector["attempt"])
+            )
+            fast_proof = fetch_fast_push_qualification_proof(sha)
+        else:
+            fast_proof = fetch_fast_push_qualification_proof(
+                sha,
+                int(selector["run_id"]),
+                int(selector["attempt"]),
+                int(selector["workflow_id"]),
+            )
+            native_proof = fetch_native_push_qualification_proof(sha)
+    except ProofNotReady as error:
+        print(
+            f"RELEASE_PROOF_NOT_READY: {error}; no release state was changed; "
+            "the other producer completion will retry this candidate"
+        )
+        write_output({"mode": "waiting", "sha": sha})
+        return
+    if (
+        native_proof["source_tree"] != candidate_tree
+        or native_proof["workflow_blob"] != workflow_blob
+        or fast_proof["source_sha"] != sha
+    ):
+        reject(
+            "NATIVE_PROOF_SOURCE_MISMATCH",
+            "native or FAST proof differs from the exact integrated master candidate",
+        )
+    version_before = _api_project_version(
+        api, parents[0], "previous", allow_historical=True
+    )
     if version_before == version_after:
         print(f"RELEASE_NOOP: {version_after} unchanged from previous master; no tag or release mutation")
-        write_output({"mode": "noop", "version": version_after, "sha": sha})
+        write_output({
+            "mode": "noop",
+            "version": version_after,
+            "sha": sha,
+            "native_proof_run_id": native_proof["run_id"],
+            "native_proof_attempt": native_proof["attempt"],
+            "fast_proof_run_id": fast_proof["run_id"],
+            "fast_proof_attempt": fast_proof["attempt"],
+            "fast_proof_workflow_id": fast_proof["workflow_id"],
+            "fast_proof_source_sha": fast_proof["source_sha"],
+        })
         return
+    if version_key(version_after) <= version_key(version_before):
+        reject(
+            "RELEASE_VERSION_NOT_INCREASING",
+            "candidate must exceed the previous master version",
+        )
+
+    changelog = git_bytes(sha, "CHANGELOG.md").decode("utf-8-sig")
+    body = extract_release_notes(changelog, version_after)
+    resolved_runtime, native_proof = verify_opencode_release_compatibility(
+        sha,
+        candidate_tree,
+        version_after,
+        native_proof=native_proof,
+    )
+    print(
+        f"OPENCODE_RELEASE_COMPATIBILITY: source={sha} tree={candidate_tree} "
+        f"runtime={resolved_runtime['version']} tag={resolved_runtime['tag']} "
+        f"integrity={resolved_runtime['npm_integrity']} "
+        f"native_run={native_proof['run_id']} attempt={native_proof['attempt']}"
+    )
+    _verify_release_admission(promotion_pr, sha, parents)
 
     latest = api.get("/releases/latest", optional=True)
     if latest is not None:
@@ -1967,8 +3114,6 @@ def prepare(args: argparse.Namespace) -> None:
         os.environ.get("OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED", ""),
     )
 
-    changelog = git_bytes(sha, "CHANGELOG.md").decode("utf-8-sig")
-    body = extract_release_notes(changelog, version_after)
     assets = {name: git_bytes(sha, path) for name, path in ASSET_PATHS.items()}
     expected_assets = {name: sha256(data) for name, data in assets.items()}
     tag_path = "/git/ref/tags/" + urllib.parse.quote(version_after, safe="")
@@ -2004,6 +3149,8 @@ def prepare(args: argparse.Namespace) -> None:
         body=body,
         expected_assets=expected_assets,
     )
+    if _api_ref_sha(api.get("/git/ref/heads/master"), "master") != sha:
+        reject("STALE_MASTER_SHA", "master moved during release preparation")
     if mode == "published":
         print(f"RELEASE_ALREADY_PUBLISHED: {version_after}; read-only public verification required")
         write_output({
@@ -2017,27 +3164,20 @@ def prepare(args: argparse.Namespace) -> None:
             "ps1_size": str(len(assets["install-olympus.ps1"])),
             "sh_size": str(len(assets["install-olympus.sh"])),
             "immutability_evidence": immutability_evidence,
+            "opencode_runtime_version": resolved_runtime["version"],
+            "opencode_runtime_tag": resolved_runtime["tag"],
+            "opencode_runtime_npm_integrity": resolved_runtime["npm_integrity"],
+            "native_proof_run_id": native_proof["run_id"],
+            "native_proof_attempt": native_proof["attempt"],
+            "native_proof_source_sha": native_proof["source_sha"],
+            "native_proof_source_tree": native_proof["source_tree"],
+            "native_proof_workflow_blob": native_proof["workflow_blob"],
+            "fast_proof_run_id": fast_proof["run_id"],
+            "fast_proof_attempt": fast_proof["attempt"],
+            "fast_proof_workflow_id": fast_proof["workflow_id"],
+            "fast_proof_source_sha": fast_proof["source_sha"],
         })
         return
-
-    source_sha = parents[1]
-    candidate_tree = git_tree_sha(sha)
-    source_tree = git_tree_sha(source_sha)
-    if source_tree != candidate_tree:
-        reject(
-            "NATIVE_PROOF_SOURCE_MISMATCH",
-            "promoted candidate tree differs from its canonical develop source tree",
-        )
-    resolved_runtime, native_proof = verify_opencode_release_compatibility(
-        source_sha,
-        source_tree,
-        version_after,
-    )
-    print(
-        f"OPENCODE_RELEASE_COMPATIBILITY: source={source_sha} tree={source_tree} "
-        f"runtime={resolved_runtime['version']} native_run={native_proof['run_id']} "
-        f"attempt={native_proof['attempt']}"
-    )
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -2069,11 +3209,17 @@ def prepare(args: argparse.Namespace) -> None:
         "sh_size": str(len(assets["install-olympus.sh"])),
         "immutability_evidence": immutability_evidence,
         "opencode_runtime_version": resolved_runtime["version"],
+        "opencode_runtime_tag": resolved_runtime["tag"],
+        "opencode_runtime_npm_integrity": resolved_runtime["npm_integrity"],
         "native_proof_run_id": native_proof["run_id"],
         "native_proof_attempt": native_proof["attempt"],
         "native_proof_source_sha": native_proof["source_sha"],
         "native_proof_source_tree": native_proof["source_tree"],
         "native_proof_workflow_blob": native_proof["workflow_blob"],
+        "fast_proof_run_id": fast_proof["run_id"],
+        "fast_proof_attempt": fast_proof["attempt"],
+        "fast_proof_workflow_id": fast_proof["workflow_id"],
+        "fast_proof_source_sha": fast_proof["source_sha"],
     }
     write_output(output)
     print(

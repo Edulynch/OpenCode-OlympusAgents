@@ -15,14 +15,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 INSTALLER = ROOT / "install.ps1"
-RELEASE = re.search(
-    r"(?m)^\s*\[string\]\$Version\s*=\s*'([^']+)'",
-    INSTALLER.read_text(encoding="utf-8"),
-).group(1)
 if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
 from olympus.global_readonly import _default_agent_status, _jsonc_without_comments
+from olympus.project_version import read_project_version
+
+RELEASE = read_project_version(ROOT)
 
 
 def _iter_tests(suite):
@@ -522,22 +521,30 @@ Write-Output 'EDITOR_INTERLEAVING_PASS'
 
     def test_archive_root_version_and_release_marker_are_checked_before_dispatch(self):
         cases = (
-            ("OpenCode-OlympusAgents-master", RELEASE, RELEASE, "SOURCE_VERSION_MISMATCH"),
-            (f"OpenCode-OlympusAgents-{RELEASE}", "v0.6.0", "v0.6.0", "SOURCE_VERSION_MISMATCH"),
-            (f"OpenCode-OlympusAgents-{RELEASE}", RELEASE, "v0.6.0", "SOURCE_VERSION_MISMATCH"),
+            ("OpenCode-OlympusAgents-master", RELEASE, RELEASE, RELEASE, "SOURCE_VERSION_MISMATCH"),
+            (f"OpenCode-OlympusAgents-{RELEASE}", "v0.6.0", "v0.6.0", RELEASE, "SOURCE_VERSION_MISMATCH"),
+            (f"OpenCode-OlympusAgents-{RELEASE}", RELEASE, "v0.6.0", RELEASE, "SOURCE_VERSION_MISMATCH"),
+            (f"OpenCode-OlympusAgents-{RELEASE}", RELEASE, RELEASE, None, "SOURCE_INVALID"),
         )
         before = snapshot(self.root)
-        for index, (root, version, marker, reason) in enumerate(cases):
-            with self.subTest(root=root, version=version, marker=marker):
+        for index, (root, version, marker, project_version, reason) in enumerate(cases):
+            with self.subTest(root=root, version=version, marker=marker, project_version=project_version):
                 archive = self.sandbox / f"invalid-{index}.zip"
                 with zipfile.ZipFile(archive, "w") as zipped:
                     zipped.writestr(f"{root}/install.ps1",
                                     f"[string]$Version = '{version}'\n$ReleaseVersion = '{marker}'\n")
+                    if project_version is not None:
+                        zipped.writestr(f"{root}/.project-version", f"{project_version}\n")
                     zipped.writestr(f"{root}/scripts/global-install.ps1", "throw 'MUST_NOT_DISPATCH'")
                 result = self.run_installer(source_archive=archive)
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn(reason, result.stdout + result.stderr)
-                self.assertNotIn("MUST_NOT_DISPATCH", result.stdout + result.stderr)
+                output = result.stdout + result.stderr
+                self.assertIn(reason, output)
+                if project_version is None:
+                    self.assertIn("Canonical .project-version is missing", output)
+                else:
+                    self.assertNotIn("Canonical .project-version is missing", output)
+                self.assertNotIn("MUST_NOT_DISPATCH", output)
                 self.assertEqual(before, snapshot(self.root))
                 self.assertFalse(self.cli_root.exists())
 

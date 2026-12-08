@@ -21,6 +21,7 @@ import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from urllib.error import HTTPError
 from unittest import mock
 
 
@@ -28,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from olympus import cli as cli_module
 from olympus import config_apply, config_apply_transaction, doctor, global_readonly, install_routing, source_edit
 from olympus.cli import (_completion_candidates, load_renderer as cli_load_renderer,
                          emit as cli_emit, main as cli_main, model_assignments as cli_model_assignments,
@@ -69,6 +71,7 @@ class SliceA(unittest.TestCase):
         launcher = self.source / "scripts" / "olympus"
         launcher.write_bytes(launcher.read_bytes().replace(b"\r\n", b"\n"))
         shutil.copy2(ROOT / "install.ps1", self.source / "install.ps1")
+        shutil.copy2(ROOT / ".project-version", self.source / ".project-version")
         self.source_version = release_version(self.source)
         self.renderer = load_file("fixture_renderer", self.source / "scripts/render_harnesses.py")
         self.outputs = self.renderer.outputs_for(self.source, "opencode")
@@ -367,12 +370,199 @@ class SliceA(unittest.TestCase):
         uninstall_help = self.query("uninstall", "--help")
         self.assertIn("--execute", uninstall_help.stdout)
         self.assertIn("Remove unchanged manifest-owned", uninstall_help.stdout)
-        version = self.query("--version")
-        self.assertEqual(0, version.returncode)
-        self.assertEqual([f"olympus {self.source_version}"], version.stdout.splitlines())
-        self.assertNotIn(str(self.source), version.stdout)
-        self.assertEqual([f"olympus {self.source_version}"], self.query("version").stdout.splitlines())
+        with mock.patch.object(cli_module, "latest_published_version", return_value=None):
+            code, version, _ = self.call_main("--version")
+            self.assertEqual(0, code)
+            self.assertEqual([f"olympus {self.source_version} (Update check unavailable)"], version.splitlines())
+            self.assertNotIn(str(self.source), version)
+            code, alias, _ = self.call_main("version")
+            self.assertEqual(0, code)
+            self.assertEqual(version, alias)
         self.assertEqual(0, self.query("help").returncode)
+
+    def test_slice_a_version_notifier_alias_output_and_local_version_gate(self):
+        cases = (
+            ("v0.15.0", "v0.16.0", "update_available",
+             "olympus v0.15.0 (Update available: v0.16.0)\nRun olympus update to upgrade.\n"),
+            ("v0.16.0", "v0.16.0", "up_to_date", "olympus v0.16.0 (Up to date)\n"),
+            ("v0.16.0", "v0.15.9", "local_newer",
+             "olympus v0.16.0 (Newer than published release: v0.15.9)\n"),
+            ("v0.9.0", "v0.10.0", "update_available",
+             "olympus v0.9.0 (Update available: v0.10.0)\nRun olympus update to upgrade.\n"),
+        )
+        for local, latest, state, expected_text in cases:
+            with self.subTest(local=local, latest=latest):
+                (self.source / ".project-version").write_text(local, encoding="ascii")
+                with mock.patch.object(cli_module, "latest_published_version", return_value=latest) as lookup:
+                    code, text, error = self.call_main("--version")
+                    self.assertEqual(0, code, error)
+                    self.assertEqual(expected_text, text)
+                    lookup.assert_called_once_with()
+                with mock.patch.object(cli_module, "latest_published_version", return_value=latest):
+                    code, text, _ = self.call_main("version")
+                    self.assertEqual(0, code)
+                    self.assertEqual(expected_text, text)
+                with mock.patch.object(cli_module, "latest_published_version", return_value=latest):
+                    code, text, _ = self.call_main("--json", "--version")
+                response = json.loads(text)
+                self.assertEqual(0, code)
+                self.assertEqual(state, response["data"]["update_check"])
+                self.assertEqual(local, response["data"]["local_version"])
+                self.assertEqual(latest, response["data"]["latest_published_version"])
+                self.assertNotIn("\033[", text)
+                with mock.patch.object(cli_module, "latest_published_version", return_value=latest):
+                    code, text, _ = self.call_main("version", "--json")
+                self.assertEqual(response, json.loads(text))
+
+        original = (self.source / ".project-version").read_bytes()
+        try:
+            (self.source / ".project-version").write_bytes(b"v00.15.0\n")
+            with mock.patch.object(cli_module, "latest_published_version") as lookup:
+                code, _, _ = self.call_main("--version")
+            self.assertNotEqual(0, code)
+            lookup.assert_not_called()
+        finally:
+            (self.source / ".project-version").write_bytes(original)
+
+    def test_slice_a_latest_release_transport_is_single_fixed_bounded_get(self):
+        endpoint = cli_module._LATEST_RELEASE_URL
+
+        class Response:
+            def __init__(self, raw, *, url=endpoint, code=200):
+                self.raw = raw
+                self.url = url
+                self.code = code
+                self.read_limit = None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def geturl(self):
+                return self.url
+
+            def getcode(self):
+                return self.code
+
+            def read(self, limit):
+                self.read_limit = limit
+                return self.raw[:limit]
+
+        class Opener:
+            def __init__(self, response=None, error=None):
+                self.response = response
+                self.error = error
+                self.calls = []
+
+            def open(self, request, *, timeout):
+                self.calls.append((request, timeout))
+                if self.error is not None:
+                    raise self.error
+                return self.response
+
+        def metadata(**changes):
+            value = {
+                "tag_name": "v1.10.0",
+                "html_url": "https://github.com/Edulynch/OpenCode-OlympusAgents/releases/tag/v1.10.0",
+                "id": 123,
+                "immutable": True,
+                "draft": False,
+                "prerelease": False,
+                "published_at": "2020-01-01T00:00:00Z",
+            }
+            value.update(changes)
+            return json.dumps(value).encode("utf-8")
+
+        response = Response(metadata())
+        opener = Opener(response)
+        self.assertEqual("v1.10.0", cli_module.latest_published_version(opener=opener))
+        self.assertEqual(1, len(opener.calls))
+        request, timeout = opener.calls[0]
+        self.assertEqual(endpoint, request.full_url)
+        self.assertEqual("GET", request.get_method())
+        self.assertIsNone(request.data)
+        self.assertEqual("application/vnd.github+json", request.get_header("Accept"))
+        self.assertEqual(cli_module._LATEST_RELEASE_TIMEOUT, timeout)
+        self.assertEqual(cli_module._LATEST_RELEASE_MAX_BYTES + 1, response.read_limit)
+
+        redirected = HTTPError(endpoint, 302, "redirect", {}, io.BytesIO())
+        oversized_tag = "v" + ("9" * 5000) + ".0.0"
+        failures = (
+            ("malformed-json", Response(b'{"tag_name":')),
+            ("draft", Response(metadata(draft=True))),
+            ("prerelease", Response(metadata(prerelease=True))),
+            ("malformed-tag", Response(metadata(tag_name="v01.2.3"))),
+            ("oversized-tag", Response(metadata(
+                tag_name=oversized_tag,
+                html_url=f"https://github.com/Edulynch/OpenCode-OlympusAgents/releases/tag/{oversized_tag}",
+            ))),
+            ("redirect-target", Response(metadata(), url="https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest")),
+            ("non-success-status", Response(metadata(), code=503)),
+            ("oversized-response", Response(b"x" * (cli_module._LATEST_RELEASE_MAX_BYTES + 1))),
+            ("redirect-response", None, redirected),
+            ("network-error", None, OSError("fixture network failure")),
+        )
+        for case in failures:
+            name, failed_response, *errors = case
+            with self.subTest(case=name):
+                failed_opener = Opener(failed_response, errors[0] if errors else None)
+                self.assertIsNone(cli_module.latest_published_version(opener=failed_opener))
+                self.assertEqual(1, len(failed_opener.calls), "the version check must not retry")
+                if (failed_response is not None and failed_response.url == endpoint
+                        and failed_response.code == 200):
+                    self.assertEqual(
+                        cli_module._LATEST_RELEASE_MAX_BYTES + 1,
+                        failed_response.read_limit,
+                    )
+                elif failed_response is not None:
+                    self.assertIsNone(failed_response.read_limit)
+
+        self.assertIsNone(cli_module._RejectRedirects().redirect_request(
+            request, None, 302, "redirect", {}, "https://example.invalid/releases/latest",
+        ))
+
+    def test_slice_a_help_and_invalid_local_identity_never_check_latest(self):
+        original = (self.source / ".project-version").read_bytes()
+        try:
+            with mock.patch.object(cli_module, "latest_published_version") as lookup:
+                code, output, error = self.call_main("help")
+                self.assertEqual(0, code, error)
+                self.assertIn("Olympus global CLI", output)
+                lookup.assert_not_called()
+
+            with mock.patch.object(cli_module, "latest_published_version") as lookup:
+                self.call_main("doctor", "--scope", "global")
+                lookup.assert_not_called()
+
+            (self.source / ".project-version").write_bytes(b"v00.15.0\n")
+            with mock.patch.object(cli_module, "latest_published_version") as lookup:
+                code, _, _ = self.call_main("--version")
+                self.assertNotEqual(0, code)
+                lookup.assert_not_called()
+        finally:
+            (self.source / ".project-version").write_bytes(original)
+
+    def test_slice_a_version_notifier_keeps_terminal_status_colors(self):
+        class Terminal(io.StringIO):
+            def isatty(self):
+                return True
+
+        with mock.patch.dict(os.environ):
+            os.environ.pop("NO_COLOR", None)
+            for latest, color, label in (
+                ("v0.16.0", "\033[33m", "Update available: v0.16.0"),
+                ("v0.15.0", "\033[32m", "Up to date"),
+            ):
+                with self.subTest(latest=latest):
+                    terminal = Terminal()
+                    with (
+                        mock.patch.object(cli_module, "latest_published_version", return_value=latest),
+                        mock.patch.object(cli_module.sys, "stdout", terminal),
+                    ):
+                        self.assertEqual(0, cli_module._version_result(self.source, False))
+                    self.assertIn(color + "olympus v0.15.0 (" + label + ")\033[0m", terminal.getvalue())
 
     def test_slice_a_update_and_upgrade_share_update_handler(self):
         for command in ("update", "upgrade"):
@@ -1740,8 +1930,7 @@ test ! -e "{sentinel}"
 
     def smoke_entry(self, entry):
         self.assertGreaterEqual(sys.version_info, (3, 11))
-        for arguments, expected in ((("--help",), "agents, models"),
-                                    (("--version",), f"olympus {self.source_version}")):
+        for arguments, expected in ((("--help",), "agents, models"),):
             result = self.query(*arguments, entry=entry)
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertIn(expected, result.stdout)
@@ -5040,6 +5229,7 @@ class SliceBCLIIntegration(unittest.TestCase):
         scripts.mkdir()
         shutil.copy2(ROOT / "scripts/render_harnesses.py", scripts / "render_harnesses.py")
         shutil.copy2(ROOT / "install.ps1", source / "install.ps1")
+        shutil.copy2(ROOT / ".project-version", source / ".project-version")
         self.renderer = load_file("slice_b_t018_fixture_renderer", scripts / "render_harnesses.py")
         outputs = self.renderer.outputs_for(source, "opencode")
         outputs[source / "docs/HARNESS-CAPABILITIES.md"] = self.renderer.capability_doc(

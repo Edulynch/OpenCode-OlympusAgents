@@ -5,8 +5,20 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $installer = Join-Path $source 'scripts/bootstrap.ps1'
-$candidateVersion = ([regex]::Match([IO.File]::ReadAllText((Join-Path $source 'install.ps1')),
-    '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']+)''')).Groups[1].Value
+$identityTokens = $null
+$identityParseErrors = $null
+$identityAst = [Management.Automation.Language.Parser]::ParseFile(
+    (Join-Path $source 'install.ps1'), [ref]$identityTokens, [ref]$identityParseErrors
+)
+if ($identityParseErrors.Count) { throw 'CANONICAL_VERSION_SOURCE_PARSE_FAILED' }
+foreach ($name in @('Get-InstallItemOrNull','Get-CanonicalProjectVersion','Get-DeclaredReleaseVersion')) {
+    $definition = $identityAst.Find({ param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name
+    }.GetNewClosure(), $true)
+    if ($null -eq $definition) { throw "CANONICAL_VERSION_HELPER_MISSING: $name" }
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+$candidateVersion = Get-DeclaredReleaseVersion $source
 . (Join-Path $PSScriptRoot '../installer-test-environment.ps1')
 $run = Join-Path ([IO.Path]::GetFullPath([IO.Path]::GetTempPath())) ('opencode\olympus-dual-installer-' + [guid]::NewGuid().ToString('N'))
 $originalPath = $env:PATH

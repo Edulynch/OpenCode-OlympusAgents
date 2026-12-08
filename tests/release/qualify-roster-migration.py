@@ -1,4 +1,4 @@
-"""Qualify the supported v0.12.10 transition with exact Git archives and offline transport."""
+"""Qualify the authentic v0.12.10 -> v0.15.0 transition and later fixture-only updates."""
 
 from __future__ import annotations
 
@@ -18,9 +18,16 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from olympus.project_version import parse_project_version
+
 REPO = "Edulynch/OpenCode-OlympusAgents"
 OLD_VERSION = "v0.12.10"
 OLD_COMMIT = "c8a4eb442b274dcf6dd6ce674d1986d7c28f3c74"
+PINNED_VERSION = "v0.15.0"
+PINNED_COMMIT = "e49c958a1bb29ee73e8e6d9521decb13da118b08"
 MANIFEST = "olympus/orchestrator-install.json"
 RETIRED = {"agents/argus.md", "agents/orin.md"}
 COMMAND = "commands/olympus.performance-ultra.md"
@@ -43,10 +50,36 @@ def archive_source(bundle, name, sha, tag, cwd):
     ))
 
 
-def archive_candidate(bundle: Path, commit: str, cwd=ROOT) -> str:
-    bundle.mkdir()
-    installer = git("show", f"{commit}:install.ps1", cwd=cwd)
-    version = re.search(rb"(?m)^\$ReleaseVersion = '(v[0-9.]+)'", installer)[1].decode()
+def assert_historical_installer_identity(commit: str, version: str, cwd=ROOT) -> None:
+    installer = git("show", f"{commit}:install.ps1", cwd=cwd).decode("utf-8-sig")
+    default = re.search(r"(?m)^\s*\[string\]\$Version\s*=\s*'([^']+)'\s*,?\s*$", installer)
+    release = re.search(r"(?m)^\s*\$ReleaseVersion\s*=\s*'([^']+)'\s*(?:#.*)?$", installer)
+    if not default or not release or default.group(1) != release.group(1) or default.group(1) != version:
+        raise ValueError(f"Historical installer identity does not match {version} at {commit}.")
+
+
+def assert_project_source_identity(commit: str, version: str, cwd=ROOT) -> str:
+    try:
+        actual = parse_project_version(git("show", f"{commit}:.project-version", cwd=cwd))
+        installer = git("show", f"{commit}:install.ps1", cwd=cwd).decode("utf-8-sig")
+    except (UnicodeError, ValueError, subprocess.CalledProcessError) as error:
+        raise ValueError(f"Invalid canonical source identity at {commit}: {error}") from error
+    if actual != version:
+        raise ValueError(f"Canonical .project-version at {commit} is {actual}, expected {version}.")
+    default = re.search(r"(?m)^\s*\[string\]\$Version\s*=\s*'([^']*)'\s*,?\s*$", installer)
+    release = re.search(r"(?m)^\s*\$ReleaseVersion\s*=\s*'([^']+)'\s*(?:#.*)?$", installer)
+    if ((default and default.group(1) and default.group(1) != actual) or
+            (release and release.group(1) != actual)):
+        raise ValueError(f"Canonical .project-version at {commit} contradicts an installer marker.")
+    return actual
+
+
+def archive_release(bundle: Path, name: str, version: str, commit: str, cwd=ROOT, *,
+                    fixture_only: bool, require_project_version: bool) -> dict:
+    if require_project_version:
+        assert_project_source_identity(commit, version, cwd)
+    else:
+        assert_historical_installer_identity(commit, version, cwd)
     tree = git("rev-parse", f"{commit}^{{tree}}", cwd=cwd).strip().decode()
     entries = []
     for raw in git("ls-tree", "-rz", commit, cwd=cwd).split(b"\0"):
@@ -54,39 +87,86 @@ def archive_candidate(bundle: Path, commit: str, cwd=ROOT) -> str:
             info, path = raw.decode().split("\t", 1)
             mode, kind, sha = info.split()
             entries.append(dict(mode=mode, type=kind, sha=sha, path=path))
-    archive_source(bundle, "candidate", commit, version, cwd)
-    (bundle / "candidate.json").write_text(json.dumps(dict(version=version, commit=commit, tree=tree, entries=entries)))
-    return version
+    paths = {entry["path"] for entry in entries}
+    if require_project_version:
+        if not {".project-version", "olympus/project_version.py"} <= paths:
+            raise ValueError(f"Canonical source at {commit} is missing its version identity files.")
+    archive_source(bundle, name, commit, version, cwd)
+    record = dict(version=version, commit=commit, tree=tree, entries=entries,
+                  zip=f"{name}.zip", tar=f"{name}.tar", fixture_only=fixture_only)
+    (bundle / f"{name}.json").write_text(json.dumps(record))
+    return record
+
+
+def verify_tag(version: str, commit: str, ref: str, *, required: bool) -> None:
+    try:
+        git("show-ref", "--verify", "--quiet", ref)
+    except subprocess.CalledProcessError as error:
+        assert error.returncode == 1
+        assert not required
+        assert git("rev-parse", f"{commit}^{{commit}}").strip().decode() == commit
+        return
+    kind = git("cat-file", "-t", ref).strip()
+    assert kind == b"tag"
+    assert f"tag {version}".encode() in git("cat-file", "-p", ref).splitlines()[:4]
+    assert git("rev-parse", f"{ref}^{{commit}}").strip().decode() == commit
+
+
+def make_fixture_release(bundle: Path, name: str, parent: str, version: str, repository) -> dict:
+    identity = git("show", f"{parent}:.project-version", cwd=repository)
+    try:
+        previous = parse_project_version(identity)
+        parse_project_version(version.encode("ascii"))
+    except (UnicodeError, ValueError) as error:
+        raise ValueError(f"Invalid fixture release identity {version!r}: {error}") from error
+    parts = previous[1:].split(".")
+    next_parts = version[1:].split(".")
+    if (len(parts) != 3 or len(next_parts) != 3 or
+            tuple(map(int, next_parts[:2])) != tuple(map(int, parts[:2])) or
+            int(next_parts[2]) != int(parts[2]) + 1):
+        raise ValueError(f"Fixture release {version} must be the next patch after {previous}.")
+    line_ending = b"\r\n" if identity.endswith(b"\r\n") else b"\n" if identity.endswith(b"\n") else b""
+    version_blob = version.encode("ascii") + line_ending
+
+    git("read-tree", parent, cwd=repository)
+    blob = git("hash-object", "-w", "--stdin", cwd=repository, input=version_blob).strip().decode()
+    git("update-index", "--cacheinfo", f"100644,{blob},.project-version", cwd=repository)
+    tree = git("write-tree", cwd=repository).strip().decode()
+    commit = git(
+        "-c", "user.name=Olympus Fixture", "-c", "user.email=fixture@example.invalid",
+        "commit-tree", tree, "-p", parent, "-m", f"Fixture-only release {version}", cwd=repository,
+    ).strip().decode()
+    assert git("rev-parse", f"{parent}:install.ps1", cwd=repository).strip() == \
+        git("rev-parse", f"{commit}:install.ps1", cwd=repository).strip()
+    return archive_release(
+        bundle, name, version, commit, repository,
+        fixture_only=True, require_project_version=True,
+    )
 
 
 def build_bundle(bundle: Path, candidate: str) -> None:
-    tag_ref = os.environ.get("OLYMPUS_MIGRATION_TAG_REF", f"refs/tags/{OLD_VERSION}")
-    assert git("cat-file", "-t", tag_ref).strip() == b"tag"
-    assert f"tag {OLD_VERSION}".encode() in git("cat-file", "-p", tag_ref).splitlines()[:4]
-    assert git("rev-parse", f"{tag_ref}^{{commit}}").strip().decode() == OLD_COMMIT
-    commit = git("rev-parse", f"{candidate}^{{commit}}").strip().decode()
-    version = archive_candidate(bundle, commit)
-    archive_source(bundle, "old", OLD_COMMIT, OLD_VERSION, ROOT)
-
-    # The follow-up changes only the release identity. Its Git objects and archives
-    # exist in disposable fixtures, with no tag, ref update, or release publication.
-    with tempfile.TemporaryDirectory(prefix="oa239-followup-") as repository:
+    bundle.mkdir()
+    old_ref = os.environ.get("OLYMPUS_MIGRATION_TAG_REF", f"refs/tags/{OLD_VERSION}")
+    pinned_ref = os.environ.get("OLYMPUS_MIGRATION_RELEASE_TAG_REF", f"refs/tags/{PINNED_VERSION}")
+    verify_tag(OLD_VERSION, OLD_COMMIT, old_ref, required=True)
+    verify_tag(PINNED_VERSION, PINNED_COMMIT, pinned_ref, required=False)
+    sources = {
+        "old": archive_release(bundle, "old", OLD_VERSION, OLD_COMMIT, fixture_only=False,
+                               require_project_version=False),
+        "pinned": archive_release(bundle, "pinned", PINNED_VERSION, PINNED_COMMIT, fixture_only=False,
+                                  require_project_version=False),
+    }
+    candidate_commit = git("rev-parse", f"{candidate}^{{commit}}").strip().decode()
+    candidate_version = assert_project_source_identity(candidate_commit, PINNED_VERSION)
+    major, minor, patch = map(int, candidate_version[1:].split("."))
+    first_version, second_version = f"v{major}.{minor}.{patch + 1}", f"v{major}.{minor}.{patch + 2}"
+    with tempfile.TemporaryDirectory(prefix="oa284-followup-") as repository:
         git("clone", "--quiet", "--shared", "--no-checkout", str(ROOT), repository)
-        installer = git("show", f"{commit}:install.ps1")
-        prefix, patch = version.rsplit(".", 1)
-        next_version = f"{prefix}.{int(patch) + 1}".encode()
-        installer, replacements = re.subn(
-            rb"(?m)(^\s*\[string\]\$Version\s*=\s*'|^\$ReleaseVersion\s*=\s*')" + re.escape(version.encode()) + rb"'",
-            lambda match: match[1] + next_version + b"'", installer,
+        sources["latest"] = make_fixture_release(bundle, "latest", candidate_commit, first_version, repository)
+        sources["later"] = make_fixture_release(
+            bundle, "later", sources["latest"]["commit"], second_version, repository
         )
-        assert replacements == 2
-        blob = git("hash-object", "-w", "--stdin", cwd=repository, input=installer).strip().decode()
-        git("read-tree", commit, cwd=repository)
-        git("update-index", "--cacheinfo", f"100644,{blob},install.ps1", cwd=repository)
-        tree = git("write-tree", cwd=repository).strip().decode()
-        followup = git("-c", "user.name=Olympus Fixture", "-c", "user.email=fixture@example.invalid",
-                       "commit-tree", tree, "-p", commit, "-m", "Disposable follow-up release", cwd=repository)
-        archive_candidate(bundle / "followup", followup.strip().decode(), repository)
+    (bundle / "releases.json").write_text(json.dumps({"sources": sources}))
 
 
 def run(command, env, *, cwd=None, code=0, contains=None):
@@ -114,38 +194,50 @@ import base64, hashlib, io, json, os, pathlib, runpy, sys, tarfile, urllib.reque
 from unittest.mock import patch
 
 bundle = pathlib.Path(os.environ["OA239_BUNDLE"])
-candidate = json.loads((bundle / "candidate.json").read_text())
+sources = json.loads((bundle / "releases.json").read_text())["sources"]
+latest = sources[os.environ["OA239_LATEST"]]
+by_version = {record["version"]: record for record in sources.values()}
+by_commit = {record["commit"]: record for record in sources.values()}
+by_tree = {record["tree"]: record for record in sources.values()}
 api = "https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents"
-archive_path = bundle / "candidate.tar"
-archive_root = "Edulynch-OpenCode-OlympusAgents-" + candidate["commit"][:7]
-with tarfile.open(archive_path) as archive:
-    launcher = archive.extractfile(archive_root + "/scripts/launch-latest.py").read()
-tag = candidate["version"]
-release = dict(tag_name=tag, immutable=True, draft=False, prerelease=False, published_at="2020-01-01T00:00:00Z")
-commit = candidate["commit"]
-tree = candidate["tree"]
-blob = hashlib.sha1(b"blob " + str(len(launcher)).encode() + b"\0" + launcher).hexdigest()
-documents = {
-    f"{api}/releases/latest": release,
-    f"{api}/releases/tags/{tag}": release,
-    f"{api}/commits/{tag}": {"sha": commit, "commit": {"tree": {"sha": tree}}},
-    f"{api}/git/trees/{tree}?recursive=1": {"sha": tree, "truncated": False, "tree": candidate["entries"]},
-    f"{api}/contents/scripts/launch-latest.py?ref={commit}": {
-        "type": "file", "path": "scripts/launch-latest.py", "encoding": "base64",
-        "size": len(launcher), "sha": blob, "content": base64.b64encode(launcher).decode(),
-        "html_url": f"https://github.com/Edulynch/OpenCode-OlympusAgents/blob/{commit}/scripts/launch-latest.py",
-    },
-}
+
+def release(record):
+    return dict(tag_name=record["version"], immutable=True, draft=False, prerelease=False,
+                published_at="2020-01-01T00:00:00Z")
 
 def response(self, request, *args, **kwargs):
     url = request.full_url
     with open(os.environ["OA239_REQUESTS"], "a") as out:
         print(url, file=out)
-    if url == f"https://codeload.github.com/Edulynch/OpenCode-OlympusAgents/legacy.tar.gz/{commit}":
+    if url == f"{api}/releases/latest":
+        data = json.dumps(release(latest)).encode()
+    elif url.startswith(f"{api}/releases/tags/"):
+        data = json.dumps(release(by_version[url.rsplit('/', 1)[1]])).encode()
+    elif url.startswith(f"{api}/commits/"):
+        record = by_version[url.rsplit('/', 1)[1]]
+        data = json.dumps({"sha": record["commit"], "commit": {"tree": {"sha": record["tree"]}}}).encode()
+    elif url.startswith(f"{api}/git/trees/"):
+        tree = url.split("/git/trees/", 1)[1].split("?", 1)[0]
+        record = by_tree[tree]
+        data = json.dumps({"sha": tree, "truncated": False, "tree": record["entries"]}).encode()
+    elif url.startswith(f"{api}/contents/scripts/launch-latest.py?ref="):
+        commit = url.partition("?ref=")[2]
+        record = by_commit[commit]
+        archive_root = "Edulynch-OpenCode-OlympusAgents-" + commit[:7]
+        with tarfile.open(bundle / record["tar"]) as archive:
+            launcher = archive.extractfile(archive_root + "/scripts/launch-latest.py").read()
+        blob = hashlib.sha1(b"blob " + str(len(launcher)).encode() + b"\0" + launcher).hexdigest()
+        data = json.dumps({
+            "type": "file", "path": "scripts/launch-latest.py", "encoding": "base64",
+            "size": len(launcher), "sha": blob, "content": base64.b64encode(launcher).decode(),
+            "html_url": f"https://github.com/Edulynch/OpenCode-OlympusAgents/blob/{commit}/scripts/launch-latest.py",
+        }).encode()
+    elif url.startswith("https://codeload.github.com/Edulynch/OpenCode-OlympusAgents/legacy.tar.gz/"):
+        commit = url.rsplit("/", 1)[1]
         import gzip
-        data = gzip.compress(archive_path.read_bytes())
+        data = gzip.compress((bundle / by_commit[commit]["tar"]).read_bytes())
     else:
-        data = json.dumps(documents[url]).encode()
+        raise AssertionError(f"Unexpected release transport request: {url}")
     result = io.BytesIO(data)
     result.geturl = lambda: url
     return result
@@ -192,7 +284,8 @@ subprocess.run = invoke
 
 WINDOWS_TRANSPORT = r"""
 $launcher, $forward = $args[0], $args[1..($args.Count - 1)]
-$meta = Get-Content -Raw "$env:OA239_BUNDLE/candidate.json" | ConvertFrom-Json
+$records = Get-Content -Raw "$env:OA239_BUNDLE/releases.json" | ConvertFrom-Json
+$meta = $records.sources.PSObject.Properties[$env:OA239_LATEST].Value
 function global:Invoke-RestMethod {
     [CmdletBinding()] param([string]$Uri, [hashtable]$Headers)
     if ($Uri -cne 'https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest') {
@@ -203,24 +296,36 @@ function global:Invoke-RestMethod {
 }
 function global:Invoke-WebRequest {
     [CmdletBinding()] param([string]$Uri, [string]$OutFile, [hashtable]$Headers)
-    if ($Uri -cne "https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$($meta.version)/install.ps1") {
+    $launcherUrl = "https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$($meta.version)/scripts/launch-latest.ps1"
+    $installerUrl = "https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$($meta.version)/install.ps1"
+    $projectVersionUrl = "https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$($meta.version)/.project-version"
+    if ($Uri -cne $launcherUrl -and $Uri -cne $installerUrl -and $Uri -cne $projectVersionUrl) {
         throw "Unexpected release installer request: $Uri"
     }
     Add-Content -LiteralPath $env:OA239_REQUESTS $Uri
-    [IO.File]::Copy($env:OA239_INSTALLER, $OutFile)
+    $source = if ($Uri -ceq $launcherUrl) { $env:OA239_LAUNCHER }
+              elseif ($Uri -ceq $installerUrl) { $env:OA239_INSTALLER }
+              else { $env:OA239_PROJECT_VERSION }
+    [IO.File]::Copy($source, $OutFile)
 }
 & $launcher @forward
 exit $LASTEXITCODE
 """
 
 WINDOWS_ARCHIVE_TRANSPORT = r"""
+$tagMetadataUrl = "https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/tags/$([Uri]::EscapeDataString($Version))"
+$archiveUrl = "https://github.com/Edulynch/OpenCode-OlympusAgents/archive/refs/tags/$Version.zip"
 function global:Invoke-WebRequest {
-    [CmdletBinding()] param([string]$Uri, [string]$OutFile)
-    if ($Uri -cne "https://github.com/Edulynch/OpenCode-OlympusAgents/archive/refs/tags/$Version.zip") {
+    [CmdletBinding()] param([string]$Uri, [string]$OutFile, [hashtable]$Headers)
+    if ($Uri -ceq $tagMetadataUrl) {
+        Add-Content -LiteralPath $env:OA239_REQUESTS $Uri
+        return @{ Content=$env:OA239_TAG_RELEASE_METADATA }
+    }
+    if ($Uri -cne $archiveUrl) {
         throw "Unexpected release archive request: $Uri"
     }
     Add-Content -LiteralPath $env:OA239_REQUESTS $Uri
-    [IO.File]::Copy("$env:OA239_BUNDLE/candidate.zip", $OutFile)
+    [IO.File]::Copy($env:OA239_ARCHIVE, $OutFile)
 }
 $CliPathStorePath = $env:OA239_PATH_STORE
 """
@@ -244,6 +349,36 @@ def windows_installer(source, path):
     return str(path)
 
 
+def windows_bootstrap(source, path):
+    text = (source / "install-olympus.ps1").read_text()
+    anchor = "        '-NoProfile', '-File', $ownedLauncher,"
+    assert text.count(anchor) == 1
+    path.write_text(text.replace(anchor, "        '-NoProfile', '-File', $env:OA239_WRAPPER, $ownedLauncher,"))
+    return str(path)
+
+
+def windows_transport_env(env, bundle, base, sources, latest, source):
+    record = sources[latest]
+    result = env.copy()
+    result.update(
+        OA239_LATEST=latest,
+        OA239_LAUNCHER=str(source / "scripts/launch-latest.ps1"),
+        OA239_INSTALLER=windows_installer(source, base / f"transport-{latest}-installer.ps1"),
+        OA239_PROJECT_VERSION=str(source / ".project-version"),
+        OA239_TAG_RELEASE_METADATA=json.dumps({
+            "tag_name": record["version"],
+            "immutable": True,
+            "draft": False,
+            "prerelease": False,
+            "id": int(record["commit"][:8], 16) or 1,
+            "html_url": f"https://github.com/{REPO}/releases/tag/{record['version']}",
+            "published_at": "2020-01-01T00:00:00Z",
+        }),
+        OA239_ARCHIVE=str(bundle / record["zip"]),
+    )
+    return result
+
+
 def interrupt_windows_update(source, version, driver, env, *, anchor):
     script = source / "scripts/global-install.ps1"
     line, = (index + 1 for index, text in enumerate(script.read_text().splitlines())
@@ -255,9 +390,12 @@ def interrupt_windows_update(source, version, driver, env, *, anchor):
     run([PWSH, "-NoProfile", "-File", str(driver), str(script), version], env, code=91)
 
 
-def qualify_case(base: Path, bundle: Path, old: Path, candidate_source: Path, *, owns_guard: bool):
-    candidate = json.loads((bundle / "candidate.json").read_text())
-    version, commit = candidate["version"], candidate["commit"]
+def qualify_case(base: Path, bundle: Path, old: Path, pinned_source: Path,
+                 latest_source: Path, later_source: Path, *, owns_guard: bool):
+    sources = json.loads((bundle / "releases.json").read_text())["sources"]
+    version, commit = sources["pinned"]["version"], sources["pinned"]["commit"]
+    assert not sources["pinned"]["fixture_only"] and sources["pinned"]["version"] == PINNED_VERSION
+    assert sources["latest"]["fixture_only"] and sources["later"]["fixture_only"]
     home, profile, data, temp, config, project, binary = (
         base / name for name in ("home", "opencode", "data", "temp", "config", "project", "bin")
     )
@@ -273,7 +411,7 @@ def qualify_case(base: Path, bundle: Path, old: Path, candidate_source: Path, *,
         LOCALAPPDATA=str(home / "AppData/Local"), TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp),
         XDG_CONFIG_HOME=str(config), XDG_DATA_HOME=str(data), XDG_BIN_HOME=str(binary),
         OPENCODE_CONFIG_DIR=str(profile), OLYMPUS_CONFIG_FILE=str(prefs), PYTHONDONTWRITEBYTECODE="1",
-        PYTHONUTF8="1", OA239_BUNDLE=str(bundle), OA239_REQUESTS=str(requests),
+        PYTHONUTF8="1", OA239_BUNDLE=str(bundle), OA239_REQUESTS=str(requests), OA239_LATEST="latest",
     )
     config_path = profile / "opencode.jsonc"
     if not owns_guard:
@@ -305,12 +443,17 @@ def qualify_case(base: Path, bundle: Path, old: Path, candidate_source: Path, *,
              "-SourceArchive", str(bundle / "old.zip"), "-CliPathStorePath", str(path_store)], env)
         wrapper = base / "transport.ps1"
         wrapper.write_text(WINDOWS_TRANSPORT, encoding="utf-8")
-        installer = windows_installer(candidate_source, base / "transport-installer.ps1")
+        bootstrap = windows_bootstrap(pinned_source, base / "transport-bootstrap.ps1")
         (base / "sitecustomize.py").write_text(WINDOWS_HOOK)
-        env.update(OA239_WRAPPER=str(wrapper), OA239_INSTALLER=installer, PYTHONPATH=str(base))
+        env.update(OA239_WRAPPER=str(wrapper), PYTHONPATH=str(base))
+        env = windows_transport_env(env, bundle, base, sources, "latest", latest_source)
         cli = [str(cli_root / "bin/olympus.cmd")]
-        update = [*cli, "update"]
-        backend_update = [PWSH, "-NoProfile", "-File", str(candidate_source / "scripts/global-install.ps1"),
+        cli_update = [*cli, "update"]
+        migration = [PWSH, "-NoProfile", "-File", str(pinned_source / "install.ps1"),
+                     "-Version", version, "-Update", "-SourceArchive", str(bundle / "pinned.zip"),
+                     "-CliPathStorePath", str(path_store)]
+        bootstrap_update = [PWSH, "-NoProfile", "-File", str(wrapper), bootstrap, "-Update"]
+        backend_update = [PWSH, "-NoProfile", "-File", str(pinned_source / "scripts/global-install.ps1"),
                           "-SourceVersion", version, "-Update"]
         roots = (profile, cli_root, config, project, data)
         old_identity = "unknown"
@@ -330,8 +473,10 @@ def qualify_case(base: Path, bundle: Path, old: Path, candidate_source: Path, *,
         shim.chmod(0o700)
         env.update(OA239_SHIM=str(shim), OLYMPUS_PYTHON=str(shim), PATH=str(binary) + os.pathsep + env["PATH"])
         cli = [str(home / ".local/bin/olympus")]
-        update = ["sh", str(candidate_source / "install-olympus.sh"), "update"]
-        backend_update = update
+        cli_update = [*cli, "update"]
+        bootstrap_update = ["sh", str(pinned_source / "install-olympus.sh"), "update"]
+        migration = [*bootstrap_update, version]
+        backend_update = migration
         roots = (profile, data, home, binary, config, project)
         old_identity = OLD_COMMIT
 
@@ -352,9 +497,9 @@ def qualify_case(base: Path, bundle: Path, old: Path, candidate_source: Path, *,
     if not WINDOWS:
         requests.write_text("")
         before = snapshot(*roots)
-        run([*cli, "update"], env, code=3, contains="Immutable release tree is missing required payload files")
+        run(cli_update, env, code=3, contains="Immutable release tree is missing required payload files")
         assert len(requests.read_text().splitlines()) == 3 and snapshot(*roots) == before
-        preview = run([*update, version, "--dry-run", "--json"], env)
+        preview = run([*migration, "--dry-run", "--json"], env)
         report = json.loads(preview)
         assert report["data"]["release_commit"] == commit
         plan = {entry["path"]: entry["action"] for entry in report["data"]["plan"]}
@@ -373,8 +518,14 @@ def qualify_case(base: Path, bundle: Path, old: Path, candidate_source: Path, *,
         retired.write_bytes(raw + b"\nforeign edit\n")
         before = snapshot(*roots)
         run(backend_update, env, code=None, contains="agents/argus.md")
-        force = [*update, "--force"] if WINDOWS else ["sh", update[1], "--force"]
-        run(force, env, code=None, contains="agents/argus.md")
+        force = [*cli_update, "--force"] if WINDOWS else [
+            "sh", str(pinned_source / "install-olympus.sh"), "--force",
+        ]
+        # The v0.12.10 force control can authenticate only the legacy v0.15.0 marker release.
+        force_env = windows_transport_env(env, bundle, base, sources, "pinned", pinned_source) if WINDOWS else {
+            **env, "OA239_LATEST": "pinned",
+        }
+        run(force, force_env, code=None, contains="agents/argus.md")
         assert snapshot(*roots) == before
         retired.write_bytes(raw)
         for defect in ("incomplete", "incorrect hash", "unsafe path", "historical identity", "unknown inventory"):
@@ -429,12 +580,12 @@ def qualify_case(base: Path, bundle: Path, old: Path, candidate_source: Path, *,
 
         if WINDOWS:
             interrupt_windows_update(
-                candidate_source, version, base / "interrupt.ps1", env,
+                pinned_source, version, base / "interrupt.ps1", env,
                 anchor="Write-GlobalAtomicFile $manifestPath ($Utf8NoBom.GetBytes($targetText))",
             )
             assert (profile / "olympus/roster-migration-pending.json").is_file()
         else:
-            run(update, {**env, "OA239_INTERRUPT": "1"}, code=None)
+            run(migration, {**env, "OA239_INTERRUPT": "1"}, code=None)
             assert (profile / ".olympus-cli-config-apply").is_dir()
         assert not (profile / "agents/argus.md").exists()
         assert manifest_path.read_bytes() == original_manifest
@@ -446,18 +597,20 @@ def qualify_case(base: Path, bundle: Path, old: Path, candidate_source: Path, *,
 
     if WINDOWS and owns_guard:
         interrupt_windows_update(
-            candidate_source, version, base / "interrupt.ps1", env,
+            pinned_source, version, base / "interrupt.ps1", env,
             anchor="Complete-RosterMigration $RecordPath $Record",
         )
         assert json.loads(manifest_path.read_bytes())["installed_version"] == version
         assert (cli_root / "current.txt").read_text().strip() == OLD_VERSION
         assert (profile / "olympus/roster-migration-pending.json").is_file()
         before = snapshot(*roots)
-        run(update, env, code=None)
+        run(cli_update, env, code=None)
         assert snapshot(*roots) == before
-        update = [*update, "--force"]  # Existing Windows split-version recovery.
+        # Force is restricted to recovering this exact interrupted target, not selecting it.
+        env = windows_transport_env(env, bundle, base, sources, "pinned", pinned_source)
+        migration = [*cli_update, "--force"]
 
-    output = run(update, env, contains="Retained inactive Olympus preferences for argus, orin.")
+    output = run(migration, env, contains="Retained inactive Olympus preferences for argus, orin.")
     assert output.count("Retained inactive Olympus preferences") == 1
     installed = json.loads(manifest_path.read_bytes())
     entries = {entry["path"]: entry["sha256"] for entry in installed["managed_files"]}
@@ -484,49 +637,88 @@ def qualify_case(base: Path, bundle: Path, old: Path, candidate_source: Path, *,
          "from olympus import user_config; from pathlib import Path; import sys; "
          "assert user_config.read_config(Path.cwd().resolve(), 'project', Path(sys.argv[1]))['overrides']['orin']['effort'] == 'max'",
          str(project)], env, cwd=package)
-    requests.write_text("")
-    after = snapshot(*roots)
-    run([*cli, "update"], env, contains="Already up to date")
-    assert snapshot(*roots) == after
-    assert all("/archive/" not in url and "codeload.github.com" not in url for url in requests.read_text().splitlines())
     if not owns_guard:
-        followup_bundle = bundle / "followup"
-        followup = json.loads((followup_bundle / "candidate.json").read_text())
-        upgrade_env = {**env, "OA239_BUNDLE": str(followup_bundle)}
+        latest_env = env
         if WINDOWS:
-            followup_source = extract(base / "followup-source", followup_bundle, "candidate")
-            upgrade_env["OA239_INSTALLER"] = windows_installer(followup_source, base / "transport-followup.ps1")
-        run([*cli, "update"], upgrade_env)
-        later_manifest = json.loads(manifest_path.read_bytes())
-        assert later_manifest["installed_version"] == followup["version"]
-        assert later_manifest["installed_from_commit"] == ("unknown" if WINDOWS else followup["commit"])
+            latest_env = windows_transport_env(env, bundle, base, sources, "latest", latest_source)
+        run(bootstrap_update, latest_env)
+        first_manifest = json.loads(manifest_path.read_bytes())
+        assert first_manifest["installed_version"] == sources["latest"]["version"]
+        assert first_manifest["installed_from_commit"] == (
+            "unknown" if WINDOWS else sources["latest"]["commit"]
+        )
         assert {path: path.read_bytes() for path in keep} == baseline_bytes
-        run([*cli, "doctor"], upgrade_env, contains="doctor: ok")
-        print(f"OA239 {sys.platform}: ordinary CLI updated to controlled {followup['version']} {followup['commit']}", flush=True)
+        run([*cli, "doctor"], latest_env, contains="doctor: ok")
+
+        later_env = {**env, "OA239_LATEST": "later"}
+        if WINDOWS:
+            later_env = windows_transport_env(env, bundle, base, sources, "later", later_source)
+        run(cli_update, later_env)
+        later_manifest = json.loads(manifest_path.read_bytes())
+        assert later_manifest["installed_version"] == sources["later"]["version"]
+        assert later_manifest["installed_from_commit"] == (
+            "unknown" if WINDOWS else sources["later"]["commit"]
+        )
+        assert {path: path.read_bytes() for path in keep} == baseline_bytes
+        run([*cli, "doctor"], later_env, contains="doctor: ok")
+
+        requests.write_text("")
+        after = snapshot(*roots)
+        run(cli_update, later_env, contains="Already up to date")
+        assert snapshot(*roots) == after
+        assert all("/archive/" not in url and "codeload.github.com" not in url
+                   for url in requests.read_text().splitlines())
+
+        before = snapshot(*roots)
+        downgrade_env = later_env if WINDOWS else {**later_env, "OA239_LATEST": "later"}
+        run(migration, downgrade_env, code=None)
+        assert snapshot(*roots) == before
+        print(
+            f"OA284 {sys.platform}: explicit {version}; bootstrap -> {sources['latest']['version']}; "
+            f"ordinary update -> {sources['later']['version']}; no-op and pinned downgrade blocked",
+            flush=True,
+        )
     case = "owned guard, rejection and interrupted update recovery" if owns_guard else "user config"
-    print(f"OA239 {sys.platform}: {case}; {len(original_entries)} -> {len(entries)}, hashes, preservation, doctor, ordinary update PASS", flush=True)
+    print(f"OA284 {sys.platform}: {case}; {len(original_entries)} -> {len(entries)}, hashes, preservation, doctor PASS", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", default="HEAD")
     parser.add_argument("--export", type=Path)
-    parser.add_argument("--bundle", type=Path)
     args = parser.parse_args()
     if args.export:
-        build_bundle(args.export.resolve(), args.candidate)
+        try:
+            build_bundle(args.export.resolve(), args.candidate)
+        except ValueError as error:
+            parser.error(str(error))
         return
-    with tempfile.TemporaryDirectory(prefix="oa239-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="oa284-") as temporary:
         root = Path(temporary).resolve()
-        bundle = args.bundle.resolve() if args.bundle else root / "bundle"
-        if not args.bundle:
+        bundle = root / "bundle"
+        try:
             build_bundle(bundle, args.candidate)
-        identity = json.loads((bundle / "candidate.json").read_text())
-        print(f"OA239 authentic {OLD_VERSION} {OLD_COMMIT}; candidate {identity['version']} {identity['commit']}", flush=True)
+        except ValueError as error:
+            parser.error(str(error))
+        sources = json.loads((bundle / "releases.json").read_text())["sources"]
+        assert sources["pinned"]["version"] == PINNED_VERSION
+        assert tuple(map(int, sources["pinned"]["version"][1:].split("."))) < \
+            tuple(map(int, sources["latest"]["version"][1:].split("."))) < \
+            tuple(map(int, sources["later"]["version"][1:].split(".")))
+        print(
+            f"OA284 authentic {OLD_VERSION} {OLD_COMMIT} -> {PINNED_VERSION} {PINNED_COMMIT}; "
+            f"fixture-only releases {sources['latest']['version']} -> {sources['later']['version']}",
+            flush=True,
+        )
         old = extract(root / "old-source", bundle, "old")
-        candidate_source = extract(root / "candidate-source", bundle, "candidate")
+        pinned_source = extract(root / "pinned-source", bundle, "pinned")
+        latest_source = extract(root / "latest-source", bundle, "latest")
+        later_source = extract(root / "later-source", bundle, "later")
         for folder, owns_guard in (("user", False), ("guard", True)):
-            qualify_case(root / folder, bundle, old, candidate_source, owns_guard=owns_guard)
+            qualify_case(
+                root / folder, bundle, old, pinned_source, latest_source, later_source,
+                owns_guard=owns_guard,
+            )
 
 
 if __name__ == "__main__":

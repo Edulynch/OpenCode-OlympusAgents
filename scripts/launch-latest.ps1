@@ -99,7 +99,8 @@ function Test-UpdateManagedCliRelative([string]$Relative) {
         $value -notmatch '[\x00-\x1f:*?"<>|]' -and $value -notmatch '(^|/)/' -and
         $value -notmatch '(^|/)\.\.?(/|$)' -and $value -notmatch '(^|/)$' -and
         ($value.StartsWith('olympus/') -or $value.StartsWith('scripts/') -or
-         $value -ceq 'install.ps1' -or $value -ceq 'opencode.jsonc' -or
+         $value -ceq 'install.ps1' -or $value -ceq '.project-version' -or
+         $value -ceq 'opencode.jsonc' -or
          $value -match '^\.opencode/'))
 }
 
@@ -110,6 +111,30 @@ function Get-ExistingUpdateCliItem([string]$Path) {
             $_.FullyQualifiedErrorId -like 'PathNotFound,*') { return $null }
         throw 'UPDATE_CLI_VERSION_UNKNOWN: An active CLI path could not be inspected safely.'
     }
+}
+
+function Read-ProjectVersion([string]$Root) {
+    $path = Join-Path $Root '.project-version'
+    $item = Get-ExistingUpdateCliItem $path
+    if ($null -eq $item) { return $null }
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'UPDATE_CLI_VERSION_UNKNOWN: Canonical project version is not a regular file.'
+    }
+    try { $bytes = [IO.File]::ReadAllBytes($path) }
+    catch { throw 'UPDATE_CLI_VERSION_UNKNOWN: Canonical project version cannot be read.' }
+    if ($bytes.Length -gt 128 -or @($bytes | Where-Object { $_ -gt 127 }).Count -gt 0) {
+        throw 'UPDATE_CLI_VERSION_UNKNOWN: Canonical project version is not a small ASCII file.'
+    }
+    $value = [Text.Encoding]::ASCII.GetString($bytes)
+    if ($value.EndsWith("`r`n", [StringComparison]::Ordinal)) {
+        $value = $value.Substring(0, $value.Length - 2)
+    } elseif ($value.EndsWith("`n", [StringComparison]::Ordinal)) {
+        $value = $value.Substring(0, $value.Length - 1)
+    }
+    if ($value -notmatch '\Av(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z') {
+        throw 'UPDATE_CLI_VERSION_UNKNOWN: Canonical project version is malformed.'
+    }
+    return $value
 }
 
 function Assert-SafeUpdateCliPath([string]$Path, [string]$Expected = 'Any') {
@@ -257,8 +282,25 @@ function Get-InstalledGlobalVersion([switch]$AllowSplit, [switch]$AllowMissingCl
             $identityText = [IO.File]::ReadAllText($identityPath)
             $defaultMatch = [regex]::Match($identityText, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']+)''\s*,?\s*$')
             $releaseMatch = [regex]::Match($identityText, '(?m)^\s*\$ReleaseVersion\s*=\s*''([^'']+)''\s*(?:#.*)?$')
-            if (-not $defaultMatch.Success -or -not $releaseMatch.Success -or
-                $defaultMatch.Groups[1].Value -cne $cliVersion -or $releaseMatch.Groups[1].Value -cne $cliVersion) {
+            $projectVersion = Read-ProjectVersion $versionRoot
+            if ($null -ne $projectVersion) {
+                $projectPath = Join-Path $versionRoot '.project-version'
+                $projectHelper = Join-Path $versionRoot 'olympus/project_version.py'
+                if (-not $cliFileMap.ContainsKey('.project-version') -or $projectVersion -cne $cliVersion -or
+                    -not $cliFileMap.ContainsKey('olympus/project_version.py') -or
+                    (Get-FileHash -LiteralPath $projectPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $cliFileMap['.project-version'] -or
+                    -not (Test-Path -LiteralPath $projectHelper -PathType Leaf) -or
+                    (Get-FileHash -LiteralPath $projectHelper -Algorithm SHA256).Hash.ToLowerInvariant() -cne $cliFileMap['olympus/project_version.py'] -or
+                    ($defaultMatch.Success -and $defaultMatch.Groups[1].Value -cne $projectVersion) -or
+                    ($releaseMatch.Success -and $releaseMatch.Groups[1].Value -cne $projectVersion)) {
+                    throw 'UPDATE_CLI_VERSION_UNKNOWN: The receipt-bound canonical project identity does not match current.txt; run olympus doctor before updating.'
+                }
+            } elseif ($cliVersion -ceq 'v0.15.0' -and $defaultMatch.Success -and $releaseMatch.Success -and
+                $defaultMatch.Groups[1].Value -ceq $cliVersion -and $releaseMatch.Groups[1].Value -ceq $cliVersion -and
+                -not $cliFileMap.ContainsKey('.project-version') -and
+                -not $cliFileMap.ContainsKey('olympus/project_version.py')) {
+                # This exact published package predates .project-version; its install.ps1 hash is receipt-bound above.
+            } else {
                 throw 'UPDATE_CLI_VERSION_UNKNOWN: The receipt-bound active CLI identity does not match current.txt; run olympus doctor before updating.'
             }
         } else {
@@ -373,9 +415,23 @@ try {
     $installerText = [IO.File]::ReadAllText($installer)
     $defaultMatch = [regex]::Match($installerText, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']+)''\s*,?\s*$')
     $releaseMatch = [regex]::Match($installerText, '(?m)^\s*\$ReleaseVersion\s*=\s*''([^'']+)''\s*(?:#.*)?$')
-    if (-not $defaultMatch.Success -or -not $releaseMatch.Success -or
-        $defaultMatch.Groups[1].Value -cne $tag -or $releaseMatch.Groups[1].Value -cne $tag) {
-        throw "LATEST_RELEASE_IDENTITY_MISMATCH: Downloaded installer does not identify itself as $tag."
+    if ($tag -ceq 'v0.15.0') {
+        if (-not $defaultMatch.Success -or -not $releaseMatch.Success -or
+            $defaultMatch.Groups[1].Value -cne $tag -or $releaseMatch.Groups[1].Value -cne $tag) {
+            throw "LATEST_RELEASE_IDENTITY_MISMATCH: Legacy installer does not identify itself as $tag."
+        }
+    } else {
+        $versionFile = Join-Path $owned '.project-version'
+        $versionUrl = "https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$tag/.project-version"
+        Invoke-WebRequest -Uri $versionUrl -OutFile $versionFile -Headers $headers -ErrorAction Stop
+        $projectVersion = Read-ProjectVersion $owned
+        if ($projectVersion -cne $tag -or
+            ($defaultMatch.Success -and $defaultMatch.Groups[1].Value -cne $projectVersion) -or
+            ($releaseMatch.Success -and $releaseMatch.Groups[1].Value -cne $projectVersion) -or
+            $installerText -notmatch 'function\s+Get-CanonicalProjectVersion' -or
+            $installerText -match '(?m)^\s*\$ReleaseVersion\s*=\s*''[^'']+''') {
+            throw "LATEST_RELEASE_IDENTITY_MISMATCH: Downloaded installer and canonical version file do not identify $tag."
+        }
     }
 
     $args = @(

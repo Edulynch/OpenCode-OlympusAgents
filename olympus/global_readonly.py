@@ -53,6 +53,8 @@ _CURRENT_GLOBAL_BASE = frozenset({
 }) | _GLOBAL_COMMANDS
 _HISTORICAL_VERSION = "v0.12.10"
 _HISTORICAL_COMMIT = "c8a4eb442b274dcf6dd6ce674d1986d7c28f3c74"
+# The v0.15.0 source predates the canonical .project-version file.
+_LEGACY_PROJECT_VERSION = "v0.15.0"
 _RETIRED_AGENTS = frozenset({"agents/argus.md", "agents/orin.md"})
 _HISTORICAL_GLOBAL_BASE = (
     _CURRENT_GLOBAL_BASE - {"commands/olympus.performance-ultra.md"} | _RETIRED_AGENTS

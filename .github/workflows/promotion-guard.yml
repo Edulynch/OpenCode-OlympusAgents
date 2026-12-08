@@ -45,7 +45,21 @@ jobs:
           head_repo = (head.get("repo") or {}).get("full_name", "")
           sha = head.get("sha", "")
           head_ref = head.get("ref")
-          source_ref_allowed = head_ref == "develop"
+          source_ref_allowed = (
+              isinstance(head_ref, str)
+              and bool(head_ref)
+              and head_ref not in ("@", "master")
+              and not head_ref.startswith(("/", "-"))
+              and not head_ref.endswith(("/", "."))
+              and ".." not in head_ref
+              and "//" not in head_ref
+              and "@{" not in head_ref
+              and re.search(r"[\x00-\x20\x7f~^:?*\\\[\]]", head_ref) is None
+              and all(
+                  not part.startswith(".") and not part.endswith(".lock")
+                  for part in head_ref.split("/")
+              )
+          )
           if not isinstance(sha, str) or re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha) is None:
               raise SystemExit("PROMOTION_HEAD_SHA_INVALID")
           valid = (
@@ -59,7 +73,7 @@ jobs:
               and source_ref_allowed
           )
           state = "success" if valid else "failure"
-          description = "Canonical same-repository master source" if valid else "PR must use a canonical same-repository source branch"
+          description = "Canonical same-repository master source" if valid else "PR must use a valid canonical same-repository branch other than master"
           payload = json.dumps({
               "state": state,
               "context": "Promotion source",

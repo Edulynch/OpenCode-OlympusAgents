@@ -22,6 +22,7 @@ from pathlib import Path
 REPOSITORY = "Edulynch/OpenCode-OlympusAgents"
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
+RELEASE_MAINTAINER_ID = 7959627
 ASSET_PATHS = {
     "install-olympus.ps1": "install-olympus.ps1",
     "install-olympus.sh": "install-olympus.sh",
@@ -486,7 +487,22 @@ def _fetch_public_list_pages(
 
 
 def _valid_master_source_ref(ref: object) -> bool:
-    return isinstance(ref, str) and ref == "develop"
+    if (
+        not isinstance(ref, str)
+        or not ref
+        or ref in ("@", "master")
+        or ref.startswith(("/", "-"))
+        or ref.endswith(("/", "."))
+        or ".." in ref
+        or "//" in ref
+        or "@{" in ref
+        or re.search(r"[\x00-\x20\x7f~^:?*\\\[\]]", ref)
+    ):
+        return False
+    return all(
+        not part.startswith(".") and not part.endswith(".lock")
+        for part in ref.split("/")
+    )
 
 
 def _fetch_public_actions_pages(
@@ -557,6 +573,7 @@ def _required_master_release_approvals(rules: object) -> int:
         reject("MASTER_RELEASE_RULES_INVALID", "active master rules are missing or malformed")
 
     approval_counts: list[int] = []
+    extra_approval_flags: list[bool] = []
     required_contexts: set[str] = set()
     for rule in rules:
         rule_type = rule.get("type")
@@ -580,23 +597,19 @@ def _required_master_release_approvals(rules: object) -> int:
                 not isinstance(merge_methods, list)
                 or merge_methods != ["merge"]
                 or type(approvals) is not int
-                or approvals < 1
+                or not 0 <= approvals <= 10
                 or any(type(parameters.get(name)) is not bool for name in required_booleans)
             ):
                 reject(
                     "MASTER_RELEASE_APPROVAL_POLICY_INVALID",
-                    "active master pull_request rule must require merge-only and at least one approval",
+                    "active master pull_request rule must require merge-only and 0 to 10 approvals",
                 )
             extra_approval = parameters.get(
                 "require_extra_approval_for_unattributed_changes", False
             )
             if type(extra_approval) is not bool:
                 reject("MASTER_RELEASE_RULES_INVALID", "extra-approval rule flag is malformed")
-            if (
-                parameters["require_code_owner_review"]
-                or parameters["require_last_push_approval"]
-                or extra_approval
-            ):
+            if parameters["require_code_owner_review"] or parameters["require_last_push_approval"]:
                 reject(
                     "MASTER_RELEASE_POLICY_UNSUPPORTED",
                     "active reviewer rules exceed the exact-review evidence this planner can verify",
@@ -625,6 +638,7 @@ def _required_master_release_approvals(rules: object) -> int:
                         "active team-specific approval rules cannot be attributed from public review metadata",
                     )
             approval_counts.append(approvals)
+            extra_approval_flags.append(extra_approval)
         elif rule_type == "required_status_checks":
             if not isinstance(parameters, dict):
                 reject("MASTER_RELEASE_RULES_INVALID", "active status-check rule has no parameters")
@@ -655,6 +669,11 @@ def _required_master_release_approvals(rules: object) -> int:
 
     if not approval_counts:
         reject("MASTER_RELEASE_APPROVAL_POLICY_INVALID", "active master rules do not require pull requests")
+    if any(extra_approval_flags) and max(approval_counts) > 0:
+        reject(
+            "MASTER_RELEASE_POLICY_UNSUPPORTED",
+            "extra approvals for unattributed changes cannot be attributed from public review metadata",
+        )
     missing_contexts = set(MASTER_REQUIRED_STATUS_CONTEXTS) - required_contexts
     if missing_contexts:
         reject(
@@ -711,9 +730,12 @@ def _public_canonical_commit(source_sha: str, *, opener=None) -> tuple[str, str]
 
 
 def _public_canonical_ref_sha(branch: str, *, opener=None) -> str:
-    if branch not in ("develop", "master"):
+    if branch != "master" and not _valid_master_source_ref(branch):
         reject("NATIVE_PROOF_EXPECTATION_INVALID", "canonical branch name is invalid")
-    route = f"/repos/{REPOSITORY}/git/ref/heads/{branch}"
+    route = (
+        f"/repos/{REPOSITORY}/git/ref/heads/"
+        f"{urllib.parse.quote(branch, safe='/')}"
+    )
     payload, _, final_url = _request_public_actions_json(
         f"https://api.github.com{route}",
         f"canonical {branch} ref",
@@ -1125,6 +1147,11 @@ def _validate_release_pr_for_approval(
             "RELEASE_MERGER_NOT_HUMAN",
             "the merged PR must identify a non-bot GitHub User account",
         )
+    if merger_id != RELEASE_MAINTAINER_ID:
+        reject(
+            "RELEASE_MERGER_UNAUTHORIZED",
+            "the merged PR must identify the canonical release maintainer account",
+        )
     return number, head["sha"], merge_time, author_id
 
 
@@ -1222,12 +1249,15 @@ def _verify_release_admission(
     number, head_sha, merged_at, author_id = _validate_release_pr_for_approval(
         associated_pr, pull_request, merge_sha, parents
     )
-    reviews = _fetch_public_pull_request_reviews(number, opener=opener)
-    approvals = _require_effective_release_approvals(
-        reviews, author_id, head_sha, merged_at, required_approvals
-    )
+    approvals = 0
+    if required_approvals:
+        reviews = _fetch_public_pull_request_reviews(number, opener=opener)
+        approvals = _require_effective_release_approvals(
+            reviews, author_id, head_sha, merged_at, required_approvals
+        )
     print(
-        f"RELEASE_ADMISSION_VERIFIED: pr=#{number} approvals={approvals} "
+        f"RELEASE_ADMISSION_VERIFIED: pr=#{number} "
+        f"maintainer={RELEASE_MAINTAINER_ID} approvals={approvals} "
         f"head={head_sha}"
     )
 
@@ -2838,16 +2868,17 @@ def verify_opencode_preparation_pr_command(args: argparse.Namespace) -> None:
 def verify_opencode_promotion_command(args: argparse.Namespace) -> None:
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     sha = os.environ.get("GITHUB_SHA", "").lower()
+    head_ref = os.environ.get("GITHUB_HEAD_REF", "")
     if (
         repository.casefold() != REPOSITORY.casefold()
         or os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
         or os.environ.get("GITHUB_BASE_REF") != "master"
-        or os.environ.get("GITHUB_HEAD_REF") != "develop"
+        or not _valid_master_source_ref(head_ref)
         or not SHA.fullmatch(sha)
     ):
         reject(
             "OPENCODE_PROMOTION_CONTEXT_INVALID",
-            "compatibility proof applies only to a canonical develop-to-master pull request",
+            "compatibility proof applies only to a canonical non-master pull request into master",
         )
     try:
         with open(args.event, encoding="utf-8") as stream:
@@ -2876,7 +2907,8 @@ def verify_opencode_promotion_command(args: argparse.Namespace) -> None:
         or not isinstance(base_sha, str)
         or not SHA.fullmatch(base_sha)
         or not isinstance(head, dict)
-        or head.get("ref") != "develop"
+        or head.get("ref") != head_ref
+        or not _valid_master_source_ref(head_ref)
         or not isinstance(head_repo, dict)
         or str(head_repo.get("full_name", "")).casefold() != REPOSITORY.casefold()
         or not isinstance(source_sha, str)
@@ -2887,13 +2919,16 @@ def verify_opencode_promotion_command(args: argparse.Namespace) -> None:
     ):
         reject(
             "OPENCODE_PROMOTION_EVENT_INVALID",
-            "event must identify one open canonical develop-to-master pull request",
+            "event must identify one open canonical non-master pull request into master",
         )
 
     if _public_canonical_ref_sha("master") != base_sha:
         reject("STALE_MASTER_SHA", "promotion pull request is not based on current master")
-    if _public_canonical_ref_sha("develop") != source_sha:
-        reject("STALE_DEVELOP_SHA", "promotion source is not the current canonical develop tip")
+    if _public_canonical_ref_sha(head_ref) != source_sha:
+        reject(
+            "STALE_DEVELOP_SHA" if head_ref == "develop" else "STALE_PROMOTION_SOURCE_SHA",
+            "promotion source is not the current canonical branch tip",
+        )
 
     checked_out_sha = subprocess.run(
         ["git", "rev-parse", "HEAD"],
@@ -2914,7 +2949,7 @@ def verify_opencode_promotion_command(args: argparse.Namespace) -> None:
     if parent_text.split() != [base_sha, source_sha]:
         reject(
             "OPENCODE_PROMOTION_SOURCE_MISMATCH",
-            "pull request merge parents do not equal the canonical master base and develop head",
+            "pull request merge parents do not equal the current master base and exact source head",
         )
 
     previous_version = _git_project_version(base_sha, "promotion base", allow_historical=True)
@@ -2922,8 +2957,11 @@ def verify_opencode_promotion_command(args: argparse.Namespace) -> None:
     if candidate_version == previous_version:
         if _public_canonical_ref_sha("master") != base_sha:
             reject("STALE_MASTER_SHA", "master moved during promotion qualification")
-        if _public_canonical_ref_sha("develop") != source_sha:
-            reject("STALE_DEVELOP_SHA", "develop moved during promotion qualification")
+        if _public_canonical_ref_sha(head_ref) != source_sha:
+            reject(
+                "STALE_DEVELOP_SHA" if head_ref == "develop" else "STALE_PROMOTION_SOURCE_SHA",
+                "promotion source moved during qualification",
+            )
         print(
             f"OPENCODE_PROMOTION_COMPATIBILITY_NOT_REQUIRED: project version "
             f"{candidate_version} is unchanged from master"
@@ -2932,11 +2970,11 @@ def verify_opencode_promotion_command(args: argparse.Namespace) -> None:
     if version_key(candidate_version) < version_key(previous_version):
         reject(
             "RELEASE_VERSION_NOT_INCREASING",
-            "develop project version is older than current master",
+            "promotion candidate version is older than current master",
         )
 
     source_tree = git_tree_sha(sha)
-    if git_tree_sha(source_sha) != source_tree:
+    if head_ref == "develop" and git_tree_sha(source_sha) != source_tree:
         reject(
             "NATIVE_PROOF_SOURCE_MISMATCH",
             "promotion merge tree differs from its canonical develop source tree",
@@ -2944,7 +2982,7 @@ def verify_opencode_promotion_command(args: argparse.Namespace) -> None:
     promotion_pr = {
         "number": number,
         "base_sha": base_sha,
-        "head_ref": "develop",
+        "head_ref": head_ref,
         "head_sha": source_sha,
     }
     resolved, proof = verify_opencode_release_compatibility(
@@ -2955,8 +2993,11 @@ def verify_opencode_promotion_command(args: argparse.Namespace) -> None:
     )
     if _public_canonical_ref_sha("master") != base_sha:
         reject("STALE_MASTER_SHA", "master moved during promotion compatibility qualification")
-    if _public_canonical_ref_sha("develop") != source_sha:
-        reject("STALE_DEVELOP_SHA", "develop moved during promotion compatibility qualification")
+    if _public_canonical_ref_sha(head_ref) != source_sha:
+        reject(
+            "STALE_DEVELOP_SHA" if head_ref == "develop" else "STALE_PROMOTION_SOURCE_SHA",
+            "promotion source moved during compatibility qualification",
+        )
     print(
         f"OPENCODE_PROMOTION_COMPATIBILITY: source={sha} tree={source_tree} "
         f"version={candidate_version} runtime={resolved['version']} "

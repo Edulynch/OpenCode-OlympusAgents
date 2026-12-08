@@ -4,10 +4,17 @@ For Olympus maintainers, contributors, installation debugging, qualification, an
 
 ## Promotion and automatic releases
 
-Contributor work remains on the long-lived `develop` branch; protected
-`master` is the release branch. The checked-in promotion guard accepts only a
-canonical same-repository `develop` → `master` PR, and the merge must be made by
-a human through the protected PR flow. Do not retire `develop`.
+Contributor work normally targets the long-lived `develop` branch; protected
+`master` is the release branch. The intended steady-state topology admits
+eligible canonical same-repository PRs from any valid non-`master` source
+branch, including topic and `release/*` branches; the `develop` → `master`
+bootstrap path remains supported. This topology change itself is delivered by a
+PR targeting `develop`; do not retarget that bootstrap PR or retire `develop`.
+Version-increasing automatic release admission additionally requires GitHub PR
+metadata to identify the sole maintainer account (User ID `7959627`) as merger.
+The ID is the authorization signal—not PR author, commit attribution, login
+text, or a claimed ruleset bypass—and GitHub metadata cannot prove who operated
+an account.
 
 ### Protected master cutover
 
@@ -30,7 +37,8 @@ exercise Actions.
    source, but count it as a merge prerequisite only if the live ruleset
    explicitly requires it. Do not weaken PR, review, or required CI protections
    to make the transition pass.
-3. Use an open, ready-for-review, same-repository `develop` → `master` PR. Check
+3. During bootstrap, use an open, ready-for-review, same-repository
+   `develop` → `master` PR. Check
    the exact required contexts and the PR-specific `Release qualification /
    Windows (mocked)` result. If the product version is changing, its exact
    native compatibility proof must also pass; for this v0.15.0 cutover, do not
@@ -38,13 +46,14 @@ exercise Actions.
 4. Handle the existing `Promotion source` context without a protection gap.
    The checked-in `pull_request_target` workflow reads base-owned PR metadata
    only (no checkout or PR code) and writes a status to the exact PR head for
-   canonical `develop` → `master`. If the live ruleset still requires this
-   status, retain it while its applicability and GitHub Actions source
-   attribution are verified. If it must be replaced or removed, first establish
-   and hosted-verify equivalent protected PR/source checks; only then transition
-   that one context. Never remove the PR, review, or `FAST / Windows`
-   requirements as a shortcut. A status name or local YAML test alone does not
-   prove status-app identity or ruleset enforcement.
+   valid canonical non-`master` source branches → `master` (including
+   `develop`). If the live ruleset still requires this status, retain it while
+   its applicability and GitHub Actions source attribution are verified. If it
+   must be replaced or removed, first establish and hosted-verify equivalent
+   protected PR/source checks; only then transition that one context. Never
+   remove the PR, review, or `FAST / Windows` requirements as a shortcut. A
+   status name or local YAML test alone does not prove status-app identity or
+   ruleset enforcement.
 5. Before merging, verify that `develop` will be retained. Check the live
    automatic-delete-merged-branches setting and disable automatic deletion
    before a merge that could delete `develop`. Do not assume branch protection
@@ -70,12 +79,19 @@ exercise Actions.
    are available from the resulting default branch and keep `develop`. This
    documentation task changes no settings, refs, releases, or branches.
 
-The historical 2026-11-23 `master` ruleset snapshot required a PR and
-`FAST / Windows`, allowed zero independent approvals, and blocked force pushes
-and branch deletion. It is not current hosted evidence. In particular, do not
-assume the review gate exists: verify the current required-review policy and
-resolve any gap through authorized maintenance before declaring the cutover
-ready.
+The public `master` ruleset response observed on 2026-12-08 required merge-only
+PRs and the `FAST / Windows` and `Promotion source` contexts, reported zero
+required independent approvals, and set
+`require_extra_approval_for_unattributed_changes=true`. GitHub documents that
+the extra approval applies to Copilot PRs opened without a human collaborator
+only when the required-approval count is nonzero; with the observed zero count,
+the flag is valid and does not justify demanding a local second reviewer. The
+same response reported no required reviewers, code-owner review, or last-push
+approval, and protected against deletion and non-fast-forward updates. This is
+a dated public observation, not a guarantee of current settings or bypass
+actors: the active rules response does not disclose who can bypass them.
+Recheck the live policy before integration; never weaken it or infer a human
+bypass from this response.
 
 ### Stable version and routine release
 
@@ -101,6 +117,16 @@ version is expected to be a no-op; do not assume that v0.15.0 is already
 published or immutable without checking hosted evidence. Promote one PR at a
 time and wait for its complete release chain; Actions concurrency retains only
 one pending run, not a FIFO queue.
+
+For a version increase, automatic release admission rereads the active `master`
+rules and the exact merged PR. It requires `merged_by` to be GitHub User ID
+`7959627`; a different human, a bot, the PR author, or commit attribution does
+not qualify. A zero required-approval count is valid, including with the
+unattributed-change flag enabled; the local verifier does not fabricate a
+second approval. If the live rules require approvals, the existing exact-head,
+nonauthor, pre-merge human review checks remain enforced. Unsupported stronger
+review policies fail closed. Same-version promotions remain no-ops and do not
+need release admission or a native runtime proof.
 
 The candidate binds the successful canonical native run and exact attempt to
 the workflow ID/path and workflow blob, and the successful FAST run and exact
@@ -203,7 +229,7 @@ still requires the exact PR association. This rehearsal remains optional and
 does not gate or manually publish a production release.
 
 The required `FAST / Windows` release-qualification lane checks an open
-canonical `release/` → `develop` preparation PR when its installer version
+canonical `release/*` → `develop` preparation PR when its installer version
 differs from current master. It requires both current stable V2 README badges
 and the existing native PR run, bound to the exact PR number, head/base commits,
 synthetic merge SHA, tree, workflow blob, runtime and successful attempt.
@@ -213,15 +239,17 @@ release qualification gate after a successful native run becomes available.
 No duplicate native suite is launched. A passing preparation PR does not
 replace the canonical develop dispatch after integration.
 
-The same lane also checks an open canonical `develop` → `master` promotion
-PR when the product version changes.
-It requires the PR merge candidate to be the exact current master/develop
-parents with a tree identical to develop, then verifies the same public native
-proof and current stable runtime. Other PRs keep the existing mocked
-qualification; forks and other branch pairs are not canonical release
-preparation or promotion and do not select these native gates.
-Unchanged installer versions report compatibility as not required without
-consulting upstream runtime freshness.
+The same lane checks an open canonical same-repository PR from any valid
+non-`master` branch into `master` when the product version changes. It requires
+the exact current master base, source branch tip, and two merge parents. The
+legacy `develop` → `master` bootstrap path additionally retains its exact
+develop-tree identity check; topic/release PRs prove the exact synthetic merge
+candidate instead of incorrectly requiring its merged tree to equal the head
+branch tree. Native V2 runs on that PR candidate and its proof binds the PR
+number, head/base commits, synthetic merge SHA, tree, workflow blob, runtime
+and successful attempt. Unchanged versions need no runtime proof; forks,
+foreign repositories, invalid/self-source refs, stale source branches and
+mismatched proofs fail closed.
 
 The master-push candidate rechecks the exact native run/jobs/attempt, source
 SHA/tree, workflow blob, and current stable runtime before creating or resuming
@@ -317,9 +345,10 @@ release setting, PATH, or real installation.
 
 ### Source and hosted-state boundaries
 
-The checked-in source still constrains `Promotion source` and reusable
-promotion proof to canonical `develop` → `master`; the separate read-only
-qualification is still a manual `develop` dispatch gated by
+The checked-in `Promotion source` guard and reusable PR proof admit valid
+canonical same-repository non-`master` sources into `master`, while preserving
+the `develop` → `master` bootstrap flow. The separate read-only qualification
+is still a manual `develop` dispatch gated by
 `OLYMPUS_RELEASE_ENABLED=false`. Neither is a production release switch. The
 production release workflow itself has no manual dispatch or
 `OLYMPUS_RELEASE_ENABLED` gate.

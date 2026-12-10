@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## v0.15.3
+
+### Highlights
+
+- Narrow live-effect checks to the exact proposed writes: generic runtime reload or rediscovery capability alone does not trigger isolation for otherwise-authorized ordinary development; unbound, incomplete, or negative inventory is inconclusive, and a target-specific live dependency or unresolved material uncertainty still requires a proved isolated executor (#299).
+
 ## v0.15.2
 
 ### Highlights

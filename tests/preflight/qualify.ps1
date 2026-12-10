@@ -219,10 +219,10 @@ try {
         $generated.Contains("Prefer one scoped writer in the authorized primary's current native checkout for ordinary implementation.") -and
         $generated.Contains("OpenCode linked children inherit the primary's native location."))
     Check MATERIAL_LIVE_SOURCE_ISOLATION (
-        $maintenance.Contains('Before a write that could change the executing session') -and
+        $maintenance.Contains("Before a write for which evidence gives a credible, target-specific indication that it can change the executing session's loaded code or configuration") -and
         $maintenance.Contains('not a general profile audit for ordinary source edits') -and
         $maintenance.Contains('Absence of project-local registration alone does not establish that a plugin is unloaded.') -and
-        $maintenance.Contains('or a material uncertainty about that effect remains, require a proved isolated executor location/profile') -and
+        $maintenance.Contains('If target-specific evidence indicates a live dependency, or material uncertainty about the exact effect remains after the bounded check, require a proved isolated executor location/profile.') -and
         $maintenance.Contains('A Git worktree alone or a new session alone is not proof of isolation or native edit eligibility.') -and
         $maintenance.Contains('Never change the effective policy of the executing mission to bypass its gates.') -and
         $generated.Contains('not a general profile audit for ordinary source edits'))

@@ -494,16 +494,25 @@ class OpenCodeRuntimeResolverTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
 
     def test_readme_badges_match_the_fixture_selected_runtime(self):
+        readmes = {
+            name: (ROOT / name).read_text(encoding="utf-8")
+            for name in ("README.md", "README.ES.md")
+        }
+        pattern = r"\[!\[OpenCode ([^\]]+)\]"
+        tags = re.findall(pattern, readmes["README.md"])
+        self.assertEqual(len(tags), 1)
+        tag = tags[0]
+        self.assertIsNotNone(release.OPENCODE_STABLE_V2_VERSION.fullmatch(tag))
         selected = release.resolve_opencode_runtime(
-            opencode_release("v2.4.5"), npm_opencode_manifest("2.4.5")
+            opencode_release(tag), npm_opencode_manifest(tag[1:])
         )
         badge = (
             f"[![OpenCode {selected['tag']}]"
             f"(https://img.shields.io/badge/OpenCode-{selected['tag']}-2563eb?style=flat-square)]"
             f"(https://github.com/anomalyco/opencode/releases/tag/{selected['tag']})"
         )
-        for readme in ("README.md", "README.ES.md"):
-            text = (ROOT / readme).read_text(encoding="utf-8")
+        for readme, text in readmes.items():
+            self.assertEqual(re.findall(pattern, text), [tag], readme)
             self.assertEqual(text.count(badge), 1, readme)
 
     def test_hosted_native_lane_installs_and_asserts_the_same_resolved_version(self):
@@ -1180,6 +1189,38 @@ class NativeQualificationProofTests(unittest.TestCase):
             release.validate_native_qualification_proof(
                 wrong_association, jobs, **expected, promotion_pr=promotion_pr
             )
+
+        # Discovery must preserve the promotion PR context and re-read the
+        # current attempt, just as it does for a release preparation PR.
+        route = f"https://api.github.com/repos/{release.REPOSITORY}/actions/runs/{run['id']}"
+        for label, current in (
+            ("exact", run),
+            ("superseded", {**run, "run_attempt": 3, "status": "in_progress", "conclusion": None}),
+            ("wrong_association", wrong_association),
+        ):
+            with (
+                self.subTest(current=label),
+                mock.patch.object(release, "_fetch_public_actions_pages",
+                                  side_effect=[[run], jobs]) as pages,
+                mock.patch.object(release, "_public_canonical_commit", return_value=(
+                    expected["source_tree"], expected["workflow_blob"]
+                )),
+                mock.patch.object(release, "_request_public_actions_json",
+                                  return_value=(current, None, route)) as latest,
+            ):
+                if label == "exact":
+                    discovered = release.fetch_native_qualification_proof(
+                        **expected, promotion_pr=promotion_pr
+                    )
+                    self.assertEqual(discovered, proof)
+                else:
+                    with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_RUN_INVALID"):
+                        release.fetch_native_qualification_proof(**expected, promotion_pr=promotion_pr)
+                latest.assert_called_once()
+                self.assertEqual(latest.call_args.args[0], route)
+                self.assertEqual(pages.call_args_list[0].args[1], {
+                    "branch": branch, "event": "pull_request", "head_sha": head_sha,
+                })
 
     def test_completed_dispatch_remains_valid_when_promotion_is_associated_later(self):
         before = self.validate()

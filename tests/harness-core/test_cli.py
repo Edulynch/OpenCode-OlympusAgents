@@ -549,11 +549,14 @@ class SliceA(unittest.TestCase):
             def isatty(self):
                 return True
 
+        local = self.source_version
+        major, minor, patch = map(int, local[1:].split("."))
+        newer = f"v{major}.{minor}.{patch + 1}"
         with mock.patch.dict(os.environ):
             os.environ.pop("NO_COLOR", None)
             for latest, color, label in (
-                ("v0.16.0", "\033[33m", "Update available: v0.16.0"),
-                ("v0.15.0", "\033[32m", "Up to date"),
+                (newer, "\033[33m", f"Update available: {newer}"),
+                (local, "\033[32m", "Up to date"),
             ):
                 with self.subTest(latest=latest):
                     terminal = Terminal()
@@ -562,7 +565,7 @@ class SliceA(unittest.TestCase):
                         mock.patch.object(cli_module.sys, "stdout", terminal),
                     ):
                         self.assertEqual(0, cli_module._version_result(self.source, False))
-                    self.assertIn(color + "olympus v0.15.0 (" + label + ")\033[0m", terminal.getvalue())
+                    self.assertIn(f"{color}olympus {local} ({label})\033[0m", terminal.getvalue())
 
     def test_slice_a_update_and_upgrade_share_update_handler(self):
         for command in ("update", "upgrade"):

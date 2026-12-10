@@ -204,6 +204,28 @@ try {
         $readiness -match 'before the first expensive operation or writer launch' -and
         $readiness -match 'target and ownership, required effects, roles and capabilities, acceptance checks, material decisions, and stop conditions' -and
         $readiness -match 'Do not print a readiness block for routine work')
+    Check NATIVE_WRITER_ROUTE_SELECTION (
+        $readiness.Contains("Prefer one scoped writer in the authorized primary's current native checkout for ordinary implementation.") -and
+        $readiness.Contains('Ultra and unused slots alone do not justify it.') -and
+        $readiness.Contains('successful Git, read or shell access does not establish native location binding or edit eligibility') -and
+        $readiness.Contains('If isolation is optional and no eligible isolated writer route exists, serialize writers in the authorized current checkout.') -and
+        $readiness.Contains('If isolation is necessary or the current checkout is outside the authorized target, hold dependent writes') -and
+        $readiness.Contains('not an extra permission probe') -and
+        $ultra.Contains('Do not create worktrees merely to fill Ultra slots.') -and
+        $preflight.Contains("OpenCode linked children inherit the primary's native location.") -and
+        $preflight -match 'Naming another\s+worktree does not bind a child to it' -and
+        $preflight -match 'operator to open a primary in\s+the intended authorized checkout with any required profile isolation' -and
+        $preflight -match 'move a live session or substitute tools, roles or targets to evade a denial' -and
+        $generated.Contains("Prefer one scoped writer in the authorized primary's current native checkout for ordinary implementation.") -and
+        $generated.Contains("OpenCode linked children inherit the primary's native location."))
+    Check MATERIAL_LIVE_SOURCE_ISOLATION (
+        $maintenance.Contains("Before a write for which evidence gives a credible, target-specific indication that it can change the executing session's loaded code or configuration") -and
+        $maintenance.Contains('not a general profile audit for ordinary source edits') -and
+        $maintenance.Contains('Absence of project-local registration alone does not establish that a plugin is unloaded.') -and
+        $maintenance.Contains('If target-specific evidence indicates a live dependency, or material uncertainty about the exact effect remains after the bounded check, require a proved isolated executor location/profile.') -and
+        $maintenance.Contains('A Git worktree alone or a new session alone is not proof of isolation or native edit eligibility.') -and
+        $maintenance.Contains('Never change the effective policy of the executing mission to bypass its gates.') -and
+        $generated.Contains('not a general profile audit for ordinary source edits'))
     Check READINESS_READY_AND_UPFRONT_DECISION (
         $readiness -match '`READY`:[^\r\n]+without artificial questions' -and
         $readiness -match '`NEEDS_UPFRONT_DECISION`:[^\r\n]+group predictable material choices and missing exact authorities before expensive work' -and

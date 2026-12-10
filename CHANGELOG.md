@@ -2,6 +2,71 @@
 
 ## [Unreleased]
 
+## v0.15.3
+
+### Highlights
+
+- Narrow live-effect checks to the exact proposed writes: generic runtime reload or rediscovery capability alone does not trigger isolation for otherwise-authorized ordinary development; unbound, incomplete, or negative inventory is inconclusive, and a target-specific live dependency or unresolved material uncertainty still requires a proved isolated executor (#299).
+
+### Capability limits
+
+- Static policy qualification does not establish whether a particular target is loaded in an executing session or reproduce a downstream live dependency. An unavailable, unbound, incomplete, or negative inventory is inconclusive, not proof of safety where concrete contrary target-specific evidence exists.
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.15.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.3/docs/INSTALLATION.md). For an existing canonical-version installation, use the documented update command while retaining preferences.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
+
+## v0.15.2
+
+### Highlights
+
+- Prefer one scoped writer in the authorized primary's native checkout for ordinary implementation. Serialize writers when an eligible isolated route is unavailable; do not provision additional worktrees merely to fill Ultra slots (#296, #297).
+- Distinguish Git provisioning, read access, and shell access from native session binding and edit eligibility. Require a supported native writer route when isolation is materially necessary, and request a primary in the intended authorized checkout when linked-child binding is unavailable (#296).
+- Bound live-source and configuration isolation checks to material risks to the executing session. Retain fail-closed ownership, native ASK/DENY, and managed-resource protection without introducing extra permission probes for ordinary eligible in-scope work (#296).
+
+### Capability limits
+
+- Routing remains prompt-mediated. No new native cross-worktree writer capability, permission expansion, role topology, concurrency ceiling, or model defaults are introduced. Deferred native qualification remains tracked in #280.
+- A representative disposable implementation changed one tracked source file in the original checkout, with no additional worktree; three existing tests passed with exit code 0. The precise native edit invocation was not captured in the supplied receipt. This does not establish the historical denial's effective rule or general cross-location support.
+- Installation remains global and OpenCode-only. The independent launcher transition and project-doctor discrepancies remain tracked in #294 and #295.
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.15.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.2/docs/INSTALLATION.md). For an existing canonical-version installation, use the documented update command while retaining preferences.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
+
+## v0.15.1
+
+### Highlights
+
+- Compact the Activity HUD into one activity-only header showing Active, Turn (or View when the input boundary is unverified), and Peak. Keep active direct-child rows, task titles, and concise overflow without adding permission or orchestration diagnostics (#268, #292).
+- Remove the automatic Ultra receipt from user-facing responses for both Ultra commands; keep observed agent activity in the separate HUD. Preserve the exact admission, workstream, reconciliation, ownership, and underfill fields for internal use and requested diagnostics, explicit EXPECTED_OUTPUT contracts, and required performance measurements (#272, #292).
+- Use protected master as the trunk for canonical same-repository pull requests. Automate immutable release publication from the exact integrated master candidate and its successful FAST and native OpenCode qualification proofs. Unchanged versions are a no-op; version-increasing releases retain the protected PR and maintainer admission requirements (#284, #287, #289, #290).
+- Centralize the stable product version in `.project-version`. Both `olympus version` and `olympus --version` report the selected local version and its update status against the eligible published stable release, distinguishing an unavailable lookup from an available update (#284).
+- Align Windows and Linux installer and update flows with canonical source-version identity and historical compatibility checks. Retain fail-closed release selection, existing preference preservation, and ownership-scoped repair (#284).
+
+### Capability limits
+
+- The Activity HUD remains passive, observational, and root-local. View does not establish a verified turn boundary. Compact presentation does not qualify actual rolling native concurrency, persistent orchestration, or capacity beyond eight direct children (#268).
+- Ultra remains prompt-mediated rather than a native scheduler. No production model or effort defaults, role topology, concurrency ceilings, or native permission rules change; compact output is not proof of latency, token, or cost improvements (#272).
+- The historical native ASK delegation stall was not reproduced in the current-source read and shell-hash baselines. No defect fix or complete native consent qualification is claimed (#286).
+- Installation remains global and OpenCode-only. Existing automated mocked and native Windows qualification scopes do not establish interactive agent behavior, full public installer lifecycle acceptance, or native Linux/macOS qualification. Deferred native capabilities remain tracked in #280.
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.15.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.1/docs/INSTALLATION.md). Use the documented update command to upgrade an existing installation while retaining preferences.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
+
 ## v0.15.0
 
 ### Highlights

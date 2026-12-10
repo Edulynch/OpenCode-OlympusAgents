@@ -502,12 +502,12 @@ def main() -> int:
     ultra_section = renderer.markdown_section(
         routing, "## Ultra admission and writer ownership", ROOT / "olympus/policies/routing.md"
     )
-    admission = re.search(r"\bReport ([^.]+)\.", ultra_section)
+    admission = re.search(r"\bRecord ([^.]+)\.", ultra_section)
     check("ULTRA_CANONICAL_ADMISSION_EXACT_FIELDS", admission is not None
           and [field.partition(" = ")[0] for field in re.findall(r"`([^`]+)`", admission[1])] ==
           ["ULTRA_CEILING", "READY_WORKSTREAMS", "TARGET_ACTIVE", "CURRENT_ACTIVE"])
     receipt = re.search(
-        r"(?m)^The compact Ultra receipt reports ([^.]+)\..*?"
+        r"(?m)^The internal Ultra record tracks ([^.]+)\..*?"
         r"Underfill causes are limited to ([^;]+); use ([^.]+)\.",
         ultra_section,
     )
@@ -523,9 +523,21 @@ def main() -> int:
               "COORDINATION_COST_EXCEEDS_EXPECTED_LATENCY_BENEFIT",
           ]
           and re.findall(code, receipt[3]) == ["NONE", "UNKNOWN"])
+    check("ULTRA_NO_DEFAULT_RECEIPT", all(term in ultra_section for term in (
+        "Keep the Ultra record internal.",
+        "Do not append an Ultra receipt, activity summary, or routine orchestration metrics to user-facing responses by default.",
+        "Report the normal task result or plan, including material blockers; the Activity HUD remains separate.",
+        "For requested diagnostics or explicit `EXPECTED_OUTPUT`, preserve the exact requested fields and values;",
+        "use `UNKNOWN` for unavailable values",
+        "Retain required performance measurements.",
+    )) and "Finish with one human-readable line:" not in ultra_section
+        and all("Apply the canonical Ultra output policy" in command_sources[name]
+                and "Finish with the canonical compact Ultra receipt" not in command_sources[name]
+                for name in ("olympus.ultra", "olympus.performance-ultra")))
     primaries = {role: outputs[ROOT / ".opencode/agents" / f"{role}.md"] for role in ("kael", "atlas")}
     check("ULTRA_CANONICAL_RECEIPT_RENDERED_ONCE_IN_BOTH_PRIMARIES", all(
         prompt.count(ultra_section) == 1 and prompt.count("`UNDERFILL_REASON`") == 1
+        and "Include the receipt with the plan" not in prompt
         for prompt in primaries.values()
     ))
     atlas_header = yaml_frontmatter(primaries["atlas"])

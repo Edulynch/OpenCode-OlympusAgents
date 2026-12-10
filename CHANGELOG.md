@@ -2,7 +2,27 @@
 
 ## [Unreleased]
 
+## v0.15.4
+
+### Highlights
+
+- Carry the #299 live-effect correction forward: generic runtime reload or rediscovery capability alone does not require isolation for otherwise-authorized ordinary development. Concrete target-specific live dependencies or unresolved material uncertainty after a bounded check still require a proved isolated executor; ownership, managed-resource, and native permission safeguards remain intact.
+
+### Capability limits
+
+- Static policy qualification does not establish whether a particular target is loaded in an executing session or demonstrate downstream behavior. Separate downstream demonstration/live validation for #299 remains outstanding; no runtime acceptance is claimed here.
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.15.4 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.4/docs/INSTALLATION.md). For an existing canonical-version installation, use the documented update command while retaining preferences.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.4/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
+
 ## v0.15.3
+
+**Publication status:** The `v0.15.3` source tag exists, but its release was not published. This historical entry does not imply that a v0.15.3 installer or release assets are available.
 
 ### Highlights
 

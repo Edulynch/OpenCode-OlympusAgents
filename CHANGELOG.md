@@ -8,6 +8,18 @@
 
 - Narrow live-effect checks to the exact proposed writes: generic runtime reload or rediscovery capability alone does not trigger isolation for otherwise-authorized ordinary development; unbound, incomplete, or negative inventory is inconclusive, and a target-specific live dependency or unresolved material uncertainty still requires a proved isolated executor (#299).
 
+### Capability limits
+
+- Static policy qualification does not establish whether a particular target is loaded in an executing session or reproduce a downstream live dependency. An unavailable, unbound, incomplete, or negative inventory is inconclusive, not proof of safety where concrete contrary target-specific evidence exists.
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.15.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.3/docs/INSTALLATION.md). For an existing canonical-version installation, use the documented update command while retaining preferences.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
+
 ## v0.15.2
 
 ### Highlights

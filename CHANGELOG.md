@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## v0.15.2
+
+### Highlights
+
+- Prefer one scoped writer in the authorized primary's native checkout for ordinary implementation. Serialize writers when an eligible isolated route is unavailable; do not provision additional worktrees merely to fill Ultra slots (#296, #297).
+- Distinguish Git provisioning, read access, and shell access from native session binding and edit eligibility. Require a supported native writer route when isolation is materially necessary, and request a primary in the intended authorized checkout when linked-child binding is unavailable (#296).
+- Bound live-source and configuration isolation checks to material risks to the executing session. Retain fail-closed ownership, native ASK/DENY, and managed-resource protection without introducing extra permission probes for ordinary eligible in-scope work (#296).
+
+### Capability limits
+
+- Routing remains prompt-mediated. No new native cross-worktree writer capability, permission expansion, role topology, concurrency ceiling, or model defaults are introduced. Deferred native qualification remains tracked in #280.
+- A representative disposable implementation changed one tracked source file in the original checkout, with no additional worktree; three existing tests passed with exit code 0. The precise native edit invocation was not captured in the supplied receipt. This does not establish the historical denial's effective rule or general cross-location support.
+- Installation remains global and OpenCode-only. The independent launcher transition and project-doctor discrepancies remain tracked in #294 and #295.
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.15.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.2/docs/INSTALLATION.md). For an existing canonical-version installation, use the documented update command while retaining preferences.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
+
 ## v0.15.1
 
 ### Highlights

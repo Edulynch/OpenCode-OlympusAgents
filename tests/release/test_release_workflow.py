@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -294,6 +295,60 @@ class FakeUrlResponse(FakeResponse):
 
     def geturl(self):
         return self.url
+
+
+class FakeSignalTimer:
+    SIGALRM = 14
+    ITIMER_REAL = 0
+
+    def __init__(self):
+        self.initial_handler = object()
+        self.handler = self.initial_handler
+        self.timer = (0.0, 0.0)
+
+    def getsignal(self, _signum):
+        return self.handler
+
+    def getitimer(self, _which):
+        return self.timer
+
+    def signal(self, _signum, handler):
+        previous = self.handler
+        self.handler = handler
+        return previous
+
+    def setitimer(self, _which, seconds, interval=0.0):
+        previous = self.timer
+        self.timer = (seconds, interval)
+        return previous
+
+    def expire(self):
+        if self.timer[0] > 0:
+            self.timer = (0.0, 0.0)
+            self.handler(self.SIGALRM, None)
+
+
+class FakeSlowBodyUrlResponse(FakeUrlResponse):
+    def __init__(self, payload, url, timer, clock):
+        super().__init__(payload, url)
+        self.timer = timer
+        self.clock = clock
+        self.read_active = False
+        self.interrupted_while_reading = False
+        self.read_completed = False
+
+    def read(self, size=-1):
+        self.read_active = True
+        try:
+            self.clock["now"] = 91.0
+            self.timer.expire()
+            self.read_completed = True
+            return super().read(size)
+        except Exception:
+            self.interrupted_while_reading = self.read_active
+            raise
+        finally:
+            self.read_active = False
 
 
 class OpenCodeRuntimeResolverTests(unittest.TestCase):
@@ -3765,14 +3820,24 @@ class PreTagReleaseConflictTests(unittest.TestCase):
             "FAST_PROOF_SOURCE_SHA": sha,
             "OLYMPUS_RELEASE_IMMUTABILITY_CONFIRMED": "",
         }
-        with mock.patch.dict(os.environ, env), mock.patch(
-            "urllib.request.urlopen", side_effect=fake_urlopen
+        timer = FakeSignalTimer()
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch("urllib.request.urlopen", side_effect=fake_urlopen),
+            mock.patch("signal.SIGALRM", FakeSignalTimer.SIGALRM, create=True),
+            mock.patch("signal.ITIMER_REAL", FakeSignalTimer.ITIMER_REAL, create=True),
+            mock.patch("signal.getsignal", side_effect=timer.getsignal, create=True),
+            mock.patch("signal.getitimer", side_effect=timer.getitimer, create=True),
+            mock.patch("signal.signal", side_effect=timer.signal, create=True),
+            mock.patch("signal.setitimer", side_effect=timer.setitimer, create=True),
         ):
             with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASE_TARGET_STALE"):
                 exec(compile(extract_tag_guard_script(), "release.yml:tag-guard", "exec"), {})
 
         self.assertTrue(calls)
         self.assertFalse(any(method in ("POST", "PATCH", "DELETE") for method, _ in calls), calls)
+        self.assertEqual(timer.timer, (0.0, 0.0))
+        self.assertIs(timer.handler, timer.initial_handler)
 
 
 class FakeDraftApi:
@@ -3799,6 +3864,8 @@ class FakeDraftApi:
         self.tag_present = tag_present
         self.calls = []
         self.patch_ids = []
+        self.fail_next_mutation = None
+        self.signal_timer = None
 
     def response(self, payload):
         return FakeResponse(payload)
@@ -3815,6 +3882,20 @@ class FakeDraftApi:
         self.calls.append((method, parsed.netloc, route, query, request.data))
 
         if parsed.netloc == "api.github.com":
+            if (
+                method in ("POST", "PATCH", "DELETE")
+                and self.signal_timer is not None
+                and (
+                    self.signal_timer.timer != (0.0, 0.0)
+                    or self.signal_timer.handler is not self.signal_timer.initial_handler
+                )
+            ):
+                raise AssertionError("public metadata timer remained active during a write")
+            if method in ("POST", "PATCH", "DELETE") and self.fail_next_mutation == (method, route):
+                self.fail_next_mutation = None
+                raise urllib.error.HTTPError(
+                    request.full_url, 503, "Unavailable", None, None
+                )
             if method == "GET" and route == "/immutable-releases":
                 return self.response({"enabled": True})
             if method == "GET" and route == "/git/ref/heads/master":
@@ -3844,6 +3925,14 @@ class FakeDraftApi:
                 })
             if method == "GET" and route == f"/releases/tags/{self.version}":
                 return self.not_found(request)
+            if method == "POST" and route == "/git/tags":
+                return self.response({"sha": self.tag_sha})
+            if method == "POST" and route == "/git/refs":
+                self.tag_present = True
+                return self.response({
+                    "ref": f"refs/tags/{self.version}",
+                    "object": {"type": "tag", "sha": self.tag_sha},
+                })
             if method == "GET" and route == "/releases":
                 page = int(query["page"][0])
                 if self.list_pages is not None:
@@ -3931,6 +4020,15 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
         }
         self.fast_workflow_metadata_unavailable = False
         self.public_calls = []
+        self.public_http_failures = []
+        self.runtime_metadata_calls = []
+        self.runtime_timeouts = []
+        self.public_clock = {"now": 0.0}
+        self.public_elapsed = 0.0
+        self.runtime_slow_body = False
+        self.slow_body_response = None
+        self.signal_timer = None
+        self.script_output = ""
         self.tag_script = extract_tag_guard_script()
         self.body = "reviewed release notes\n"
         self.contents = {
@@ -4021,6 +4119,11 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
         runtime_versions = iter(self.runtime_versions or ())
         active_runtime = {"version": self.runtime_version}
         self.public_calls = []
+        self.runtime_metadata_calls = []
+        self.runtime_timeouts = []
+        output = io.StringIO()
+        self.signal_timer = FakeSignalTimer()
+        api.signal_timer = self.signal_timer
 
         def fake_open(request, timeout):
             headers = {
@@ -4032,6 +4135,17 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             parsed = urllib.parse.urlparse(request.full_url)
             query = urllib.parse.parse_qs(parsed.query)
             self.public_calls.append(parsed.path)
+            if parsed.path == "/repos/anomalyco/opencode/releases":
+                self.runtime_metadata_calls.append(parsed.path)
+                self.runtime_timeouts.append(timeout)
+                if self.public_elapsed:
+                    self.public_clock["now"] += self.public_elapsed
+                    self.public_elapsed = 0.0
+                if self.public_http_failures:
+                    status, response_headers = self.public_http_failures.pop(0)
+                    raise urllib.error.HTTPError(
+                        request.full_url, status, "offline fixture", response_headers, None
+                    )
             if parsed.path == (
                 f"/repos/{release.REPOSITORY}/actions/workflows/fast.yml"
             ):
@@ -4083,6 +4197,12 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
                 self.assertEqual(query, {"per_page": ["100"], "page": ["1"]})
                 active_runtime["version"] = next(runtime_versions, self.runtime_version)
                 payload = [opencode_release(f"v{active_runtime['version']}")]
+                if self.runtime_slow_body:
+                    self.runtime_slow_body = False
+                    self.slow_body_response = FakeSlowBodyUrlResponse(
+                        payload, request.full_url, self.signal_timer, self.public_clock
+                    )
+                    return self.slow_body_response
             elif parsed.path == "/%40opencode%2fcli/latest":
                 payload = (
                     self.runtime_npm_manifest
@@ -4102,12 +4222,27 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
                 raise AssertionError(f"unexpected unauthenticated request: {request.full_url}")
             return FakeUrlResponse(payload, request.full_url)
 
-        with (
-            mock.patch.dict(os.environ, env, clear=True),
-            mock.patch("urllib.request.urlopen", side_effect=fake_open),
-            redirect_stdout(io.StringIO()),
-        ):
-            exec(compile(script, "release.yml:embedded-job", "exec"), {})
+        try:
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch("urllib.request.urlopen", side_effect=fake_open),
+                mock.patch("signal.SIGALRM", FakeSignalTimer.SIGALRM, create=True),
+                mock.patch("signal.ITIMER_REAL", FakeSignalTimer.ITIMER_REAL, create=True),
+                mock.patch(
+                    "signal.getsignal", side_effect=self.signal_timer.getsignal, create=True
+                ),
+                mock.patch(
+                    "signal.getitimer", side_effect=self.signal_timer.getitimer, create=True
+                ),
+                mock.patch("signal.signal", side_effect=self.signal_timer.signal, create=True),
+                mock.patch(
+                    "signal.setitimer", side_effect=self.signal_timer.setitimer, create=True
+                ),
+                redirect_stdout(output),
+            ):
+                exec(compile(script, "release.yml:embedded-job", "exec"), {})
+        finally:
+            self.script_output = output.getvalue()
 
     def assert_no_release_writes(self, api):
         writes = [
@@ -4116,6 +4251,193 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             if method in ("POST", "PATCH", "DELETE")
         ]
         self.assertEqual(writes, [])
+
+    def retry_writer_cases(self):
+        assets = [
+            {
+                "name": name,
+                "digest": f"sha256:{item['sha256']}",
+                "size": item["size"],
+            }
+            for name, item in self.expected.items()
+        ]
+        return (
+            (
+                "tag",
+                self.tag_script,
+                FakeDraftApi(
+                    self.version, self.sha, self.body, self.contents, tag_present=False
+                ),
+                self.env(mode="create"),
+            ),
+            (
+                "draft",
+                self.draft_script,
+                FakeDraftApi(self.version, self.sha, self.body, self.contents),
+                self.env(mode="create"),
+            ),
+            (
+                "publish",
+                self.publish_script,
+                FakeDraftApi(
+                    self.version,
+                    self.sha,
+                    self.body,
+                    self.contents,
+                    existing_release=self.make_draft(assets=assets),
+                ),
+                self.env(),
+            ),
+        )
+
+    def run_retry_writer(self, script, api, env):
+        if script is self.draft_script and "GITHUB_OUTPUT" not in env:
+            with tempfile.TemporaryDirectory() as temp:
+                return self.run_script(
+                    script, api, {**env, "GITHUB_OUTPUT": str(Path(temp) / "output")}
+                )
+        return self.run_script(script, api, env)
+
+    def test_each_writer_recovers_rate_limited_403_on_sixth_public_get(self):
+        headers = {"X-RateLimit-Remaining": "0", "Retry-After": "0"}
+        for name, script, api, env in self.retry_writer_cases():
+            with self.subTest(writer=name), mock.patch.object(time, "sleep"):
+                self.public_http_failures = [(403, headers)] * 5
+                self.run_retry_writer(script, api, env)
+                self.assertEqual(len(self.runtime_metadata_calls[:6]), 6)
+                self.assertIn(
+                    "PUBLIC_METADATA_RETRY: OPENCODE_RELEASES HTTP_403 "
+                    "attempt=5/6 delay=0.0s",
+                    self.script_output,
+                )
+                writes = [
+                    route for method, _, route, _, _ in api.calls
+                    if method in ("POST", "PATCH", "DELETE")
+                ]
+                if name == "tag":
+                    self.assertEqual(writes, ["/git/tags", "/git/refs"])
+                elif name == "draft":
+                    self.assertEqual(writes.count("/releases"), 1)
+                else:
+                    self.assertEqual(api.patch_ids, [456])
+                self.assertEqual(self.signal_timer.timer, (0.0, 0.0))
+                self.assertIs(self.signal_timer.handler, self.signal_timer.initial_handler)
+
+    def test_each_writer_honors_in_budget_rate_limit_reset(self):
+        headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "100"}
+        for name, script, api, env in self.retry_writer_cases():
+            with (
+                self.subTest(writer=name),
+                mock.patch.object(time, "time", return_value=100.0),
+                mock.patch.object(time, "sleep") as sleep,
+            ):
+                self.public_http_failures = [(403, headers)]
+                self.run_retry_writer(script, api, env)
+                self.assertGreaterEqual(len(self.runtime_metadata_calls), 2)
+                self.assertIn(
+                    "PUBLIC_METADATA_RETRY: OPENCODE_RELEASES HTTP_403 "
+                    "attempt=1/6 delay=0.0s",
+                    self.script_output,
+                )
+                sleep.assert_called_once_with(0.0)
+
+    def test_each_writer_fails_plain_403_once_before_protected_write(self):
+        for name, script, api, env in self.retry_writer_cases():
+            with self.subTest(writer=name):
+                self.public_http_failures = [(403, {})]
+                with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASES_HTTP_403"):
+                    self.run_retry_writer(script, api, env)
+                self.assertEqual(len(self.runtime_metadata_calls), 1)
+                self.assertNotIn("PUBLIC_METADATA_RETRY:", self.script_output)
+                self.assert_no_release_writes(api)
+
+    def test_each_writer_stops_after_six_transient_failures(self):
+        for name, script, api, env in self.retry_writer_cases():
+            with self.subTest(writer=name), mock.patch.object(time, "sleep") as sleep:
+                self.public_http_failures = [(503, {})] * 6
+                with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASES_HTTP_503"):
+                    self.run_retry_writer(script, api, env)
+                self.assertEqual(len(self.runtime_metadata_calls), 6)
+                self.assertEqual(sleep.call_count, 5)
+                self.assert_no_release_writes(api)
+
+    def test_each_writer_rejects_out_of_budget_retry_after_without_sleep_or_write(self):
+        headers = {"X-RateLimit-Remaining": "0", "Retry-After": "91"}
+        for name, script, api, env in self.retry_writer_cases():
+            with self.subTest(writer=name), mock.patch.object(time, "sleep") as sleep:
+                self.public_http_failures = [(403, headers)]
+                with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASES_HTTP_403"):
+                    self.run_retry_writer(script, api, env)
+                self.assertEqual(len(self.runtime_metadata_calls), 1)
+                self.assertIn(
+                    "PUBLIC_METADATA_RETRY_LIMIT: OPENCODE_RELEASES deadline",
+                    self.script_output,
+                )
+                self.assertNotIn("91", self.script_output)
+                sleep.assert_not_called()
+                self.assert_no_release_writes(api)
+
+    def test_each_writer_stops_when_a_request_exhausts_the_90_second_budget(self):
+        for name, script, api, env in self.retry_writer_cases():
+            self.public_clock["now"] = 0.0
+            with (
+                self.subTest(writer=name),
+                mock.patch.object(
+                    time, "monotonic", side_effect=lambda: self.public_clock["now"]
+                ),
+                mock.patch.object(time, "sleep") as sleep,
+            ):
+                self.public_http_failures = [(503, {})]
+                self.public_elapsed = 91.0
+                with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASES_HTTP_503"):
+                    self.run_retry_writer(script, api, env)
+                self.assertEqual(len(self.runtime_metadata_calls), 1)
+                self.assertEqual(self.runtime_timeouts, [30.0])
+                sleep.assert_not_called()
+                self.assert_no_release_writes(api)
+
+    def test_each_writer_interrupts_slow_success_body_before_protected_write(self):
+        for name, script, api, env in self.retry_writer_cases():
+            with (
+                self.subTest(writer=name),
+                mock.patch.object(
+                    time, "monotonic", side_effect=lambda: self.public_clock["now"]
+                ),
+                mock.patch.object(time, "sleep") as sleep,
+            ):
+                self.public_clock["now"] = 0.0
+                self.runtime_slow_body = True
+                with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASES_UNAVAILABLE"):
+                    self.run_retry_writer(script, api, env)
+                response = self.slow_body_response
+                self.assertIsNotNone(response)
+                self.assertTrue(response.interrupted_while_reading)
+                self.assertFalse(response.read_completed)
+                self.assertEqual(len(self.runtime_metadata_calls), 1)
+                self.assertIn(
+                    "PUBLIC_METADATA_RETRY_LIMIT: OPENCODE_RELEASES deadline",
+                    self.script_output,
+                )
+                self.assert_no_release_writes(api)
+                sleep.assert_not_called()
+                self.assertEqual(self.signal_timer.timer, (0.0, 0.0))
+                self.assertIs(self.signal_timer.handler, self.signal_timer.initial_handler)
+
+    def test_transient_mutation_failure_is_not_retried(self):
+        api = FakeDraftApi(self.version, self.sha, self.body, self.contents)
+        api.fail_next_mutation = ("POST", "/releases")
+        with self.assertRaises(Exception) as raised:
+            self.run_retry_writer(
+                self.draft_script, api, self.env(mode="create")
+            )
+        self.assertEqual(getattr(raised.exception, "status", None), 503)
+        self.assertEqual(
+            sum(
+                method == "POST" and route == "/releases"
+                for method, _, route, _, _ in api.calls
+            ),
+            1,
+        )
 
     def test_wrong_canonical_fast_id_blocks_each_release_writer(self):
         assets = [
@@ -4193,6 +4515,13 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             self.run_script(self.publish_script, api, self.env())
         self.assert_no_release_writes(api)
         self.assertTrue(api.release["draft"])
+        metadata_path = (
+            f"/repos/{release.REPOSITORY}/actions/workflows/fast.yml"
+        )
+        self.assertEqual(self.public_calls.count(metadata_path), 1)
+        self.assertNotIn("PUBLIC_METADATA_RETRY:", self.script_output)
+        self.assertEqual(self.signal_timer.timer, (0.0, 0.0))
+        self.assertIs(self.signal_timer.handler, self.signal_timer.initial_handler)
 
     def test_first_run_hands_off_numeric_id_and_publishes_by_id(self):
         api = FakeDraftApi(self.version, self.sha, self.body, self.contents)

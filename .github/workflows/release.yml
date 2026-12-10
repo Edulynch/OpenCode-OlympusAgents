@@ -116,9 +116,12 @@ jobs:
         run: |
           python3 - <<'PY'
           import base64
+          import email.utils
           import json
           import os
           import re
+          import signal
+          import time
           import urllib.error
           import urllib.parse
           import urllib.request
@@ -263,33 +266,143 @@ jobs:
                       **(headers or {}),
                   },
               )
+              runtime_metadata = purpose in ("OPENCODE_RELEASES", "OPENCODE_NPM", "OPENCODE_RELEASE")
+              deadline = time.monotonic() + 90.0 if runtime_metadata else None
+              def retry_delay(response_headers, retry_number):
+                  delays = []
+                  has_header = False
+                  for name in ("Retry-After", "X-RateLimit-Reset"):
+                      value = response_headers.get(name) if response_headers else None
+                      if value is None:
+                          continue
+                      has_header = True
+                      text = str(value).strip()
+                      if name == "Retry-After" and re.fullmatch(r"[0-9]+", text):
+                          delays.append(float(text))
+                      elif name == "Retry-After":
+                          try:
+                              retry_at = email.utils.parsedate_to_datetime(text)
+                          except (TypeError, ValueError, OverflowError):
+                              return None
+                          if retry_at.tzinfo is None:
+                              retry_at = retry_at.replace(tzinfo=timezone.utc)
+                          delays.append(max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds()))
+                      elif re.fullmatch(r"[0-9]+", text):
+                          delays.append(max(0.0, float(text) - time.time()))
+                      else:
+                          return None
+                  return max(delays) if delays else (
+                      None if has_header else min(float(2 ** retry_number), 5.0)
+                  )
+              def retry(delay, attempt, reason):
+                  if attempt >= 6:
+                      print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} attempts")
+                      return False
+                  remaining = deadline - time.monotonic()
+                  if delay is None:
+                      print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} delay_unavailable")
+                      return False
+                  if remaining <= 0 or delay >= remaining:
+                      print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                      return False
+                  print(
+                      f"PUBLIC_METADATA_RETRY: {purpose} {reason} "
+                      f"attempt={attempt}/6 delay={delay:.1f}s"
+                  )
+                  time.sleep(delay)
+                  return True
+              class PublicMetadataDeadlineExceeded(Exception):
+                  pass
+              def deadline_handler(_signum, _frame):
+                  raise PublicMetadataDeadlineExceeded()
+              previous_handler = None
+              handler_installed = False
+              if runtime_metadata:
+                  previous_handler = signal.getsignal(signal.SIGALRM)
+                  if (
+                      previous_handler is None
+                      or signal.getitimer(signal.ITIMER_REAL) != (0.0, 0.0)
+                  ):
+                      runtime_error(f"{purpose}_UNAVAILABLE")
               try:
-                  with urllib.request.urlopen(request, timeout=30) as response:
-                      raw = response.read(8 * 1024 * 1024 + 1)
-                      if len(raw) > 8 * 1024 * 1024:
-                          runtime_error(f"{purpose}_RESPONSE_TOO_LARGE")
-                      result = json.loads(raw, object_pairs_hook=unique_json_object)
-                      final = urllib.parse.urlparse(response.geturl())
-                      path_matches = final.path == path
-                      if host == "registry.npmjs.org":
-                          path_matches = urllib.parse.unquote(final.path).casefold() == path.casefold()
-                      if host == "api.github.com" and path == "/repos/anomalyco/opencode/releases":
-                          path_matches = path_matches or bool(
-                              re.fullmatch(r"/repositories/[0-9]+/releases", final.path)
+                  if runtime_metadata:
+                      handler_installed = True
+                      signal.signal(signal.SIGALRM, deadline_handler)
+                      remaining = deadline - time.monotonic()
+                      if remaining <= 0:
+                          print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                          runtime_error(f"{purpose}_UNAVAILABLE")
+                      signal.setitimer(signal.ITIMER_REAL, remaining)
+                  for attempt in range(1, 7 if runtime_metadata else 2):
+                      remaining = deadline - time.monotonic() if deadline is not None else 30.0
+                      if deadline is not None and remaining <= 0:
+                          print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                          runtime_error(f"{purpose}_UNAVAILABLE")
+                      try:
+                          with urllib.request.urlopen(request, timeout=min(30.0, remaining)) as response:
+                              if deadline is not None and time.monotonic() >= deadline:
+                                  print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                                  runtime_error(f"{purpose}_UNAVAILABLE")
+                              raw = response.read(8 * 1024 * 1024 + 1)
+                              if deadline is not None and time.monotonic() >= deadline:
+                                  print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                                  runtime_error(f"{purpose}_UNAVAILABLE")
+                              if len(raw) > 8 * 1024 * 1024:
+                                  runtime_error(f"{purpose}_RESPONSE_TOO_LARGE")
+                              result = json.loads(raw, object_pairs_hook=unique_json_object)
+                              final = urllib.parse.urlparse(response.geturl())
+                              path_matches = final.path == path
+                              if host == "registry.npmjs.org":
+                                  path_matches = urllib.parse.unquote(final.path).casefold() == path.casefold()
+                              if host == "api.github.com" and path == "/repos/anomalyco/opencode/releases":
+                                  path_matches = path_matches or bool(
+                                      re.fullmatch(r"/repositories/[0-9]+/releases", final.path)
+                                  )
+                              if (
+                                  final.scheme != "https" or final.netloc.casefold() != host.casefold()
+                                  or not path_matches or final.fragment or final.username is not None
+                                  or final.password is not None
+                                  or urllib.parse.parse_qs(final.query, strict_parsing=True)
+                                  != {key: [value] for key, value in query.items()}
+                              ):
+                                  runtime_error(f"{purpose}_ROUTE_INVALID")
+                              return result, response.headers.get("Link")
+                      except urllib.error.HTTPError as error:
+                          response_headers = error.headers or {}
+                          retry_after = (
+                              retry_delay({"Retry-After": response_headers.get("Retry-After")}, attempt - 1)
+                              if runtime_metadata and response_headers.get("Retry-After") is not None else None
                           )
-                      if (
-                          final.scheme != "https" or final.netloc.casefold() != host.casefold()
-                          or not path_matches or final.fragment or final.username is not None
-                          or final.password is not None
-                          or urllib.parse.parse_qs(final.query, strict_parsing=True)
-                          != {key: [value] for key, value in query.items()}
-                      ):
-                          runtime_error(f"{purpose}_ROUTE_INVALID")
-                      return result, response.headers.get("Link")
-              except urllib.error.HTTPError as error:
-                  runtime_error(f"{purpose}_HTTP_{error.code}")
-              except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
+                          retryable_403 = runtime_metadata and error.code == 403 and (
+                              response_headers.get("X-RateLimit-Remaining") == "0"
+                              or retry_after is not None
+                          )
+                          transient = runtime_metadata and (
+                              error.code in (408, 425, 429, 500, 502, 503, 504) or retryable_403
+                          )
+                          if transient and retry(
+                              retry_delay(response_headers, attempt - 1), attempt, f"HTTP_{error.code}"
+                          ):
+                              continue
+                          runtime_error(f"{purpose}_HTTP_{error.code}")
+                      except (urllib.error.URLError, TimeoutError, OSError):
+                          if runtime_metadata and retry(
+                              retry_delay(None, attempt - 1), attempt, "NETWORK"
+                          ):
+                              continue
+                          runtime_error(f"{purpose}_UNAVAILABLE")
+                      except (json.JSONDecodeError, ValueError):
+                          runtime_error(f"{purpose}_UNAVAILABLE")
+              except PublicMetadataDeadlineExceeded:
+                  print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
                   runtime_error(f"{purpose}_UNAVAILABLE")
+              finally:
+                  if runtime_metadata:
+                      try:
+                          signal.setitimer(signal.ITIMER_REAL, 0.0)
+                      finally:
+                          if handler_installed:
+                              signal.signal(signal.SIGALRM, previous_handler)
           def latest_stable_v2():
               route = "/repos/anomalyco/opencode/releases"
               releases = []
@@ -868,14 +981,17 @@ jobs:
         run: |
           python3 - <<'PY'
           import base64
+          import email.utils
           import hashlib
           import json
           import os
           import re
+          import signal
+          import time
           import urllib.error
           import urllib.parse
           import urllib.request
-          from datetime import datetime
+          from datetime import datetime, timezone
 
           repo = "Edulynch/OpenCode-OlympusAgents"
           if os.environ["REPOSITORY"].casefold() != repo.casefold():
@@ -1052,33 +1168,143 @@ jobs:
                       **(headers or {}),
                   },
               )
+              runtime_metadata = purpose in ("OPENCODE_RELEASES", "OPENCODE_NPM", "OPENCODE_RELEASE")
+              deadline = time.monotonic() + 90.0 if runtime_metadata else None
+              def retry_delay(response_headers, retry_number):
+                  delays = []
+                  has_header = False
+                  for name in ("Retry-After", "X-RateLimit-Reset"):
+                      value = response_headers.get(name) if response_headers else None
+                      if value is None:
+                          continue
+                      has_header = True
+                      text = str(value).strip()
+                      if name == "Retry-After" and re.fullmatch(r"[0-9]+", text):
+                          delays.append(float(text))
+                      elif name == "Retry-After":
+                          try:
+                              retry_at = email.utils.parsedate_to_datetime(text)
+                          except (TypeError, ValueError, OverflowError):
+                              return None
+                          if retry_at.tzinfo is None:
+                              retry_at = retry_at.replace(tzinfo=timezone.utc)
+                          delays.append(max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds()))
+                      elif re.fullmatch(r"[0-9]+", text):
+                          delays.append(max(0.0, float(text) - time.time()))
+                      else:
+                          return None
+                  return max(delays) if delays else (
+                      None if has_header else min(float(2 ** retry_number), 5.0)
+                  )
+              def retry(delay, attempt, reason):
+                  if attempt >= 6:
+                      print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} attempts")
+                      return False
+                  remaining = deadline - time.monotonic()
+                  if delay is None:
+                      print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} delay_unavailable")
+                      return False
+                  if remaining <= 0 or delay >= remaining:
+                      print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                      return False
+                  print(
+                      f"PUBLIC_METADATA_RETRY: {purpose} {reason} "
+                      f"attempt={attempt}/6 delay={delay:.1f}s"
+                  )
+                  time.sleep(delay)
+                  return True
+              class PublicMetadataDeadlineExceeded(Exception):
+                  pass
+              def deadline_handler(_signum, _frame):
+                  raise PublicMetadataDeadlineExceeded()
+              previous_handler = None
+              handler_installed = False
+              if runtime_metadata:
+                  previous_handler = signal.getsignal(signal.SIGALRM)
+                  if (
+                      previous_handler is None
+                      or signal.getitimer(signal.ITIMER_REAL) != (0.0, 0.0)
+                  ):
+                      runtime_error(f"{purpose}_UNAVAILABLE")
               try:
-                  with urllib.request.urlopen(request, timeout=30) as response:
-                      raw = response.read(8 * 1024 * 1024 + 1)
-                      if len(raw) > 8 * 1024 * 1024:
-                          runtime_error(f"{purpose}_RESPONSE_TOO_LARGE")
-                      result = json.loads(raw, object_pairs_hook=unique_json_object)
-                      final = urllib.parse.urlparse(response.geturl())
-                      path_matches = final.path == path
-                      if host == "registry.npmjs.org":
-                          path_matches = urllib.parse.unquote(final.path).casefold() == path.casefold()
-                      if host == "api.github.com" and path == "/repos/anomalyco/opencode/releases":
-                          path_matches = path_matches or bool(
-                              re.fullmatch(r"/repositories/[0-9]+/releases", final.path)
+                  if runtime_metadata:
+                      handler_installed = True
+                      signal.signal(signal.SIGALRM, deadline_handler)
+                      remaining = deadline - time.monotonic()
+                      if remaining <= 0:
+                          print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                          runtime_error(f"{purpose}_UNAVAILABLE")
+                      signal.setitimer(signal.ITIMER_REAL, remaining)
+                  for attempt in range(1, 7 if runtime_metadata else 2):
+                      remaining = deadline - time.monotonic() if deadline is not None else 30.0
+                      if deadline is not None and remaining <= 0:
+                          print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                          runtime_error(f"{purpose}_UNAVAILABLE")
+                      try:
+                          with urllib.request.urlopen(request, timeout=min(30.0, remaining)) as response:
+                              if deadline is not None and time.monotonic() >= deadline:
+                                  print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                                  runtime_error(f"{purpose}_UNAVAILABLE")
+                              raw = response.read(8 * 1024 * 1024 + 1)
+                              if deadline is not None and time.monotonic() >= deadline:
+                                  print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                                  runtime_error(f"{purpose}_UNAVAILABLE")
+                              if len(raw) > 8 * 1024 * 1024:
+                                  runtime_error(f"{purpose}_RESPONSE_TOO_LARGE")
+                              result = json.loads(raw, object_pairs_hook=unique_json_object)
+                              final = urllib.parse.urlparse(response.geturl())
+                              path_matches = final.path == path
+                              if host == "registry.npmjs.org":
+                                  path_matches = urllib.parse.unquote(final.path).casefold() == path.casefold()
+                              if host == "api.github.com" and path == "/repos/anomalyco/opencode/releases":
+                                  path_matches = path_matches or bool(
+                                      re.fullmatch(r"/repositories/[0-9]+/releases", final.path)
+                                  )
+                              if (
+                                  final.scheme != "https" or final.netloc.casefold() != host.casefold()
+                                  or not path_matches or final.fragment or final.username is not None
+                                  or final.password is not None
+                                  or urllib.parse.parse_qs(final.query, strict_parsing=True)
+                                  != {key: [value] for key, value in query.items()}
+                              ):
+                                  runtime_error(f"{purpose}_ROUTE_INVALID")
+                              return result, response.headers.get("Link")
+                      except urllib.error.HTTPError as error:
+                          response_headers = error.headers or {}
+                          retry_after = (
+                              retry_delay({"Retry-After": response_headers.get("Retry-After")}, attempt - 1)
+                              if runtime_metadata and response_headers.get("Retry-After") is not None else None
                           )
-                      if (
-                          final.scheme != "https" or final.netloc.casefold() != host.casefold()
-                          or not path_matches or final.fragment or final.username is not None
-                          or final.password is not None
-                          or urllib.parse.parse_qs(final.query, strict_parsing=True)
-                          != {key: [value] for key, value in query.items()}
-                      ):
-                          runtime_error(f"{purpose}_ROUTE_INVALID")
-                      return result, response.headers.get("Link")
-              except urllib.error.HTTPError as error:
-                  runtime_error(f"{purpose}_HTTP_{error.code}")
-              except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
+                          retryable_403 = runtime_metadata and error.code == 403 and (
+                              response_headers.get("X-RateLimit-Remaining") == "0"
+                              or retry_after is not None
+                          )
+                          transient = runtime_metadata and (
+                              error.code in (408, 425, 429, 500, 502, 503, 504) or retryable_403
+                          )
+                          if transient and retry(
+                              retry_delay(response_headers, attempt - 1), attempt, f"HTTP_{error.code}"
+                          ):
+                              continue
+                          runtime_error(f"{purpose}_HTTP_{error.code}")
+                      except (urllib.error.URLError, TimeoutError, OSError):
+                          if runtime_metadata and retry(
+                              retry_delay(None, attempt - 1), attempt, "NETWORK"
+                          ):
+                              continue
+                          runtime_error(f"{purpose}_UNAVAILABLE")
+                      except (json.JSONDecodeError, ValueError):
+                          runtime_error(f"{purpose}_UNAVAILABLE")
+              except PublicMetadataDeadlineExceeded:
+                  print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
                   runtime_error(f"{purpose}_UNAVAILABLE")
+              finally:
+                  if runtime_metadata:
+                      try:
+                          signal.setitimer(signal.ITIMER_REAL, 0.0)
+                      finally:
+                          if handler_installed:
+                              signal.signal(signal.SIGALRM, previous_handler)
           def latest_stable_v2():
               route = "/repos/anomalyco/opencode/releases"
               releases = []
@@ -1695,10 +1921,13 @@ jobs:
         run: |
           python3 - <<'PY'
           import base64
+          import email.utils
           import hashlib
           import json
           import os
           import re
+          import signal
+          import time
           import urllib.error
           import urllib.parse
           import urllib.request
@@ -1836,34 +2065,144 @@ jobs:
                       **(headers or {}),
                   },
               )
+              runtime_metadata = purpose in ("OPENCODE_RELEASES", "OPENCODE_NPM", "OPENCODE_RELEASE")
+              deadline = time.monotonic() + 90.0 if runtime_metadata else None
+              def retry_delay(response_headers, retry_number):
+                  delays = []
+                  has_header = False
+                  for name in ("Retry-After", "X-RateLimit-Reset"):
+                      value = response_headers.get(name) if response_headers else None
+                      if value is None:
+                          continue
+                      has_header = True
+                      text = str(value).strip()
+                      if name == "Retry-After" and re.fullmatch(r"[0-9]+", text):
+                          delays.append(float(text))
+                      elif name == "Retry-After":
+                          try:
+                              retry_at = email.utils.parsedate_to_datetime(text)
+                          except (TypeError, ValueError, OverflowError):
+                              return None
+                          if retry_at.tzinfo is None:
+                              retry_at = retry_at.replace(tzinfo=timezone.utc)
+                          delays.append(max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds()))
+                      elif re.fullmatch(r"[0-9]+", text):
+                          delays.append(max(0.0, float(text) - time.time()))
+                      else:
+                          return None
+                  return max(delays) if delays else (
+                      None if has_header else min(float(2 ** retry_number), 5.0)
+                  )
+              def retry(delay, attempt, reason):
+                  if attempt >= 6:
+                      print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} attempts")
+                      return False
+                  remaining = deadline - time.monotonic()
+                  if delay is None:
+                      print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} delay_unavailable")
+                      return False
+                  if remaining <= 0 or delay >= remaining:
+                      print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                      return False
+                  print(
+                      f"PUBLIC_METADATA_RETRY: {purpose} {reason} "
+                      f"attempt={attempt}/6 delay={delay:.1f}s"
+                  )
+                  time.sleep(delay)
+                  return True
+              class PublicMetadataDeadlineExceeded(Exception):
+                  pass
+              def deadline_handler(_signum, _frame):
+                  raise PublicMetadataDeadlineExceeded()
+              previous_handler = None
+              handler_installed = False
+              if runtime_metadata:
+                  previous_handler = signal.getsignal(signal.SIGALRM)
+                  if (
+                      previous_handler is None
+                      or signal.getitimer(signal.ITIMER_REAL) != (0.0, 0.0)
+                  ):
+                      raise SystemExit(f"{purpose}_UNAVAILABLE")
               try:
-                  with urllib.request.urlopen(request, timeout=30) as response:
-                      raw = response.read(8 * 1024 * 1024 + 1)
-                      if len(raw) > 8 * 1024 * 1024:
-                          raise SystemExit(f"{purpose}_RESPONSE_TOO_LARGE")
-                      result = json.loads(raw, object_pairs_hook=unique_json_object)
-                      final = urllib.parse.urlparse(response.geturl())
-                      path_matches = final.path == path
-                      if host == "registry.npmjs.org":
-                          path_matches = urllib.parse.unquote(final.path).casefold() == path.casefold()
-                      if host == "api.github.com" and path == "/repos/anomalyco/opencode/releases":
-                          path_matches = path_matches or bool(
-                              re.fullmatch(r"/repositories/[0-9]+/releases", final.path)
+                  if runtime_metadata:
+                      handler_installed = True
+                      signal.signal(signal.SIGALRM, deadline_handler)
+                      remaining = deadline - time.monotonic()
+                      if remaining <= 0:
+                          print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                          raise SystemExit(f"{purpose}_UNAVAILABLE")
+                      signal.setitimer(signal.ITIMER_REAL, remaining)
+                  for attempt in range(1, 7 if runtime_metadata else 2):
+                      remaining = deadline - time.monotonic() if deadline is not None else 30.0
+                      if deadline is not None and remaining <= 0:
+                          print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                          raise SystemExit(f"{purpose}_UNAVAILABLE")
+                      try:
+                          with urllib.request.urlopen(request, timeout=min(30.0, remaining)) as response:
+                              if deadline is not None and time.monotonic() >= deadline:
+                                  print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                                  raise SystemExit(f"{purpose}_UNAVAILABLE")
+                              raw = response.read(8 * 1024 * 1024 + 1)
+                              if deadline is not None and time.monotonic() >= deadline:
+                                  print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
+                                  raise SystemExit(f"{purpose}_UNAVAILABLE")
+                              if len(raw) > 8 * 1024 * 1024:
+                                  raise SystemExit(f"{purpose}_RESPONSE_TOO_LARGE")
+                              result = json.loads(raw, object_pairs_hook=unique_json_object)
+                              final = urllib.parse.urlparse(response.geturl())
+                              path_matches = final.path == path
+                              if host == "registry.npmjs.org":
+                                  path_matches = urllib.parse.unquote(final.path).casefold() == path.casefold()
+                              if host == "api.github.com" and path == "/repos/anomalyco/opencode/releases":
+                                  path_matches = path_matches or bool(
+                                      re.fullmatch(r"/repositories/[0-9]+/releases", final.path)
+                                  )
+                              if (
+                                  final.scheme != "https" or final.netloc.casefold() != host.casefold()
+                                  or not path_matches or final.fragment or final.username is not None
+                                  or final.password is not None
+                              ):
+                                  raise SystemExit(f"{purpose}_ROUTE_INVALID")
+                              actual_query = urllib.parse.parse_qs(final.query, strict_parsing=True)
+                              if actual_query != {key: [value] for key, value in query.items()}:
+                                  raise SystemExit(f"{purpose}_QUERY_INVALID")
+                              return result, response.headers.get("Link")
+                      except urllib.error.HTTPError as error:
+                          response_headers = error.headers or {}
+                          retry_after = (
+                              retry_delay({"Retry-After": response_headers.get("Retry-After")}, attempt - 1)
+                              if runtime_metadata and response_headers.get("Retry-After") is not None else None
                           )
-                      if (
-                          final.scheme != "https" or final.netloc.casefold() != host.casefold()
-                          or not path_matches or final.fragment or final.username is not None
-                          or final.password is not None
-                      ):
-                          raise SystemExit(f"{purpose}_ROUTE_INVALID")
-                      actual_query = urllib.parse.parse_qs(final.query, strict_parsing=True)
-                      if actual_query != {key: [value] for key, value in query.items()}:
-                          raise SystemExit(f"{purpose}_QUERY_INVALID")
-                      return result, response.headers.get("Link")
-              except urllib.error.HTTPError as error:
-                  raise SystemExit(f"{purpose}_HTTP_{error.code}") from None
-              except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
+                          retryable_403 = runtime_metadata and error.code == 403 and (
+                              response_headers.get("X-RateLimit-Remaining") == "0"
+                              or retry_after is not None
+                          )
+                          transient = runtime_metadata and (
+                              error.code in (408, 425, 429, 500, 502, 503, 504) or retryable_403
+                          )
+                          if transient and retry(
+                              retry_delay(response_headers, attempt - 1), attempt, f"HTTP_{error.code}"
+                          ):
+                              continue
+                          raise SystemExit(f"{purpose}_HTTP_{error.code}") from None
+                      except (urllib.error.URLError, TimeoutError, OSError):
+                          if runtime_metadata and retry(
+                              retry_delay(None, attempt - 1), attempt, "NETWORK"
+                          ):
+                              continue
+                          raise SystemExit(f"{purpose}_UNAVAILABLE") from None
+                      except (json.JSONDecodeError, ValueError):
+                          raise SystemExit(f"{purpose}_UNAVAILABLE") from None
+              except PublicMetadataDeadlineExceeded:
+                  print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
                   raise SystemExit(f"{purpose}_UNAVAILABLE") from None
+              finally:
+                  if runtime_metadata:
+                      try:
+                          signal.setitimer(signal.ITIMER_REAL, 0.0)
+                      finally:
+                          if handler_installed:
+                              signal.signal(signal.SIGALRM, previous_handler)
           def validate_marker(run, jobs):
               if (
                   not isinstance(run, dict) or type(run.get("id")) is not int

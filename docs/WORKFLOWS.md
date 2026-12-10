@@ -167,6 +167,17 @@ Only one mutative writer may use a worktree at a time. Parallel writers need
 isolated worktrees and non-conflicting refs and shared resources; disjoint file
 paths in one worktree are not enough.
 
+For ordinary implementation, use one scoped writer in the primary's authorized
+native checkout. OpenCode linked children inherit that location; assigning a
+worktree path does not move the child or grant edit permission. Serialize rather
+than create extra worktrees merely to fill Ultra slots. When isolation is
+materially necessary (for example, editing a loaded plugin), establish a
+supported native writer route in the isolated checkout/profile before dispatch.
+If a linked child cannot run there, the operator can start a separate authorized
+primary there. Do not move a live session, edit protected paths, or substitute
+another tool after a native denial. Ordinary in-scope operations do not need a
+separate permission probe.
+
 ### Native task commands
 
 The global OpenCode installation provides exactly these three namespaced commands:

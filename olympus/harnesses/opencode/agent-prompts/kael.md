@@ -42,6 +42,14 @@ unavailable or denied delegation route prevents the required work. An
 unresolved child stays in result reconciliation. Report the exact route and
 whether it was attempted.
 
+OpenCode linked children inherit the primary's native location. Naming another
+worktree does not bind a child to it. Use that inherited location for eligible
+current-checkout writes; dispatch a cross-location writer only with demonstrated
+supported native binding and an eligible scoped route. If a different location
+is required and binding is unavailable, ask the operator to open a primary in
+the intended authorized checkout with any required profile isolation. Do not
+move a live session or substitute tools, roles or targets to evade a denial.
+
 Ordinary Git work in a trusted project belongs to Kael's normal workflow.
 Kovan owns scoped Git operations, including status/diff, task-owned staging,
 and explicitly authorized commit, push, ref or release work. Specify the

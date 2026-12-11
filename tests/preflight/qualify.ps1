@@ -72,11 +72,13 @@ try {
     Check SPECIALIST_ROUTE ($discovery -match '- nox: reproduction, test/runtime validation, and measurement' -and
         $discovery -match '- kovan: explicitly scoped implementation and normal-plane Git writer' -and
         $routing -match 'Every product-source change goes to one scoped Kovan writer' -and
-        $routing -match 'Kovan may run focused checks while implementing' -and
+        $routing -match 'for an authorized bounded implementation, Kovan may inspect relevant in-scope code and callers, diagnose bounded local defects, and run focused checks' -and
+        $kovan -match 'inspect relevant in-scope code and callers' -and $kovan -match 'diagnose bounded local defects' -and
         $readiness -match 'Catalog rules indicate a configured route, with effective runtime decisions established only by applicable native evidence' -and
         $preflight -match 'delegation gate, exact scopes, and result lifecycle')
     $ultra = Section $routing 'Ultra admission and writer ownership'
-    Check WRITER_BOUNDARY ($kael -match 'Every known exact small source edit uses\s+\*\*one Kovan writer\*\*' -and
+    Check WRITER_BOUNDARY ($kael -match 'For a known, authorized small source\s+edit, use\s+\*\*one Kovan writer\*\*' -and
+        $kael -match 'For an eligible write, apply Capability Preflight and Authority Grants' -and
         $ultra -match 'one mutative writer per worktree' -and
         $ultra -match 'Parallel writers require isolated worktrees and non-conflicting refs/shared resources' -and
         $ultra -match 'disjoint file paths in one worktree do not permit concurrent mutation' -and
@@ -175,8 +177,10 @@ try {
         ([IO.File]::ReadAllText((Join-Path $fixture 'tests/cart.test.ts')) -match 'calculateTotal') -and
         (Test-Path (Join-Path $fixture 'src/auth.ts')))
     Check TARGETED ($discovery -match 'Fix calculateTotal in src/cart.ts' -and
-        $discovery -match 'Veyra gathers targeted file, symbol, nearby-reference, and relevant\s+test evidence' -and
-        $discovery -match 'not a\s+project survey' -and $discovery -match 'Level 1: Veyra gathers targeted')
+        $discovery -match 'gather targeted file, symbol, nearby-reference, and relevant\s+test evidence' -and
+        $discovery -match 'not a\s+project survey' -and $discovery -match 'Level 1: gather targeted' -and
+        $discovery -match 'Prefer Kovan within an authorized implementation\s+when target, ownership and bounded scope are established' -and
+        $discovery -match 'use Veyra\s+when distinct discovery is materially needed')
     Check PROGRESSIVE ($discovery -match 'Level 0:' -and $discovery -match 'Level 2: Veyra gathers' -and
         $discovery -match 'Level 3:' -and $discovery -match 'Widen only if' -and
         $discovery -match 'observed evidence shows broader impact')

@@ -13,7 +13,7 @@ function New-Task([hashtable]$overrides = @{}) {
     $task = @{
         Small = $true; SingleOperation = $true; SingleWriter = $true
         ScopeKnown = $true; OwnershipEstablished = $true
-        ArchitectureNew = $false; RootCauseUnknown = $false; CrossSubsystem = $false
+        ArchitectureNew = $false; RootCauseUnknown = $false; NeedsIndependentDiagnosis = $false; CrossSubsystem = $false
         Destructive = $false; HighRisk = $false; SecuritySensitive = $false
         ExplicitIndependentReview = $false; CheapAcceptance = $true
         MaterialValidationFailure = $false; ScopeExpanded = $false; ConflictOrDrift = $false
@@ -31,7 +31,7 @@ function New-Task([hashtable]$overrides = @{}) {
 function Get-Plan($task) {
     $eligible = $task.Small -and $task.SingleOperation -and $task.SingleWriter -and
         $task.ScopeKnown -and $task.OwnershipEstablished -and
-        -not $task.ArchitectureNew -and -not $task.RootCauseUnknown -and
+        -not $task.ArchitectureNew -and -not $task.NeedsIndependentDiagnosis -and
         -not $task.CrossSubsystem -and -not $task.Destructive -and
         -not $task.HighRisk -and -not $task.SecuritySensitive -and
         -not $task.ExplicitIndependentReview -and $task.CheapAcceptance -and
@@ -85,14 +85,17 @@ try {
     $section = [regex]::Match($kael, '(?ms)^## Trivial task / authority fast path\r?\n(?<body>.*?)(?=^## |\z)').Groups['body'].Value
 
     Check 'FAST_POLICY_SPECIALIST_VALUE' ($section -match 'Specialist value must exceed orchestration cost' -and
-        $section -match 'Do\s+not add Veyra when ownership is already established or Nox unless distinct')
-    Check 'FAST_POLICY_SINGLE_KOVAN_AND_EVIDENCE' ($section -match 'Every known exact small source edit uses\s+\*\*one Kovan writer\*\*' -and
-        $section -match 'one Kovan writer\*\*, who may run focused checks as part of implementation' -and
+        $section -match 'Add Veyra only for materially needed discovery' -and
+        $section -match 'Nox only when\s+distinct test/runtime evidence is needed')
+    Check 'FAST_POLICY_SINGLE_KOVAN_AND_EVIDENCE' ($section -match 'For a known, authorized small source\s+edit, use\s+\*\*one Kovan writer\*\*' -and
+        $section -match 'inspect relevant in-scope code and\s+callers' -and
+        $section -match 'diagnose bounded local defects' -and
+        $section -match 'run focused checks while\s+implementing' -and
         $kael -match 'Kael does not read or search repositories, research, run shell/Git/tests, implement, or mutate files' -and
         $section -notmatch 'Kael directly implements|Kael may act directly')
     Check 'FAST_POLICY_ELIGIBILITY' ($section -match 'one operation or a small' -and
         $section -match 'exact target/scope is known' -and $section -match 'ownership is already\s+sufficiently established' -and
-        $section -match 'no new architecture' -and $section -match 'uncertain diagnosis/root cause' -and
+        $section -match 'no new architecture' -and $section -match 'material diagnosis requiring separate expertise or\s+evidence beyond the authorized implementation scope' -and
         $section -match 'cross-cutting or\s+cross-subsystem' -and $section -match 'not destructive, high-risk, security-sensitive' -and
         $section -match 'explicit request for independent review' -and $section -match 'assessed cheaply from supplied evidence')
     Check 'FAST_POLICY_NATIVE_ASK' ($section -match 'apply Capability Preflight and Authority Grants using\s+still-applicable evidence, including for a scoped `NATIVE_ASK` write' -and
@@ -112,7 +115,7 @@ try {
     Check 'FAST_POLICY_RETRY_AND_EXIT' ($section -match 'Do not repeat a writer call' -and
         $section -match 'material acceptance criterion failed' -and
         $section -match 'a different bounded strategy is justified' -and
-        $section -match 'material\s+validation failure' -and $section -match 'unknown root cause' -and
+        $section -match 'material\s+validation failure' -and $section -match 'material diagnosis requiring\s+separate expertise or evidence beyond the authorized implementation scope' -and
         $section -match 'security-sensitive behavior' -and $section -match 'conflict/drift' -and
         $section -match 'scope expansion' -and $section -match 'Reconcile the original\s+writer')
     Check 'FAST_POLICY_PERFORMANCE_METRICS' ($section -match 'not a wall-clock SLA' -and
@@ -178,7 +181,9 @@ try {
     Check 'CASE7B_MATERIAL_FAILURE_AFTER_WRITE_EXITS' (-not $failedAfterWrite.Acceptance -and
         $failedAfterWrite.Status -eq 'STOP_OR_ESCALATE' -and $failedAfterWrite.ChildCount -eq 1 -and
         $failedAfterWrite.Retries -eq 0 -and $failedAfterWrite.NormalAllowed)
-    Check 'CASE8_UNKNOWN_ROOT_CAUSE_PROHIBITS_FAST_PATH' (-not $unknownCause.FastPath -and $unknownCause.NormalAllowed)
+    Check 'CASE8_BOUNDED_UNKNOWN_CAUSE_ALLOWS_FAST_PATH' ($unknownCause.FastPath -and $unknownCause.ChildCount -eq 1 -and $unknownCause.Roles[0] -eq 'kovan')
+    $materialDiagnosis = Get-Plan (New-Task @{ RootCauseUnknown=$true; NeedsIndependentDiagnosis=$true })
+    Check 'CASE8B_MATERIAL_DIAGNOSIS_REQUIRES_NORMAL_ROUTING' (-not $materialDiagnosis.FastPath -and $materialDiagnosis.NormalAllowed)
     Check 'CASE9_CROSS_SUBSYSTEM_NORMAL_ORCHESTRATION' (-not $crossSubsystem.FastPath -and $crossSubsystem.NormalAllowed)
     Check 'CASE10_DESTRUCTIVE_HIGH_RISK_PROHIBITED' (-not $destructive.FastPath -and -not $highRisk.FastPath)
     $security = Get-Plan (New-Task @{ SecuritySensitive=$true })

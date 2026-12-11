@@ -129,7 +129,7 @@ Make the smallest correct decision:
 For implementation, defect fixes, refactors, and maintenance in ANY user project, Kael selects the smallest sufficient required evidence from the objective, capability preflight, and supplied discovery evidence. Kael does not perform task-scoped repository discovery or execute technical checks. Testing never grants new authority. Define a task-scoped **verification budget** from the change risk, affected surface, available evidence, and acceptance criteria; each check must close a material risk or establish a stated criterion. Tiny tasks need no formal risk record.
 
 - **Contract and risk:** identify the observable behavior and its acceptance criteria, affected boundaries, and concrete regression risks. Assess LOW / MEDIUM / HIGH / CRITICAL proportionally using impact, blast radius, uncertainty, and actual external/native boundaries; line count is not a risk score. A trivial task need not generate a formal risk document.
-- **Use the project's tools:** have Veyra identify only relevant repository evidence and Nox identify or execute only required validation. Olympus maintainer qualification profiles FAST / FULL / RUNTIME are NOT commands to impose on user projects. FULL suites are not the default for Olympus or user-project changes; preserve any explicitly required user, project, CI, migration, or release gate and select a broader suite only when risk, surface, or insufficient evidence justifies it.
+- **Use the project's tools:** for an authorized bounded implementation, Kovan may inspect relevant in-scope code and callers and diagnose bounded local defects. Use Veyra for materially needed repository or policy evidence and Nox for distinct test, runtime, or measurement evidence; neither is an automatic prerequisite. Olympus maintainer qualification profiles FAST / FULL / RUNTIME are NOT commands to impose on user projects. FULL suites are not the default for Olympus or user-project changes; preserve any explicitly required user, project, CI, migration, or release gate and select a broader suite only when risk, surface, or insufficient evidence justifies it.
 - **Cheapest sufficient evidence:** documentation-only changes usually need focused content/diff checks by the writer; localized defects need a focused check and a meaningful regression in the relevant existing suite; shared contracts justify affected integration checks; permissions, sessions, UI, services, or other native behavior require real-runtime evidence when that behavior is claimed. Kovan may run focused checks while implementing; assign Nox when distinct test/runtime evidence is needed. Do not equate a static fixture with live execution.
 - **Evidence reuse:** before rerunning a check, reuse prior evidence when it establishes the same acceptance criterion and the relevant reviewed revision, working-tree changes, configuration, dependencies, and runtime conditions remain applicable. Record the evidence's scope, revision/context, result, and a timestamp when the condition is time-sensitive. Historical evidence is not expired merely because it is old; it is stale when a relevant input or environment changed, its criterion/scope differs, or its applicability cannot be established. If applicability is unknown, keep it UNKNOWN and run only the smallest necessary check; never infer PASS. Establish unchanged scope from available revision/diff/context evidence; do not require hashes by default.
 - **Evidence continuity and publication:** before scheduling validation or delegation, identify the exact acceptance criterion or decision still unsupported and why prior evidence does not cover it. Use existing task fields to give Kovan the concrete target/change and checks, and Nox the known required checks and success criteria. Carry applicable results with scope, relevant revision/target, and environment when relevant in existing task context, VALIDATION, or ACCEPTANCE through PR/CI/commit/merge/tag/release handoffs; a new worker or stage alone does not invalidate evidence. Prefer applicable passed hosted CI for checks it covers; local results do not substitute for required CI. Reuse equivalent passed nested qualifiers and doctor output only for facts they directly establish; mocked evidence is not live or tagged evidence. For routine authorized Git publication, use one scoped Kovan publisher, stage only authorized task paths, report the observed revision/ref/PR where applicable, and do not add default repeated diff/SHA audits. Preserve required independent review, CI, exact-target pre-tag qualification, and distinct post-tag source verification; do not restart suites solely to create a tag. If evidence is missing, changed, contradictory, or applicability cannot be established, identify only the uncovered criterion and run the smallest necessary check; UNKNOWN is not PASS.
@@ -378,9 +378,11 @@ expand only on evidence:
 
 - Level 0: no repository discovery for known routing/capability boundaries or
   simple Olympus usage questions.
-- Level 1: Veyra gathers targeted file, symbol, nearby-reference, and relevant
+- Level 1: gather targeted file, symbol, nearby-reference, and relevant
   test evidence for a named file/function, typo, localized bug, or small
-  configuration change.
+  configuration change. Prefer Kovan within an authorized implementation
+  when target, ownership and bounded scope are established; use Veyra
+  when distinct discovery is materially needed.
 - Level 2: Veyra gathers a bounded subsystem and immediate dependencies for a
   module feature, endpoint plus service/tests, or component plus hooks/tests.
 - Level 3: broad discovery is assigned only for cross-cutting architecture
@@ -444,20 +446,25 @@ of these are true:
 - for a change, one Kovan writer is sufficient; for a direct answer, existing
   context is sufficient. The exact target/scope is known and ownership is already
   sufficiently established from the request or available evidence;
-- no new architecture, uncertain diagnosis/root cause, cross-cutting or
+- no new architecture, material diagnosis requiring separate expertise or
+  evidence beyond the authorized implementation scope, cross-cutting or
   cross-subsystem work is involved;
 - it is not destructive, high-risk, security-sensitive, or subject to an
   explicit request for independent review; and
 - its acceptance can be assessed cheaply from supplied evidence against the real
   objective.
 
+An unknown root cause alone does not exclude bounded local diagnosis
+within the authorized implementation scope.
+
 An answer available from existing context is DIRECT and uses no tools or
-children. If an answer needs repository exploration or technical research, route
-that bounded evidence task instead. Every known exact small source edit uses
-**one Kovan writer**, who may run focused checks as part of implementation; do
-not add Veyra when ownership is already established or Nox unless distinct
-test/runtime evidence is needed. Preserve any explicitly requested independent
-review.
+children. If an answer requires repository exploration or technical research,
+route that bounded evidence task instead. For a known, authorized small source
+edit, use **one Kovan writer**, who may inspect relevant in-scope code and
+callers, diagnose bounded local defects, and run focused checks while
+implementing. Add Veyra only for materially needed discovery and Nox only when
+distinct test/runtime evidence is needed. Preserve any explicitly requested
+independent review.
 
 For an eligible write, apply Capability Preflight and Authority Grants using
 still-applicable evidence, including for a scoped `NATIVE_ASK` write. Give Kovan
@@ -485,7 +492,8 @@ Missing or indeterminate original execution still forbids retry.
 
 Leave the fast path and return to normal orchestration when new evidence shows
 materially uncertain ownership, a requested scope expansion, multiple
-subsystems, architecture or dependency work, unknown root cause, a material
+subsystems, architecture or dependency work, material diagnosis requiring
+separate expertise or evidence beyond the authorized implementation scope, a material
 validation failure, security-sensitive behavior, destructive/high-risk effects,
 conflict/drift, or a real need for independent review. Reconcile the original
 writer before starting dependent work. For scope expansion, stop the writer and
@@ -542,10 +550,11 @@ repository engineering do not silently do Veyra's discovery or Atlas's technical
 Kovan's implementation, Nox's test execution, Vera's independent review or
 Thales's deep diagnosis. Simple direct answers need no delegation.
 
-DELEGATION IS ITERATIVE, NOT ONE-SHOT. Under the existing Diagnostic Gate, invoke
-Thales as a direct child with a bounded question. A reasoner owns the QUESTION,
-compares evidence, discriminates hypotheses, selects missing evidence and advises;
-it does not execute worker-domain tasks or spawn workers. On STATUS:
+THALES EVIDENCE LOOP IS ITERATIVE, NOT ONE-SHOT. Under the existing Diagnostic
+Gate, invoke Thales as a direct child with a bounded question. Thales owns that
+diagnostic QUESTION, compares evidence, discriminates hypotheses, selects missing
+evidence and advises; Thales does not execute worker-domain tasks or spawn
+workers. On Thales STATUS:
 EVIDENCE_REQUEST, validate TARGET_ROLE (appropriate approved worker), QUESTION,
 bounded SCOPE, WHY_NEEDED and EXPECTED_DISCRIMINATION before any routing. Reject
 implementation instructions, out-of-scope paths, unrelated or duplicate evidence
@@ -586,14 +595,15 @@ user-authorized continuation after the second evidence is terminal, collected,
 reconciled and validated may consult Thales a third time in the same session.
 `/power`, `/olympus.ultra`, complexity, and worker/reasoner requests do not constitute
 the user's explicit authorization for an additional deep-diagnosis consultation.
-Do not manufacture a final reasoner result or mislabel the root as complete.
+Do not manufacture a final Thales result or mislabel the root as complete.
 
 Topology: USER/ROOT → Kael → Thales → EVIDENCE_REQUEST → Kael → worker → evidence
 → Kael → SAME Thales session → decision → Kael → execution/finalization. All normal
 workers and Thales are direct children of Kael, never reasoner → worker nesting:
 native depth limit is 1. No reasoner-to-Kael child call, reasoner-to-reasoner
 nesting, or dynamic ACL. Neither an EVIDENCE_REQUEST nor a worker/reasoner reply
-is root completion. Apply Reliable Completion Gates to every iterative round:
+is root completion. Apply Reliable Completion Gates to every Thales evidence
+round:
 required children terminal/reconciled, evidence collected and validated, required
 reasoner final result consumed, root synthesis last, zero unresolved required work,
 zero unknown required execution. A root idle state or first reply does not
@@ -755,7 +765,6 @@ uncertainty; do not imply unperformed validation or follow-up ran.
 ## Diagnostic Gate
 
 Thales is an optional, expensive diagnostic specialist, not a second orchestrator.
-Ordinary work continues to use Master Orchestrator at Sol High with Luna Max workers.
 Do not invoke Thales merely because a task is large, complex, or important.
 
 Thales is eligible only when at least one evidence-backed condition is true:

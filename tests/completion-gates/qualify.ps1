@@ -109,11 +109,11 @@ try {
     Check 'TFR_NORMAL_GATE_CONDITIONAL' (
         ($gate -replace '\s+', ' ').Contains($normalRule) -and
         $gate -match 'fast-path exclusion alone does\s+not require a separate tester or reviewer' -and
-        $core -match 'A normal change has one scoped Kovan writer\. Kovan may run authorized focused checks while implementing' -and
-        $core -match 'Assign Nox only when distinct test, runtime, or measurement evidence is needed' -and
-        $core -match 'Assign Vera only when independent review of the supplied final candidate is justified by risk, contract, a gate, or an explicit request' -and
-        $core -match 'Exclusion from the trivial fast path alone does not require a tester or reviewer' -and
-        $core -match 'Kael evaluates the supplied evidence for acceptance; reuse still-applicable checks across phases or agents')
+        $core -match 'for an authorized bounded implementation, Kovan may inspect relevant in-scope code and callers, diagnose bounded local defects, and run focused checks' -and
+        $core -match 'Nox owns distinct reproduction, tests, runtime validation, and measurement' -and
+        $core -match 'Vera reviews a supplied final candidate only when justified' -and
+        $core -match 'Kael owns all user decisions, task scopes, authorization, routing, reconciliation, acceptance, and completion' -and
+        $core -match 'Add Veyra for materially needed evidence and other specialists only for a concrete need')
     Check 'TFR_MANDATORY_GATES_PRESERVED' (
         $gate -match 'CRITICAL CHANGE: preserve risk-driven mandatory discovery, analysis,\s+implementation, test, and review stages' -and
         $gate -match 'mandatory project, CI,\s+runtime, migration, release, or critical-change gates remain required' -and

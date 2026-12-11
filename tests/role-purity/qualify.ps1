@@ -67,10 +67,15 @@ function Complete($loop) {
 try {
     $k=Text '.opencode/agents/kael.md'; $s=Text '.opencode/agents/thales.md'
     $v=Text '.opencode/agents/vera.md'; $d=Text 'docs/DEVELOPMENT.md'
+    $kaelPrompt=Text 'olympus/harnesses/opencode/agent-prompts/kael.md'
+    $kovanPrompt=Text 'olympus/harnesses/opencode/agent-prompts/kovan.md'
     $workers=@(@('veyra','kovan','nox','vera') | ForEach-Object { Text ".opencode/agents/$_.md" })
     Check RP1_ROLE_PURITY ($k -match 'DO YOUR ROLE' -and $s -match 'DO YOUR ROLE' -and $k -match 'do not silently do Veyra.s discovery')
     Check RP2_KAEL_TOPOLOGY ($k -match 'Kael launches the worker as its \*\*direct child\*\*' -and $d -match 'KAEL_MEDIATED')
     Check RP3_THALES_REQUEST ($s -match 'STATUS: EVIDENCE_REQUEST' -and $s -match 'EXPECTED_DISCRIMINATION' -and $k -match 'validate TARGET_ROLE')
+    Check RP3_KOVAN_LOCAL_DIAGNOSIS ($kovanPrompt -match 'inspect relevant in-scope code and callers' -and
+        $kovanPrompt -match 'diagnose bounded local defects' -and
+        $kovanPrompt -match 'do not take over independent Nox validation,\s+Vera review, required Atlas/Thales diagnosis')
     Check RP4_SAME_REASONER ($k -match 'SAME native Thales session' -and $s -match 'same native session')
     Check RP5_NO_PROGRESS ($k -match 'NO_PROGRESS' -and $s -match 'NO_PROGRESS' -and $k -match 'NO BROAD RESTART')
     Check RP6_NO_NESTING ((Denied $s 'subagent') -and $k -match 'never reasoner → worker nesting' -and $k -match 'native depth limit is 1')
@@ -85,6 +90,8 @@ try {
     Check RP15_ISSUE1_INTACT ($k -match 'MISSING PARENT TOOL OUTPUT != CHILD FAILURE' -and $k -match 'only positive native evidence that no child was\s+created' -and $k -match 'No second worker is launched')
     Check RP16_MODEL_MAPPING ($k -match 'model: "openai/gpt-6.2-sol#high"' -and $s -match 'model: openai/gpt-6.2-sol#xhigh' -and
         @($workers | Where-Object { $_ -notmatch 'model: "openai/gpt-6-luna#max"' }).Count -eq 0)
+    $diagnosticGate = [regex]::Match($kaelPrompt, '(?ms)^## Diagnostic Gate\r?\n(?<body>.*?)(?=^## |\z)').Groups['body'].Value
+    Check RP16_NO_MODEL_EFFORT_ROUTING ($diagnosticGate -notmatch '(?i)\b(?:gpt-\d|(?:sol|luna)\s+(?:low|medium|high|max|xhigh))\b')
     Check RP17_CONCURRENCY_UNCHANGED ($k -match 'MAX_ACTIVE_CHILDREN = 4' -and
         $k -match 'never a target' -and $k -match 'NORMAL is cost/context-aware: adapt from zero to four children')
     $allAgents = @($k,$s) + $workers
@@ -112,6 +119,14 @@ try {
     Check RP20_CONCURRENCY ($k -match 'MAX_ACTIVE_CHILDREN = 4' -and
         (Text '.opencode/commands/olympus.ultra.md') -match 'Maximize useful, safe concurrency')
     Check RP21_NO_LUNA_FAST (($allAgents -join "`n") -notmatch 'gpt-6-luna#fast|luna.fast|luna-fast')
+    $talosGate = [regex]::Match($kaelPrompt, '(?ms)^## Security Routing Gate — Talos required for established boundaries\r?\n(?<body>.*?)(?=^## |\z)').Groups['body'].Value
+    Check RP22_THALES_LOOP_TALOS_AND_LIFECYCLE (
+        $kaelPrompt -match '(?m)^THALES EVIDENCE LOOP IS ITERATIVE, NOT ONE-SHOT\.\s+Under the existing Diagnostic\s+Gate' -and
+        $kaelPrompt -match 'Thales owns that\s+diagnostic QUESTION' -and
+        $talosGate -match 'Talos may return STATUS: EVIDENCE_REQUEST' -and
+        $talosGate -match 'SAME Talos session' -and
+        $talosGate -match 'never blind retry' -and
+        $kaelPrompt -match 'Apply Reliable Completion Gates to every Thales evidence\s+round')
 
     $a=New-Loop
     $a1=Consult $a 'thales-original' 'EVIDENCE_REQUEST'; $a2=Route $a 'probe' 'veyra'

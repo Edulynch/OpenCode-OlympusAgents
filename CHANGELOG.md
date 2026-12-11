@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## v0.15.5
+
+### Highlights
+
+- Allow a single scoped Kovan writer to inspect relevant in-scope code and callers, diagnose bounded local defects, implement, and perform focused validation. Additional discovery and validation specialists are used only for materially distinct evidence or expertise (#306, #307).
+- Distinguish an initially unknown local root cause from diagnosis that requires separate expertise or evidence beyond the authorized scope. Preserve required independent review, security routing, native permissions, ownership and result reconciliation (#306).
+- Limit iterative evidence-loop guidance to Thales and remove hardcoded model-effort guidance from the diagnostic prompt. Configured model defaults and the agent topology remain unchanged (#306).
+- Enforce the existing retry limit and deadline during eligible OpenCode runtime-metadata GET response reads in the release workflow. Mutation writes are not retried (#304, #305).
+
+### Capability limits
+
+- Routing remains prompt-mediated. Static and deterministic synthetic qualification does not establish real-model latency, token savings, delegation frequency, or autonomous runtime behavior; those outcomes remain unmeasured. No new scheduler, native permission expansion, concurrency change, model-default change, or cross-worktree capability is introduced.
+- Release metadata retry improvements do not guarantee successful publication when upstream access is unavailable; publication provenance and immutability checks remain in force.
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.15.5 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.5/docs/INSTALLATION.md). For an existing canonical-version installation, use the documented update command while retaining preferences.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.5/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
+
 ## v0.15.4
 
 ### Highlights

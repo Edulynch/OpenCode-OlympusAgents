@@ -42,6 +42,10 @@ Need parallel work or a performance review? See [OpenCode commands](#task-parall
 
 ✅ **After installing:** open a new PowerShell 7 window and run `olympus version`.
 
+For a trusted local Windows source checkout, see the [advanced local-source instructions](docs/INSTALLATION.md#advanced-install-from-a-local-source-checkout). This is separate from Fast Install and does not establish that the checkout's version is publicly released.
+
+**Release status:** The latest published stable release is v0.15.5 and predates the uv-managed CLI candidate. Public Fast Install still selects that published release; the candidate is not available from the public latest-release URLs.
+
 ### Linux
 
 **Requirements:** `curl`, `sh`, OpenCode V2, and Python 3.11+.
@@ -54,7 +58,7 @@ curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/do
 
 Validated on Ubuntu 24.04 with WSL 2. [Linux setup and verification →](docs/INSTALLATION.md#linux-sh-entrypoint)
 
-🔄 **Already installed?** Run `olympus update`, then `olympus doctor --scope global`.
+🔄 **For the uv-managed CLI candidate:** `olympus update` refreshes global OpenCode resources only; it does not upgrade the CLI package. Use `uv tool install <verified newer source>` for a separate CLI upgrade. This candidate behavior is not in the current public v0.15.5 release.
 
 🛡️ **Scope:** installation is **global and OpenCode-only** for your user. It selects a published, immutable release and sets Kael as the global default. [Installation safeguards →](docs/INSTALLATION.md)
 
@@ -138,7 +142,7 @@ these before/after examples are guidance, not a required template.
 | Command | What it does |
 | --- | --- |
 | `olympus --help` | See common commands and examples. |
-| `olympus update` | Check for a newer stable release. |
+| `olympus update` | Refresh global OpenCode resources; the uv-managed CLI package is unchanged. |
 | `olympus agents list` | See agent models and reasoning settings. |
 | `olympus config set-max-parallel 6` | Save the shared 1–8 prompt ceiling for Kael or Atlas direct children per root session. |
 | `olympus doctor --scope global` | Check the global installation without changing it. |
@@ -151,7 +155,7 @@ these before/after examples are guidance, not a required template.
 olympus uninstall
 ```
 
-🗑️ Removes unchanged Olympus-managed resources and its Windows PATH entry while preserving unrelated files and later default-agent choices. [Removal details →](docs/INSTALLATION.md)
+🗑️ Removes unchanged Olympus-managed global OpenCode resources only. For the uv-managed CLI candidate, remove the CLI package separately with `uv tool uninstall olympusagents`; that leaves OpenCode resources untouched. [Removal details →](docs/INSTALLATION.md)
 
 <a id="guides"></a>
 

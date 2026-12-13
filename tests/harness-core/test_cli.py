@@ -320,8 +320,8 @@ class SliceA(unittest.TestCase):
             self.assertIn(text, help_result.stdout)
         self.assertLessEqual(len(help_result.stdout.splitlines()), 25)
         self.assertNotIn("veyra", help_result.stdout)
-        self.assertIn("upgrade = update", help_result.stdout)
-        self.assertIn("install, uninstall", help_result.stdout)
+        self.assertIn("install, update, uninstall", help_result.stdout)
+        self.assertIn("Manage global OpenCode resources", help_result.stdout)
         self.assertIn("status, completion, help", help_result.stdout)
         short_help = self.query("-h")
         help_command = self.query("help")
@@ -362,11 +362,20 @@ class SliceA(unittest.TestCase):
             self.assertIn("Requires --scope global", " ".join(reset_help.stdout.split()))
             self.assertNotIn("--target", reset_help.stdout)
         install_help = self.query("install", "--help")
+        install_help_text = " ".join(install_help.stdout.split())
         self.assertNotIn("--version", install_help.stdout)
         self.assertNotIn("--scope", install_help.stdout)
-        self.assertIn("Preview may leave temporary/cache effects", install_help.stdout)
+        self.assertIn("Preview may leave temporary/cache effects", install_help_text)
+        self.assertIn("without installing or replacing the uv-managed CLI", install_help_text)
+        self.assertIn("uv tool install <verified_newer_source>", install_help_text)
+        self.assertIn("pinned sources do not float", install_help_text)
+        self.assertNotIn("uv tool upgrade", install_help_text)
         update_help = self.query("update", "--help")
+        update_help_text = " ".join(update_help.stdout.split())
         self.assertIn("--force", update_help.stdout)
+        self.assertIn("uv tool install <verified_newer_source>", update_help_text)
+        self.assertIn("pinned sources do not float", update_help_text)
+        self.assertNotIn("uv tool upgrade", update_help_text)
         uninstall_help = self.query("uninstall", "--help")
         self.assertIn("--execute", uninstall_help.stdout)
         self.assertIn("Remove unchanged manifest-owned", uninstall_help.stdout)
@@ -383,12 +392,12 @@ class SliceA(unittest.TestCase):
     def test_slice_a_version_notifier_alias_output_and_local_version_gate(self):
         cases = (
             ("v0.15.0", "v0.16.0", "update_available",
-             "olympus v0.15.0 (Update available: v0.16.0)\nRun olympus update to upgrade.\n"),
+             "olympus v0.15.0 (Update available: v0.16.0)\nRun `uv tool install <verified_newer_source>` to upgrade the CLI; the source must be newer and pinned sources do not float.\n"),
             ("v0.16.0", "v0.16.0", "up_to_date", "olympus v0.16.0 (Up to date)\n"),
             ("v0.16.0", "v0.15.9", "local_newer",
              "olympus v0.16.0 (Newer than published release: v0.15.9)\n"),
             ("v0.9.0", "v0.10.0", "update_available",
-             "olympus v0.9.0 (Update available: v0.10.0)\nRun olympus update to upgrade.\n"),
+             "olympus v0.9.0 (Update available: v0.10.0)\nRun `uv tool install <verified_newer_source>` to upgrade the CLI; the source must be newer and pinned sources do not float.\n"),
         )
         for local, latest, state, expected_text in cases:
             with self.subTest(local=local, latest=latest):
@@ -2120,6 +2129,7 @@ test ! -e "{sentinel}"
             expected = [
                 sys.executable, "-I", "-S", "-B",
                 str(self.source / "scripts/launch-latest.py"), "update", "--_response",
+                "--_resources-only",
             ]
             if force:
                 expected.append("--force")
@@ -2296,6 +2306,47 @@ test ! -e "{sentinel}"
         self.assertNotIn("-Target", command)
         self.assertNotIn("-Scope", command)
         self.assertNotIn("-Harness", command)
+
+    def test_slice_c5_installed_install_routes_resources_only(self):
+        native = {
+            "schema_version": 1, "operation": "install", "result": "preview",
+            "context": {"kind": "native_install_routing"},
+            "data": {"engine": "scripts/launch-latest.py", "native_stdout": "", "native_stderr": ""},
+            "issues": [],
+        }
+        emitted = []
+        with mock.patch("olympus.install_routing.sys.platform", "linux"), \
+             mock.patch("olympus.install_routing.os.name", "posix"), \
+             mock.patch(
+                 "olympus.install_routing.subprocess.run",
+                 return_value=subprocess.CompletedProcess([], 0, json.dumps(native), ""),
+             ) as run_process:
+            code = install_routing.run(
+                self.source, argparse.Namespace(command="install", dry_run=True), {},
+                emit=lambda response, as_json: emitted.append((response, as_json)), as_json=True,
+            )
+        self.assertEqual(0, code)
+        self.assertEqual(("preview", True), (emitted[0][0]["result"], emitted[0][1]))
+        command = run_process.call_args.args[0]
+        self.assertEqual("install", command[5])
+        self.assertIn("--_resources-only", command)
+
+        emitted = []
+        with mock.patch("olympus.install_routing.sys.platform", "win32"), \
+             mock.patch("olympus.install_routing.shutil.which", return_value="pwsh"), \
+             mock.patch("olympus.install_routing._powershell_version",
+                        return_value=(True, "PowerShell 7.4.0", "")), \
+             mock.patch(
+                 "olympus.install_routing.subprocess.run",
+                 return_value=subprocess.CompletedProcess([], 0, "preview", ""),
+             ) as run_process:
+            code = install_routing.run(
+                self.source, argparse.Namespace(command="install", dry_run=True), {},
+                emit=lambda response, as_json: emitted.append((response, as_json)), as_json=True,
+            )
+        self.assertEqual(0, code)
+        self.assertEqual(("preview", True), (emitted[0][0]["result"], emitted[0][1]))
+        self.assertIn("-ResourcesOnly", run_process.call_args.args[0])
 
     @unittest.skipUnless(os.name == "nt", "Native project bootstrap is Windows-qualified only")
     def test_slice_c5_windows_bootstrap_rejects_v010_before_lock_without_writes(self):

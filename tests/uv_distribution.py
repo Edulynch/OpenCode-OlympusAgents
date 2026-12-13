@@ -1,0 +1,575 @@
+"""Real uv CLI lifecycle with synthetic version fixtures in disposable homes."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PINNED_BASE_VERSION = "v0.15.5"
+PINNED_BASE_COMMIT = "f4a34e89068b5bb1cff5fd370f0bf27ff719f809"
+SYNTHETIC_LEGACY_VERSION = PINNED_BASE_VERSION
+SYNTHETIC_LEGACY_COMMIT = "a" * 40
+SYNTHETIC_NEWER_COMMIT = "b" * 40
+GENERATED_OUTPUTS = (
+    "opencode.jsonc",
+    ".opencode/plugins/olympus-activity/activity.ts",
+    ".opencode/plugins/olympus-activity/tui.tsx",
+    ".opencode/scripts/worktree-setup.ps1",
+    ".opencode/scripts/olympus-shell-deadline/index.ts",
+    ".opencode/commands/olympus.ultra.md",
+    ".opencode/commands/olympus.performance.md",
+    ".opencode/commands/olympus.performance-ultra.md",
+    ".opencode/agents/kael.md",
+    ".opencode/agents/atlas.md",
+    ".opencode/agents/veyra.md",
+    ".opencode/agents/kovan.md",
+    ".opencode/agents/nox.md",
+    ".opencode/agents/vera.md",
+    ".opencode/agents/helios.md",
+    ".opencode/agents/talos.md",
+    ".opencode/agents/thales.md",
+)
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from olympus import global_install  # noqa: E402
+from olympus.cli import load_renderer  # noqa: E402
+
+
+def _working_python() -> Path:
+    executable = Path(sys.executable)
+    try:
+        executable = executable.resolve(strict=True)
+    except OSError:
+        executable = executable.absolute()
+
+    if os.name == "nt" and any(part.casefold() == "windowsapps" for part in executable.parts):
+        launcher = shutil.which("py")
+        if launcher is None:
+            raise RuntimeError(
+                "The active Python is a WindowsApps alias and the Python launcher is unavailable."
+            )
+        result = subprocess.run(
+            [launcher, "-c", "import sys; print(sys.executable)"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=30, check=False,
+        )
+        if result.returncode != 0 or not result.stdout.strip():
+            raise RuntimeError(
+                f"Could not resolve a working Python through the Windows launcher: "
+                f"{result.stdout}\n{result.stderr}"
+            )
+        executable = Path(result.stdout.strip()).resolve(strict=True)
+
+    if (
+        not executable.is_absolute()
+        or not executable.is_file()
+        or (os.name == "nt" and any(part.casefold() == "windowsapps" for part in executable.parts))
+    ):
+        raise RuntimeError(
+            f"Python for uv must be an absolute, working, non-alias executable: {executable}"
+        )
+    return executable
+
+
+def _inside(path: Path, parent: Path) -> bool:
+    try:
+        path.resolve().relative_to(parent.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _uv_launcher_is_isolated(executable: Path, tool_bin: Path, tool_dir: Path) -> bool:
+    try:
+        executable.absolute().relative_to(tool_bin.absolute())
+    except ValueError:
+        return False
+    return _inside(executable, tool_bin) or _inside(executable, tool_dir)
+
+
+def _tree_snapshot(root: Path) -> dict[str, bytes]:
+    if not root.exists():
+        return {}
+    return {
+        item.relative_to(root).as_posix(): item.read_bytes()
+        for item in root.rglob("*")
+        if item.is_file()
+    }
+
+
+class UvLauncherProvenanceTests(unittest.TestCase):
+    def test_launcher_copy_must_be_selected_from_isolated_bin(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="olympus-uv-launcher-") as temporary:
+            root = Path(temporary)
+            tool_bin = root / "uv" / "bin"
+            tool_dir = root / "uv" / "tools"
+            outside = root / "outside"
+            tool_bin.mkdir(parents=True)
+            tool_dir.mkdir()
+            outside.mkdir()
+            copied = tool_bin / "olympus.exe"
+            copied.write_bytes(b"isolated copy")
+            foreign = outside / "olympus.exe"
+            foreign.write_bytes(b"foreign executable")
+
+            self.assertTrue(_uv_launcher_is_isolated(copied, tool_bin, tool_dir))
+            self.assertFalse(_uv_launcher_is_isolated(foreign, tool_bin, tool_dir))
+
+    def test_launcher_symlink_must_target_the_isolated_tool_environment(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="olympus-uv-launcher-") as temporary:
+            root = Path(temporary)
+            tool_bin = root / "uv" / "bin"
+            tool_dir = root / "uv" / "tools" / "olympus"
+            outside = root / "outside"
+            tool_bin.mkdir(parents=True)
+            tool_dir.mkdir(parents=True)
+            outside.mkdir()
+            isolated_target = tool_dir / "bin" / "olympus"
+            isolated_target.parent.mkdir()
+            isolated_target.write_bytes(b"isolated tool")
+            foreign_target = outside / "olympus"
+            foreign_target.write_bytes(b"foreign tool")
+            isolated_link = tool_bin / "olympus"
+            foreign_link = tool_bin / "foreign-olympus"
+            outside_link = outside / "isolated-olympus"
+            try:
+                isolated_link.symlink_to(isolated_target)
+                foreign_link.symlink_to(foreign_target)
+                outside_link.symlink_to(isolated_target)
+            except (NotImplementedError, OSError) as error:
+                self.skipTest(f"File symlinks are unavailable: {error}")
+
+            self.assertTrue(_uv_launcher_is_isolated(isolated_link, tool_bin, tool_dir))
+            self.assertFalse(_uv_launcher_is_isolated(foreign_link, tool_bin, tool_dir))
+            self.assertFalse(_uv_launcher_is_isolated(outside_link, tool_bin, tool_dir))
+
+
+class UvDistributionQualification(unittest.TestCase):
+    def setUp(self) -> None:
+        uv = shutil.which("uv")
+        if uv is None:
+            self.fail("uv must be installed by the hosted qualification job.")
+        self.uv = str(Path(uv).resolve())
+        git = shutil.which("git")
+        if git is None:
+            self.fail("Git must be available to create and validate the disposable project.")
+        self.python = _working_python()
+
+        self.temporary = tempfile.TemporaryDirectory(prefix="olympus-uv-distribution-")
+        self.addCleanup(self.temporary.cleanup)
+        self.sandbox = Path(self.temporary.name).resolve()
+        self.home = self.sandbox / "home"
+        self.tool_dir = self.sandbox / "uv" / "tools"
+        self.tool_bin = self.sandbox / "uv" / "bin"
+        self.uv_cache = self.sandbox / "uv" / "cache"
+        self.global_root = self.sandbox / "opencode-global"
+        self.preferences = self.sandbox / "olympus-config" / "config.json"
+        self.outside = self.sandbox / "outside-checkout"
+        self.project = self.sandbox / "managed-project"
+        self.git_config = self.sandbox / "gitconfig"
+        self.outside.mkdir(parents=True)
+        self.home.mkdir()
+        self.tool_bin.mkdir(parents=True)
+        self.git_config.write_text("", encoding="utf-8")
+
+        path_entries = [
+            str(self.tool_bin),
+            str(self.python.parent),
+            str(Path(git).resolve().parent),
+        ]
+        if os.name == "nt" and os.environ.get("SYSTEMROOT"):
+            path_entries.append(str(Path(os.environ["SYSTEMROOT"]) / "System32"))
+        env = {
+            "PATH": os.pathsep.join(dict.fromkeys(path_entries)),
+            "HOME": str(self.home),
+            "USERPROFILE": str(self.home),
+            "APPDATA": str(self.home / "AppData" / "Roaming"),
+            "LOCALAPPDATA": str(self.home / "AppData" / "Local"),
+            "XDG_CONFIG_HOME": str(self.home / ".config"),
+            "XDG_DATA_HOME": str(self.home / ".local" / "share"),
+            "XDG_STATE_HOME": str(self.home / ".local" / "state"),
+            "XDG_CACHE_HOME": str(self.home / ".cache"),
+            "TEMP": str(self.sandbox),
+            "TMP": str(self.sandbox),
+            "TMPDIR": str(self.sandbox),
+            "PYTHONUTF8": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONNOUSERSITE": "1",
+            "UV_NO_CONFIG": "1",
+            "UV_NO_PROGRESS": "1",
+            "UV_TOOL_DIR": str(self.tool_dir),
+            "UV_TOOL_BIN_DIR": str(self.tool_bin),
+            "UV_CACHE_DIR": str(self.uv_cache),
+            "UV_PYTHON": str(self.python),
+            "OPENCODE_CONFIG_DIR": str(self.global_root),
+            "OLYMPUS_CONFIG_FILE": str(self.preferences),
+            "GIT_CONFIG_GLOBAL": str(self.git_config),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+        for name in ("SYSTEMROOT", "WINDIR", "PATHEXT", "COMSPEC"):
+            if name in os.environ:
+                env[name] = os.environ[name]
+        self.env = env
+        self.tool_installed = False
+        self.cli_executable: Path | None = None
+
+        current_version = (ROOT / ".project-version").read_text(encoding="ascii").strip()
+        if current_version != SYNTHETIC_LEGACY_VERSION:
+            self.fail(
+                f"Expected the assigned synthetic legacy source "
+                f"{SYNTHETIC_LEGACY_VERSION}, found {current_version}."
+            )
+        self.newer_version = self._next_patch(current_version)
+        self.legacy_source = self._copy_source("legacy-v0.15.5", current_version)
+        self.newer_source = self._copy_source("newer-source", self.newer_version)
+
+        for path in (
+            self.home, self.tool_dir, self.tool_bin, self.uv_cache, self.global_root,
+            self.preferences, self.outside, self.project,
+        ):
+            if not _inside(path, self.sandbox):
+                self.fail(f"Qualification target escaped its disposable sandbox: {path}")
+        if _inside(self.outside, ROOT):
+            self.fail("CLI working directory must be outside the source checkout.")
+
+    @staticmethod
+    def _next_patch(version: str) -> str:
+        major, minor, patch = (int(part) for part in version.removeprefix("v").split("."))
+        return f"v{major}.{minor}.{patch + 1}"
+
+    def _copy_source(self, name: str, version: str) -> Path:
+        destination = self.sandbox / name
+        destination.mkdir()
+        for relative in (
+            ".project-version", "README.md", "LICENSE", "MANIFEST.in",
+            "pyproject.toml", "install.ps1",
+            "scripts/bootstrap.ps1", "scripts/global-install.ps1",
+            "scripts/retired-preferences.ps1", "scripts/target-writer-lock.ps1",
+            "scripts/render_harnesses.py", "scripts/olympus_cli.py",
+            "scripts/olympus", "scripts/launch-latest.ps1", "scripts/launch-latest.py",
+            *GENERATED_OUTPUTS,
+        ):
+            source = ROOT / relative
+            target = destination / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+        shutil.copytree(
+            ROOT / "olympus",
+            destination / "olympus",
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", "secrets"),
+        )
+        # Model a Windows checkout even when this qualification runs on an LF-native host.
+        for relative in GENERATED_OUTPUTS:
+            path = destination / relative
+            content = path.read_bytes().replace(b"\r\n", b"\n")
+            path.write_bytes(content.replace(b"\n", b"\r\n"))
+        (destination / ".project-version").write_text(version + "\n", encoding="ascii")
+        return destination
+
+    def tearDown(self) -> None:
+        if self.tool_installed:
+            subprocess.run(
+                [self.uv, "tool", "uninstall", "olympusagents"],
+                cwd=self.outside, env=self.env, capture_output=True, text=True,
+                timeout=120, check=False,
+            )
+
+    def _run(self, command: list[str], *, cwd: Path | None = None,
+             timeout: int = 1200, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            command, cwd=cwd or self.outside, env=self.env if env is None else env,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout, check=False,
+        )
+
+    def _require_success(self, result: subprocess.CompletedProcess[str], label: str) -> None:
+        self.assertEqual(
+            0, result.returncode,
+            f"{label} failed ({result.returncode}):\n{result.stdout}\n{result.stderr}",
+        )
+
+    def _tool_version(self) -> str | None:
+        result = self._run([self.uv, "tool", "list"])
+        self._require_success(result, "uv tool list")
+        lines = [
+            line.strip() for line in result.stdout.splitlines()
+            if line.strip().startswith("olympusagents ")
+        ]
+        self.assertLessEqual(len(lines), 1, result.stdout)
+        if not lines:
+            return None
+        return lines[0].split(maxsplit=1)[1].removeprefix("v")
+
+    def _cli(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+        executable = shutil.which("olympus", path=self.env["PATH"])
+        self.assertIsNotNone(executable, "uv did not expose the isolated Olympus tool launcher.")
+        self.assertTrue(
+            _uv_launcher_is_isolated(Path(executable), self.tool_bin, self.tool_dir),
+            f"uv launcher is not isolated: {executable}",
+        )
+        self.cli_executable = Path(executable)
+        return self._run([executable, *arguments], cwd=self.outside)
+
+    def _install_source(self, source: Path, version: str) -> None:
+        result = self._run([
+            self.uv, "tool", "install", "--python", str(self.python), str(source),
+        ])
+        self._require_success(result, f"real uv tool install from {source.name}")
+        self.tool_installed = True
+        self.assertEqual(version.removeprefix("v"), self._tool_version())
+
+    def _initialize_project(self) -> None:
+        self.project.mkdir(parents=True, exist_ok=True)
+        result = self._run(
+            ["git", "-C", str(self.project), "init", "--quiet"],
+            cwd=self.outside,
+        )
+        self._require_success(result, "git init in isolated project")
+
+    def _seed_legacy_project(self) -> Path:
+        renderer = load_renderer(self.legacy_source)
+        entries = []
+        for output, content in renderer.outputs_for(self.legacy_source, "opencode").items():
+            relative = output.relative_to(self.legacy_source).as_posix()
+            if not (relative.startswith(".opencode/") or relative == "opencode.jsonc"):
+                continue
+            if relative.startswith(".opencode/commands/"):
+                continue
+            raw = content.encode("utf-8")
+            if relative == ".opencode/agents/kael.md":
+                raw = raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            destination = self.project / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(raw)
+            entries.append({
+                "path": relative,
+                "sha256": hashlib.sha256(raw).hexdigest(),
+            })
+
+        user_file = self.project / ".opencode" / "user-owned-note.md"
+        user_file.write_bytes(b"preserve project-local data\n")
+        manifest = {
+            "schema_version": 1,
+            "scope": "project",
+            "installed_version": SYNTHETIC_LEGACY_VERSION,
+            "installed_from_commit": SYNTHETIC_LEGACY_COMMIT,
+            "installed_harnesses": ["opencode"],
+            "managed_files": sorted(entries, key=lambda item: item["path"]),
+        }
+        manifest_path = self.project / ".opencode" / "orchestrator-install.json"
+        manifest_path.write_text(
+            json.dumps(manifest, ensure_ascii=False) + "\n", encoding="utf-8",
+        )
+        return user_file
+
+    def test_real_uv_distribution_and_lifecycle(self) -> None:
+        # Migrate a synthetic v0.15.5 fixture to a newer source.
+        self.assertIn(
+            b"\r\n", (self.legacy_source / ".opencode/agents/atlas.md").read_bytes(),
+        )
+        self._install_source(self.legacy_source, SYNTHETIC_LEGACY_VERSION)
+
+        package_resources = list(self.tool_dir.rglob("olympus/package_resources.py"))
+        self.assertEqual(1, len(package_resources), "uv must install one Olympus package.")
+        installed_packages = package_resources[0].parent.parent
+        payload_env = {**self.env, "PYTHONPATH": str(installed_packages)}
+        payload_check = self._run(
+            [
+                str(self.python), "-B", "-c",
+                "from importlib.resources import files\n"
+                "from olympus.package_resources import is_materialized_source, source_root\n"
+                "bundled_atlas = files('olympus.source').joinpath('.opencode', 'agents', 'atlas.md').read_bytes()\n"
+                "assert b'\\r\\n' in bundled_atlas, 'fixture must package a CRLF Windows checkout'\n"
+                "source = source_root()\n"
+                "required = ('.project-version', 'install.ps1', "
+                "'scripts/bootstrap.ps1', 'scripts/global-install.ps1', "
+                "'scripts/retired-preferences.ps1', 'scripts/target-writer-lock.ps1', "
+                "'scripts/launch-latest.ps1', 'scripts/launch-latest.py')\n"
+                "missing = [item for item in required if not (source / item).is_file()]\n"
+                "atlas = (source / '.opencode/agents/atlas.md').read_bytes()\n"
+                "assert b'\\r\\n' not in atlas and b'\\n' in atlas, 'materialized renderer output must use LF'\n"
+                "assert is_materialized_source(source), source\n"
+                "assert not missing, f'missing installed payload: {missing}'\n"
+                "print(source)\n",
+            ],
+            cwd=self.outside,
+            env=payload_env,
+        )
+        self._require_success(payload_check, "installed launcher payload materialization")
+
+        help_result = self._cli("--help")
+        self._require_success(help_result, "installed Olympus help outside checkout")
+        self.assertIn("Olympus global CLI", help_result.stdout)
+
+        self._initialize_project()
+        global_doctor = self._cli("doctor", "--scope", "global", "--json")
+        self._require_success(global_doctor, "installed global doctor outside checkout")
+        global_diagnostic = json.loads(global_doctor.stdout)
+        self.assertEqual("global", global_diagnostic["context"]["scope"])
+        self.assertEqual("absent", global_diagnostic["result"])
+
+        source_check = self._cli("config", "check", "--json")
+        self._require_success(source_check, "installed generated-source inventory outside checkout")
+        source_diagnostic = json.loads(source_check.stdout)
+        self.assertEqual(17, source_diagnostic["data"]["managed_outputs"])
+        self.assertTrue(source_diagnostic["data"]["coherent"], source_diagnostic["issues"])
+
+        project_doctor = self._cli(
+            "doctor", "--scope", "project", "--target", str(self.project), "--json",
+        )
+        self._require_success(project_doctor, "installed project doctor outside checkout")
+        project_diagnostic = json.loads(project_doctor.stdout)
+        self.assertEqual("project", project_diagnostic["context"]["scope"])
+        self.assertEqual("absent", project_diagnostic["result"])
+        self.assertFalse(_inside(Path(project_diagnostic["context"]["source"]), ROOT))
+
+        conflict = self.global_root / "agents" / "kael.md"
+        conflict.parent.mkdir(parents=True)
+        conflict.write_bytes(b"unmanaged global conflict\n")
+        before_conflict = _tree_snapshot(self.global_root)
+        with patch.dict(os.environ, self.env, clear=True), patch(
+            "olympus.global_install.Path.cwd", return_value=self.outside,
+        ):
+            with self.assertRaises(global_install.GlobalInstallError):
+                global_install.install(
+                    self.legacy_source,
+                    version=SYNTHETIC_LEGACY_VERSION,
+                    commit=SYNTHETIC_LEGACY_COMMIT,
+                )
+        self.assertEqual(before_conflict, _tree_snapshot(self.global_root))
+        conflict.unlink()
+        conflict.parent.rmdir()
+
+        with patch.dict(os.environ, self.env, clear=True), patch(
+            "olympus.global_install.Path.cwd", return_value=self.outside,
+        ):
+            installed = global_install.install(
+                self.legacy_source,
+                version=SYNTHETIC_LEGACY_VERSION,
+                commit=SYNTHETIC_LEGACY_COMMIT,
+            )
+        self.assertEqual(("install", "committed"), (installed.operation, installed.result))
+        with patch.dict(os.environ, self.env, clear=True), patch(
+            "olympus.global_install.Path.cwd", return_value=self.outside,
+        ):
+            verified_legacy = global_install.verify(
+                self.legacy_source,
+                version=SYNTHETIC_LEGACY_VERSION,
+                commit=SYNTHETIC_LEGACY_COMMIT,
+            )
+        self.assertEqual("verified", verified_legacy.result)
+
+        project_user_file = self._seed_legacy_project()
+        project_config = self._cli(
+            "kael", "set-model", "openai/gpt-6-luna",
+            "--scope", "project", "--target", str(self.project),
+        )
+        self._require_success(project_config, "project-scoped configuration lifecycle")
+        override_path = self.project / ".opencode" / "olympus-config.json"
+        override = json.loads(override_path.read_text(encoding="utf-8"))
+        self.assertEqual("openai/gpt-6-luna", override["overrides"]["kael"]["model"])
+        self.assertEqual(b"preserve project-local data\n", project_user_file.read_bytes())
+
+        # This is the same plain uv source-install operation used by the release
+        # installer, with an explicit newer local source and no public-release fetch.
+        self._install_source(self.newer_source, self.newer_version)
+        version_result = self._cli("--version", "--json")
+        self._require_success(version_result, "installed Olympus version outside checkout")
+        version_data = json.loads(version_result.stdout)
+        self.assertEqual(self.newer_version, version_data["data"]["local_version"])
+        self.assertFalse(_inside(Path(version_data["context"]["source"]), ROOT))
+
+        user_note = self.global_root / "user-owned-note.txt"
+        user_note.write_bytes(b"preserve global user data\n")
+        with patch.dict(os.environ, self.env, clear=True), patch(
+            "olympus.global_install.Path.cwd", return_value=self.outside,
+        ):
+            updated = global_install.update(
+                self.newer_source,
+                version=self.newer_version,
+                commit=SYNTHETIC_NEWER_COMMIT,
+            )
+        self.assertEqual(("update", self.newer_version), (updated.operation, updated.version))
+        with patch.dict(os.environ, self.env, clear=True), patch(
+            "olympus.global_install.Path.cwd", return_value=self.outside,
+        ):
+            verified_newer = global_install.verify(
+                self.newer_source,
+                version=self.newer_version,
+                commit=SYNTHETIC_NEWER_COMMIT,
+            )
+        self.assertEqual("verified", verified_newer.result)
+
+        project_agent = self.project / ".opencode" / "agents" / "kael.md"
+        manifest_path = self.project / ".opencode" / "orchestrator-install.json"
+        manifest_before_conflict = manifest_path.read_bytes()
+        agent_before_conflict = project_agent.read_bytes()
+        self.assertIn(b"\r\n", agent_before_conflict)
+        kael_entry = next(
+            item for item in json.loads(manifest_before_conflict)["managed_files"]
+            if item["path"] == ".opencode/agents/kael.md"
+        )
+        self.assertEqual(hashlib.sha256(agent_before_conflict).hexdigest(), kael_entry["sha256"])
+        project_agent.write_bytes(b"local edit must not be overwritten\n")
+        drift = self._cli(
+            "config", "apply", "--scope", "project", "--target", str(self.project),
+            "--harness", "opencode", "--execute",
+        )
+        self.assertNotEqual(0, drift.returncode, drift.stdout + drift.stderr)
+        self.assertIn("managed_file_drift", drift.stdout + drift.stderr)
+        self.assertIn(".opencode/agents/kael.md", drift.stdout + drift.stderr)
+        self.assertEqual(b"local edit must not be overwritten\n", project_agent.read_bytes())
+        self.assertEqual(manifest_before_conflict, manifest_path.read_bytes())
+        project_agent.write_bytes(agent_before_conflict)
+        self.assertEqual(agent_before_conflict, project_agent.read_bytes())
+
+        apply = self._cli(
+            "config", "apply", "--scope", "project", "--target", str(self.project),
+            "--harness", "opencode", "--execute",
+        )
+        self._require_success(apply, "newer-source project migration")
+        project_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual("local", project_manifest["installed_version"])
+        self.assertEqual("unknown", project_manifest["installed_from_commit"])
+        self.assertEqual(b"preserve project-local data\n", project_user_file.read_bytes())
+        self.assertEqual("openai/gpt-6-luna", json.loads(
+            override_path.read_text(encoding="utf-8"),
+        )["overrides"]["kael"]["model"])
+
+        with patch.dict(os.environ, self.env, clear=True), patch(
+            "olympus.global_install.Path.cwd", return_value=self.outside,
+        ):
+            removed_resources = global_install.uninstall(
+                self.newer_source,
+                version=self.newer_version,
+                commit=SYNTHETIC_NEWER_COMMIT,
+            )
+        self.assertEqual("uninstall", removed_resources.operation)
+        self.assertEqual(b"preserve global user data\n", user_note.read_bytes())
+        self.assertFalse((self.global_root / "olympus" / "orchestrator-install.json").exists())
+
+        # Tool removal is a separate real uv operation after resource removal.
+        removed_tool = self._run([self.uv, "tool", "uninstall", "olympusagents"])
+        self._require_success(removed_tool, "separate uv tool removal")
+        self.tool_installed = False
+        self.assertIsNone(self._tool_version())
+        self.assertIsNotNone(self.cli_executable)
+        self.assertFalse(self.cli_executable.exists())
+        self.assertEqual(b"preserve global user data\n", user_note.read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

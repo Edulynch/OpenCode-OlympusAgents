@@ -23,21 +23,37 @@ if (-not $projectVersion.Success) {
 $candidateVersion = $projectVersion.Groups['version'].Value
 $candidateVersionPattern = [regex]::Escape($candidateVersion)
 $run = Join-Path (Join-Path ([IO.Path]::GetFullPath([IO.Path]::GetTempPath())) 'opencode') ('olympus-132-postinstall-' + [guid]::NewGuid().ToString('N'))
+$uvToolDir = Join-Path $run 'uv/tools'
+$uvToolBinDir = Join-Path $run 'uv/bin'
+$uvCacheDir = Join-Path $run 'uv/cache'
+$uvPackageSource = Join-Path $run 'uv-package-source'
 $runCreated = $false
 $utf8 = [Text.UTF8Encoding]::new($false)
 $envNames = @('PATH','TEMP','TMP','APPDATA','LOCALAPPDATA','USERPROFILE','HOME',
     'OPENCODE_CONFIG_DIR','OPENCODE_DATA_DIR','OPENCODE_CACHE_DIR','OPENCODE_STATE_DIR',
     'OLYMPUS_CONFIG_HOME','OLYMPUS_CONFIG_FILE','OLYMPUS_132_FIXTURE_ROOT','OLYMPUS_132_RUNTIME_MODE',
     'XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_CACHE_HOME','XDG_STATE_HOME',
-    'CODEX_HOME','OLYMPUS_CLI_ROOT','OLYMPUS_CLI_PATH_STORE')
+    'CODEX_HOME','UV_TOOL_DIR','UV_TOOL_BIN_DIR','UV_CACHE_DIR','UV_NO_CONFIG','UV_NO_PROGRESS')
 $originalEnvironment = @{}
 foreach ($name in $envNames) { $originalEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 $originalUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $originalMachinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+$script:UvToolInstalled = $false
 
 function Check([string]$id, [bool]$condition) {
     if (-not $condition) { throw "$id FAIL" }
     Write-Output "$id PASS"
+}
+
+function Get-ProjectSnapshot([string]$target) {
+    $root = (Resolve-Path -LiteralPath $target).Path.TrimEnd([char[]]@('\','/'))
+    $prefix = $root + [IO.Path]::DirectorySeparatorChar
+    @(
+        Get-ChildItem -LiteralPath $root -Force -Recurse -File | Sort-Object FullName | ForEach-Object {
+            $relative = $_.FullName.Substring($prefix.Length)
+            $relative + ':' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+        }
+    ) -join "`n"
 }
 
 function New-Target([string]$name) {
@@ -48,8 +64,37 @@ function New-Target([string]$name) {
     return $target
 }
 
-function Invoke-Installer([string]$target, [string]$cliRoot, [string]$pathStore, [switch]$VerifyOnly) {
-    # This suite protects the retained internal project engine, not a public route.
+function Copy-UvPackageSource([string]$Destination) {
+    $sourcePrefix = [IO.Path]::GetFullPath($source).TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
+    if ([IO.Path]::GetFullPath($Destination).StartsWith($sourcePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'UV_SOURCE_FIXTURE_INVALID: uv package fixture must be outside the source checkout.'
+    }
+    [IO.Directory]::CreateDirectory($Destination) | Out-Null
+    foreach ($relative in @(
+        '.project-version','README.md','LICENSE','MANIFEST.in','pyproject.toml','install.ps1',
+        'scripts/bootstrap.ps1','scripts/global-install.ps1','scripts/retired-preferences.ps1',
+        'scripts/target-writer-lock.ps1','opencode.jsonc',
+        'scripts/render_harnesses.py','scripts/olympus_cli.py','scripts/olympus','scripts/launch-latest.ps1','scripts/launch-latest.py'
+    )) {
+        $sourceFile = Join-Path $source ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)
+        if (-not (Test-Path -LiteralPath $sourceFile -PathType Leaf)) {
+            throw "UV_SOURCE_FIXTURE_INVALID: Required package file is missing: $relative"
+        }
+        $destinationFile = Join-Path $Destination ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $destinationFile)) | Out-Null
+        Copy-Item -LiteralPath $sourceFile -Destination $destinationFile
+    }
+    foreach ($directory in @('olympus','.opencode')) {
+        $sourceDirectory = Join-Path $source $directory
+        if (-not (Test-Path -LiteralPath $sourceDirectory -PathType Container)) {
+            throw "UV_SOURCE_FIXTURE_INVALID: Required package directory is missing: $directory"
+        }
+        Copy-Item -LiteralPath $sourceDirectory -Destination (Join-Path $Destination $directory) -Recurse
+    }
+}
+
+function Invoke-Installer([string]$target, [switch]$VerifyOnly) {
+    # This suite protects the retained internal project engine and isolated uv package install.
     $arguments = @('-NoProfile','-File',(Join-Path $source 'scripts/bootstrap.ps1'),
         '-SourceVersion',$candidateVersion,'-Target',$target)
     if ($VerifyOnly) { $arguments += '-VerifyOnly' }
@@ -59,10 +104,13 @@ function Invoke-Installer([string]$target, [string]$cliRoot, [string]$pathStore,
         $text = (& pwsh @arguments 2>&1 | Out-String)
         $code = $LASTEXITCODE
         if ($code -eq 0 -and -not $VerifyOnly) {
-            $text += (& pwsh -NoProfile -File (Join-Path $source 'scripts/install-cli.ps1') `
-                -Action install -Version $candidateVersion -SourceRoot $source `
-                -InstallRoot $cliRoot -PathStorePath $pathStore 2>&1 | Out-String)
-            $code = $LASTEXITCODE
+            if (-not $script:UvToolInstalled) {
+                $uv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($null -eq $uv) { throw 'UV_REQUIRED: uv must be installed for the isolated CLI smoke.' }
+                $text += (& $uv.Source tool install $uvPackageSource 2>&1 | Out-String)
+                $code = $LASTEXITCODE
+                if ($code -eq 0) { $script:UvToolInstalled = $true }
+            }
         }
     } finally { $ErrorActionPreference = $previousPreference }
     return [pscustomobject]@{ Text=$text; Code=$code }
@@ -96,7 +144,10 @@ try {
     $profile = Join-Path $run 'profile'
     $mockBin = Join-Path $run 'mock-bin'
     $systemTemp = Join-Path $run 'system-temp'
-    foreach ($path in @($profile,$mockBin,$systemTemp)) { [IO.Directory]::CreateDirectory($path) | Out-Null }
+    foreach ($path in @($profile,$mockBin,$systemTemp,$uvToolDir,$uvToolBinDir,$uvCacheDir)) {
+        [IO.Directory]::CreateDirectory($path) | Out-Null
+    }
+    Copy-UvPackageSource $uvPackageSource
     foreach ($name in @('appdata','localappdata','opencode-config','opencode-data','opencode-cache','opencode-state',
             'olympus-config','xdg-config','xdg-data','xdg-cache','xdg-state')) {
         [IO.Directory]::CreateDirectory((Join-Path $run $name)) | Out-Null
@@ -110,8 +161,8 @@ try {
         @('XDG_CONFIG_HOME',(Join-Path $run 'xdg-config')), @('XDG_DATA_HOME',(Join-Path $run 'xdg-data')),
         @('XDG_CACHE_HOME',(Join-Path $run 'xdg-cache')), @('XDG_STATE_HOME',(Join-Path $run 'xdg-state')),
         @('CODEX_HOME',(Join-Path $run 'codex')),
-        @('OLYMPUS_CLI_ROOT',(Join-Path $run 'fallback-cli')),
-        @('OLYMPUS_CLI_PATH_STORE',(Join-Path $run 'fallback-cli/path-store.txt')),
+        @('UV_TOOL_DIR',$uvToolDir), @('UV_TOOL_BIN_DIR',$uvToolBinDir), @('UV_CACHE_DIR',$uvCacheDir),
+        @('UV_NO_CONFIG','1'), @('UV_NO_PROGRESS','1'),
         @('OLYMPUS_132_FIXTURE_ROOT',$run), @('OLYMPUS_132_RUNTIME_MODE','config-fails'))) {
         [Environment]::SetEnvironmentVariable([string]$mapping[0], [string]$mapping[1], 'Process')
     }
@@ -150,30 +201,41 @@ exit 2
 '@
     [IO.File]::WriteAllText((Join-Path $mockBin 'opencode.ps1'), $fixture, $utf8)
     [IO.File]::WriteAllText((Join-Path $mockBin 'opencode.cmd'), "@echo off`r`npwsh -NoProfile -File `"%~dp0opencode.ps1`" %*`r`nexit /b %ERRORLEVEL%`r`n", [Text.Encoding]::ASCII)
-    $env:PATH = $mockBin + [IO.Path]::PathSeparator + $originalEnvironment['PATH']
+    $env:PATH = $mockBin + [IO.Path]::PathSeparator + $uvToolBinDir +
+        [IO.Path]::PathSeparator + $originalEnvironment['PATH']
 
     $target = New-Target 'config-failure'
-    $cliRoot = Join-Path $run 'cli-config-failure'
-    $pathStore = Join-Path $cliRoot 'path-store.txt'
-    $install = Invoke-Installer $target $cliRoot $pathStore
+    $install = Invoke-Installer $target
     $logPath = Join-Path $run 'opencode-calls.log'
     $calls = if (Test-Path -LiteralPath $logPath) { @(Get-Content -LiteralPath $logPath) } else { @() }
     $failureEvidence = @($install.Text -split '\r?\n' | Where-Object { $_ -match 'OPENCODE_VALIDATION_FAILED|BOOTSTRAP_FAILED' } | Select-Object -First 1)
-    $cliCreated = Test-Path -LiteralPath (Join-Path $cliRoot 'bin/olympus.cmd') -PathType Leaf
+    $cliCommand = Get-Command olympus -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $cliPath = if ($cliCommand) { [IO.Path]::GetFullPath($cliCommand.Source) } else { $null }
+    $cliPrefix = [IO.Path]::GetFullPath($uvToolBinDir).TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
+    $cliVersion = $null
+    if ($cliCommand) {
+        $cliVersionText = (& $cliCommand.Source --version --json 2>&1 | Out-String)
+        if ($LASTEXITCODE -eq 0) {
+            try { $cliVersion = ($cliVersionText | ConvertFrom-Json -AsHashtable -Depth 30 -ErrorAction Stop).data.local_version }
+            catch { $cliVersion = $null }
+        }
+    }
+    $cliCreated = ($null -ne $cliPath -and
+        $cliPath.StartsWith($cliPrefix, [StringComparison]::OrdinalIgnoreCase) -and
+        $cliVersion -ceq $candidateVersion)
     Write-Output "MOCKED_CONFIG_FAILURE_CASE: installer_exit=$($install.Code); cli_created=$cliCreated; fixture_log=$($calls -join ','); failure=$($failureEvidence -join '')"
     $warning = "OLYMPUS_RUNTIME_VALIDATION_WARNING: OpenCode runtime configuration and effective agents could not be verified; installation continues. Run 'olympus doctor' for static checks."
     Check 'RUNTIME_CONFIG_FAILURE_REMAINS_WARNING' ($install.Code -eq 0 -and $install.Text.Contains($warning) -and
         $install.Text -match '(?m)^READY\s*$' -and
         @($calls | Where-Object { $_ -ceq 'debug config exit=23' }).Count -eq 1 -and $cliCreated -and
         $install.Text -notmatch '(?i)runtime[^\r\n]*\bPASS\b')
-    $cliBin = Join-Path $cliRoot 'bin'
-    Check 'ISOLATED_GLOBAL_CLI_INSTALL_CREATED' ((Test-Path -LiteralPath (Join-Path $cliBin 'olympus.cmd') -PathType Leaf) -and
-        (Test-Path -LiteralPath (Join-Path (Join-Path $cliRoot 'versions') (Join-Path $candidateVersion 'olympus-cli-manifest.json')) -PathType Leaf) -and
-        (Test-Path -LiteralPath $pathStore -PathType Leaf) -and
-        [IO.File]::ReadAllText($pathStore).Contains($cliBin))
+    Check 'ISOLATED_UV_CLI_INSTALL_CREATED' ($cliCreated -and
+        (Test-Path -LiteralPath $uvToolDir -PathType Container) -and
+        (Test-Path -LiteralPath $uvToolBinDir -PathType Container) -and
+        (Test-Path -LiteralPath $uvCacheDir -PathType Container))
 
     $beforeVerifyCalls = @($calls | Where-Object { $_ -match '^debug ' }).Count
-    $verify = Invoke-Installer $target $cliRoot $pathStore -VerifyOnly
+    $verify = Invoke-Installer $target -VerifyOnly
     $calls = @(Get-Content -LiteralPath $logPath)
     Check 'VERIFY_ONLY_STATIC_CHECKS_SKIP_RUNTIME_DISCOVERY' ($verify.Code -eq 0 -and
         $verify.Text -match "OLYMPUS_VERIFY: $candidateVersionPattern PASS" -and
@@ -184,7 +246,7 @@ exit 2
     $driftHash = (Get-FileHash -LiteralPath $agentPath -Algorithm SHA256).Hash
     $manifestPath = Join-Path $target '.opencode/orchestrator-install.json'
     $manifestHash = (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash
-    $driftInstall = Invoke-Installer $target $cliRoot $pathStore
+    $driftInstall = Invoke-Installer $target
     Check 'MANAGED_FILE_DRIFT_REJECTED_WITHOUT_OVERWRITE' ($driftInstall.Code -ne 0 -and
         $driftInstall.Text -match 'MANAGED_FILE_DRIFT' -and
         (Get-FileHash -LiteralPath $agentPath -Algorithm SHA256).Hash -ceq $driftHash -and
@@ -194,13 +256,13 @@ exit 2
     $conflictPath = Join-Path $conflict 'opencode.jsonc'
     [IO.File]::WriteAllText($conflictPath, '{"user_owned":true}' + "`n", $utf8)
     $conflictHash = (Get-FileHash -LiteralPath $conflictPath -Algorithm SHA256).Hash
-    $conflictCli = Join-Path $run 'cli-unowned-config'
-    $conflictResult = Invoke-Installer $conflict $conflictCli (Join-Path $conflictCli 'path-store.txt')
+    $uvSnapshot = Get-ProjectSnapshot $uvToolDir
+    $conflictResult = Invoke-Installer $conflict
     Check 'USER_OWNED_DESTINATION_CONFLICT_PRESERVED' ($conflictResult.Code -ne 0 -and
         $conflictResult.Text -match 'INSTALL_CONFLICT' -and
         (Get-FileHash -LiteralPath $conflictPath -Algorithm SHA256).Hash -ceq $conflictHash -and
         -not (Test-Path -LiteralPath (Join-Path $conflict '.opencode/orchestrator-install.json')) -and
-        -not (Test-Path -LiteralPath $conflictCli))
+        (Get-ProjectSnapshot $uvToolDir) -ceq $uvSnapshot)
 
     $invalidSource = Join-Path $run 'invalid-static-source-copy'
     Copy-InvalidModelSource $invalidSource
@@ -224,14 +286,13 @@ exit 2
     Check 'INVALID_SOURCE_METADATA_REJECTED_BEFORE_RUNTIME_DISCOVERY' $staticPass
 
     $agentsTarget = New-Target 'invalid-runtime-agents-json'
-    $agentsCli = Join-Path $run 'cli-invalid-runtime-agents'
     $env:OLYMPUS_132_RUNTIME_MODE = 'agents-invalid-json'
-    $agentsInstall = Invoke-Installer $agentsTarget $agentsCli (Join-Path $agentsCli 'path-store.txt')
+    $agentsInstall = Invoke-Installer $agentsTarget
     $calls = @(Get-Content -LiteralPath $logPath)
     Check 'INVALID_AGENT_DISCOVERY_JSON_REMAINS_WARNING' ($agentsInstall.Code -eq 0 -and
         $agentsInstall.Text.Contains($warning) -and
         @($calls | Where-Object { $_ -ceq 'debug agents exit=0 invalid-json' }).Count -eq 1 -and
-        (Test-Path -LiteralPath (Join-Path $agentsCli 'bin/olympus.cmd') -PathType Leaf))
+        $script:UvToolInstalled)
 
     foreach ($name in $envNames) {
         [Environment]::SetEnvironmentVariable($name, $originalEnvironment[$name], 'Process')

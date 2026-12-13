@@ -128,6 +128,9 @@ try {
     [IO.Directory]::CreateDirectory($mockBin) | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fixtures/opencode.ps1') -Destination (Join-Path $mockBin 'opencode.ps1')
     [IO.File]::WriteAllText((Join-Path $mockBin 'opencode.cmd'), "@echo off`r`npwsh -NoProfile -File `"%~dp0opencode.ps1`" %*`r`nexit /b %ERRORLEVEL%`r`n", [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $mockBin 'uv.cmd'),
+        "@echo off`r`nif /I `"%~1`"==`"tool`" if /I `"%~2`"==`"list`" exit /b 0`r`nexit /b 97`r`n",
+        [Text.Encoding]::ASCII)
     $env:PATH = $mockBin + [IO.Path]::PathSeparator + $env:PATH
     $results = @()
     $expectedOpenCodeAssets = @(
@@ -301,22 +304,20 @@ try {
         [IO.Directory]::CreateDirectory((Join-Path $run $target)) | Out-Null
     }
     $failureGlobalRoot = Join-Path $run 'render-failure-opencode'
-    $failureCliRoot = Join-Path $run 'render-failure-cli'
-    $failurePathStore = Join-Path $failureCliRoot 'path-store.txt'
     $failureConfig = Join-Path $run 'render-failure-user-config.json'
     $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $failureGlobalRoot
     $env:OLYMPUS_CONFIG_FILE = $failureConfig
     Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue
     $failureGlobalBefore = Get-TreeSnapshot $failureGlobalRoot
-    $failureCliBefore = Get-TreeSnapshot $failureCliRoot
+    $failureCliBefore = Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT
     $renderFailureOutput = (& $pwsh -NoProfile -File $installer -Version $script:CandidateVersion `
-        -SourceArchive $renderFailureArchive -CliInstallRoot $failureCliRoot -CliPathStorePath $failurePathStore `
+        -SourceArchive $renderFailureArchive -ResourcesOnly `
         2>&1 | Out-String)
     $renderFailureCode = $LASTEXITCODE
     Check 'ARCHIVE_RENDER_FAILURE_BLOCKS_TARGET_MUTATION' ($renderFailureCode -ne 0 -and
         $renderFailureOutput -match 'SOURCE_RENDERER_FAILED' -and
         (Get-TreeSnapshot $failureGlobalRoot) -ceq $failureGlobalBefore -and
-        (Get-TreeSnapshot $failureCliRoot) -ceq $failureCliBefore -and
+        (Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT) -ceq $failureCliBefore -and
         -not (Test-Path -LiteralPath $failureConfig))
 
     # Removing the renderer from the temporary archive proves uninstall keeps
@@ -327,30 +328,23 @@ try {
 
     foreach ($hostEntry in $hosts) {
         $archiveGlobalRoot = Join-Path $run ($hostEntry.Id + '-archive-opencode')
-        $archiveCliRoot = Join-Path $run ($hostEntry.Id + '-archive-cli')
-        $archivePathStore = Join-Path $archiveCliRoot 'path-store.txt'
         $archiveConfig = Join-Path $run ($hostEntry.Id + '-archive-user-config.json')
         [IO.Directory]::CreateDirectory($archiveGlobalRoot) | Out-Null
-        [IO.Directory]::CreateDirectory($archiveCliRoot) | Out-Null
         $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $archiveGlobalRoot
         $env:OLYMPUS_CONFIG_FILE = $archiveConfig
-        $env:OLYMPUS_CLI_ROOT = $archiveCliRoot
-        $env:OLYMPUS_CLI_PATH_STORE = $archivePathStore
         Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue
 
+        $resourceOnlyCliBeforeInstall = Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT
         $archiveInstall = (& $hostEntry.Path -NoProfile -File $installer -Version $script:CandidateVersion `
-            -SourceArchive $archivePath -CliInstallRoot $archiveCliRoot -CliPathStorePath $archivePathStore `
+            -SourceArchive $archivePath -ResourcesOnly `
             2>&1 | Out-String)
         $archiveInstallCode = $LASTEXITCODE
         $globalManifestPath = Join-Path $archiveGlobalRoot 'olympus/orchestrator-install.json'
         $globalKovanPath = Join-Path $archiveGlobalRoot 'agents/kovan.md'
-        $cliKovanPath = Join-Path $archiveCliRoot ('versions/' + $script:CandidateVersion + '/.opencode/agents/kovan.md')
-        $cliManifestPath = Join-Path $archiveCliRoot ('versions/' + $script:CandidateVersion + '/olympus-cli-manifest.json')
         $globalManifestEvidence = Get-ManifestEvidence $globalManifestPath 'managed_files' 'agents/kovan.md'
-        $cliManifestEvidence = Get-ManifestEvidence $cliManifestPath 'files' '.opencode/agents/kovan.md'
+        $resourceOnlyCliUnchanged = (Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT) -ceq $resourceOnlyCliBeforeInstall
         $rendererPass = $archiveInstall -match 'OLYMPUS_SOURCE_RENDER: PASS \(18 generated files; isolated stage checked read-only before install\)'
         $globalManifestValid = $false
-        $cliManifestValid = $false
         if (Test-Path -LiteralPath $globalManifestPath -PathType Leaf) {
             try {
                 $globalManifest = Get-Content -LiteralPath $globalManifestPath -Raw | ConvertFrom-Json
@@ -359,15 +353,7 @@ try {
                     $globalKovanEntry[0].sha256 -ceq $expectedArchiveKovanHash.ToLowerInvariant()
             } catch { $globalManifestValid = $false }
         }
-        if (Test-Path -LiteralPath $cliManifestPath -PathType Leaf) {
-            try {
-                $cliManifest = Get-Content -LiteralPath $cliManifestPath -Raw | ConvertFrom-Json
-                $cliKovanEntry = @($cliManifest.files | Where-Object { $_.path -ceq '.opencode/agents/kovan.md' })
-                $cliManifestValid = $cliKovanEntry.Count -eq 1 -and
-                    $cliKovanEntry[0].sha256 -ceq $expectedArchiveKovanHash.ToLowerInvariant()
-            } catch { $cliManifestValid = $false }
-        }
-        Write-Output "$($hostEntry.Id)_ARCHIVE_DIAGNOSTIC child_exit=$archiveInstallCode; renderer=$(Get-BoundedEvidence $archiveInstall); global_manifest=$globalManifestEvidence; cli_manifest=$cliManifestEvidence"
+        Write-Output "$($hostEntry.Id)_ARCHIVE_DIAGNOSTIC child_exit=$archiveInstallCode; renderer=$(Get-BoundedEvidence $archiveInstall); global_manifest=$globalManifestEvidence; resource_only_cli_unchanged=$resourceOnlyCliUnchanged"
         Check ($hostEntry.Id + '_ARCHIVE_CHILD_EXIT') ($archiveInstallCode -eq 0) (
             "exit=$archiveInstallCode; output=$(Get-BoundedEvidence $archiveInstall)"
         )
@@ -375,53 +361,48 @@ try {
             "renderer_match=$rendererPass; output=$(Get-BoundedEvidence $archiveInstall)"
         )
         Check ($hostEntry.Id + '_ARCHIVE_GLOBAL_MANIFEST') $globalManifestValid $globalManifestEvidence
-        Check ($hostEntry.Id + '_ARCHIVE_CLI_MANIFEST') $cliManifestValid $cliManifestEvidence
+        Check ($hostEntry.Id + '_ARCHIVE_RESOURCE_ONLY_CLI_UNCHANGED') $resourceOnlyCliUnchanged
         Check ($hostEntry.Id + '_ARCHIVE_INSTALL_RENDERED_CANARY') ($archiveInstallCode -eq 0 -and
             $rendererPass -and
-            (Test-Path -LiteralPath $globalManifestPath -PathType Leaf) -and
-            (Test-Path -LiteralPath $cliManifestPath -PathType Leaf))
+            (Test-Path -LiteralPath $globalManifestPath -PathType Leaf))
         $globalKovanEntry = @($globalManifest.managed_files | Where-Object { $_.path -ceq 'agents/kovan.md' })
-        $cliKovanEntry = @($cliManifest.files | Where-Object { $_.path -ceq '.opencode/agents/kovan.md' })
-        Check ($hostEntry.Id + '_ARCHIVE_RENDERED_BYTES_REACH_BOTH_CONSUMERS') (
-            $globalKovanEntry.Count -eq 1 -and $cliKovanEntry.Count -eq 1 -and
+        Check ($hostEntry.Id + '_ARCHIVE_RENDERED_BYTES_REACH_GLOBAL_RESOURCES') (
+            $globalKovanEntry.Count -eq 1 -and
             $globalKovanEntry[0].sha256 -ceq $expectedArchiveKovanHash -and
-            $cliKovanEntry[0].sha256 -ceq $expectedArchiveKovanHash -and
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($globalKovanPath)) -ceq
-                [Convert]::ToBase64String($expectedArchiveKovanBytes) -and
-            [Convert]::ToBase64String([IO.File]::ReadAllBytes($cliKovanPath)) -ceq
                 [Convert]::ToBase64String($expectedArchiveKovanBytes))
 
         $globalBeforeDryRun = Get-TreeSnapshot $archiveGlobalRoot
-        $cliBeforeDryRun = Get-TreeSnapshot $archiveCliRoot
+        $cliBeforeDryRun = Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT
         $archiveDryRun = (& $hostEntry.Path -NoProfile -File $installer -Version $script:CandidateVersion `
-            -SourceArchive $archivePath -DryRun -CliInstallRoot $archiveCliRoot -CliPathStorePath $archivePathStore `
+            -SourceArchive $archivePath -DryRun `
             2>&1 | Out-String)
         Check ($hostEntry.Id + '_ARCHIVE_DRY_RUN_READ_ONLY') ($LASTEXITCODE -eq 0 -and
             $archiveDryRun -match 'OLYMPUS_SOURCE_RENDER: PASS' -and
             (Get-TreeSnapshot $archiveGlobalRoot) -ceq $globalBeforeDryRun -and
-            (Get-TreeSnapshot $archiveCliRoot) -ceq $cliBeforeDryRun)
+            (Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT) -ceq $cliBeforeDryRun)
 
         $globalBeforeVerify = Get-TreeSnapshot $archiveGlobalRoot
-        $cliBeforeVerify = Get-TreeSnapshot $archiveCliRoot
+        $cliBeforeVerify = Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT
         $archiveVerify = (& $hostEntry.Path -NoProfile -File $installer -Version $script:CandidateVersion `
-            -SourceArchive $archivePath -VerifyOnly -CliInstallRoot $archiveCliRoot -CliPathStorePath $archivePathStore `
+            -SourceArchive $archivePath -VerifyOnly `
             2>&1 | Out-String)
         Check ($hostEntry.Id + '_ARCHIVE_VERIFY_ONLY_READ_ONLY') ($LASTEXITCODE -eq 0 -and
             $archiveVerify -match 'OLYMPUS_SOURCE_RENDER: PASS' -and
             $archiveVerify -match 'GLOBAL_VERIFY: opencode' -and
             (Get-TreeSnapshot $archiveGlobalRoot) -ceq $globalBeforeVerify -and
-            (Get-TreeSnapshot $archiveCliRoot) -ceq $cliBeforeVerify)
+            (Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT) -ceq $cliBeforeVerify)
 
+        $cliBeforeUninstall = Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT
         $archiveUninstall = (& $hostEntry.Path -NoProfile -File $installer -Version $script:CandidateVersion `
-            -SourceArchive $uninstallArchive -Uninstall -CliInstallRoot $archiveCliRoot `
-            -CliPathStorePath $archivePathStore 2>&1 | Out-String)
+            -SourceArchive $uninstallArchive -Uninstall 2>&1 | Out-String)
         Check ($hostEntry.Id + '_ARCHIVE_UNINSTALL_SKIPS_RENDER') ($LASTEXITCODE -eq 0 -and
             $archiveUninstall -notmatch 'OLYMPUS_SOURCE_RENDER|SOURCE_RENDERER_FAILED' -and
             -not (Test-Path -LiteralPath $globalManifestPath) -and
-            -not (Test-Path -LiteralPath $cliManifestPath) -and
+            (Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT) -ceq $cliBeforeUninstall -and
             (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash -ceq $archiveHash)
     }
-    Write-Output 'OFFLINE_SOURCE_ARCHIVE_CASE: PASS (tag-shaped ZIP; stale checked-in output; canonical-source canary; global manifest and CLI receipt; DryRun/VerifyOnly read-only; uninstall skips renderer)'
+    Write-Output 'OFFLINE_SOURCE_ARCHIVE_CASE: PASS (tag-shaped ZIP; canonical-source canary; isolated resource-only install; global manifest/hash; CLI state unchanged; DryRun/VerifyOnly read-only; uninstall skips renderer)'
     Check 'ARCHIVE_INSTALL_SOURCE_CHECKOUT_UNCHANGED' (
         (Get-SelectedFileSnapshot $source $expectedPackageGenerated) -ceq $sourceGeneratedSnapshot
     )
@@ -433,7 +414,7 @@ try {
 
     foreach ($hostEntry in $hosts) {
         $publicDry = (& $hostEntry.Path -NoProfile -File $installer -SourceRoot $source -DryRun `
-            -CliInstallRoot $env:OLYMPUS_CLI_ROOT -CliPathStorePath $env:OLYMPUS_CLI_PATH_STORE 2>&1 | Out-String)
+            2>&1 | Out-String)
         $sourceAfterDryRun = Get-SelectedFileSnapshot $source $expectedPackageGenerated
         Check ($hostEntry.Id + '_PUBLIC_GLOBAL_HANDOFF') ($LASTEXITCODE -eq 0 -and
             $publicDry -match 'GLOBAL_INSTALL_DRY_RUN: opencode' -and

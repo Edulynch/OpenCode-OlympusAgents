@@ -44,6 +44,10 @@ Kael conserva la evidencia de validación aplicable durante la implementación, 
 
 ✅ **Después de instalar:** abre una nueva ventana de PowerShell 7 y ejecuta `olympus version`.
 
+Para instalar desde un checkout local y confiable en Windows, consulta las [instrucciones avanzadas](docs/INSTALLATION.md#advanced-install-from-a-local-source-checkout). Es una ruta distinta de la instalación rápida y no demuestra que esa versión esté publicada.
+
+**Estado de publicación:** La última versión estable publicada es v0.15.5 y es anterior al candidato con CLI administrado por uv. La instalación pública rápida sigue seleccionando esa versión publicada; el candidato no está disponible en las URL públicas de última versión.
+
 ### Linux
 
 **Requisitos:** `curl`, `sh`, OpenCode V2 y Python 3.11+.
@@ -56,7 +60,7 @@ curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/do
 
 Validado en Ubuntu 24.04 con WSL 2. [Configuración y verificación en Linux (en inglés) →](docs/INSTALLATION.md#linux-sh-entrypoint)
 
-🔄 **¿Ya lo tienes instalado?** Ejecuta `olympus update` y luego `olympus doctor --scope global`.
+🔄 **Para el candidato con CLI administrado por uv:** `olympus update` actualiza únicamente los recursos globales de OpenCode; no actualiza el paquete CLI. Usa `uv tool install <fuente verificada más reciente>` para actualizar el CLI por separado. Este comportamiento del candidato aún no está en la versión pública v0.15.5.
 
 🛡️ **Alcance:** la instalación es **global para tu usuario y solo para OpenCode**. Selecciona una versión publicada e inmutable y configura a Kael como agente global predeterminado. [Detalles de instalación y seguridad (en inglés) →](docs/INSTALLATION.md)
 
@@ -141,7 +145,7 @@ obligatoria.
 | Comando | Para qué sirve |
 | --- | --- |
 | `olympus --help` | Consulta los comandos más usados y sus ejemplos. |
-| `olympus update` | Busca una versión estable más reciente. |
+| `olympus update` | Actualiza los recursos globales de OpenCode; el paquete CLI administrado por uv no cambia. |
 | `olympus agents list` | Consulta los modelos y el nivel de razonamiento de los agentes. |
 | `olympus config set-max-parallel 6` | Guarda el límite compartido de instrucciones (1–8) para los agentes hijos directos de Kael o Atlas en cada sesión principal. |
 | `olympus doctor --scope global` | Revisa la instalación global sin modificarla. |
@@ -156,7 +160,7 @@ obligatoria.
 olympus uninstall
 ```
 
-Elimina los recursos administrados por Olympus que no se hayan modificado y su entrada en el PATH de Windows. Conserva los archivos ajenos a Olympus y los cambios posteriores al agente predeterminado. [Detalles de desinstalación (en inglés) →](docs/INSTALLATION.md)
+Elimina únicamente los recursos globales de OpenCode administrados por Olympus que no se hayan modificado. Para el candidato con CLI administrado por uv, elimina el paquete CLI por separado con `uv tool uninstall olympusagents`; esto no toca los recursos de OpenCode. [Detalles de desinstalación (en inglés) →](docs/INSTALLATION.md)
 
 <a id="guides"></a>
 

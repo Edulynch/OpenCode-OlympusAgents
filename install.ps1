@@ -1,4 +1,6 @@
 # Windows-qualified release acquisition; scripts/bootstrap.ps1 owns all target checks.
+# OLYMPUS_CLI_RESOURCE_ONLY_UPDATE: 1
+# OLYMPUS_CLI_RESOURCE_ONLY_INSTALL: 1
 [CmdletBinding()]
 param(
     [string]$Version = '',
@@ -10,13 +12,11 @@ param(
     [switch]$VerifyOnly,
     [switch]$Uninstall,
     [switch]$Update,
+    [switch]$ResourcesOnly,
     [switch]$Force,
     # Qualification-only source overrides. Source identity is always checked.
     [string]$SourceRoot,
-    [string]$SourceArchive,
-    # Qualification-only CLI destination overrides; normal installs use user defaults.
-    [string]$CliInstallRoot,
-    [string]$CliPathStorePath
+    [string]$SourceArchive
 )
 
 Set-StrictMode -Version Latest
@@ -126,7 +126,7 @@ function Get-OfficialReleaseTag([string]$RequestedVersion) {
     return $tag
 }
 
-function Get-DeclaredReleaseVersion([string]$Source, [switch]$AllowLegacy) {
+function Get-DeclaredReleaseVersion([string]$Source) {
     $scriptPath = Join-Path $Source 'install.ps1'
     if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
         throw 'SOURCE_INVALID: Release source has no install.ps1 identity.'
@@ -135,46 +135,122 @@ function Get-DeclaredReleaseVersion([string]$Source, [switch]$AllowLegacy) {
     $projectVersion = Get-CanonicalProjectVersion $Source
     $defaultMatch = [regex]::Match($text, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']*)''\s*,?\s*$')
     $releaseMatch = [regex]::Match($text, '(?m)^\s*\$ReleaseVersion\s*=\s*''([^'']+)''\s*(?:#.*)?$')
-    if ($projectVersion.Found) {
-        if (($releaseMatch.Success -and $releaseMatch.Groups[1].Value -cne $projectVersion.Value) -or
-            ($defaultMatch.Success -and $defaultMatch.Groups[1].Value -and
-                $defaultMatch.Groups[1].Value -cne $projectVersion.Value)) {
-            throw 'SOURCE_VERSION_MISMATCH: Canonical project version contradicts a legacy installer marker.'
+    if (-not $projectVersion.Found) {
+        throw 'SOURCE_INVALID: Canonical .project-version is required.'
+    }
+    if (($releaseMatch.Success -and $releaseMatch.Groups[1].Value -cne $projectVersion.Value) -or
+        ($defaultMatch.Success -and $defaultMatch.Groups[1].Value -and
+            $defaultMatch.Groups[1].Value -cne $projectVersion.Value)) {
+        throw 'SOURCE_VERSION_MISMATCH: Canonical project version contradicts an installer marker.'
+    }
+    return $projectVersion.Value
+}
+
+function Compare-ReleaseTag([string]$Left, [string]$Right) {
+    $pattern = '^v(?<major>0|[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)(?:-(?<stage>alpha|beta|rc)\.(?<sequence>0|[1-9][0-9]*))?$'
+    $a = [regex]::Match($Left, $pattern)
+    $b = [regex]::Match($Right, $pattern)
+    if (-not $a.Success -or -not $b.Success) { throw 'CLI_VERSION_UNKNOWN: Cannot compare an unrecognized Olympus release tag.' }
+    foreach ($part in @('major','minor','patch')) {
+        $comparison = ([long]$a.Groups[$part].Value).CompareTo([long]$b.Groups[$part].Value)
+        if ($comparison -ne 0) { return $comparison }
+    }
+    $aStable = -not $a.Groups['stage'].Success
+    $bStable = -not $b.Groups['stage'].Success
+    if ($aStable -ne $bStable) { return $(if ($aStable) { 1 } else { -1 }) }
+    if ($aStable) { return 0 }
+    $stageOrder = @{ alpha=1; beta=2; rc=3 }
+    $stageComparison = ([int]$stageOrder[$a.Groups['stage'].Value]).CompareTo([int]$stageOrder[$b.Groups['stage'].Value])
+    if ($stageComparison -ne 0) { return $stageComparison }
+    return ([long]$a.Groups['sequence'].Value).CompareTo([long]$b.Groups['sequence'].Value)
+}
+
+function ConvertFrom-UvToolVersion([string]$Version) {
+    $match = [regex]::Match(
+        $Version,
+        '\Av?(?<major>0|[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)(?:(?<stage>a|b|rc)(?<sequence>0|[1-9][0-9]*))?\z'
+    )
+    if (-not $match.Success) { throw 'CLI_VERSION_UNKNOWN: uv reports an unsupported Olympus CLI version.' }
+    $tag = "v$($match.Groups['major'].Value).$($match.Groups['minor'].Value).$($match.Groups['patch'].Value)"
+    if ($match.Groups['stage'].Success) {
+        $stage = switch ($match.Groups['stage'].Value) {
+            'a' { 'alpha' }
+            'b' { 'beta' }
+            'rc' { 'rc' }
         }
-        return $projectVersion.Value
+        $tag += "-$stage.$($match.Groups['sequence'].Value)"
     }
-    if (-not $AllowLegacy -or -not $defaultMatch.Success -or -not $releaseMatch.Success) {
-        throw 'SOURCE_INVALID: Canonical .project-version is missing; legacy identity is not authorized here.'
-    }
-    $legacyVersion = $defaultMatch.Groups[1].Value
-    if ($legacyVersion -cne $releaseMatch.Groups[1].Value -or $legacyVersion -cne 'v0.15.0') {
-        throw 'SOURCE_VERSION_MISMATCH: Authenticated legacy installer markers are contradictory or unsupported.'
-    }
-    return $legacyVersion
+    return $tag
+}
+
+function Get-UvToolVersion([string]$Uv) {
+    $output = (& $Uv tool list 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { throw "UV_TOOL_LIST_FAILED: uv tool list exited $LASTEXITCODE. $($output.Trim())" }
+    $lines = @($output -split '\r?\n' | Where-Object { $_ -match '^\s*olympusagents(?:\s|$)' })
+    if ($lines.Count -eq 0) { return $null }
+    if ($lines.Count -ne 1) { throw 'CLI_VERSION_UNKNOWN: uv reported duplicate Olympus CLI tools.' }
+    $match = [regex]::Match($lines[0], '^\s*olympusagents\s+v?(?<version>\S+)\s*$')
+    if (-not $match.Success) { throw 'CLI_VERSION_UNKNOWN: uv did not report the installed Olympus CLI version.' }
+    return ConvertFrom-UvToolVersion $match.Groups['version'].Value
 }
 
 function Set-UpGlobalCli([string]$Source, [string]$Version, [string]$Action,
-                         [string]$InstallRoot, [string]$PathStorePath, [bool]$CompactUpdate = $false,
-                         [bool]$Force = $false, [bool]$ValidateOnly = $false) {
-    $cliInstaller = Join-Path $Source 'scripts/install-cli.ps1'
-    if (-not (Test-Path -LiteralPath $cliInstaller -PathType Leaf)) { throw 'SOURCE_INVALID: Global CLI installer is missing.' }
-    $cliArgs = @('-NoProfile', '-File', $cliInstaller, '-Action', $Action,
-        '-Version', $Version, '-SourceRoot', $Source)
-    if ($InstallRoot) { $cliArgs += @('-InstallRoot', $InstallRoot) }
-    if ($PathStorePath) { $cliArgs += @('-PathStorePath', $PathStorePath) }
-    if ($Force) { $cliArgs += '-Force' }
-    if ($ValidateOnly) { $cliArgs += '-ValidateOnly' }
-    $previousCompact = [Environment]::GetEnvironmentVariable('OLYMPUS_CLI_UPDATE_COMPACT', 'Process')
-    try {
-        [Environment]::SetEnvironmentVariable(
-            'OLYMPUS_CLI_UPDATE_COMPACT', $(if ($CompactUpdate) { '1' } else { $null }), 'Process'
-        )
-        & $pwsh.Source @cliArgs
-        $cliExitCode = $LASTEXITCODE
-    } finally {
-        [Environment]::SetEnvironmentVariable('OLYMPUS_CLI_UPDATE_COMPACT', $previousCompact, 'Process')
+                         [bool]$ValidateOnly = $false) {
+    $uv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $uv) { throw 'UV_REQUIRED: Install uv and rerun the Olympus CLI operation; no Python or PATH changes were attempted.' }
+    if ($Action -eq 'uninstall') {
+        $installedVersion = Get-UvToolVersion $uv.Source
+        if ($ValidateOnly) {
+            Write-Output 'UV_TOOL_UNINSTALL: VALIDATED uv availability and tool state; no files or PATH entries changed.'
+            return
+        }
+        if ($null -ne $installedVersion) {
+            & $uv.Source tool uninstall olympusagents
+            $uvExitCode = $LASTEXITCODE
+            if ($uvExitCode -ne 0) { throw "UV_TOOL_UNINSTALL_FAILED: uv tool uninstall exited $uvExitCode." }
+            if ($null -ne (Get-UvToolVersion $uv.Source)) {
+                throw 'UV_TOOL_UNINSTALL_FAILED: uv still reports olympusagents after uninstall.'
+            }
+            Write-Output 'OLYMPUS_CLI: UNINSTALLED by uv.'
+        } else {
+            Write-Output 'OLYMPUS_CLI: NOT_INSTALLED (uv reports no olympusagents tool).'
+        }
+        return
     }
-    if ($cliExitCode -ne 0) { throw "GLOBAL_CLI_SETUP_FAILED: global CLI setup exited $cliExitCode." }
+
+    $pyproject = Join-Path $Source 'pyproject.toml'
+    $metadataItem = Get-InstallItemOrNull $pyproject
+    if ($null -eq $metadataItem -or $metadataItem.PSIsContainer -or
+        ($metadataItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'SOURCE_INVALID: The uv CLI package metadata is missing or unsafe in the verified release source.'
+    }
+    $projectText = [IO.File]::ReadAllText($pyproject)
+    if ($projectText -notmatch '(?m)^\[project\]\s*$' -or
+        $projectText -notmatch '(?m)^\s*name\s*=\s*["'']olympusagents["'']\s*$' -or
+        $projectText -notmatch '(?m)^\s*dynamic\s*=\s*\[\s*["'']version["'']\s*\]\s*$' -or
+        $projectText -notmatch '(?m)^\s*version\s*=\s*\{\s*file\s*=\s*["'']\.project-version["'']\s*\}\s*$' -or
+        $projectText -notmatch '(?m)^\[project\.scripts\]\s*$' -or
+        $projectText -notmatch '(?m)^\s*olympus\s*=\s*["'']olympus\.cli:main["'']\s*$') {
+        throw 'SOURCE_INVALID: The verified release does not declare the expected olympusagents CLI package.'
+    }
+    $installedVersion = Get-UvToolVersion $uv.Source
+    if ($installedVersion -and (Compare-ReleaseTag $Version $installedVersion) -lt 0) {
+        throw "CLI_NO_DOWNGRADE: Refusing to replace uv-managed Olympus $installedVersion with older release $Version."
+    }
+    if ($ValidateOnly) {
+        Write-Output 'UV_TOOL_INSTALL: VALIDATED release source and uv tool target; no files or PATH entries changed.'
+        return
+    }
+
+    $uvArgs = @('tool','install', $Source)
+    & $uv.Source @uvArgs
+    $uvExitCode = $LASTEXITCODE
+    if ($uvExitCode -ne 0) { throw "UV_TOOL_INSTALL_FAILED: uv tool install exited $uvExitCode." }
+    $installedVersion = Get-UvToolVersion $uv.Source
+    if ($installedVersion -cne $Version) {
+        throw "UV_TOOL_INSTALL_UNCONFIRMED: uv reports '$installedVersion' after installing release $Version."
+    }
+    Write-Output "OLYMPUS_CLI: INSTALLED by uv ($Version)."
 }
 
 function Assert-ArchiveTag([string]$RootName, [string]$RequestedVersion) {
@@ -402,13 +478,15 @@ try {
     if ($Update -and ($Uninstall -or $DryRun -or $VerifyOnly)) {
         throw 'UPDATE_MODE_INVALID: -Update cannot be combined with uninstall, dry-run, or VerifyOnly.'
     }
+    if ($ResourcesOnly -and ($Uninstall -or $VerifyOnly)) {
+        throw 'RESOURCE_ONLY_MODE_INVALID: -ResourcesOnly is available only for install or update.'
+    }
     if ($SourceRoot -and $SourceArchive) { throw 'SOURCE_INVALID: Select only one qualification source override.' }
 
     $pwsh = Get-Command pwsh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $pwsh) { throw 'OLYMPUS_REQUIRES_POWERSHELL_7: PowerShell 7 (pwsh) is required. Install PowerShell 7 and run this command again.' }
 
     $origin = ''
-    $allowLegacy = $false
     if ($SourceRoot) {
         $source = (Resolve-Path -LiteralPath $SourceRoot -ErrorAction Stop).Path
         if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw 'SOURCE_INVALID: SourceRoot must be a directory.' }
@@ -420,7 +498,6 @@ try {
         }
         if (-not $SourceArchive) {
             $Version = Get-OfficialReleaseTag $Version
-            $allowLegacy = $true
         }
         $tempBase = Join-Path ([IO.Path]::GetFullPath([IO.Path]::GetTempPath())) 'opencode'
         [IO.Directory]::CreateDirectory($tempBase) | Out-Null
@@ -447,7 +524,7 @@ try {
         $source = $entries[0].FullName
     }
 
-    $resolvedVersion = Get-DeclaredReleaseVersion $source -AllowLegacy:$allowLegacy
+    $resolvedVersion = Get-DeclaredReleaseVersion $source
     if ($resolvedVersion -cne $Version) {
         throw "SOURCE_VERSION_MISMATCH: requested '$Version' but resolved source reports '$resolvedVersion'."
     }
@@ -469,19 +546,15 @@ try {
     if ($Uninstall) { $globalArgs += '-Uninstall' }
     if ($Update) { $globalArgs += '-Update' }
     if ($Force) { $globalArgs += '-Force' }
-    if (-not $Uninstall -and -not $DryRun -and -not $VerifyOnly) {
-        Set-UpGlobalCli -Source $source -Version $resolvedVersion -Action 'install' `
-            -InstallRoot $CliInstallRoot -PathStorePath $CliPathStorePath `
-            -CompactUpdate ($Update -and $env:OLYMPUS_UPDATE_COMPACT -ceq '1') `
-            -Force $Force -ValidateOnly $true
+    if (-not $DryRun -and -not $VerifyOnly -and -not $ResourcesOnly) {
+        $cliAction = if ($Uninstall) { 'uninstall' } else { 'install' }
+        Set-UpGlobalCli -Source $source -Version $resolvedVersion -Action $cliAction -ValidateOnly $true
     }
     & $pwsh.Source @globalArgs
     if ($LASTEXITCODE -ne 0) { throw "GLOBAL_BOOTSTRAP_FAILED: global installer exited $LASTEXITCODE." }
-    if (-not $DryRun -and -not $VerifyOnly) {
+    if (-not $DryRun -and -not $VerifyOnly -and -not $ResourcesOnly) {
         $cliAction = if ($Uninstall) { 'uninstall' } else { 'install' }
-        Set-UpGlobalCli -Source $source -Version $resolvedVersion -Action $cliAction `
-            -InstallRoot $CliInstallRoot -PathStorePath $CliPathStorePath `
-            -CompactUpdate ($Update -and $env:OLYMPUS_UPDATE_COMPACT -ceq '1') -Force $Force
+        Set-UpGlobalCli -Source $source -Version $resolvedVersion -Action $cliAction
     }
     exit 0
 } catch {

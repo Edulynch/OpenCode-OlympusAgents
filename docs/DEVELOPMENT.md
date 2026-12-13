@@ -18,13 +18,14 @@ an account.
 
 ### Protected master cutover
 
-The following is a source-only rollout procedure, not evidence that live GitHub
-settings have changed. Keep the current stable version at **v0.15.0** during the
-consumer bootstrap and branch transition; do not add a version bump just to
-exercise Actions.
+This is the historical source-only rollout plan written for **v0.15.0**, not
+evidence that live GitHub settings changed or current release guidance. Its
+version-specific bootstrap steps do not describe the current published release
+or the uv-distribution candidate.
 
-1. Bootstrap the new consumer from the **current default branch** at the exact
-   `v0.15.0` version recorded in [`.project-version`](../.project-version).
+1. The historical plan bootstrapped the new consumer from the **current default
+   branch** at the exact `v0.15.0` version recorded in
+   [`.project-version`](../.project-version) at that time.
    Verify the consumer's resolved version and source identity before activation.
    This bootstrap is not permission to point public installer downloads at a
    branch URL.
@@ -99,8 +100,12 @@ The stable installer version comes from [`.project-version`](../.project-version
 A routine stable release changes exactly two files in its reviewed release
 preparation: `.project-version` and the corresponding reviewed version block in
 `CHANGELOG.md`. Keep the version monotonic and the notes valid; do not hand-edit
-generated tags/releases or add installer-version copies. The cutover itself
-stays at v0.15.0.
+generated tags/releases or add installer-version copies. At this candidate
+snapshot, the latest published stable release is v0.15.5 and predates the
+uv-managed CLI distribution. The source candidate also declares v0.15.5 but is
+not that published release and is not publicly available; do not claim its
+candidate bytes as a release. Prepare a new monotonic product version before
+publishing the candidate. The historical branch cutover stayed at v0.15.0.
 
 The production workflow has **no `OLYMPUS_RELEASE_ENABLED` switch and no manual
 release dispatch**. It listens for completion of **Native V2 / Permission API**
@@ -113,8 +118,8 @@ the release consumer workflow's `github.sha`. It must be the exact current
 
 Before the human merge, inspect the target version's existing tag/release state:
 the integration can publish automatically if the version is new. An unchanged
-version is expected to be a no-op; do not assume that v0.15.0 is already
-published or immutable without checking hosted evidence. Promote one PR at a
+version is expected to be a no-op. v0.15.5 is the current published pre-uv
+release; do not reuse its version to publish the distinct candidate. Promote one PR at a
 time and wait for its complete release chain; Actions concurrency retains only
 one pending run, not a FIFO queue.
 
@@ -328,10 +333,13 @@ SHA-256/size, and GitHub's canonical blob for the tagged installer before
 executing those files. Its `PUBLIC_WINDOWS_LIFECYCLE: PASS` output is the
 hosted acceptance result; local guard/static checks do not establish it.
 
-The installer changes the disposable runner account's user PATH as its normal
-behavior. All other profile/config/CLI roots and an OpenCode config sentinel
-are fixture-isolated; the existing deterministic OpenCode stub is used, with
-no live OpenCode, model, provider, or agent evidence. A `.git`-less public
+The exact tagged public installer exercised by this lifecycle workflow changes
+the disposable runner account's user PATH as its normal behavior. This
+release-specific evidence does not establish behavior for the uv-managed
+local-source candidate described below, which does not edit PATH. All other
+profile/config/CLI roots and an OpenCode config sentinel are fixture-isolated;
+the existing deterministic OpenCode stub is used, with no live OpenCode, model,
+provider, or agent evidence. A `.git`-less public
 archive may record `installed_from_commit: "unknown"`: the test reports that
 value without treating it as provenance. The release commit is verified
 separately through the exact immutable release and annotated tag, so the
@@ -341,7 +349,9 @@ does not independently verify a cryptographic signature.
 The intended public URL is:
 `https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1`.
 This procedure is documentation, not authorization to change a version, tag,
-release setting, PATH, or real installation.
+release setting, PATH, or real installation. The current candidate has not been
+published; existing v0.15.5 availability does not establish candidate
+installability or lifecycle qualification.
 
 ### Source and hosted-state boundaries
 
@@ -609,19 +619,53 @@ unresolved work. Phase 3 evidence class: USER_EXECUTED_LIVE_EVIDENCE; see the
 
 The public installer is global/OpenCode-only; use the current [installation guide](INSTALLATION.md) for supported installation and safety instructions. Project-scoped CLI configuration features are also available for OpenCode: model overrides, preview/apply, matching recovery, status, and read-only doctor. They do not install a project.
 
+### uv CLI distribution
+
+The product release version has one canonical source in `.project-version`.
+The `olympusagents` package uses that version; release-managed resource
+manifests record the selected source version, while local-source manifests may
+record `local`. Package and resource changes are applied independently.
+Installed `olympus install`, `update`, and
+`uninstall` manage global OpenCode resources only. `uv tool install <verified
+newer source>` upgrades the CLI package only, while `uv tool uninstall
+olympusagents` removes only that package. The public release bootstrap is a
+separate combined lifecycle. `olympus version` reports/checks the CLI source;
+`olympus doctor` checks resources against the selected source and can report a
+version or managed-resource mismatch without repairing it.
+
+At this candidate snapshot, v0.15.5 is the latest published stable release and
+uses the pre-uv CLI manager. The current source candidate is not published, and
+public Fast Install still selects v0.15.5. Do not claim that the candidate is
+available through the public release endpoint or reuse the published v0.15.5
+identity for its different bytes.
+
+Run `python -B tests/uv_distribution.py` for the real-uv local-source lifecycle
+fixture. It uses disposable tool/config directories and synthetic old/new
+source versions; it is not a public-release or latest-endpoint test.
+`python -B tests/uv_migration.py` is the Linux-only side-by-side qualification:
+it installs the candidate with separate `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR`
+paths, puts the new bin first on the process-local `PATH`, and verifies that
+the authentic v0.15.5 launcher, package, user settings, and global resources
+remain unchanged. It verifies those resources using the matching v0.15.5
+source; it does not migrate them. This transition does not require v0.11.1 or
+any earlier CLI release.
+
 ## Managed installation and recovery
 
 An existing current-format project manifest at
 `.opencode/orchestrator-install.json` uses `schema_version=1`,
 `scope=project`, `installed_harnesses=["opencode"]`, an
 explicit nonempty `installed_version` and `installed_from_commit`, and the
-current 15-path managed inventory with SHA-256 hashes. Optional opaque
+current 14-path managed inventory with SHA-256 hashes: nine agents, two
+Activity files, two generated scripts, and root `opencode.jsonc`. Optional opaque
 harness-provenance or detection metadata is not ownership. An existing current
 global manifest uses the same path and schema with `scope=global`, exactly
 OpenCode, `installed_version=local` or a release tag, a nonempty
 `installed_from_commit`, and a valid `default_agent_receipt`. With an existing
-user-owned global config, the 15 base resources are managed and the config
-remains unowned; when Olympus creates the config, all 16 resources are managed.
+user-owned global config, the 14 base resources (nine agents, three commands,
+and two Activity files) are managed and the config remains unowned; when
+Olympus creates the config, all 15 resources are managed. Global inventory
+excludes the two generated scripts.
 Both forms are current.
 
 The generated direct-shell deadline artifact is project-only and inert unless explicitly registered. Its native `execute.before` behavior is checked by the isolated C4 lane in the [native permission API workflow](../.github/workflows/native-permission-api.yml); local hook tests do not establish native OpenCode behavior. See the [harness guide](HARNESSES.md#optional-direct-native-shell-deadline) for option provenance, bounds, foreground semantics, and unsupported Code Mode/service use.

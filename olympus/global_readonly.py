@@ -51,14 +51,9 @@ _CURRENT_GLOBAL_BASE = frozenset({
     "plugins/olympus-activity/activity.ts",
     "plugins/olympus-activity/tui.tsx",
 }) | _GLOBAL_COMMANDS
-_HISTORICAL_VERSION = "v0.12.10"
-_HISTORICAL_COMMIT = "c8a4eb442b274dcf6dd6ce674d1986d7c28f3c74"
 # The v0.15.0 source predates the canonical .project-version file.
 _LEGACY_PROJECT_VERSION = "v0.15.0"
 _RETIRED_AGENTS = frozenset({"agents/argus.md", "agents/orin.md"})
-_HISTORICAL_GLOBAL_BASE = (
-    _CURRENT_GLOBAL_BASE - {"commands/olympus.performance-ultra.md"} | _RETIRED_AGENTS
-)
 
 
 class GlobalFault(ValueError):
@@ -271,8 +266,7 @@ def _expected(source: Path, renderer, selected: tuple[str, ...], *, include_defa
         elif relative.startswith(".codex/") or relative == "CODEX.md":
             raise GlobalFault("source_inventory_unsupported", f"Renderer returned an obsolete resource: {relative}")
         if harness in outputs:
-            # Preserve the checkout's newline style even when cap-specific
-            # rendering makes the expected content differ from the source.
+            # Keep source bytes available until a receipt confirms they are unchanged.
             if harness == "opencode" and file.is_file():
                 raw = file.read_bytes()
                 newline = "\r\n" if b"\r\n" in raw else "\n"
@@ -299,6 +293,26 @@ def _expected(source: Path, renderer, selected: tuple[str, ...], *, include_defa
     return outputs
 
 
+def _canonicalize_expected(expected: dict[str, bytes], *,
+                           current: dict[str, bytes] | None = None,
+                           entries: dict[str, str] | None = None) -> dict[str, bytes]:
+    """Use canonical LF except for byte-identical source output verified by its receipt."""
+    if (current is None) != (entries is None):
+        raise GlobalFault("invalid_receipt_evidence", "Global newline preservation requires both files and receipts.")
+    for relative in _CURRENT_GLOBAL_BASE:
+        source_bytes = expected.get(relative)
+        if source_bytes is None:
+            continue
+        canonical = source_bytes.replace(b"\r\n", b"\n")
+        if current is not None and entries is not None:
+            installed = current.get(relative)
+            if (installed == source_bytes
+                    and entries.get(relative) == hashlib.sha256(installed).hexdigest()):
+                canonical = installed
+        expected[relative] = canonical
+    return expected
+
+
 def _read(root: Path, relative: str) -> bytes | None:
     raw, issue = config_apply._read_target_file(root, relative, max_bytes=2_000_000)
     if issue or (raw is not None and len(raw) > 2_000_000):
@@ -306,8 +320,7 @@ def _read(root: Path, relative: str) -> bytes | None:
     return raw
 
 
-def _parse_manifest_bytes(raw: bytes, harness: str, expected: dict[str, bytes] | None,
-                          *, allow_historical: bool = False):
+def _parse_manifest_bytes(raw: bytes, harness: str, expected: dict[str, bytes] | None):
     def reject_duplicate_keys(pairs):
         result = {}
         for key, value in pairs:
@@ -346,20 +359,11 @@ def _parse_manifest_bytes(raw: bytes, harness: str, expected: dict[str, bytes] |
         _validate_default_agent_receipt(data[_DEFAULT_AGENT_RECEIPT])
     except GlobalFault as error:
         raise GlobalFault(error.reason, f"{error} {_GLOBAL_REINSTALL_GUIDANCE}", error.code) from error
-    historical = allow_historical and data["installed_version"] == _HISTORICAL_VERSION
-    if historical:
-        receipt = data[_DEFAULT_AGENT_RECEIPT]
-        if (set(data) != {"schema_version", "scope", "installed_harnesses", "installed_version",
-                          "installed_from_commit", "managed_files", _DEFAULT_AGENT_RECEIPT}
-                or data["installed_from_commit"] != _HISTORICAL_COMMIT
-                or receipt["state"] != "committed"):
-            raise GlobalFault("invalid_global_manifest", "Historical Linux manifest identity or receipt is invalid.")
-        expected = dict.fromkeys(_HISTORICAL_GLOBAL_BASE | {"opencode.jsonc"})
+    receipt = data[_DEFAULT_AGENT_RECEIPT]
     entries: dict[str, str] = {}
     for item in data["managed_files"]:
         if (not isinstance(item, dict) or not isinstance(item.get("path"), str)
-                or not isinstance(item.get("sha256"), str)
-                or historical and set(item) != {"path", "sha256"}):
+                or not isinstance(item.get("sha256"), str)):
             raise GlobalFault("invalid_global_manifest", "Global manifest has a malformed managed resource.")
         path, digest = item["path"], item["sha256"]
         if (not path or "\\" in path or path.startswith("/") or
@@ -389,10 +393,10 @@ def _parse_manifest_bytes(raw: bytes, harness: str, expected: dict[str, bytes] |
         raise GlobalFault("unsupported_global_inventory",
                           "Global manifest inventory is not the current OpenCode inventory. "
                           + _GLOBAL_REINSTALL_GUIDANCE)
-    if historical and "opencode.jsonc" in entries and (
+    if "opencode.jsonc" in entries and (
         receipt["config_path"] != "opencode.jsonc" or receipt["previous_present"]
     ):
-        raise GlobalFault("invalid_global_manifest", "Historical owned guard has a contradictory receipt.")
+        raise GlobalFault("invalid_global_manifest", "Owned guard has a contradictory default-agent receipt.")
     return data, entries
 
 
@@ -779,8 +783,10 @@ def inspect(source: Path, args, response: dict, *, source_query: Callable, load_
                 )
         if operation in ("config apply", "doctor") and "opencode" in roots:
             if os.path.lexists(roots["opencode"] / _WINDOWS_ROSTER_MIGRATION):
-                raise GlobalFault("global_apply_recovery_pending",
-                                  "A roster migration is pending; resume the update with the same release.")
+                raise GlobalFault(
+                    "global_apply_recovery_pending",
+                    "An unsupported legacy global migration record exists; preserve it for the originating release or maintainer guidance.",
+                )
             try:
                 os.lstat(roots["opencode"] / _GLOBAL_APPLY_SCRATCH)
             except FileNotFoundError:
@@ -795,7 +801,9 @@ def inspect(source: Path, args, response: dict, *, source_query: Callable, load_
             if issues or not source_data.get("coherent"):
                 raise GlobalFault("source_drift", "Canonical generated source is not coherent with the renderer.")
             renderer = load_renderer(source)
-            expected = _expected(source, renderer, selected, include_default_agent=operation == "doctor")
+            expected = _expected(
+                source, renderer, selected, include_default_agent=operation == "doctor",
+            )
             from . import user_config
 
             user_config.apply_to_expected(source, expected["opencode"])
@@ -823,6 +831,7 @@ def inspect(source: Path, args, response: dict, *, source_query: Callable, load_
                     continue
                 current = _verified_files(root, entries)
                 current_by_harness[harness] = current
+                _canonicalize_expected(expected[harness], current=current, entries=entries)
                 item["integrity"] = "hash_verified"
                 item["default_agent"] = _default_agent_status(root, manifest)
                 if operation == "config apply":

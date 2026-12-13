@@ -835,10 +835,11 @@ class ReleasePreparationNativeProofTests(unittest.TestCase):
 
 
 class ReleasePreparationCompatibilityTests(unittest.TestCase):
-    def invoke(self, *, version="v1.2.4", parents=None, foreign=False, stale=False, historical_master=False):
+    def invoke(
+        self, *, version="v1.2.4", parents=None, foreign=False, stale=False,
+        missing_master_version=False,
+    ):
         base_sha, head_sha, merge_sha, master_sha = "a"*40, "b"*40, "c"*40, "d"*40
-        if historical_master:
-            master_sha = release.HISTORICAL_V0150_COMMIT
         identity = {"number": 42, "base_sha": base_sha,
                     "head_ref": "release/v1.2.4", "head_sha": head_sha}
         repo = {"full_name": release.REPOSITORY}
@@ -854,9 +855,7 @@ class ReleasePreparationCompatibilityTests(unittest.TestCase):
             "GITHUB_REF": "refs/pull/42/merge", "GITHUB_SHA": merge_sha,
         }
         def read_version(sha, path):
-            if historical_master and sha == master_sha:
-                if path == "install.ps1":
-                    return b"[string]$Version = 'v0.15.0',\n$ReleaseVersion = 'v0.15.0'\n"
+            if missing_master_version and sha == master_sha:
                 release.reject("SOURCE_FILE_MISSING", path)
             if path != ".project-version":
                 raise AssertionError(f"unexpected version source: {path}")
@@ -898,9 +897,14 @@ class ReleasePreparationCompatibilityTests(unittest.TestCase):
         self.assertIn("OPENCODE_PREPARATION_COMPATIBILITY_NOT_REQUIRED", output)
         verify.assert_not_called()
 
-    def test_historical_master_same_version_preparation_is_noop(self):
-        output, verify, _ = self.invoke(version="v0.15.0", historical_master=True)
-        self.assertIn("OPENCODE_PREPARATION_COMPATIBILITY_NOT_REQUIRED", output)
+    def test_missing_master_project_version_fails_closed(self):
+        with mock.patch.object(
+            release, "verify_opencode_release_compatibility"
+        ) as verify:
+            with self.assertRaisesRegex(
+                release.ReleaseError, "SOURCE_FILE_MISSING"
+            ):
+                self.invoke(version="v0.15.0", missing_master_version=True)
         verify.assert_not_called()
 
     def test_foreign_stale_and_wrong_merge_candidates_fail_closed(self):
@@ -2180,113 +2184,51 @@ class CandidatePolicyTests(unittest.TestCase):
 
 
 class ProjectVersionSourceTests(unittest.TestCase):
-    def test_git_previous_master_legacy_reader_is_exact_and_opt_in(self):
-        historical = release.HISTORICAL_V0150_COMMIT
-        installer = b"[string]$Version = 'v0.15.0',\n$ReleaseVersion = 'v0.15.0'\n"
-
-        def read(sha, path):
-            if sha == historical and path == "install.ps1":
-                return installer
-            release.reject("SOURCE_FILE_MISSING", path)
-
-        with mock.patch.object(release, "git_bytes", side_effect=read) as read_bytes:
+    def test_git_version_always_reads_the_canonical_file(self):
+        revision = "a" * 40
+        with mock.patch.object(
+            release, "git_bytes", return_value=b"v0.15.0\n"
+        ) as read_bytes:
             self.assertEqual(
-                release._git_project_version(historical, "previous master", allow_historical=True),
+                release._git_project_version(revision, "previous master"),
                 "v0.15.0",
             )
-            read_bytes.assert_called_once_with(historical, "install.ps1")
-            read_bytes.reset_mock()
-            with self.assertRaisesRegex(release.ReleaseError, "SOURCE_FILE_MISSING"):
-                release._git_project_version(historical, "candidate")
-            read_bytes.assert_called_once_with(historical, ".project-version")
-            read_bytes.reset_mock()
-            with self.assertRaisesRegex(release.ReleaseError, "SOURCE_FILE_MISSING"):
-                release._git_project_version("a" * 40, "previous master", allow_historical=True)
-            read_bytes.assert_called_once_with("a" * 40, ".project-version")
-        with mock.patch.object(release, "git_bytes", return_value=installer.replace(b"$ReleaseVersion = 'v0.15.0'", b"$ReleaseVersion = 'v0.15.1'")):
-            with self.assertRaisesRegex(release.ReleaseError, "RELEASE_VERSION_FILE_MISSING"):
-                release._git_project_version(historical, "previous master", allow_historical=True)
+            read_bytes.assert_called_once_with(revision, ".project-version")
 
-    def test_only_authenticated_exact_historical_v0150_can_fall_back_to_installer(self):
+        with mock.patch.object(
+            release,
+            "git_bytes",
+            side_effect=lambda _revision, path: release.reject(
+                "SOURCE_FILE_MISSING", path
+            ),
+        ) as read_bytes:
+            with self.assertRaisesRegex(
+                release.ReleaseError, "SOURCE_FILE_MISSING"
+            ):
+                release._git_project_version(revision, "previous master")
+            read_bytes.assert_called_once_with(revision, ".project-version")
+
+    def test_missing_api_project_version_never_reads_installer(self):
         sha = "a" * 40
-        installer = (
-            "[string]$Version = 'v0.15.0'\n"
-            "$ReleaseVersion = 'v0.15.0'\n"
-        )
-        response = {
-            "type": "file",
-            "path": "install.ps1",
-            "encoding": "base64",
-            "content": base64.b64encode(installer.encode()).decode(),
-        }
 
-        class FakeApi:
+        class MissingVersionApi:
             def __init__(self):
                 self.calls = []
 
             def get(self, path, *, optional=False):
                 self.calls.append((path, optional))
-                if path == f"/contents/.project-version?ref={sha}":
-                    return None
-                if path == f"/contents/install.ps1?ref={sha}":
-                    return response
-                raise AssertionError(f"unexpected API read: {path}")
-
-        api = FakeApi()
-        self.assertEqual(
-            release._api_project_version(
-                api, sha, "historical base", allow_historical=True
-            ),
-            "v0.15.0",
-        )
-        self.assertEqual(
-            api.calls,
-            [
-                (f"/contents/.project-version?ref={sha}", True),
-                (f"/contents/install.ps1?ref={sha}", True),
-            ],
-        )
-
-    def test_historical_fallback_is_never_a_general_installer_version_source(self):
-        sha = "a" * 40
-        calls = []
-
-        class MissingVersionApi:
-            def get(self, path, *, optional=False):
-                calls.append(path)
+                if path != f"/contents/.project-version?ref={sha}":
+                    raise AssertionError(f"unexpected API read: {path}")
                 return None
 
+        api = MissingVersionApi()
         with self.assertRaisesRegex(
             release.ReleaseError, "RELEASE_VERSION_FILE_MISSING"
         ):
-            release._api_project_version(MissingVersionApi(), sha, "candidate")
-        self.assertEqual(calls, [f"/contents/.project-version?ref={sha}"])
-
-        for legacy in (
-            "[string]$Version = 'v0.14.0'\n$ReleaseVersion = 'v0.14.0'\n",
-            "[string]$Version = 'v0.15.0'\n$ReleaseVersion = 'v0.15.1'\n",
-        ):
-            response = {
-                "type": "file",
-                "path": "install.ps1",
-                "encoding": "base64",
-                "content": base64.b64encode(legacy.encode()).decode(),
-            }
-
-            class LegacyApi:
-                def get(self, path, *, optional=False):
-                    if path == f"/contents/.project-version?ref={sha}":
-                        return None
-                    if path == f"/contents/install.ps1?ref={sha}":
-                        return response
-                    raise AssertionError(f"unexpected API read: {path}")
-
-            with self.assertRaisesRegex(
-                release.ReleaseError, "RELEASE_VERSION_FILE_MISSING"
-            ):
-                release._api_project_version(
-                    LegacyApi(), sha, "historical base", allow_historical=True
-                )
+            release._api_project_version(api, sha, "previous")
+        self.assertEqual(
+            api.calls, [(f"/contents/.project-version?ref={sha}", True)]
+        )
 
 
 class HostedReadOnlyQualificationTests(unittest.TestCase):
@@ -2779,7 +2721,6 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
         parents=None,
         ref_reads=None,
         tree_values=None,
-        historical_installer=None,
         head_ref="develop",
     ):
         event = self.event(head_ref) if event is None else event
@@ -2826,9 +2767,6 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
                 (sha, ".project-version"): f"{version}\n".encode()
                 for sha, version in project_versions.items() if version is not None
             }
-            if historical_installer is not None:
-                contents.pop((self.base_sha, ".project-version"), None)
-                contents[self.base_sha, "install.ps1"] = historical_installer
 
             def fake_git_bytes(sha, path):
                 if (sha, path) not in contents:
@@ -2931,16 +2869,14 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
         self.assertIn("OPENCODE_PROMOTION_COMPATIBILITY_NOT_REQUIRED", output)
         verify.assert_not_called()
 
-    def test_historical_master_to_canonical_same_version_promotion_is_noop(self):
-        self.base_sha = release.HISTORICAL_V0150_COMMIT
-        installer = b"[string]$Version = 'v0.15.0',\n$ReleaseVersion = 'v0.15.0'\n"
+    def test_missing_canonical_version_fails_closed_for_promotion(self):
         with mock.patch.object(release, "verify_opencode_release_compatibility") as verify:
-            output = self.invoke(versions=(None, "v0.15.0"), historical_installer=installer)
-            self.assertIn("OPENCODE_PROMOTION_COMPATIBILITY_NOT_REQUIRED", output)
             with self.assertRaisesRegex(release.ReleaseError, "SOURCE_FILE_MISSING"):
-                self.invoke(versions=(None, None), historical_installer=installer)
+                self.invoke(versions=(None, "v0.15.0"))
+            with self.assertRaisesRegex(release.ReleaseError, "SOURCE_FILE_MISSING"):
+                self.invoke(versions=("v0.15.0", None))
             with self.assertRaisesRegex(release.ReleaseError, "RELEASE_VERSION_FILE_INVALID"):
-                self.invoke(versions=(None, "invalid"), historical_installer=installer)
+                self.invoke(versions=("v0.15.0", "invalid"))
         verify.assert_not_called()
 
     def test_noncanonical_context_event_and_fork_are_rejected_before_api_reads(self):
@@ -3093,14 +3029,10 @@ class CanonicalPromotionCompatibilityTests(unittest.TestCase):
 
 
 class PreTagReleaseConflictTests(unittest.TestCase):
-    def test_prepare_initial_historical_v0150_noop_skips_release_runtime_qualification(self):
+    def test_prepare_missing_previous_version_fails_closed_after_both_proofs(self):
         _, sha, before, head_sha, pr = promotion_fixture()
         event = native_push_event_fixture(sha)
         project_version = b"v0.15.0\n"
-        historical_installer = (
-            "[string]$Version = 'v0.15.0'\n"
-            "$ReleaseVersion = 'v0.15.0'\n"
-        )
         native_proof = native_push_proof_fixture(
             sha, source_tree="e" * 40, workflow_blob="f" * 40
         )
@@ -3110,26 +3042,23 @@ class PreTagReleaseConflictTests(unittest.TestCase):
             out_dir = Path(temp) / "plan"
 
             class FakeReadApi:
+                def __init__(self):
+                    self.reads = []
+
                 def get(self, path, *, optional=False):
+                    self.reads.append(path)
                     if path == "/git/ref/heads/master":
                         return {"object": {"sha": sha}}
                     if path == f"/commits/{sha}/pulls?per_page=100":
                         return [pr]
                     if path == f"/contents/.project-version?ref={before}":
                         return None
-                    if path == f"/contents/install.ps1?ref={before}":
-                        return {
-                            "type": "file",
-                            "path": "install.ps1",
-                            "encoding": "base64",
-                            "content": base64.b64encode(
-                                historical_installer.encode()
-                            ).decode(),
-                        }
                     raise AssertionError(f"unexpected no-op API read: {path}")
 
                 def request(self, method, path):
                     raise AssertionError(f"no-op performed unnecessary API request: {method} {path}")
+
+            api = FakeReadApi()
 
             def fake_git(command, **_):
                 if command[1:] == ["rev-parse", "HEAD"]:
@@ -3150,7 +3079,7 @@ class PreTagReleaseConflictTests(unittest.TestCase):
             }
             with (
                 mock.patch.dict(os.environ, env, clear=True),
-                mock.patch.object(release, "GitHub", return_value=FakeReadApi()),
+                mock.patch.object(release, "GitHub", return_value=api),
                 mock.patch.object(release.subprocess, "run", side_effect=fake_git),
                 mock.patch.object(release, "git_bytes", return_value=project_version),
                 mock.patch.object(release, "git_tree_sha", return_value="e" * 40),
@@ -3169,14 +3098,26 @@ class PreTagReleaseConflictTests(unittest.TestCase):
                 mock.patch.object(release, "_verify_release_admission") as admission,
                 redirect_stdout(io.StringIO()) as output,
             ):
-                release.prepare(argparse.Namespace(event=str(event_path), out_dir=str(out_dir)))
+                with self.assertRaisesRegex(
+                    release.ReleaseError, "RELEASE_VERSION_FILE_MISSING"
+                ):
+                    release.prepare(
+                        argparse.Namespace(event=str(event_path), out_dir=str(out_dir))
+                    )
 
-            self.assertIn("RELEASE_NOOP: v0.15.0 unchanged", output.getvalue())
             fetch_proof.assert_called_once_with(sha, 12345, 2)
             fetch_fast_proof.assert_called_once_with(sha)
             verify.assert_not_called()
             admission.assert_not_called()
             self.assertFalse(out_dir.exists())
+            self.assertEqual(
+                api.reads,
+                [
+                    "/git/ref/heads/master",
+                    f"/commits/{sha}/pulls?per_page=100",
+                    f"/contents/.project-version?ref={before}",
+                ],
+            )
 
     def assert_two_proof_order(self, first_kind):
         _, sha, before, head_sha, pr = promotion_fixture()
@@ -3190,10 +3131,6 @@ class PreTagReleaseConflictTests(unittest.TestCase):
             sha, source_tree="e" * 40, workflow_blob="f" * 40
         )
         fast_proof = fast_push_proof_fixture(sha)
-        historical_installer = (
-            "[string]$Version = 'v0.15.0'\n"
-            "$ReleaseVersion = 'v0.15.0'\n"
-        )
 
         class FakeApi:
             def __init__(self):
@@ -3206,14 +3143,12 @@ class PreTagReleaseConflictTests(unittest.TestCase):
                 if path == f"/commits/{sha}/pulls?per_page=100":
                     return [pr]
                 if path == f"/contents/.project-version?ref={before}":
-                    return None
-                if path == f"/contents/install.ps1?ref={before}":
                     return {
                         "type": "file",
-                        "path": "install.ps1",
+                        "path": ".project-version",
                         "encoding": "base64",
                         "content": base64.b64encode(
-                            historical_installer.encode()
+                            b"v0.15.0\n"
                         ).decode(),
                     }
                 raise AssertionError(f"unexpected no-op API read: {path}")
@@ -3308,6 +3243,9 @@ class PreTagReleaseConflictTests(unittest.TestCase):
             verify.assert_not_called()
             admission.assert_not_called()
             self.assertTrue(api.reads)
+            self.assertNotIn(
+                f"/contents/install.ps1?ref={before}", api.reads
+            )
 
     def test_native_then_fast_completions_recover_without_duplicate_effects(self):
         self.assert_two_proof_order("native")

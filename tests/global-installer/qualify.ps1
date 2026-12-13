@@ -30,8 +30,6 @@ $originalPath = $env:PATH
 $originalOpenCodeRoot = $env:OPENCODE_CONFIG_DIR
 $originalFixtureOpenCodeRoot = $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT
 $originalOlympusConfigFile = $env:OLYMPUS_CONFIG_FILE
-$cliInstallRoot = Join-Path $run 'cli-install'
-$cliPathStorePath = Join-Path $cliInstallRoot 'path-store.txt'
 $utf8 = [Text.UTF8Encoding]::new($false)
 . (Join-Path $PSScriptRoot '../installer-test-environment.ps1')
 $isolatedEnvironment = $null
@@ -73,10 +71,6 @@ function Run-Installer([string]$Target, [string[]]$Arguments) {
         $engineArgs = @('-NoProfile', '-File', $engine, '-Target', $Target, '-Harness', $harness)
         if (-not $isUninstall) { $engineArgs += @('-SourceVersion', $candidateVersion) }
         $engineArgs += $remaining
-    } elseif ($harness -eq 'opencode') {
-        $engineArgs = @('-NoProfile', '-File', $installer, '-SourceRoot', $source,
-            '-Version', $candidateVersion, '-Scope', 'global', '-Harness', 'opencode',
-            '-CliInstallRoot', $cliInstallRoot, '-CliPathStorePath', $cliPathStorePath) + $remaining
     } else {
         $engineArgs = @('-NoProfile', '-File', $globalInstaller, '-Harness', $harness,
             '-SourceVersion', $candidateVersion, '-ProjectTarget', $Target) + $remaining
@@ -128,12 +122,8 @@ function Snapshot([string]$Root) {
     ) -join "`n"
 }
 
-function Test-LineEndingsMatchSource([string]$SourcePath, [string]$TargetPath) {
-    $sourceText = [IO.File]::ReadAllText($SourcePath)
+function Test-CanonicalLfLineEndings([string]$TargetPath) {
     $targetText = [IO.File]::ReadAllText($TargetPath)
-    if ($sourceText.Contains("`r`n")) {
-        return $targetText -notmatch '(?<!\r)\n' -and $targetText -notmatch '\r(?!\n)'
-    }
     return $targetText -notmatch '\r'
 }
 
@@ -210,8 +200,6 @@ function Resolve-SyntheticExternalDecision([string]$ConfigPath, [string]$Externa
 
 try {
     $isolatedEnvironment = Enter-OlympusInstallerTestEnvironment $run
-    $env:OLYMPUS_CLI_ROOT = $cliInstallRoot
-    $env:OLYMPUS_CLI_PATH_STORE = $cliPathStorePath
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'PLATFORM_UNQUALIFIED: global install qualification is Windows-only.' }
     [IO.Directory]::CreateDirectory($run) | Out-Null
     $openCodeRoot = Join-Path $run 'OpenCode Global Config'
@@ -307,9 +295,8 @@ try {
                 $observedCap = [regex]::Match($agentText, 'MAX_ACTIVE_CHILDREN = (?<cap>\d+)').Groups['cap'].Value
                 $actualHash = (Get-FileHash -LiteralPath $agentPath -Algorithm SHA256).Hash.ToLowerInvariant()
                 $manifestHash = [string]$existingCapEntries["agents/$role.md"]
-                $lineEndingsMatch = Test-LineEndingsMatchSource `
-                    (Join-Path $source ".opencode/agents/$role.md") $agentPath
-                $existingCapEvidence += "$role expected_cap=$value observed_cap=$observedCap manifest_sha256=$manifestHash actual_sha256=$actualHash line_endings_match_source=$lineEndingsMatch"
+                $lineEndingsMatch = Test-CanonicalLfLineEndings $agentPath
+                $existingCapEvidence += "$role expected_cap=$value observed_cap=$observedCap manifest_sha256=$manifestHash actual_sha256=$actualHash canonical_lf=$lineEndingsMatch"
                 if (-not $agentText.Contains("MAX_ACTIVE_CHILDREN = $value") -or
                     -not $existingCapEntries.ContainsKey("agents/$role.md") -or
                     $manifestHash -cne $actualHash -or -not $lineEndingsMatch) {
@@ -350,9 +337,8 @@ try {
                     $observedCap = [regex]::Match($agentText, 'MAX_ACTIVE_CHILDREN = (?<cap>\d+)').Groups['cap'].Value
                     $actualHash = (Get-FileHash -LiteralPath $agentPath -Algorithm SHA256).Hash.ToLowerInvariant()
                     $manifestHash = [string]$updatedCapEntries["agents/$role.md"]
-                    $lineEndingsMatch = Test-LineEndingsMatchSource `
-                        (Join-Path $source ".opencode/agents/$role.md") $agentPath
-                    $updatedCapEvidence += "$role expected_cap=6 observed_cap=$observedCap manifest_sha256=$manifestHash actual_sha256=$actualHash line_endings_match_source=$lineEndingsMatch"
+                    $lineEndingsMatch = Test-CanonicalLfLineEndings $agentPath
+                    $updatedCapEvidence += "$role expected_cap=6 observed_cap=$observedCap manifest_sha256=$manifestHash actual_sha256=$actualHash canonical_lf=$lineEndingsMatch"
                     if (-not $agentText.Contains('MAX_ACTIVE_CHILDREN = 6') -or
                         -not $updatedCapEntries.ContainsKey("agents/$role.md") -or
                         $manifestHash -cne $actualHash -or -not $lineEndingsMatch) {
@@ -730,6 +716,46 @@ try {
             -not (Test-Path -LiteralPath $legacyLockPath)
         ) ("operation=$operation; exit=$($rejected.Code)`n$($rejected.Text)")
     }
+    $legacyRosterRoot = Join-Path $run 'OpenCode v0.12.10 Inventory Refused'
+    [IO.Directory]::CreateDirectory($legacyRosterRoot) | Out-Null
+    $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $legacyRosterRoot
+    $legacyRosterSeed = Global-Install $project 'opencode'
+    if ($legacyRosterSeed.Code -ne 0) {
+        throw "Legacy roster fixture seed failed: $($legacyRosterSeed.Text)"
+    }
+    $legacyRosterManifestPath = Join-Path $legacyRosterRoot 'olympus/orchestrator-install.json'
+    $legacyRosterManifest = Get-Content -LiteralPath $legacyRosterManifestPath -Raw | ConvertFrom-Json
+    $legacyRosterEntries = @($legacyRosterManifest.managed_files | Where-Object {
+        $_.path -like 'agents/*' -or $_.path -like 'plugins/*' -or $_.path -ceq 'opencode.jsonc'
+    })
+    foreach ($role in @('argus','orin')) {
+        $path = Join-Path $legacyRosterRoot "agents/$role.md"
+        $bytes = $utf8.GetBytes("legacy $role agent`n")
+        [IO.File]::WriteAllBytes($path, $bytes)
+        $legacyRosterEntries += [pscustomobject]@{
+            path = "agents/$role.md"
+            sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    }
+    foreach ($commandPath in $requiredGlobalCommands) {
+        [IO.File]::Delete((Join-Path $legacyRosterRoot $commandPath))
+    }
+    $legacyRosterManifest.installed_version = 'v0.12.10'
+    $legacyRosterManifest.installed_from_commit = 'c8a4eb442b274dcf6dd6ce674d1986d7c28f3c74'
+    $legacyRosterManifest.managed_files = @($legacyRosterEntries | Sort-Object path)
+    [IO.File]::WriteAllText($legacyRosterManifestPath,
+        (($legacyRosterManifest | ConvertTo-Json -Depth 30) + "`n"), $utf8)
+    $beforeLegacyRoster = Snapshot $legacyRosterRoot
+    foreach ($operation in @('Install','Update','Force','Uninstall','VerifyOnly')) {
+        $arguments = @('-Scope','global','-Harness','opencode')
+        if ($operation -ne 'Install') { $arguments += ('-' + $operation) }
+        $rejected = Run-Installer $project $arguments
+        Check ('GLOBAL_V01210_' + $operation.ToUpperInvariant() + '_INVENTORY_REFUSED_NO_MUTATION') (
+            $rejected.Code -ne 0 -and $rejected.Text -match 'GLOBAL_MANIFEST_INVALID' -and
+            $rejected.Text -match 'Uninstall it with the Olympus version that created this installation, then install the current version' -and
+            (Snapshot $legacyRosterRoot) -ceq $beforeLegacyRoster
+        ) ("operation=$operation; exit=$($rejected.Code)`n$($rejected.Text)")
+    }
     $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $openCodeOnlyRoot
     # ASK requires approval (a rejected approval blocks the read). A following
     # explicit specific DENY rejects without prompting; these are modeled
@@ -1032,11 +1058,6 @@ try {
     [IO.File]::WriteAllText($openManifestPath, (($forceManifest | ConvertTo-Json -Depth 20) + "`n"), $utf8)
     $manifestDaclBeforeForce = Set-ProtectedFixtureDacl $openManifestPath
     $manifestBytesBeforeFault = [IO.File]::ReadAllBytes($openManifestPath)
-    $cliPointerPath = Join-Path $cliInstallRoot 'current.txt'
-    $cliPointerBytesBeforeFault = [IO.File]::ReadAllBytes($cliPointerPath)
-    $cliManifestPath = Join-Path $cliInstallRoot "versions/$candidateVersion/olympus-cli-manifest.json"
-    $cliManifestBytesBeforeFault = [IO.File]::ReadAllBytes($cliManifestPath)
-
     $agentDaclBeforeForce = Set-ProtectedFixtureDacl $openAgentPath
     $hardLinkAlias = Join-Path $run 'unowned-managed-agent-hardlink.md'
     New-Item -ItemType HardLink -Path $hardLinkAlias -Target $openAgentPath -ErrorAction Stop | Out-Null
@@ -1051,6 +1072,13 @@ try {
             (Snapshot $openCodeRoot) -ceq $beforeNonForceRepair
     ) ("exit=$($nonForceRepair.Code)`n$($nonForceRepair.Text)")
 
+    # Renderer-generated expectations are LF even when checkout files are CRLF.
+    $canonicalKaelText = [regex]::Replace(
+        [IO.File]::ReadAllText((Join-Path $source '.opencode/agents/kael.md')), '\r\n?', "`n"
+    )
+    $canonicalNoxText = [regex]::Replace(
+        [IO.File]::ReadAllText((Join-Path $source '.opencode/agents/nox.md')), '\r\n?', "`n"
+    )
     $faultRoot = Join-Path $run 'force-interruption-source'
     $faultScripts = Join-Path $faultRoot 'scripts'
     [IO.Directory]::CreateDirectory($faultRoot) | Out-Null
@@ -1087,23 +1115,38 @@ try {
         if ($null -eq $previousFaultSwitch) { Remove-Item Env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE -ErrorAction SilentlyContinue }
         else { $env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE = $previousFaultSwitch }
     }
-    $manifestAfterFault = [IO.File]::ReadAllBytes($openManifestPath)
-    $cliManifestAfterFault = [IO.File]::ReadAllBytes($cliManifestPath)
-    $cliPointerAfterFault = [IO.File]::ReadAllBytes($cliPointerPath)
-    $hardLinkDaclAfterFault = Get-AccessDaclSnapshot $hardLinkAlias
-    Check 'GLOBAL_FORCE_INTERRUPTION_AFTER_WRITE_RETAINS_RECEIPT_AND_RETRY_STATE' (
-        $faultCode -ne 0 -and $faultOutput -match 'QUALIFICATION_INTERRUPTED_AFTER_MANAGED_WRITE' -and
-        [Convert]::ToBase64String($manifestBytesBeforeFault) -ceq [Convert]::ToBase64String($manifestAfterFault) -and
-        [Convert]::ToBase64String($cliManifestBytesBeforeFault) -ceq [Convert]::ToBase64String($cliManifestAfterFault) -and
-        [Convert]::ToBase64String($cliPointerBytesBeforeFault) -ceq [Convert]::ToBase64String($cliPointerAfterFault) -and
-        [IO.File]::ReadAllText($openAgentPath) -ceq [IO.File]::ReadAllText((Join-Path $source '.opencode/agents/kael.md')) -and
-        -not (Test-Path -LiteralPath $missingAgentPath) -and
+    $manifestAfterFault = if (Test-Path -LiteralPath $openManifestPath -PathType Leaf) {
+        [IO.File]::ReadAllBytes($openManifestPath)
+    } else { $null }
+    $hardLinkDaclAfterFault = if (Test-Path -LiteralPath $hardLinkAlias -PathType Leaf) {
+        Get-AccessDaclSnapshot $hardLinkAlias
+    } else { $null }
+    $faultReturnedNonzero = $faultCode -ne 0
+    $interruptionMarkerObserved = $faultOutput -match 'QUALIFICATION_INTERRUPTED_AFTER_MANAGED_WRITE'
+    $manifestReceiptUnchanged = $null -ne $manifestAfterFault -and
+        [Convert]::ToBase64String($manifestBytesBeforeFault) -ceq [Convert]::ToBase64String($manifestAfterFault)
+    $kaelMatchesCanonicalLf = (Test-Path -LiteralPath $openAgentPath -PathType Leaf) -and
+        [IO.File]::ReadAllText($openAgentPath) -ceq $canonicalKaelText
+    $missingAgentRemainsMissing = -not (Test-Path -LiteralPath $missingAgentPath)
+    $hardLinkBytesUnchanged = (Test-Path -LiteralPath $hardLinkAlias -PathType Leaf) -and
         [Convert]::ToBase64String($hardLinkBytesBeforeForce) -ceq
-            [Convert]::ToBase64String([IO.File]::ReadAllBytes($hardLinkAlias)) -and
-        $hardLinkDaclAfterFault.Sddl -ceq $hardLinkDaclBeforeForce.Sddl -and
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($hardLinkAlias))
+    $hardLinkDaclUnchanged = $null -ne $hardLinkDaclAfterFault -and
+        $hardLinkDaclAfterFault.Sddl -ceq $hardLinkDaclBeforeForce.Sddl
+    $userConfigBytesUnchanged = (Test-Path -LiteralPath $openUserConfig -PathType Leaf) -and
         [Convert]::ToBase64String($openUserConfigBeforeForce) -ceq
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($openUserConfig))
-    ) ("exit=$faultCode`n$faultOutput")
+    $interruptionEvidence = "exit=$faultCode nonzero_exit=$faultReturnedNonzero marker_observed=$interruptionMarkerObserved " +
+        "receipt_unchanged=$manifestReceiptUnchanged " +
+        "kael_matches_canonical_lf=$kaelMatchesCanonicalLf missing_nox_preserved=$missingAgentRemainsMissing " +
+        "hardlink_bytes_unchanged=$hardLinkBytesUnchanged hardlink_dacl_unchanged=$hardLinkDaclUnchanged " +
+        "user_config_unchanged=$userConfigBytesUnchanged`n$faultOutput"
+    Check 'GLOBAL_FORCE_INTERRUPTION_AFTER_WRITE_RETAINS_RECEIPT_AND_RETRY_STATE' (
+        $faultReturnedNonzero -and $interruptionMarkerObserved -and
+        $manifestReceiptUnchanged -and $kaelMatchesCanonicalLf -and
+        $missingAgentRemainsMissing -and $hardLinkBytesUnchanged -and
+        $hardLinkDaclUnchanged -and $userConfigBytesUnchanged
+    ) $interruptionEvidence
 
     $forceRepair = Run-Installer $project @('-Scope','global','-Harness','opencode','-Update','-Force')
     $manifestAfterForce = if (Test-Path -LiteralPath $openManifestPath) {
@@ -1114,28 +1157,59 @@ try {
         -not (Test-Path -LiteralPath $managedPath -PathType Leaf) -or
         (Get-FileHash -LiteralPath $managedPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne [string]$_.sha256
     }).Count -eq 0
-    Check 'GLOBAL_FORCE_REPAIRS_RECEIPTED_DRIFT_AND_PRESERVES_USER_STATE' (
-        $forceRepair.Code -eq 0 -and
-        [IO.File]::ReadAllText($openAgentPath) -ceq
-            [IO.File]::ReadAllText((Join-Path $source '.opencode/agents/kael.md')) -and
-        [IO.File]::ReadAllText($missingAgentPath) -ceq
-            [IO.File]::ReadAllText((Join-Path $source '.opencode/agents/nox.md')) -and
+    $forceRepairSucceeded = $forceRepair.Code -eq 0
+    $kaelRepairedToCanonicalLf = (Test-Path -LiteralPath $openAgentPath -PathType Leaf) -and
+        [IO.File]::ReadAllText($openAgentPath) -ceq $canonicalKaelText
+    $noxRestoredToCanonicalLf = (Test-Path -LiteralPath $missingAgentPath -PathType Leaf) -and
+        [IO.File]::ReadAllText($missingAgentPath) -ceq $canonicalNoxText
+    $userConfigPreserved = (Test-Path -LiteralPath $openUserConfig -PathType Leaf) -and
         [Convert]::ToBase64String($openUserConfigBeforeForce) -ceq
-            [Convert]::ToBase64String([IO.File]::ReadAllBytes($openUserConfig)) -and
-        [IO.File]::ReadAllText($userNotePath) -ceq 'preserve during force repair' -and
-        $null -ne $manifestAfterForce -and
-        $manifestAfterForce.installed_version -ceq $candidateVersion -and
-        $allManagedHashesMatch -and
-        (Get-AccessDaclSnapshot $openManifestPath).Sddl -ceq $manifestDaclBeforeForce.Sddl -and
-        (Get-AccessDaclSnapshot $openManifestPath).Protected -and
-        (Get-AccessDaclSnapshot $openAgentPath).Sddl -ceq $agentDaclBeforeForce.Sddl -and
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($openUserConfig))
+    $userNotePreserved = (Test-Path -LiteralPath $userNotePath -PathType Leaf) -and
+        [IO.File]::ReadAllText($userNotePath) -ceq 'preserve during force repair'
+    $manifestExistsAfterForce = $null -ne $manifestAfterForce
+    $manifestVersionMatches = $manifestExistsAfterForce -and
+        $manifestAfterForce.installed_version -ceq $candidateVersion
+    $manifestDaclAfterForce = if (Test-Path -LiteralPath $openManifestPath -PathType Leaf) {
+        Get-AccessDaclSnapshot $openManifestPath
+    } else { $null }
+    $agentDaclAfterForce = if (Test-Path -LiteralPath $openAgentPath -PathType Leaf) {
+        Get-AccessDaclSnapshot $openAgentPath
+    } else { $null }
+    $hardLinkDaclAfterRepair = if (Test-Path -LiteralPath $hardLinkAlias -PathType Leaf) {
+        Get-AccessDaclSnapshot $hardLinkAlias
+    } else { $null }
+    $manifestDaclPreserved = $null -ne $manifestDaclAfterForce -and
+        $manifestDaclAfterForce.Sddl -ceq $manifestDaclBeforeForce.Sddl
+    $manifestDaclRemainsProtected = $null -ne $manifestDaclAfterForce -and $manifestDaclAfterForce.Protected
+    $agentDaclPreserved = $null -ne $agentDaclAfterForce -and
+        $agentDaclAfterForce.Sddl -ceq $agentDaclBeforeForce.Sddl
+    $hardLinkBytesPreservedAfterRepair = (Test-Path -LiteralPath $hardLinkAlias -PathType Leaf) -and
         [Convert]::ToBase64String($hardLinkBytesBeforeForce) -ceq
-            [Convert]::ToBase64String([IO.File]::ReadAllBytes($hardLinkAlias)) -and
-        (Get-AccessDaclSnapshot $hardLinkAlias).Sddl -ceq $hardLinkDaclBeforeForce.Sddl -and
-        [Convert]::ToBase64String($cliPointerBytesBeforeFault) -ceq
-            [Convert]::ToBase64String([IO.File]::ReadAllBytes($cliPointerPath)) -and
-        (Global-Verify $project 'opencode').Code -eq 0
-    ) ("exit=$($forceRepair.Code)`n$($forceRepair.Text)")
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($hardLinkAlias))
+    $hardLinkDaclPreservedAfterRepair = $null -ne $hardLinkDaclAfterRepair -and
+        $hardLinkDaclAfterRepair.Sddl -ceq $hardLinkDaclBeforeForce.Sddl
+    $forceRepairStateValid = $forceRepairSucceeded -and $kaelRepairedToCanonicalLf -and
+        $noxRestoredToCanonicalLf -and $userConfigPreserved -and $userNotePreserved -and
+        $manifestVersionMatches -and $allManagedHashesMatch -and $manifestDaclPreserved -and
+        $manifestDaclRemainsProtected -and $agentDaclPreserved -and
+        $hardLinkBytesPreservedAfterRepair -and $hardLinkDaclPreservedAfterRepair
+    $forceVerify = if ($forceRepairStateValid) { Global-Verify $project 'opencode' } else { $null }
+    $forceVerifySucceeded = $null -ne $forceVerify -and $forceVerify.Code -eq 0
+    $forceVerifyExit = if ($null -ne $forceVerify) { $forceVerify.Code } else { 'NOT_RUN' }
+    $forceVerifyOutput = if ($null -ne $forceVerify) { $forceVerify.Text } else { 'NOT_RUN' }
+    $forceRepairEvidence = "exit=$($forceRepair.Code) kael_canonical_lf=$kaelRepairedToCanonicalLf " +
+        "nox_canonical_lf=$noxRestoredToCanonicalLf user_config_preserved=$userConfigPreserved " +
+        "user_note_preserved=$userNotePreserved manifest_exists=$manifestExistsAfterForce " +
+        "manifest_version_matches=$manifestVersionMatches " +
+        "all_receipts_match=$allManagedHashesMatch manifest_dacl_preserved=$manifestDaclPreserved " +
+        "manifest_dacl_protected=$manifestDaclRemainsProtected agent_dacl_preserved=$agentDaclPreserved " +
+        "hardlink_bytes_preserved=$hardLinkBytesPreservedAfterRepair " +
+        "hardlink_dacl_preserved=$hardLinkDaclPreservedAfterRepair verify_exit=$forceVerifyExit`n" +
+        "$($forceRepair.Text)`nverify=$forceVerifyOutput"
+    Check 'GLOBAL_FORCE_REPAIRS_RECEIPTED_DRIFT_AND_PRESERVES_USER_STATE' (
+        $forceRepairStateValid -and $forceVerifySucceeded
+    ) $forceRepairEvidence
 
     # Uninstall removes only manifest-owned resources, keeping unrelated global state.
     [IO.File]::WriteAllText($userNotePath, 'preserve', $utf8)

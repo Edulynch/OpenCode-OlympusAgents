@@ -660,7 +660,7 @@ def _global_expected(source: Path, load_renderer) -> dict[str, bytes]:
     try:
         expected = global_readonly._expected(source, load_renderer(source), ("opencode",))["opencode"]
         user_config.apply_to_expected(source, expected)
-        return expected
+        return global_readonly._canonicalize_expected(expected)
     except Exception as error:
         raise TransactionError(f"Cannot validate the OpenCode global renderer during recovery: {error}", 4) from error
 

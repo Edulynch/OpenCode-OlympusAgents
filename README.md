@@ -44,7 +44,7 @@ Need parallel work or a performance review? See [OpenCode commands](#task-parall
 
 For a trusted local Windows source checkout, see the [advanced local-source instructions](docs/INSTALLATION.md#advanced-install-from-a-local-source-checkout). This is separate from Fast Install and does not establish that the checkout's version is publicly released.
 
-**Release status:** The latest published stable release is v0.15.5 and predates the uv-managed CLI candidate. Public Fast Install still selects that published release; the candidate is not available from the public latest-release URLs.
+**Distribution:** v0.16.0 introduces uv-managed Python packaging. Public Fast Install selects the latest published immutable stable release; until v0.16.0 is published, it selects the preceding release. See the [installation guide](docs/INSTALLATION.md) for uv prerequisites and pre-uv transition limits.
 
 ### Linux
 
@@ -58,7 +58,7 @@ curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/do
 
 Validated on Ubuntu 24.04 with WSL 2. [Linux setup and verification →](docs/INSTALLATION.md#linux-sh-entrypoint)
 
-🔄 **For the uv-managed CLI candidate:** `olympus update` refreshes global OpenCode resources only; it does not upgrade the CLI package. Use `uv tool install <verified newer source>` for a separate CLI upgrade. This candidate behavior is not in the current public v0.15.5 release.
+🔄 **For the uv-managed CLI (v0.16.0 onward):** `olympus update` refreshes global OpenCode resources only; it does not upgrade the CLI package. Use `uv tool install <verified newer source>` for a separate CLI upgrade.
 
 🛡️ **Scope:** installation is **global and OpenCode-only** for your user. It selects a published, immutable release and sets Kael as the global default. [Installation safeguards →](docs/INSTALLATION.md)
 
@@ -155,7 +155,7 @@ these before/after examples are guidance, not a required template.
 olympus uninstall
 ```
 
-🗑️ Removes unchanged Olympus-managed global OpenCode resources only. For the uv-managed CLI candidate, remove the CLI package separately with `uv tool uninstall olympusagents`; that leaves OpenCode resources untouched. [Removal details →](docs/INSTALLATION.md)
+🗑️ Removes unchanged Olympus-managed global OpenCode resources only. For the uv-managed CLI, remove the CLI package separately with `uv tool uninstall olympusagents`; that leaves OpenCode resources untouched. [Removal details →](docs/INSTALLATION.md)
 
 <a id="guides"></a>
 

@@ -4,9 +4,9 @@
 
 Quick guides: [English](../README.md) · [Español](../README.ES.md).
 
-The [Fast Install](../README.md#fast-install) is per-user, global, and OpenCode-only. It has no project/harness selectors or menus, and the current directory never selects the installation target. It installs the `olympus` CLI and exactly `/olympus.ultra`, `/olympus.performance`, and `/olympus.performance-ultra` as global OpenCode commands; bare aliases are not provided.
+The [Fast Install](../README.md#fast-install) uses uv to install the `olympus` CLI package and then `olympus install` to manage per-user, global OpenCode resources. It has no project/harness selectors or menus, and the current directory never selects the resource target. The installed global commands are exactly `/olympus.ultra`, `/olympus.performance`, and `/olympus.performance-ultra`; bare aliases are not provided.
 
-The uv-managed CLI distribution starts with v0.16.1. This guide describes that distribution; public latest-release URLs select it only after immutable publication. v0.15.5 is the preceding published pre-uv release; v0.16.0 was not published. The representative pre-uv transition is qualified on Linux only (see [transition guidance](#one-time-linux-cli-transition-from-v0155)); Windows package lifecycle is qualified, but an authentic historical Windows migration is not. Do not assume an automatic in-place migration or remove an existing working launcher without a verified replacement.
+The uv-managed CLI distribution starts with the published immutable [v0.16.1 release](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/tag/v0.16.1). This guide describes that distribution; public latest-release URLs select the latest published immutable stable release. v0.15.5 is the preceding published pre-uv release; v0.16.0 was not published. The representative pre-uv transition is qualified on Linux only (see [transition guidance](#one-time-linux-cli-transition-from-v0155)); Windows package lifecycle is qualified, but an authentic historical Windows migration is not. Do not assume an automatic in-place migration or remove an existing working launcher without a verified replacement.
 
 Choose the latest published stable release below or [install a specific version](#install-a-specific-version). Do not execute installers from a mutable `master` URL.
 
@@ -23,7 +23,22 @@ The public entrypoints are executable code. They select an immutable stable rele
 
 OpenCode is the only currently supported Olympus runtime. See the [OpenCode capability contract](HARNESS-CAPABILITIES.md).
 
-## Public PowerShell entrypoints
+## Install with uv (recommended)
+
+Choose the intended tag from the [published immutable stable releases](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest), for example v0.16.2. Install the CLI package first, then use its resource command:
+
+```sh
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.2
+olympus install
+```
+
+Ensure the directory reported by `uv tool dir --bin` is on PATH and the intended launcher resolves before running Olympus commands. Run `olympus version` and `olympus doctor --scope global`. The Git tag selects only the CLI package; installed CLI resource operations select the latest immutable published stable release. Upgrade with `uv tool install` from a verified newer tag, then `olympus update`. `@latest` is a Git reference, not a GitHub release selector. Do not use an unverified mutable source.
+
+For a pre-uv installation, keep the existing working launcher and resources until the new CLI is verified. The Windows side-by-side guidance below is not a claim of qualified historical Windows migration.
+
+<a id="public-powershell-entrypoints"></a>
+
+## Public PowerShell entrypoints (alternative bootstrap)
 
 ```powershell
 & ([scriptblock]::Create((irm 'https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1')))
@@ -51,12 +66,12 @@ curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/do
 After installing, run:
 
 ```sh
-~/.local/bin/olympus doctor --scope global
+olympus doctor --scope global
 ```
 
-On Linux, the launcher is `~/.local/bin/olympus` and packages live under `$XDG_DATA_HOME/olympus` (default `~/.local/share/olympus`). Use the full launcher path if `~/.local/bin` is not on `PATH`. The installer leaves `PATH` and shell profiles unchanged.
+For the uv-managed distribution, `uv tool dir` reports the package environment directory and `uv tool dir --bin` reports the launcher directory. Ensure that the intended launcher directory is on `PATH`, or invoke its `olympus` executable by full path. Olympus leaves `PATH` and shell profiles unchanged. The former `$XDG_DATA_HOME/olympus` (default `~/.local/share/olympus`) package tree belongs to the pre-uv CLI.
 
-With the uv-managed CLI, run `~/.local/bin/olympus uninstall` to remove unchanged manifest-owned OpenCode resources; it leaves the CLI package installed. `uv tool uninstall olympusagents` removes only the CLI package and leaves OpenCode resources. For combined bootstrap cleanup, use the public uninstall entrypoint from the matching release. If resource cleanup was interrupted after the launcher was removed, pass `uninstall` to the bootstrap:
+With the intended uv-managed CLI on PATH, run `olympus uninstall` to remove unchanged manifest-owned OpenCode resources; it leaves the CLI package installed. `uv tool uninstall olympusagents` removes only the CLI package and leaves OpenCode resources. For combined bootstrap cleanup, use the public uninstall entrypoint from the matching release. If resource cleanup was interrupted after the launcher was removed, pass `uninstall` to the bootstrap:
 
 ```sh
 curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.sh | sh -s -- uninstall

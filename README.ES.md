@@ -34,53 +34,31 @@ Kael conserva la evidencia de validación aplicable durante la implementación, 
 
 ## ⚡ Instala o actualiza
 
-### Windows
+**Requisitos:** OpenCode V2, Python 3.11+, Git y [uv](https://docs.astral.sh/uv/getting-started/installation/). En Windows, las operaciones sobre recursos también requieren PowerShell 7 (`pwsh`). Los mismos comandos funcionan en Windows y Linux.
 
-**Requisitos:** PowerShell 7 (`pwsh`), OpenCode V2 y Python 3.11+.
-
-```powershell
-& ([scriptblock]::Create((irm 'https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1')))
-```
-
-✅ **Después de instalar:** abre una nueva ventana de PowerShell 7 y ejecuta `olympus version`.
-
-Para instalar desde un checkout local y confiable en Windows, consulta las [instrucciones avanzadas](docs/INSTALLATION.md#advanced-install-from-a-local-source-checkout). Es una ruta distinta de la instalación rápida y no demuestra que esa versión esté publicada.
-
-**Distribución:** v0.16.1 introduce paquetes Python administrados por uv. La instalación pública rápida selecciona la última versión estable e inmutable publicada; hasta que se publique v0.16.1, selecciona v0.15.5 (v0.16.0 no se publicó). Consulta la [guía de instalación](docs/INSTALLATION.md) para conocer los requisitos de uv y los límites de la transición.
-
-### Linux
-
-**Requisitos:** `curl`, `sh`, OpenCode V2 y Python 3.11+.
-
-La [última versión estable](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) incluye el instalador para Linux:
+Elige un tag de las [versiones estables publicadas](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest). Por ejemplo, instala el paquete CLI v0.16.2 y después los recursos globales:
 
 ```sh
-curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.sh | sh
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.2
+olympus install
 ```
 
-Validado en Ubuntu 24.04 con WSL 2. [Configuración y verificación en Linux (en inglés) →](docs/INSTALLATION.md#linux-sh-entrypoint)
+Comprueba que el directorio indicado por `uv tool dir --bin` esté en PATH y que se seleccione el ejecutable de uv antes de gestionar los recursos. Verifica con `olympus version` y `olympus doctor --scope global`.
 
-🔄 **Para el CLI administrado por uv (desde v0.16.1):** `olympus update` actualiza únicamente los recursos globales de OpenCode; no actualiza el paquete CLI. Usa `uv tool install <fuente verificada más reciente>` para actualizar el CLI por separado.
+🛡️ **Alcance:** la instalación es **global para tu usuario y solo para OpenCode**. Las operaciones sobre recursos seleccionan una versión estable, publicada e inmutable, y configuran a Kael como agente global predeterminado. El paquete CLI y los recursos se administran por separado.
 
-🛡️ **Alcance:** la instalación es **global para tu usuario y solo para OpenCode**. Selecciona una versión publicada e inmutable y configura a Kael como agente global predeterminado. [Detalles de instalación y seguridad (en inglés) →](docs/INSTALLATION.md)
+**¿Actualizas desde v0.15.5 o anterior?** Conserva el CLI operativo hasta verificar el ejecutable de uv. La transición real desde la distribución anterior solo se ha cualificado en Linux. Consulta la [guía de transición](docs/INSTALLATION.md#one-time-linux-cli-transition-from-v0155) y las [indicaciones para el ejecutable en Windows](docs/INSTALLATION.md#advanced-install-from-a-local-source-checkout).
 
 ## 📌 Instala una versión específica
 
-Elige un tag estable e inmutable publicado y sustituye ambos valores `vX.Y.Z` por ese tag exacto.
-
-**Windows:**
-
-```powershell
-& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/vX.Y.Z/install.ps1'))) -Version 'vX.Y.Z'
-```
-
-El tag de la URL y `-Version` deben coincidir. El inicio rápido selecciona la última versión estable; una URL con tag para `install-olympus.ps1` también selecciona la última.
-
-**Linux:** usa el mismo tag estable seleccionado si admite la instalación en Linux:
+Elige un tag inmutable más reciente y verificado y sustituye `vX.Y.Z`. Para actualizar el CLI y los recursos globales:
 
 ```sh
-curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.sh | sh -s -- vX.Y.Z
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@vX.Y.Z
+olympus update
 ```
+
+La referencia Git fija únicamente la versión del paquete CLI; `olympus install` y `olympus update` seleccionan los recursos de la última versión estable e inmutable publicada. Para recursos históricos de una versión específica, consulta la [guía avanzada](docs/INSTALLATION.md#install-a-specific-version). `@latest` no es un selector de releases de GitHub. Un tag fijo no selecciona automáticamente versiones posteriores.
 
 <a id="the-team"></a>
 
@@ -156,11 +134,12 @@ obligatoria.
 
 ## 🗑️ Desinstala
 
-```powershell
+```sh
 olympus uninstall
+uv tool uninstall olympusagents
 ```
 
-Elimina únicamente los recursos globales de OpenCode administrados por Olympus que no se hayan modificado. Para el CLI administrado por uv, elimina el paquete CLI por separado con `uv tool uninstall olympusagents`; esto no toca los recursos de OpenCode. [Detalles de desinstalación (en inglés) →](docs/INSTALLATION.md)
+El primer comando elimina únicamente los recursos globales de OpenCode administrados por Olympus que no se hayan modificado. Ejecuta el segundo tras eliminar los recursos correctamente para quitar el paquete CLI administrado por uv. La eliminación del paquete por sí sola no toca los recursos de OpenCode. [Detalles de desinstalación (en inglés) →](docs/INSTALLATION.md)
 
 <a id="guides"></a>
 

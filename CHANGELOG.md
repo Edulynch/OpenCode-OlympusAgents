@@ -2,7 +2,32 @@
 
 ## [Unreleased]
 
+## v0.16.3
+
+### Highlights
+
+- Reuse the candidate's official stable OpenCode GitHub/npm proof in release write jobs. Recheck npm latest identity and SHA-512 integrity without repeated upstream GitHub release-history scans; retain exact native/FAST proof, source, asset, tag and immutability guards. v0.16.2 was integrated but remained unpublished after upstream GitHub HTTP 403 failures.
+- Fix installed wheel resource materialization on Python implementations whose namespace-package Traversable accepts one joinpath component at a time.
+- Exercise the existing real uv package lifecycle on the minimum supported Python 3.11 on Windows and Linux.
+- Make uv the primary CLI installation, upgrade and removal route in both README languages. Keep global OpenCode resource operations explicit and the existing verified bootstrap as an advanced alternative.
+
+### Capability limits
+
+- CLI package management and OpenCode resources are separate. A pinned Git tag selects the CLI package, not a floating release channel; resource install/update selects the latest immutable stable release. Historical resource selection uses the matching release guidance.
+- The representative authentic pre-uv transition is qualified on Linux only. Do not remove a working Windows launcher or existing configuration before the replacement has been verified. macOS remains unqualified.
+- Mocked release qualification does not establish a real public installer lifecycle or model-provider access.
+
+## Installation
+
+Use the [v0.16.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.3/docs/INSTALLATION.md) for the uv-first CLI lifecycle, global resource operations, Fast Install and Fast Uninstall, and transition safeguards.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm the intended uv launcher resolves on PATH, run `olympus version` and `olympus doctor --scope global`, and distinguish CLI identity from installed resource state.
+
 ## v0.16.2
+
+**Publication status:** integrated but not published. The automatic promotion stopped before creating the tag after upstream GitHub metadata returned HTTP 403. Superseded by v0.16.3; the changes below remain in source history.
 
 ### Highlights
 
@@ -18,11 +43,11 @@
 
 ## Installation
 
-Use the [v0.16.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.2/docs/INSTALLATION.md) for the uv-first CLI lifecycle, global resource operations, Fast Install and Fast Uninstall, and transition safeguards.
+No public v0.16.2 installation route exists. See the v0.16.3 installation guide in the succeeding release notes once publication is verified.
 
 ## Verify installation
 
-See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm the intended uv launcher resolves on PATH, run `olympus version` and `olympus doctor --scope global`, and distinguish CLI identity from installed resource state.
+There is no public v0.16.2 release identity to verify. The original integrated source remains in repository history.
 
 ## v0.16.1
 

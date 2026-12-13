@@ -25,10 +25,10 @@ OpenCode is the only currently supported Olympus runtime. See the [OpenCode capa
 
 ## Install with uv (recommended)
 
-Choose the intended tag from the [published immutable stable releases](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest), for example v0.16.2. Install the CLI package first, then use its resource command:
+Choose the intended tag from the [published immutable stable releases](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest), for example v0.16.3. Install the CLI package first, then use its resource command:
 
 ```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.2
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.3
 olympus install
 ```
 

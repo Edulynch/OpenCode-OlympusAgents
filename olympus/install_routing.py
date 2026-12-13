@@ -31,27 +31,6 @@ def _finish(response: dict, emit, as_json: bool, code: int, result: str,
     return code
 
 
-def _validate_project_target(source: Path, requested: Path | None):
-    from . import config_apply
-
-    if requested is None or not requested.is_absolute():
-        raise config_apply.PreviewFault(
-            2, "invalid_target", "Project install/uninstall requires an absolute --target worktree root.",
-        )
-    try:
-        target = requested.resolve(strict=True)
-    except (OSError, RuntimeError) as error:
-        raise config_apply.PreviewFault(
-            2, "invalid_target", f"Target does not resolve to an existing directory: {requested}",
-        ) from error
-    if not target.is_dir():
-        raise config_apply.PreviewFault(2, "invalid_target", f"Target is not a directory: {target}")
-    marker = target / ".git"
-    if not (marker.is_dir() or marker.is_file()):
-        raise config_apply.PreviewFault(2, "invalid_target", "Target must be a Git worktree root with a .git marker.")
-    return config_apply._validate_target(source, requested)
-
-
 def _powershell_version(executable: str) -> tuple[bool, str, str]:
     environment = os.environ.copy()
     environment["PYTHONDONTWRITEBYTECODE"] = "1"

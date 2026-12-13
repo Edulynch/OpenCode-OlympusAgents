@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
 import re
@@ -10,7 +12,9 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,6 +22,8 @@ INSTALLER = ROOT / "install.ps1"
 if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
+from olympus.cli import load_renderer, main as cli_main
+from olympus.config_apply_transaction import _global_expected
 from olympus.global_readonly import _default_agent_status, _jsonc_without_comments
 from olympus.project_version import read_project_version
 
@@ -82,10 +88,15 @@ class DefaultAgentLifecycle(unittest.TestCase):
     def setUp(self):
         self.sandbox = Path(tempfile.mkdtemp(prefix="default-agent-", dir=self.test_root))
         self.root = self.sandbox / "opencode"
-        self.cli_root = self.sandbox / "cli"
-        self.path_store = self.cli_root / "path-store.txt"
         self.root.mkdir()
         (self.root / ".olympus-cli-edit.lock").write_bytes(b"")
+        self.mock_bin = self.sandbox / "bin"
+        self.mock_bin.mkdir()
+        (self.mock_bin / "uv.cmd").write_bytes(
+            b'@echo off\r\n'
+            b'if /I "%~1"=="tool" if /I "%~2"=="list" exit /b 0\r\n'
+            b'exit /b 97\r\n'
+        )
         self.user_file = self.sandbox / "olympus-config" / "config.json"
         self.appdata = self.sandbox / "appdata"
         self.localappdata = self.sandbox / "localappdata"
@@ -102,13 +113,12 @@ class DefaultAgentLifecycle(unittest.TestCase):
             "USERPROFILE": str(self.profile),
             "HOME": str(self.profile),
             "XDG_CONFIG_HOME": str(self.sandbox / "xdg"),
-            "OLYMPUS_CLI_ROOT": str(self.cli_root),
-            "OLYMPUS_CLI_PATH_STORE": str(self.path_store),
             "TEMP": str(self.test_root),
             "TMP": str(self.test_root),
             "TMPDIR": str(self.test_root),
             "PYTHONDONTWRITEBYTECODE": "1",
         })
+        self.env["PATH"] = str(self.mock_bin) + os.pathsep + self.env.get("PATH", "")
         self.manifest = self.root / "olympus" / "orchestrator-install.json"
 
     def tearDown(self):
@@ -119,15 +129,17 @@ class DefaultAgentLifecycle(unittest.TestCase):
         (self.root / "opencode.jsonc").write_bytes(raw)
         return raw
 
-    def run_installer(self, *flags: str, source_archive: Path | None = None) -> subprocess.CompletedProcess[str]:
+    def run_installer(self, *flags: str, source_archive: Path | None = None,
+                      source_root: Path = ROOT) -> subprocess.CompletedProcess[str]:
         command = [
             self.pwsh, "-NoProfile", "-NonInteractive", "-File", str(INSTALLER),
-            *(["-SourceArchive", str(source_archive)] if source_archive else ["-SourceRoot", str(ROOT)]),
+            *(["-SourceArchive", str(source_archive)] if source_archive else ["-SourceRoot", str(source_root)]),
             "-Version", RELEASE,
             "-Scope", "global", "-Harness", "opencode",
-            "-CliInstallRoot", str(self.cli_root), "-CliPathStorePath", str(self.path_store),
-            *flags,
         ]
+        if "-VerifyOnly" not in flags and "-Uninstall" not in flags:
+            command.append("-ResourcesOnly")
+        command.extend(flags)
         return subprocess.run(
             command, cwd=ROOT, env=self.env, capture_output=True,
             text=True, encoding="utf-8", errors="replace", timeout=180, check=False,
@@ -145,19 +157,32 @@ class DefaultAgentLifecycle(unittest.TestCase):
         return result
 
     def test_fresh_install_config_apply_preserves_receipted_config_and_verifies(self):
-        self.install_ok()
+        source = self.sandbox / "crlf-source"
+        shutil.copytree(
+            ROOT, source,
+            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "*.egg-info"),
+        )
+        source_agent = source / ".opencode/agents/kael.md"
+        source_agent.write_bytes(source_agent.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+        self.assertIn(b"\r\n", source_agent.read_bytes())
+        installed = self.run_installer(source_root=source)
+        self.assertEqual(0, installed.returncode, installed.stdout + installed.stderr)
         config = (self.root / "opencode.jsonc").read_bytes()
         receipt = self.receipt()
         entry = next(item for item in json.loads(self.manifest.read_bytes())["managed_files"]
                      if item["path"] == "opencode.jsonc")
-        for mode in ("--dry-run", "--execute"):
-            result = subprocess.run(
-                [os.sys.executable, "-B", "-m", "olympus", "config", "apply",
-                 "--scope", "global", "--harness", "opencode", mode, "--json"],
-                cwd=ROOT, env=self.env, capture_output=True, text=True,
+
+        def run_config(*arguments):
+            return subprocess.run(
+                [os.sys.executable, "-B", "-m", "olympus", "--source", str(source), *arguments],
+                cwd=source, env=self.env, capture_output=True, text=True,
                 encoding="utf-8", timeout=60, check=False,
             )
+
+        for mode in ("--dry-run", "--execute"):
+            result = run_config("config", "apply", "--scope", "global", "--harness", "opencode", mode, "--json")
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertEqual([], json.loads(result.stdout)["data"]["changes"])
             self.assertNotIn("opencode.jsonc", {
                 item["path"] for item in json.loads(result.stdout)["data"]["changes"]
             })
@@ -166,9 +191,71 @@ class DefaultAgentLifecycle(unittest.TestCase):
             self.assertEqual(entry, next(item for item in json.loads(self.manifest.read_bytes())["managed_files"]
                                          if item["path"] == "opencode.jsonc"))
         before = snapshot(self.root)
-        verified = self.run_installer("-VerifyOnly")
+        verified = self.run_installer("-VerifyOnly", source_root=source)
         self.assertEqual(0, verified.returncode, verified.stdout + verified.stderr)
         self.assertEqual(before, snapshot(self.root))
+
+        self.user_file.write_text(
+            json.dumps({"schema_version": 1, "overrides": {"kael": {"effort": "low"}}}) + "\n",
+            encoding="utf-8",
+        )
+        planned = run_config(
+            "config", "apply", "--scope", "global", "--harness", "opencode", "--dry-run", "--json",
+        )
+        self.assertEqual(0, planned.returncode, planned.stdout + planned.stderr)
+        changes = json.loads(planned.stdout)["data"]["changes"]
+        self.assertTrue(changes, "A global preference change must produce a non-empty plan")
+        first_path = changes[0]["path"]
+        self.assertNotEqual("olympus/orchestrator-install.json", first_path)
+        self.assertEqual(["agents/kael.md"], [item["path"] for item in changes])
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            canonical = _global_expected(source, load_renderer)["agents/kael.md"]
+        self.assertNotIn(b"\r\n", canonical)
+        self.assertEqual(hashlib.sha256(canonical).hexdigest(), changes[0]["proposed_sha256"])
+
+        original_replace = os.replace
+        interrupted = False
+
+        def stop_after_replace(source_path, destination):
+            nonlocal interrupted
+            result = original_replace(source_path, destination)
+            if not interrupted and Path(destination) == self.root / first_path:
+                interrupted = True
+                raise KeyboardInterrupt("fixture process interruption")
+            return result
+
+        interrupted_output, interrupted_errors = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+             mock.patch("olympus.config_apply_transaction.os.replace", side_effect=stop_after_replace), \
+             redirect_stdout(interrupted_output), redirect_stderr(interrupted_errors):
+            interrupted_code = cli_main([
+                "--source", str(source), "config", "apply", "--scope", "global",
+                "--harness", "opencode", "--execute",
+            ])
+        self.assertEqual(4, interrupted_code, interrupted_output.getvalue() + interrupted_errors.getvalue())
+        self.assertTrue(interrupted)
+        self.assertTrue((self.root / ".olympus-cli-config-apply/record.json").is_file())
+
+        output, errors = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+             redirect_stdout(output), redirect_stderr(errors):
+            recovered = cli_main([
+                "--source", str(source), "config", "recover", "--scope", "global", "--harness", "opencode",
+            ])
+        self.assertEqual(0, recovered, output.getvalue() + errors.getvalue())
+        self.assertIn("rolled_back", output.getvalue())
+        self.assertFalse((self.root / ".olympus-cli-config-apply").exists())
+        self.assertEqual(before, snapshot(self.root))
+
+        tampered_path = self.root / "agents/kael.md"
+        tampered_path.write_bytes(tampered_path.read_bytes() + b"\n# unreceipted change\n")
+        tampered = snapshot(self.root)
+        refused = run_config(
+            "config", "apply", "--scope", "global", "--harness", "opencode", "--dry-run", "--json",
+        )
+        self.assertNotEqual(0, refused.returncode, refused.stdout + refused.stderr)
+        self.assertIn("global_managed_file_drift", refused.stdout + refused.stderr)
+        self.assertEqual(tampered, snapshot(self.root))
 
     def test_editor_interleaving_preserves_changes_during_set_and_restore(self):
         # Extract production functions only; the editor hook is deterministic,
@@ -302,11 +389,10 @@ Write-Output 'EDITOR_INTERLEAVING_PASS'
         self.assertEqual("remove", receipt["restore_action"])
         self.assertNotIn("opencode.jsonc", {item["path"] for item in json.loads(self.manifest.read_text())["managed_files"]})
 
-        before_root, before_cli = snapshot(self.root), snapshot(self.cli_root)
+        before_root = snapshot(self.root)
         verified = self.run_installer("-VerifyOnly")
         self.assertEqual(0, verified.returncode, verified.stdout + verified.stderr)
         self.assertEqual(before_root, snapshot(self.root))
-        self.assertEqual(before_cli, snapshot(self.cli_root))
 
         repeated = self.run_installer()
         self.assertEqual(0, repeated.returncode, repeated.stdout + repeated.stderr)
@@ -374,7 +460,6 @@ Write-Output 'EDITOR_INTERLEAVING_PASS'
         self.assertIn("GLOBAL_DEFAULT_AGENT_OWNERSHIP_UNKNOWN", refused.stdout + refused.stderr)
         self.assertEqual(before, snapshot(self.root))
         self.assertFalse(self.manifest.exists())
-        self.assertFalse(self.cli_root.exists())
         (self.root / "opencode.jsonc").write_bytes(original)
 
         self.write_config()
@@ -382,12 +467,11 @@ Write-Output 'EDITOR_INTERLEAVING_PASS'
         record = json.loads(self.manifest.read_text(encoding="utf-8"))
         record.pop("default_agent_receipt")
         self.manifest.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-        before_root, before_cli = snapshot(self.root), snapshot(self.cli_root)
+        before_root = snapshot(self.root)
         refused = self.run_installer("-Update")
         self.assertNotEqual(0, refused.returncode, refused.stdout + refused.stderr)
         self.assertIn("GLOBAL_DEFAULT_AGENT_RECEIPT_MISSING", refused.stdout + refused.stderr)
         self.assertEqual(before_root, snapshot(self.root))
-        self.assertEqual(before_cli, snapshot(self.cli_root))
 
     def test_pending_set_recovery_conflict_and_pending_uninstall_resume(self):
         original = self.write_config(
@@ -401,11 +485,10 @@ Write-Output 'EDITOR_INTERLEAVING_PASS'
                 record = json.loads(json.dumps(committed))
                 record["default_agent_receipt"]["state"] = state
                 self.manifest.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-                before_root, before_cli = snapshot(self.root), snapshot(self.cli_root)
+                before_root = snapshot(self.root)
                 verified = self.run_installer("-VerifyOnly")
                 self.assertNotEqual(0, verified.returncode)
                 self.assertEqual(before_root, snapshot(self.root))
-                self.assertEqual(before_cli, snapshot(self.cli_root))
         self.manifest.write_text(json.dumps(committed, indent=2) + "\n", encoding="utf-8")
 
         record = json.loads(self.manifest.read_text(encoding="utf-8"))
@@ -541,12 +624,11 @@ Write-Output 'EDITOR_INTERLEAVING_PASS'
                 output = result.stdout + result.stderr
                 self.assertIn(reason, output)
                 if project_version is None:
-                    self.assertIn("Canonical .project-version is missing", output)
+                    self.assertIn("Canonical .project-version is required", output)
                 else:
-                    self.assertNotIn("Canonical .project-version is missing", output)
+                    self.assertNotIn("Canonical .project-version is required", output)
                 self.assertNotIn("MUST_NOT_DISPATCH", output)
                 self.assertEqual(before, snapshot(self.root))
-                self.assertFalse(self.cli_root.exists())
 
     def test_owned_config_pending_uninstall_resumes_and_receiptless_uninstall_is_refused(self):
         self.install_ok()
@@ -563,12 +645,11 @@ Write-Output 'EDITOR_INTERLEAVING_PASS'
         record = json.loads(self.manifest.read_text(encoding="utf-8"))
         record.pop("default_agent_receipt")
         self.manifest.write_text(json.dumps(record), encoding="utf-8")
-        before_root, before_cli = snapshot(self.root), snapshot(self.cli_root)
+        before_root = snapshot(self.root)
         removed = self.run_installer("-Uninstall")
         self.assertNotEqual(0, removed.returncode, removed.stdout + removed.stderr)
         self.assertIn("GLOBAL_DEFAULT_AGENT_RECEIPT_MISSING", removed.stdout + removed.stderr)
         self.assertEqual(before_root, snapshot(self.root))
-        self.assertEqual(before_cli, snapshot(self.cli_root))
 
 
 if __name__ == "__main__":

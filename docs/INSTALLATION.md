@@ -116,17 +116,18 @@ and a valid `default_agent_receipt`. When the existing global config is
 user-owned, 14 base resources (nine agents, three commands, and two Activity
 files) are managed and the config remains unowned; if
 Olympus creates the config, 15 resources are managed. Both are valid current
-formats. Global resources exclude the two generated scripts. All three
-namespaced command files are global-only and are not added to the 14-path
-project inventory or project config apply.
+formats. Global resources exclude the two generated scripts.
+All three namespaced command files are global-only and are not added to the
+14-path project inventory or project config apply.
 
-Older resource inventories and unsupported manifests are rejected rather than
-converted or adopted; `--force` does not bypass those checks. `olympus doctor`
-is read-only and does not migrate or repair them. The v0.15.5 transition below
-changes CLI managers side by side; it does not migrate resource manifests and
-does not require v0.11.1 or any earlier CLI release. If an unsupported resource
-manifest blocks an operation, preserve its files and seek maintainer guidance;
-never force or manually delete managed resources or receipts.
+Older role/command inventories, unsupported legacy manifests, and receipt-less
+global manifests are rejected rather than migrated or adopted. `--force` does
+not bypass those checks. `olympus doctor` is read-only and does not migrate or
+repair them. The v0.15.5 transition below changes CLI managers side by side; it
+does not migrate resource manifests and does not require v0.11.1 or any earlier
+CLI release. For an unsupported older installation, use the Olympus version
+that created it to uninstall, then install the current version; never manually
+delete files or receipts.
 
 The project-only direct-shell deadline artifact is not registered by the
 installer and is not part of the public global runtime inventory. Versioned CLI

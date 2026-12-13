@@ -122,12 +122,8 @@ function Snapshot([string]$Root) {
     ) -join "`n"
 }
 
-function Test-LineEndingsMatchSource([string]$SourcePath, [string]$TargetPath) {
-    $sourceText = [IO.File]::ReadAllText($SourcePath)
+function Test-CanonicalLfLineEndings([string]$TargetPath) {
     $targetText = [IO.File]::ReadAllText($TargetPath)
-    if ($sourceText.Contains("`r`n")) {
-        return $targetText -notmatch '(?<!\r)\n' -and $targetText -notmatch '\r(?!\n)'
-    }
     return $targetText -notmatch '\r'
 }
 
@@ -299,9 +295,8 @@ try {
                 $observedCap = [regex]::Match($agentText, 'MAX_ACTIVE_CHILDREN = (?<cap>\d+)').Groups['cap'].Value
                 $actualHash = (Get-FileHash -LiteralPath $agentPath -Algorithm SHA256).Hash.ToLowerInvariant()
                 $manifestHash = [string]$existingCapEntries["agents/$role.md"]
-                $lineEndingsMatch = Test-LineEndingsMatchSource `
-                    (Join-Path $source ".opencode/agents/$role.md") $agentPath
-                $existingCapEvidence += "$role expected_cap=$value observed_cap=$observedCap manifest_sha256=$manifestHash actual_sha256=$actualHash line_endings_match_source=$lineEndingsMatch"
+                $lineEndingsMatch = Test-CanonicalLfLineEndings $agentPath
+                $existingCapEvidence += "$role expected_cap=$value observed_cap=$observedCap manifest_sha256=$manifestHash actual_sha256=$actualHash canonical_lf=$lineEndingsMatch"
                 if (-not $agentText.Contains("MAX_ACTIVE_CHILDREN = $value") -or
                     -not $existingCapEntries.ContainsKey("agents/$role.md") -or
                     $manifestHash -cne $actualHash -or -not $lineEndingsMatch) {
@@ -342,9 +337,8 @@ try {
                     $observedCap = [regex]::Match($agentText, 'MAX_ACTIVE_CHILDREN = (?<cap>\d+)').Groups['cap'].Value
                     $actualHash = (Get-FileHash -LiteralPath $agentPath -Algorithm SHA256).Hash.ToLowerInvariant()
                     $manifestHash = [string]$updatedCapEntries["agents/$role.md"]
-                    $lineEndingsMatch = Test-LineEndingsMatchSource `
-                        (Join-Path $source ".opencode/agents/$role.md") $agentPath
-                    $updatedCapEvidence += "$role expected_cap=6 observed_cap=$observedCap manifest_sha256=$manifestHash actual_sha256=$actualHash line_endings_match_source=$lineEndingsMatch"
+                    $lineEndingsMatch = Test-CanonicalLfLineEndings $agentPath
+                    $updatedCapEvidence += "$role expected_cap=6 observed_cap=$observedCap manifest_sha256=$manifestHash actual_sha256=$actualHash canonical_lf=$lineEndingsMatch"
                     if (-not $agentText.Contains('MAX_ACTIVE_CHILDREN = 6') -or
                         -not $updatedCapEntries.ContainsKey("agents/$role.md") -or
                         $manifestHash -cne $actualHash -or -not $lineEndingsMatch) {

@@ -107,6 +107,18 @@ function Get-UvToolVersion {
     return 'v' + $version
 }
 
+function Copy-SmokePackageSource([string]$Source, [string]$Destination) {
+    [IO.Directory]::CreateDirectory($Destination) | Out-Null
+    foreach ($relative in @('olympus', 'scripts', '.opencode')) {
+        Copy-Item -LiteralPath (Join-Path $Source $relative) -Destination $Destination -Recurse
+    }
+    foreach ($relative in @(
+            'opencode.jsonc', '.project-version', 'install.ps1', 'install-olympus.ps1',
+            'README.md', 'LICENSE', 'MANIFEST.in', 'pyproject.toml')) {
+        Copy-Item -LiteralPath (Join-Path $Source $relative) -Destination $Destination
+    }
+}
+
 function Get-AccessDaclSnapshot([string]$Path) {
     $acl = [IO.FileSystemAclExtensions]::GetAccessControl(
         [IO.FileInfo]::new($Path), [Security.AccessControl.AccessControlSections]::Access)
@@ -790,6 +802,7 @@ try {
     $uvToolDir = Join-Path $uvRoot 'tools'
     $uvToolBinDir = Join-Path $uvRoot 'bin'
     $uvCacheDir = Join-Path $uvRoot 'cache'
+    $cliSource = Join-Path $run 'cli-package-source'
     $releaseSource = Join-Path $run ("OpenCode-OlympusAgents-$nextVersion")
     $releaseArchive = Join-Path $run ("release-$nextVersion.zip")
     $metadataFixture = Join-Path $run 'release-metadata.json'
@@ -880,18 +893,8 @@ try {
     [IO.File]::WriteAllText($opencodeConfig, $userOpenCodeConfig, $Utf8NoBom)
     $savedOpenCodeConfig = [IO.File]::ReadAllBytes($opencodeConfig)
 
-    [IO.Directory]::CreateDirectory($releaseSource) | Out-Null
-    $clonePaths = @('olympus', 'scripts', '.opencode')
-    foreach ($relative in $clonePaths) {
-        Copy-Item -LiteralPath (Join-Path $source $relative) -Destination $releaseSource -Recurse
-    }
-    Copy-Item -LiteralPath (Join-Path $source 'opencode.jsonc') -Destination $releaseSource
-    Copy-Item -LiteralPath (Join-Path $source '.project-version') -Destination $releaseSource
-    Copy-Item -LiteralPath (Join-Path $source 'install.ps1') -Destination $releaseSource
-    Copy-Item -LiteralPath (Join-Path $source 'install-olympus.ps1') -Destination $releaseSource
-    foreach ($filename in @('README.md', 'LICENSE', 'MANIFEST.in', 'pyproject.toml')) {
-        Copy-Item -LiteralPath (Join-Path $source $filename) -Destination $releaseSource
-    }
+    Copy-SmokePackageSource $source $cliSource
+    Copy-SmokePackageSource $source $releaseSource
 
     $fixtureInstallerPath = Join-Path $releaseSource 'install.ps1'
     [IO.File]::WriteAllText(
@@ -1170,7 +1173,7 @@ subprocess.run = _run
     ) ("receipt_count=$($atlasReceipt.Count); receipt=$($atlasReceipt[0].sha256); installed=$installedAtlasHash")
 
     $cliInstall = Invoke-PowerShell @('-File', (Join-Path $source 'install.ps1'),
-        '-Version', $sourceVersion, '-Scope', 'global', '-Harness', 'opencode', '-SourceRoot', $source)
+        '-Version', $sourceVersion, '-Scope', 'global', '-Harness', 'opencode', '-SourceRoot', $cliSource)
     if ($cliInstall -notmatch 'OLYMPUS_CLI: INSTALLED by uv') {
         throw "UV_TOOL_INSTALL_ASSERTION_FAILED`n$cliInstall"
     }

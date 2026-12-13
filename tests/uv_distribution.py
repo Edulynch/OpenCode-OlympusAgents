@@ -91,6 +91,14 @@ def _inside(path: Path, parent: Path) -> bool:
         return False
 
 
+def _uv_launcher_is_isolated(executable: Path, tool_bin: Path, tool_dir: Path) -> bool:
+    try:
+        executable.absolute().relative_to(tool_bin.absolute())
+    except ValueError:
+        return False
+    return _inside(executable, tool_bin) or _inside(executable, tool_dir)
+
+
 def _tree_snapshot(root: Path) -> dict[str, bytes]:
     if not root.exists():
         return {}
@@ -99,6 +107,53 @@ def _tree_snapshot(root: Path) -> dict[str, bytes]:
         for item in root.rglob("*")
         if item.is_file()
     }
+
+
+class UvLauncherProvenanceTests(unittest.TestCase):
+    def test_launcher_copy_must_be_selected_from_isolated_bin(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="olympus-uv-launcher-") as temporary:
+            root = Path(temporary)
+            tool_bin = root / "uv" / "bin"
+            tool_dir = root / "uv" / "tools"
+            outside = root / "outside"
+            tool_bin.mkdir(parents=True)
+            tool_dir.mkdir()
+            outside.mkdir()
+            copied = tool_bin / "olympus.exe"
+            copied.write_bytes(b"isolated copy")
+            foreign = outside / "olympus.exe"
+            foreign.write_bytes(b"foreign executable")
+
+            self.assertTrue(_uv_launcher_is_isolated(copied, tool_bin, tool_dir))
+            self.assertFalse(_uv_launcher_is_isolated(foreign, tool_bin, tool_dir))
+
+    def test_launcher_symlink_must_target_the_isolated_tool_environment(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="olympus-uv-launcher-") as temporary:
+            root = Path(temporary)
+            tool_bin = root / "uv" / "bin"
+            tool_dir = root / "uv" / "tools" / "olympus"
+            outside = root / "outside"
+            tool_bin.mkdir(parents=True)
+            tool_dir.mkdir(parents=True)
+            outside.mkdir()
+            isolated_target = tool_dir / "bin" / "olympus"
+            isolated_target.parent.mkdir()
+            isolated_target.write_bytes(b"isolated tool")
+            foreign_target = outside / "olympus"
+            foreign_target.write_bytes(b"foreign tool")
+            isolated_link = tool_bin / "olympus"
+            foreign_link = tool_bin / "foreign-olympus"
+            outside_link = outside / "isolated-olympus"
+            try:
+                isolated_link.symlink_to(isolated_target)
+                foreign_link.symlink_to(foreign_target)
+                outside_link.symlink_to(isolated_target)
+            except (NotImplementedError, OSError) as error:
+                self.skipTest(f"File symlinks are unavailable: {error}")
+
+            self.assertTrue(_uv_launcher_is_isolated(isolated_link, tool_bin, tool_dir))
+            self.assertFalse(_uv_launcher_is_isolated(foreign_link, tool_bin, tool_dir))
+            self.assertFalse(_uv_launcher_is_isolated(outside_link, tool_bin, tool_dir))
 
 
 class UvDistributionQualification(unittest.TestCase):
@@ -261,7 +316,10 @@ class UvDistributionQualification(unittest.TestCase):
     def _cli(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         executable = shutil.which("olympus", path=self.env["PATH"])
         self.assertIsNotNone(executable, "uv did not expose the isolated Olympus tool launcher.")
-        self.assertTrue(_inside(Path(executable), self.tool_bin))
+        self.assertTrue(
+            _uv_launcher_is_isolated(Path(executable), self.tool_bin, self.tool_dir),
+            f"uv launcher is not isolated: {executable}",
+        )
         self.cli_executable = Path(executable)
         return self._run([executable, *arguments], cwd=self.outside)
 

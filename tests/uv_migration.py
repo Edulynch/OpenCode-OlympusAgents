@@ -14,7 +14,12 @@ import tarfile
 import tempfile
 import unittest
 
-from uv_distribution import PINNED_BASE_COMMIT, PINNED_BASE_VERSION, ROOT
+from uv_distribution import (
+    PINNED_BASE_COMMIT,
+    PINNED_BASE_VERSION,
+    ROOT,
+    _uv_launcher_is_isolated,
+)
 
 
 def _inside(path: Path, parent: Path) -> bool:
@@ -26,15 +31,65 @@ def _inside(path: Path, parent: Path) -> bool:
 
 
 def _snapshot(*roots: Path) -> dict[str, tuple[str, int]]:
-    return {
-        str(path): (
-            hashlib.sha256(path.read_bytes()).hexdigest(),
-            stat.S_IMODE(path.stat().st_mode),
-        )
-        for root in roots
-        for path in root.rglob("*")
-        if path.is_file() and not path.is_symlink()
-    }
+    snapshot: dict[str, tuple[str, int]] = {}
+    for root in roots:
+        if root.is_symlink() or not root.is_dir():
+            continue
+        for directory, directories, files in os.walk(root, followlinks=False):
+            for name in (*directories, *files):
+                path = Path(directory) / name
+                if path.is_symlink():
+                    snapshot[str(path)] = (
+                        f"symlink:{os.readlink(path)}",
+                        stat.S_IMODE(path.lstat().st_mode),
+                    )
+                    try:
+                        target = path.resolve(strict=True)
+                    except (OSError, RuntimeError):
+                        continue
+                    if (
+                        any(_inside(target, candidate_root) for candidate_root in roots)
+                        and target.is_file()
+                    ):
+                        snapshot[str(target)] = (
+                            hashlib.sha256(target.read_bytes()).hexdigest(),
+                            stat.S_IMODE(target.stat().st_mode),
+                        )
+                elif path.is_file():
+                    snapshot[str(path)] = (
+                        hashlib.sha256(path.read_bytes()).hexdigest(),
+                        stat.S_IMODE(path.stat().st_mode),
+                    )
+    return snapshot
+
+
+class UvMigrationSnapshotTests(unittest.TestCase):
+    def test_snapshot_records_contained_symlink_targets_only(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="olympus-uv-snapshot-") as temporary:
+            root = Path(temporary)
+            preserved = root / "preserved"
+            target_root = root / "targets"
+            unrelated = root / "unrelated"
+            preserved.mkdir()
+            target_root.mkdir()
+            unrelated.mkdir()
+            target = target_root / "launcher"
+            target.write_bytes(b"preserved target")
+            external_target = unrelated / "launcher"
+            external_target.write_bytes(b"unrelated target")
+            internal_link = preserved / "internal"
+            external_link = preserved / "external"
+            try:
+                internal_link.symlink_to(target)
+                external_link.symlink_to(external_target)
+            except (NotImplementedError, OSError) as error:
+                self.skipTest(f"File symlinks are unavailable: {error}")
+
+            snapshot = _snapshot(preserved, target_root)
+            self.assertIn(str(internal_link), snapshot)
+            self.assertIn(str(target), snapshot)
+            self.assertNotIn(str(external_target), snapshot)
+            self.assertIn(str(external_link), snapshot)
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the historical CLI manager is Linux-only")
@@ -244,7 +299,10 @@ class UvSideBySideMigration(unittest.TestCase):
 
         selected = shutil.which("olympus", path=self.env["PATH"])
         self.assertIsNotNone(selected, "The disposable PATH must resolve Olympus.")
-        self.assertTrue(_inside(Path(selected), self.tool_bin), f"uv bin did not win PATH: {selected}")
+        self.assertTrue(
+            _uv_launcher_is_isolated(Path(selected), self.tool_bin, self.tool_dir),
+            f"uv launcher is not isolated or did not win PATH: {selected}",
+        )
         self.assertTrue(old_launcher.is_file(), "uv installation removed the historical launcher.")
 
         version_result = self._run(["olympus", "--version", "--json"])

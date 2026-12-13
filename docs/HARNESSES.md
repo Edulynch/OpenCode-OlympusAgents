@@ -211,8 +211,8 @@ migrate or repair it. The documented
 [v0.15.5 CLI transition](INSTALLATION.md#one-time-linux-cli-transition-from-v0155)
 changes CLI managers side by side; it does not migrate resource manifests and
 requires no v0.11.1-or-older CLI release. For an unsupported resource inventory,
-preserve files and receipts and seek maintainer guidance; never force or
-manually delete managed files.
+use the matching release to remove an unsupported older installation. Preserve
+files and receipts; never force or manually delete managed files.
 
 An existing `opencode.json` or `opencode.jsonc` must have a valid ordered V2
 `permissions` array with an effective `external_directory * ASK` or `DENY`

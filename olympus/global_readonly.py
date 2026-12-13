@@ -266,8 +266,7 @@ def _expected(source: Path, renderer, selected: tuple[str, ...], *, include_defa
         elif relative.startswith(".codex/") or relative == "CODEX.md":
             raise GlobalFault("source_inventory_unsupported", f"Renderer returned an obsolete resource: {relative}")
         if harness in outputs:
-            # Preserve the checkout's newline style even when cap-specific
-            # rendering makes the expected content differ from the source.
+            # Keep source bytes available until a receipt confirms they are unchanged.
             if harness == "opencode" and file.is_file():
                 raw = file.read_bytes()
                 newline = "\r\n" if b"\r\n" in raw else "\n"
@@ -292,6 +291,26 @@ def _expected(source: Path, renderer, selected: tuple[str, ...], *, include_defa
             "Global renderer inventory differs from the current nine-role, three-command OpenCode inventory.",
         )
     return outputs
+
+
+def _canonicalize_expected(expected: dict[str, bytes], *,
+                           current: dict[str, bytes] | None = None,
+                           entries: dict[str, str] | None = None) -> dict[str, bytes]:
+    """Use canonical LF except for byte-identical source output verified by its receipt."""
+    if (current is None) != (entries is None):
+        raise GlobalFault("invalid_receipt_evidence", "Global newline preservation requires both files and receipts.")
+    for relative in _CURRENT_GLOBAL_BASE:
+        source_bytes = expected.get(relative)
+        if source_bytes is None:
+            continue
+        canonical = source_bytes.replace(b"\r\n", b"\n")
+        if current is not None and entries is not None:
+            installed = current.get(relative)
+            if (installed == source_bytes
+                    and entries.get(relative) == hashlib.sha256(installed).hexdigest()):
+                canonical = installed
+        expected[relative] = canonical
+    return expected
 
 
 def _read(root: Path, relative: str) -> bytes | None:
@@ -782,7 +801,9 @@ def inspect(source: Path, args, response: dict, *, source_query: Callable, load_
             if issues or not source_data.get("coherent"):
                 raise GlobalFault("source_drift", "Canonical generated source is not coherent with the renderer.")
             renderer = load_renderer(source)
-            expected = _expected(source, renderer, selected, include_default_agent=operation == "doctor")
+            expected = _expected(
+                source, renderer, selected, include_default_agent=operation == "doctor",
+            )
             from . import user_config
 
             user_config.apply_to_expected(source, expected["opencode"])
@@ -810,6 +831,7 @@ def inspect(source: Path, args, response: dict, *, source_query: Callable, load_
                     continue
                 current = _verified_files(root, entries)
                 current_by_harness[harness] = current
+                _canonicalize_expected(expected[harness], current=current, entries=entries)
                 item["integrity"] = "hash_verified"
                 item["default_agent"] = _default_agent_status(root, manifest)
                 if operation == "config apply":

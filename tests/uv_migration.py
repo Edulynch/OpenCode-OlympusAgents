@@ -309,7 +309,7 @@ class UvSideBySideMigration(unittest.TestCase):
         self._require_success(version_result, "selected uv-managed CLI version")
         version_data = json.loads(version_result.stdout)
         self.assertEqual(
-            (self.current_source / ".project-version").read_text(encoding="ascii").strip().removeprefix("v"),
+            (self.current_source / ".project-version").read_text(encoding="ascii").strip(),
             version_data["data"]["local_version"],
         )
         self.assertFalse(

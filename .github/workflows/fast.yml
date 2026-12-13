@@ -906,6 +906,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          uv_venv="$RUNNER_TEMP/olympus-launcher-uv"
+          python -m venv "$uv_venv"
+          "$uv_venv/bin/python" -m pip install --disable-pip-version-check uv
+          export PATH="$uv_venv/bin:$PATH"
+          uv --version
           python -B -m unittest discover -s tests/harness-core -p test_linux_release_launcher.py -v
           sh -n scripts/olympus
           sh -n install-olympus.sh

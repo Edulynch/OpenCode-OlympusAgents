@@ -956,12 +956,22 @@ class LinuxReleaseLauncher(unittest.TestCase):
                     temporary_path = Path(temporary)
                     home = temporary_path / "home"
                     home.mkdir()
+                    uv_root = home / "uv"
+                    uv_tool_dir = uv_root / "tools"
+                    uv_tool_bin_dir = uv_root / "bin"
+                    uv_cache_dir = uv_root / "cache"
+                    for path in (uv_tool_dir, uv_tool_bin_dir, uv_cache_dir):
+                        path.mkdir(parents=True)
                     launcher_path = self._public_script_path(temporary_path)
                     with (
                         mock.patch.object(Path, "home", return_value=home),
                         mock.patch.dict(os.environ, {
                             "XDG_DATA_HOME": str(home / "data"),
                             "OPENCODE_CONFIG_DIR": str(home / "config"),
+                            "UV_TOOL_DIR": str(uv_tool_dir),
+                            "UV_TOOL_BIN_DIR": str(uv_tool_bin_dir),
+                            "UV_CACHE_DIR": str(uv_cache_dir),
+                            "UV_NO_CONFIG": "1",
                         }),
                         mock.patch.object(LAUNCHER, "__file__", str(launcher_path)),
                         mock.patch.object(LAUNCHER, "_change_plan", return_value=[]),
@@ -973,6 +983,8 @@ class LinuxReleaseLauncher(unittest.TestCase):
                         )
                 self.assertEqual(0, code, response["data"]["native_stderr"])
                 self.assertEqual("preview", response["result"])
+                self.assertIsNone(response["data"]["cli_tool"]["installed_version"])
+                self.assertIn("no files or PATH entries changed", response["data"]["native_stdout"])
                 self.assertIn(f"{LAUNCHER._API}/git/trees/{self.tree_sha}?recursive=1", transport.urls)
                 self.assertIn(LAUNCHER._archive_root_name(self.commit)[1], transport.urls)
                 selected_url = (

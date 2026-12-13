@@ -45,6 +45,17 @@ function Check([string]$id, [bool]$condition) {
     Write-Output "$id PASS"
 }
 
+function Get-ProjectSnapshot([string]$target) {
+    $root = (Resolve-Path -LiteralPath $target).Path.TrimEnd([char[]]@('\','/'))
+    $prefix = $root + [IO.Path]::DirectorySeparatorChar
+    @(
+        Get-ChildItem -LiteralPath $root -Force -Recurse -File | Sort-Object FullName | ForEach-Object {
+            $relative = $_.FullName.Substring($prefix.Length)
+            $relative + ':' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+        }
+    ) -join "`n"
+}
+
 function New-Target([string]$name) {
     $target = Join-Path $run $name
     [IO.Directory]::CreateDirectory($target) | Out-Null

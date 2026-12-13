@@ -29,6 +29,7 @@ jobs:
       - permission-guard-windows
       - permission-guard-preferences-windows
       - release-qualification-windows
+      - uv-distribution
     if: ${{ always() }}
     timeout-minutes: 20
     steps:
@@ -44,6 +45,7 @@ jobs:
           DEFAULT_AGENT_SHARD_2_RESULT: ${{ needs.default-agent-shard-2.result }}
           PERMISSION_GUARD_RESULT: ${{ needs.permission-guard-windows.result }}
           PERMISSION_GUARD_PREFERENCES_RESULT: ${{ needs.permission-guard-preferences-windows.result }}
+          UV_DISTRIBUTION_RESULT: ${{ needs.uv-distribution.result }}
           RELEASE_QUALIFICATION_REQUIRED: ${{ github.event_name == 'pull_request' && (github.base_ref == 'master' || startsWith(github.head_ref, 'release/')) }}
           RELEASE_QUALIFICATION_RESULT: ${{ needs.release-qualification-windows.result }}
         run: |
@@ -85,6 +87,10 @@ jobs:
             printf 'Permission guard preferences lane result was %q; expected success.\n' "$PERMISSION_GUARD_PREFERENCES_RESULT" >&2
             failed=1
           fi
+          if [[ "$UV_DISTRIBUTION_RESULT" != success ]]; then
+            printf 'uv distribution lane result was %q; expected success.\n' "$UV_DISTRIBUTION_RESULT" >&2
+            failed=1
+          fi
           if [[ "$RELEASE_QUALIFICATION_REQUIRED" == true ]]; then
             if [[ "$RELEASE_QUALIFICATION_RESULT" != success ]]; then
               printf 'Required release qualification result was %q; expected success.\n' "$RELEASE_QUALIFICATION_RESULT" >&2
@@ -95,6 +101,70 @@ jobs:
             failed=1
           fi
           exit "$failed"
+
+  uv-distribution:
+    name: uv package lifecycle / ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows
+            runner: windows-2025
+          - platform: Linux
+            runner: ubuntu-24.04
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install uv on the ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check uv
+          uv --version
+
+      - name: Real uv distribution, migration, and removal
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B tests/uv_distribution.py
+
+      - name: Fetch pinned v0.15.5 source for Linux migration
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=f4a34e89068b5bb1cff5fd370f0bf27ff719f809
+          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            git fetch --depth=1 --no-tags origin "$base"
+          fi
+          test "$(git rev-parse "${base}^{commit}")" = "$base"
+
+      - name: v0.15.5 global manager beside uv CLI (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B tests/uv_migration.py
+
+      - name: Confirm source checkout unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          changes=$(git -c core.filemode=true status --porcelain --untracked-files=all --ignored)
+          if [ -n "$changes" ]; then
+            printf '%s\n' "$changes"
+            exit 1
+          fi
 
   release-qualification-windows:
     name: Release qualification / Windows (mocked)
@@ -113,6 +183,15 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
+
+      - name: Install uv on the ephemeral runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --disable-pip-version-check uv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Qualify release candidate before merge (mocked OpenCode)
         shell: pwsh
@@ -167,6 +246,15 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install uv on the ephemeral runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --disable-pip-version-check uv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Prepare isolated Windows temp directory
         shell: pwsh
         run: |
@@ -182,9 +270,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           pwsh -NoProfile -File ./tests/global-cli/smoke.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: v0.12.10 roster migration (isolated Windows, controlled release transport)
-        run: python -B tests/release/qualify-roster-migration.py
 
       - name: Confirm source checkout unchanged
         shell: pwsh
@@ -361,6 +446,15 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
+
+      - name: Install uv on the ephemeral runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --disable-pip-version-check uv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prepare isolated Windows temp directory
         shell: pwsh
@@ -812,19 +906,6 @@ jobs:
           sh -n scripts/olympus
           sh -n install-olympus.sh
           test -x scripts/olympus
-
-      - name: v0.12.10 roster migration (isolated Linux, controlled release transport)
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          OLYMPUS_MIGRATION_TAG_REF: refs/olympus-fixtures/oa239
-          OLYMPUS_MIGRATION_RELEASE_TAG_REF: refs/olympus-fixtures/oa284-v0150
-        run: |
-          set -euo pipefail
-          git fetch --depth=1 --no-tags origin \
-            "refs/tags/v0.12.10:${OLYMPUS_MIGRATION_TAG_REF}" \
-            "refs/tags/v0.15.0:${OLYMPUS_MIGRATION_RELEASE_TAG_REF}"
-          python -B tests/release/qualify-roster-migration.py
 
       - name: Windows project doctor (read-only)
         if: runner.os == 'Windows'

@@ -21,16 +21,16 @@ import json
 import os
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 
@@ -58,13 +58,13 @@ _PYTHON_FILES = (
     "olympus/config_apply_transaction.py",
     "olympus/doctor.py",
     "olympus/global_apply.py",
-    "olympus/global_cli.py",
     "olympus/global_install.py",
     "olympus/global_readonly.py",
     "olympus/install_manifest.py",
     "olympus/install_routing.py",
     "olympus/model_edit.py",
     "olympus/models_catalog.py",
+    "olympus/package_resources.py",
     "olympus/project_version.py",
     "olympus/source_edit.py",
     "olympus/system_cli.py",
@@ -72,6 +72,10 @@ _PYTHON_FILES = (
 )
 _STATIC_FILES = (
     ".project-version",
+    "LICENSE",
+    "MANIFEST.in",
+    "README.md",
+    "pyproject.toml",
     "olympus/core/models.toml",
     "olympus/core/identities.toml",
     "olympus/core/models-dev.json",
@@ -91,6 +95,11 @@ _STATIC_FILES = (
     "scripts/render_harnesses.py",
     "scripts/olympus_cli.py",
     "scripts/olympus",
+    "scripts/bootstrap.ps1",
+    "scripts/global-install.ps1",
+    "scripts/retired-preferences.ps1",
+    "scripts/target-writer-lock.ps1",
+    "scripts/launch-latest.ps1",
     "scripts/launch-latest.py",
     "install.ps1",
 )
@@ -117,12 +126,6 @@ _GENERATED_FILES = frozenset(
     }
 )
 _RELEASE_FILES = _PACKAGE_FILES | _GENERATED_FILES
-# The only published immutable release predating the canonical version files.
-_LEGACY_PROJECT_VERSION = "v0.15.0"
-_LEGACY_RELEASE_FILES = _RELEASE_FILES - {".project-version", "olympus/project_version.py"}
-_LEGACY_RELEASE_ID = 471012755
-_LEGACY_RELEASE_COMMIT = "e49c958a1bb29ee73e8e6d9521decb13da118b08"
-_LEGACY_IDENTITY_FILES = frozenset({".project-version", "olympus/project_version.py"})
 
 
 class ReleaseError(RuntimeError):
@@ -138,20 +141,6 @@ class Release:
     commit: str
     tree: str
     published_at: str
-    release_id: int | None = None
-
-
-def _is_legacy_release(release: Release) -> bool:
-    return (
-        release.version == _LEGACY_PROJECT_VERSION
-        and release.release_id == _LEGACY_RELEASE_ID
-        and release.commit == _LEGACY_RELEASE_COMMIT
-    )
-
-
-def _release_files(release: Release) -> frozenset[str]:
-    """Only the authentic immutable v0.15.0 release predates canonical identity files."""
-    return _LEGACY_RELEASE_FILES if _is_legacy_release(release) else _RELEASE_FILES
 
 
 class _OfficialRedirect(urllib.request.HTTPRedirectHandler):
@@ -264,16 +253,7 @@ def _select_release(transport, url: str, expected_tag: str | None = None) -> Rel
         raise ReleaseError("The selected immutable release does not resolve to a full commit SHA.")
     if not isinstance(tree, str) or _SHA.fullmatch(tree) is None:
         raise ReleaseError("The selected immutable release has no valid Git tree identity.")
-    release_id = metadata.get("id")
-    if version == _LEGACY_PROJECT_VERSION and (
-        type(release_id) is not int or release_id != _LEGACY_RELEASE_ID
-        or commit != _LEGACY_RELEASE_COMMIT
-    ):
-        raise ReleaseError("Historical v0.15.0 metadata does not match its canonical immutable release identity.")
-    return Release(
-        version, commit, tree, timestamp.isoformat().replace("+00:00", "Z"),
-        release_id if type(release_id) is int else None,
-    )
+    return Release(version, commit, tree, timestamp.isoformat().replace("+00:00", "Z"))
 
 
 def _select_latest(transport=None) -> Release:
@@ -357,7 +337,7 @@ def _fetch_tree(transport, release: Release) -> dict[str, str]:
         raise ReleaseError("Official release tree exceeds its bounded member inventory.")
     recorded: dict[str, str] = {}
     seen: set[str] = set()
-    required_files = _release_files(release)
+    required_files = _RELEASE_FILES
     for entry in entries:
         if not isinstance(entry, dict):
             raise ReleaseError("Official release tree contains a malformed entry.")
@@ -365,8 +345,6 @@ def _fetch_tree(transport, release: Release) -> dict[str, str]:
         if path in seen:
             raise ReleaseError("Official release tree contains a duplicate path.")
         seen.add(path)
-        if _is_legacy_release(release) and path in _LEGACY_IDENTITY_FILES:
-            raise ReleaseError("Historical v0.15.0 tree unexpectedly contains canonical version identity files.")
         if path not in required_files:
             continue
         if (entry.get("type") != "blob" or entry.get("mode") not in ("100644", "100755")
@@ -440,11 +418,7 @@ def _extract_archive(raw: bytes, release: Release, tree: dict[str, str],
                     total_size += member.size
                     if total_size > _MAX_ARCHIVE_BYTES:
                         raise ReleaseError("Source archive exceeds its expanded-size bound.")
-                    if _is_legacy_release(release) and relative in _LEGACY_IDENTITY_FILES:
-                        raise ReleaseError(
-                            "Historical v0.15.0 archive unexpectedly contains canonical version identity files.",
-                        )
-                    if relative in _release_files(release):
+                    if relative in _RELEASE_FILES:
                         stream = archive.extractfile(member)
                         if stream is None:
                             raise ReleaseError(f"Required source archive member has no bytes: {relative}")
@@ -454,7 +428,7 @@ def _extract_archive(raw: bytes, release: Release, tree: dict[str, str],
                         selected[relative] = content
                 else:
                     raise ReleaseError("Source archive contains a link or special filesystem member.")
-        if root_name is None or not root_seen or set(selected) != _release_files(release):
+        if root_name is None or not root_seen or set(selected) != _RELEASE_FILES:
             raise ReleaseError("Source archive is missing one or more required canonical payload files.")
 
     try:
@@ -490,265 +464,13 @@ def _download_source(transport, release: Release, tree: dict[str, str],
 def _local_source_root() -> Path | None:
     path = Path(__file__).resolve()
     if (path.name == "launch-latest.py" and path.parent.name == "scripts"
-            and (path.parent.parent / "olympus" / "global_cli.py").is_file()):
+            and (path.parent.parent / "olympus" / "global_install.py").is_file()):
         return path.parent.parent
     return None
 
 
-def _bootstrap_path_metadata(path: Path):
-    if (not path.is_absolute() or ".." in path.parts
-            or path == Path(path.anchor)):
-        raise ReleaseError("A bootstrap preflight path is not a canonical absolute path.")
-    cursor = Path(path.anchor)
-    for index, part in enumerate(path.parts[1:]):
-        cursor /= part
-        try:
-            metadata = os.lstat(cursor)
-        except FileNotFoundError:
-            return None
-        except OSError as error:
-            raise ReleaseError(f"Cannot safely inspect bootstrap preflight path {cursor}: {error}") from error
-        if (stat.S_ISLNK(metadata.st_mode)
-                or getattr(metadata, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
-                or (index < len(path.parts[1:]) - 1 and not stat.S_ISDIR(metadata.st_mode))):
-            raise ReleaseError(f"Bootstrap preflight path traverses an unsafe resource: {cursor}.")
-    return metadata
-
-
-def _bootstrap_read_file(path: Path, *, limit: int, mode: int | None = None) -> bytes | None:
-    metadata = _bootstrap_path_metadata(path)
-    if metadata is None:
-        return None
-    uid = getattr(os, "geteuid", None)
-    if (not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1
-            or metadata.st_size > limit
-            or (uid is not None and metadata.st_uid != uid())
-            or (mode is not None and os.name == "posix" and stat.S_IMODE(metadata.st_mode) != mode)):
-        raise ReleaseError(f"Bootstrap preflight file has unsafe type, owner, links, mode, or size: {path}.")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-    try:
-        descriptor = os.open(path, flags)
-        with os.fdopen(descriptor, "rb") as stream:
-            opened = os.fstat(stream.fileno())
-            if (opened.st_dev, opened.st_ino) != (metadata.st_dev, metadata.st_ino):
-                raise ReleaseError(f"Bootstrap preflight file changed while opening: {path}.")
-            raw = stream.read(limit + 1)
-    except ReleaseError:
-        raise
-    except OSError as error:
-        raise ReleaseError(f"Cannot safely read bootstrap preflight file {path}: {error}") from error
-    if len(raw) > limit:
-        raise ReleaseError(f"Bootstrap preflight file exceeds its size bound: {path}.")
-    return raw
-
-
-def _bootstrap_user_paths() -> tuple[Path, Path]:
-    home = Path.home()
-    configured = os.environ.get("XDG_DATA_HOME")
-    base = Path(configured) if configured else home / ".local" / "share"
-    if not home.is_absolute() or not base.is_absolute():
-        raise ReleaseError("The user home and XDG data directory must be absolute.")
-    data_root, bin_root = base / "olympus", home / ".local" / "bin"
-    for path in (home, base, data_root, bin_root):
-        if any(ord(char) < 32 or ord(char) == 127 for char in str(path)):
-            raise ReleaseError("Per-user CLI paths may not contain control characters.")
-        _bootstrap_path_metadata(path)
-    return data_root, bin_root
-
-
-def _bootstrap_global_root() -> Path:
-    override = os.environ.get("OPENCODE_CONFIG_DIR")
-    if override:
-        root = Path(override)
-    else:
-        executable = shutil.which("opencode")
-        if not executable:
-            raise ReleaseError("Cannot confirm clean global absence without the OpenCode CLI path.")
-        environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-        try:
-            with tempfile.TemporaryDirectory(prefix="olympus-global-path-") as directory:
-                completed = subprocess.run(
-                    [executable, "debug", "paths"], cwd=directory, env=environment,
-                    capture_output=True, text=True, encoding="utf-8", errors="replace",
-                    check=False, timeout=10, shell=False,
-                )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise ReleaseError(f"Cannot confirm the global OpenCode path: {error}") from error
-        paths = [
-            match.group("path").strip()
-            for match in re.finditer(r"(?m)^\s*config\s{2,}(?P<path>.+?)\s*$", completed.stdout or "")
-        ]
-        if completed.returncode or len(paths) != 1:
-            raise ReleaseError("OpenCode did not report exactly one global config path.")
-        root = Path(paths[0])
-    if not root.is_absolute() or root == Path(root.anchor) or ".." in root.parts:
-        raise ReleaseError("The global OpenCode config path is not a canonical absolute directory.")
-    _bootstrap_path_metadata(root)
-    return root
-
-
-def _validate_bootstrap_package(package_root: Path, tree: dict[str, str],
-                                receipt_sha256: str) -> None:
-    receipt = "olympus-cli-package.json"
-    expected_files = set(tree) | {receipt}
-    expected_directories = {""}
-    for name in expected_files:
-        parts = name.split("/")[:-1]
-        expected_directories.update("/".join(parts[:index]) for index in range(1, len(parts) + 1))
-    found_files: set[str] = set()
-    found_directories: set[str] = set()
-    total = 0
-    device = None
-    uid = getattr(os, "geteuid", None)
-
-    def visit(directory: Path, relative: str) -> None:
-        nonlocal total, device
-        try:
-            metadata = os.lstat(directory)
-        except OSError as error:
-            raise ReleaseError(f"Cannot safely inspect installed CLI package directory {directory}: {error}") from error
-        if (not stat.S_ISDIR(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode)
-                or getattr(metadata, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
-                or (uid is not None and metadata.st_uid != uid())
-                or (device is not None and metadata.st_dev != device)
-                or (os.name == "posix" and stat.S_IMODE(metadata.st_mode) != 0o555)):
-            raise ReleaseError(f"Installed CLI package directory is unsafe or changed: {directory}.")
-        if device is None:
-            device = metadata.st_dev
-        found_directories.add(relative)
-        try:
-            entries = sorted(os.scandir(directory), key=lambda item: item.name)
-        except OSError as error:
-            raise ReleaseError(f"Cannot enumerate installed CLI package directory {directory}: {error}") from error
-        for entry in entries:
-            name = f"{relative}/{entry.name}" if relative else entry.name
-            try:
-                item = entry.stat(follow_symlinks=False)
-            except OSError as error:
-                raise ReleaseError(f"Cannot inspect installed CLI package resource {name}: {error}") from error
-            if (stat.S_ISLNK(item.st_mode)
-                    or getattr(item, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
-                    or (uid is not None and item.st_uid != uid())):
-                raise ReleaseError(f"Installed CLI package contains a linked or foreign resource: {name}.")
-            if stat.S_ISDIR(item.st_mode):
-                if name not in expected_directories:
-                    raise ReleaseError(f"Installed CLI package contains an unexpected directory: {name}.")
-                visit(directory / entry.name, name)
-                continue
-            if (not stat.S_ISREG(item.st_mode)
-                    or (os.name == "posix" and item.st_nlink != 1)
-                    or name not in expected_files or item.st_size > _MAX_FILE_BYTES
-                    or (os.name == "posix" and stat.S_IMODE(item.st_mode) != 0o444)):
-                raise ReleaseError(f"Installed CLI package contains an unsafe or unexpected file: {name}.")
-            file_path = directory / entry.name
-            file_metadata = _bootstrap_path_metadata(file_path)
-            if file_metadata is None or (device is not None and file_metadata.st_dev != device):
-                raise ReleaseError(f"Installed CLI package resource crosses its filesystem: {name}.")
-            raw = _bootstrap_read_file(file_path, limit=_MAX_FILE_BYTES, mode=0o444)
-            if raw is None:
-                raise ReleaseError(f"Installed CLI package resource disappeared: {name}.")
-            found_files.add(name)
-            total += len(raw)
-            if total > _MAX_ARCHIVE_BYTES:
-                raise ReleaseError("Installed CLI package exceeds its bounded byte inventory.")
-            if name == receipt:
-                if hashlib.sha256(raw).hexdigest() != receipt_sha256:
-                    raise ReleaseError("Installed CLI package receipt differs from the current marker.")
-            else:
-                comparable = raw
-                if name == "scripts/olympus":
-                    comparable = raw.replace(b"\r\n", b"\n")
-                    if b"\r" in comparable:
-                        raise ReleaseError("Installed POSIX CLI launcher contains unsupported carriage returns.")
-                if _git_blob_sha(comparable) != tree.get(name):
-                    raise ReleaseError(f"Installed CLI package bytes differ from the pinned Git tree: {name}.")
-
-    _bootstrap_path_metadata(package_root)
-    visit(package_root, "")
-    if found_files != expected_files or found_directories != expected_directories:
-        raise ReleaseError("Installed CLI package inventory differs from the pinned release layout.")
-
-
-def _bootstrap_install_preflight(transport, release: Release):
-    data_root, bin_root = _bootstrap_user_paths()
-    current_path = data_root / "current"
-    current_raw = _bootstrap_read_file(current_path, limit=1024, mode=0o600)
-    if current_raw is None:
-        data_metadata = _bootstrap_path_metadata(data_root)
-        if data_metadata is not None:
-            try:
-                with os.scandir(data_root) as entries:
-                    if next(entries, None) is not None:
-                        raise ReleaseError("Per-user CLI data exists without its current package marker.")
-            except OSError as error:
-                raise ReleaseError(f"Cannot inspect per-user CLI data directory: {error}") from error
-        if _bootstrap_path_metadata(bin_root / "olympus") is not None:
-            raise ReleaseError("A stable CLI launcher exists without its current package marker.")
-        root = _bootstrap_global_root()
-        evidence = (
-            root / "olympus" / "orchestrator-install.json",
-            root / ".olympus-cli-config-apply",
-            root / ".olympus-cli-edit",
-            root / ".olympus-cli-edit.lock",
-            root / "olympus" / "opencode-guard-pending.json",
-        )
-        if any(_bootstrap_path_metadata(path) is not None for path in evidence):
-            raise ReleaseError(
-                "Global Olympus ownership or pending transaction evidence exists without its per-user CLI package.",
-                kind="lifecycle_blocked",
-            )
-        return None
-
-    pending = data_root / "uninstall-pending.json"
-    if _bootstrap_path_metadata(pending) is not None:
-        raise ReleaseError("CLI uninstall cleanup is pending; rerun explicit uninstall.",
-                           kind="lifecycle_blocked")
-    try:
-        text = current_raw.decode("ascii")
-        lines = text.splitlines()
-    except UnicodeError as error:
-        raise ReleaseError("Per-user CLI current marker is not ASCII.") from error
-    if (len(lines) != 3 or text != "\n".join(lines) + "\n"
-            or _RELEASE_TAG.fullmatch(lines[0]) is None
-            or _SHA.fullmatch(lines[1]) is None
-            or re.fullmatch(r"[0-9a-f]{64}", lines[2]) is None):
-        raise ReleaseError("Per-user CLI current marker is malformed.", kind="lifecycle_blocked")
-    if (lines[0], lines[1]) != (release.version, release.commit):
-        raise ReleaseError(
-            "A different per-user CLI version/commit is installed; refusing bootstrap install.",
-            kind="lifecycle_blocked",
-        )
-
-    tree = _fetch_tree(transport, release)
-    package_root = data_root / "versions" / lines[0]
-    _validate_bootstrap_package(package_root, tree, lines[2])
-    lifecycle = _load_lifecycle(package_root, isolated_name=uuid.uuid4().hex)
-    global_cli = lifecycle[0]
-    try:
-        identity = global_cli.recorded_identity(allow_historical=True)
-        if identity is None or (identity.version, identity.commit) != (release.version, release.commit):
-            raise ReleaseError("The installed CLI/global identity does not match the selected release.",
-                               kind="lifecycle_blocked")
-        global_cli.verify(version=release.version, commit=release.commit)
-    except ReleaseError:
-        raise
-    except Exception as error:
-        raise ReleaseError(f"Cannot verify the current Linux CLI/global installation: {error}",
-                           kind="lifecycle_blocked") from error
-    return identity
-
-
 def _load_lifecycle(source_root: Path, *, isolated_name: str | None = None):
-    if isolated_name is None:
-        resolved = str(source_root.resolve(strict=True))
-        if resolved not in sys.path:
-            sys.path.insert(0, resolved)
-        return (
-            importlib.import_module("olympus.global_cli"),
-            importlib.import_module("olympus.global_install"),
-            importlib.import_module("olympus.global_readonly"),
-        )
-    package_name = f"_olympus_release_{isolated_name}"
+    package_name = f"_olympus_release_{isolated_name or uuid.uuid4().hex}"
     init_path = source_root / "olympus" / "__init__.py"
     spec = importlib.util.spec_from_file_location(
         package_name, init_path, submodule_search_locations=[str(init_path.parent)],
@@ -759,34 +481,39 @@ def _load_lifecycle(source_root: Path, *, isolated_name: str | None = None):
     sys.modules[package_name] = package
     spec.loader.exec_module(package)
     return (
-        importlib.import_module(f"{package_name}.global_cli"),
         importlib.import_module(f"{package_name}.global_install"),
         importlib.import_module(f"{package_name}.global_readonly"),
+        importlib.import_module(f"{package_name}.cli"),
     )
+
+
+def _validate_project_metadata(source_root: Path) -> None:
+    try:
+        project = tomllib.loads((source_root / "pyproject.toml").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
+        raise ReleaseError(f"Verified release has invalid uv package metadata: {error}") from error
+    metadata = project.get("project")
+    dynamic_version = project.get("tool", {}).get("setuptools", {}).get("dynamic", {}).get("version", {})
+    if (not isinstance(metadata, dict) or metadata.get("name") != "olympusagents"
+            or metadata.get("dynamic") != ["version"]
+            or metadata.get("scripts", {}).get("olympus") != "olympus.cli:main"
+            or dynamic_version.get("file") != ".project-version"):
+        raise ReleaseError("Verified release does not declare the expected Olympus uv tool package.")
 
 
 def _validate_source(source_root: Path, lifecycle, release: Release,
                      tree: dict[str, str]) -> None:
-    global_cli, _, _ = lifecycle
-    legacy = _is_legacy_release(release)
-    if set(tree) != _release_files(release):
+    global_install, _, cli = lifecycle
+    if set(tree) != _RELEASE_FILES:
         raise ReleaseError("Selected release payload does not match its exact authenticated inventory.")
     try:
-        cli = importlib.import_module(global_cli.__package__ + ".cli")
-        declared = (
-            cli.release_version(source_root, allow_legacy=release.version)
-            if legacy else cli.release_version(source_root)
-        )
+        declared = cli.release_version(source_root)
         if declared != release.version:
             raise ReleaseError(
                 f"Staged install.ps1 identity is {declared}, not selected release {release.version}.",
             )
-        if legacy:
-            global_cli._validated_source(
-                source_root, release.version, release.commit, allow_legacy=True,
-            )
-        else:
-            global_cli._validated_source(source_root, release.version, release.commit)
+        _validate_project_metadata(source_root)
+        global_install._candidate(source_root, release.version, release.commit)
     except ReleaseError:
         raise
     except Exception as error:
@@ -894,7 +621,9 @@ def _success(response: dict, release: Release | None, *, dry_run: bool,
             if dry_run else "native_engine_confirmed_success"
         ),
         "installation_state": (
-            "not_installed" if response["operation"] == "install"
+            "installed" if (response["operation"] == "install" and dry_run
+                            and data.get("cli_tool", {}).get("installed_version"))
+            else "not_installed" if response["operation"] == "install"
             else "not_removed" if response["operation"] == "uninstall"
             else "installed"
         ),
@@ -922,8 +651,11 @@ def _success(response: dict, release: Release | None, *, dry_run: bool,
         data["native_stdout"] += (
             f"OLYMPUS_GLOBAL_INSTALL: OPENCODE {outcome.version or 'absent'} "
             f"{outcome.result.upper()} ({len(outcome.changed_paths)} managed resources; "
-            f"root={outcome.global_root})\n"
+            f"root={outcome.root})\n"
         )
+    if (not dry_run and response["operation"] == "uninstall"
+            and data.get("cli_tool", {}).get("state") == "uninstalled"):
+        data["installation_state"] = "removed"
     response["result"] = "preview" if dry_run else "ok"
     return response, 0
 
@@ -955,100 +687,175 @@ def _failure(response: dict, error: BaseException, *, effects_started: bool) -> 
     return response, code
 
 
-def _check_local_install(global_cli, release: Release, *, action: str,
-                          force: bool = False):
-    identity = (
-        global_cli._force_update_identity() if force and action == "update"
-        else global_cli.recorded_identity(allow_historical=True)
-    )
-    if action == "install":
-        if identity is None:
-            return None
-        if (identity.version, identity.commit) == (release.version, release.commit):
-            global_cli.verify(version=release.version, commit=release.commit)
-            return identity
+_UV_LIST_TIMEOUT = 30
+_UV_TOOL_TIMEOUT = 1200
+_UV_PACKAGE = "olympusagents"
+_UV_VERSION = re.compile(
+    r"v?(?P<major>0|[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)\."
+    r"(?P<patch>0|[1-9][0-9]*)(?:(?P<stage>a|b|rc)(?P<sequence>0|[1-9][0-9]*))?\Z"
+)
+
+
+def _uv_executable() -> str:
+    executable = shutil.which("uv")
+    if executable is None:
         raise ReleaseError(
-            "A different verified Linux CLI/global identity is installed; use 'olympus update'.",
+            "uv is required to manage the Olympus CLI; install uv and rerun the operation.",
+            kind="uv_required",
+        )
+    return executable
+
+
+def _normalize_uv_version(value: str) -> str:
+    match = _UV_VERSION.fullmatch(value)
+    if match is None:
+        raise ReleaseError("uv reports an unsupported Olympus CLI version.", kind="uv_version_unknown")
+    version = f"v{match['major']}.{match['minor']}.{match['patch']}"
+    if match["stage"]:
+        stage = {"a": "alpha", "b": "beta", "rc": "rc"}[match["stage"]]
+        version += f"-{stage}.{match['sequence']}"
+    return version
+
+
+def _uv_tool_version(uv: str) -> str | None:
+    try:
+        completed = subprocess.run(
+            [uv, "tool", "list"], capture_output=True, text=True, encoding="utf-8",
+            errors="replace", check=False, timeout=_UV_LIST_TIMEOUT, shell=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ReleaseError(f"Could not read uv tool state: {error}", kind="uv_tool_list_failed") from error
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "").strip()
+        raise ReleaseError(
+            f"uv tool list exited {completed.returncode}. {detail}", kind="uv_tool_list_failed",
+        )
+    lines = [
+        line for line in (completed.stdout or "").splitlines()
+        if re.match(r"^\s*olympusagents(?:\s|$)", line)
+    ]
+    if not lines:
+        return None
+    if len(lines) != 1:
+        raise ReleaseError("uv reports duplicate Olympus CLI tools.", kind="uv_version_unknown")
+    match = re.fullmatch(r"\s*olympusagents\s+v?(?P<version>\S+)\s*", lines[0])
+    if match is None:
+        raise ReleaseError("uv did not report the installed Olympus CLI version.", kind="uv_version_unknown")
+    return _normalize_uv_version(match["version"])
+
+
+def _check_uv_install(uv: str, global_install, release: Release, action: str) -> str | None:
+    installed = _uv_tool_version(uv)
+    if action == "update" and installed is None:
+        raise ReleaseError("Update requires an existing uv-managed Olympus CLI.", kind="lifecycle_blocked")
+    if installed is not None and _release_version_compare(global_install, release.version, installed) < 0:
+        raise ReleaseError(
+            f"Refusing to replace uv-managed Olympus {installed} with older release {release.version}.",
             kind="lifecycle_blocked",
         )
-    if action == "update":
-        if identity is None:
-            raise ReleaseError("Update requires an existing verified Linux CLI/global installation.",
-                                kind="lifecycle_blocked")
-        comparison = _release_version_compare(
-            importlib.import_module(global_cli.__package__ + ".global_install"),
-            release.version, identity.version,
-        )
-        if comparison == 0:
-            if identity.commit != release.commit:
-                raise ReleaseError(
-                    "Latest stable release has the installed version but a different commit; refusing repair.",
-                    kind="lifecycle_blocked",
-                )
-            if not force:
-                global_cli.verify(version=release.version, commit=release.commit)
-            return identity
-        if comparison < 0:
-            raise ReleaseError("Latest stable release is older than the installed identity; downgrade blocked.",
-                               kind="lifecycle_blocked")
-        return identity
-    return identity
+    return installed
 
 
-def _local_uninstall(global_cli, *, dry_run: bool, lifecycle) -> tuple[dict | None, list[dict] | None]:
-    if not dry_run:
-        return global_cli._uninstall_current(), None
-    identity = global_cli.recorded_identity(allow_historical=True)
-    if identity is None:
-        return None, []
-    global_cli.verify(version=identity.version, commit=identity.commit)
-    _, global_install, _ = lifecycle
-    candidate = global_install._candidate(
-        identity.package_root, identity.version, identity.commit,
-    )
-    root, root_identity = global_install._resolve_root(create=False)
-    global_install._check_roots(candidate.source, root)
-    lock = global_install._existing_lock(root, root_identity)
+def _uv_command(uv: str, arguments: list[str]) -> tuple[str, str]:
+    environment = os.environ.copy()
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
     try:
-        if global_install.config_apply_transaction.pending(root):
-            raise ReleaseError("A pending global transaction blocks uninstall preview.")
-        changes = global_install._build_uninstall(root, candidate)
-    finally:
-        if lock is not None:
-            global_install.source_edit._release_lock(lock)
-    package_root = identity.package_root
-    plan = [
-        {"action": "remove", "path": item.path} for item in changes
-    ]
-    data_root, bin_root = global_cli._user_paths()
-    plan.extend([
-        {"action": "remove", "path": str(package_root)},
-        {"action": "remove", "path": str(data_root / global_cli._CURRENT)},
-        {"action": "remove", "path": str(bin_root / "olympus")},
-    ])
-    return None, plan
+        completed = subprocess.run(
+            [uv, *arguments], capture_output=True, text=True, encoding="utf-8", errors="replace",
+            check=False, timeout=_UV_TOOL_TIMEOUT, env=environment, shell=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise ReleaseError(
+            f"uv {' '.join(arguments[:2])} timed out; CLI effects are unconfirmed. Inspect the tool before retrying.",
+            4, "uv_tool_unconfirmed",
+        ) from error
+    except OSError as error:
+        raise ReleaseError(f"Could not start uv: {error}", kind="uv_tool_start_failed") from error
+    stdout, stderr = completed.stdout or "", completed.stderr or ""
+    if completed.returncode != 0:
+        detail = (stderr or stdout).strip()
+        raise ReleaseError(
+            f"uv {' '.join(arguments[:2])} exited {completed.returncode}. {detail}",
+            4, "uv_tool_unconfirmed",
+        )
+    return stdout, stderr
+
+
+def _install_uv_tool(uv: str, source: Path, release: Release) -> tuple[str, str]:
+    stdout, stderr = _uv_command(uv, ["tool", "install", str(source)])
+    installed = _uv_tool_version(uv)
+    if installed != release.version:
+        raise ReleaseError(
+            f"uv reports '{installed}' after installing release {release.version}; CLI state is unconfirmed.",
+            4, "uv_tool_unconfirmed",
+        )
+    return stdout + f"OLYMPUS_CLI: INSTALLED by uv ({installed}).\n", stderr
+
+
+def _uninstall_uv_tool(uv: str, installed: str | None) -> tuple[str, str]:
+    if installed is None:
+        return "OLYMPUS_CLI: NOT_INSTALLED (uv reports no olympusagents tool).\n", ""
+    stdout, stderr = _uv_command(uv, ["tool", "uninstall", _UV_PACKAGE])
+    remaining = _uv_tool_version(uv)
+    if remaining is not None:
+        raise ReleaseError(
+            f"uv still reports olympusagents {remaining} after uninstall; CLI state is unconfirmed.",
+            4, "uv_tool_unconfirmed",
+        )
+    return stdout + "OLYMPUS_CLI: UNINSTALLED by uv.\n", stderr
+
+
+def _resource_lifecycle_result(response: dict, outcome) -> None:
+    response["data"]["resource_lifecycle"] = {
+        "result": outcome.result,
+        "changed_paths": list(outcome.changed_paths),
+    }
+
+
+def _resource_identity(cli, source_root: Path, release: Release | None) -> tuple[str, str]:
+    if release is not None:
+        return release.version, release.commit
+    return cli.release_version(source_root), "unknown"
 
 
 def run_action(action: str, *, dry_run: bool = False, source_root: Path | None = None,
                bootstrap: tuple[str, str, str] | None = None, transport=None,
                temp_parent: Path | None = None, pinned_bootstrap: bool = False,
-               force: bool = False, bootstrap_update: bool = False) -> tuple[dict, int]:
-    """Execute one route; tests inject a trusted transport directly, never endpoint flags."""
-    if action not in ("install", "update", "verify", "uninstall"):
+               force: bool = False, bootstrap_update: bool = False,
+               resources_only: bool = False) -> tuple[dict, int]:
+    """Acquire an immutable source, then manage the selected CLI/resource lifecycle."""
+    if action not in ("install", "update", "uninstall"):
         raise ReleaseError("Unsupported Linux lifecycle operation.")
     if force and action != "update":
         raise ReleaseError("Force repair is available only for an update.")
     if force and (pinned_bootstrap or bootstrap is not None and dry_run):
         raise ReleaseError("Force repair cannot be combined with a pinned install or bootstrap dry-run.")
+    if resources_only and (action not in ("install", "update") or bootstrap is not None):
+        raise ReleaseError("Resource-only routing is available only for installed CLI install/update commands.")
     if bootstrap is not None and len(bootstrap) != 3:
         raise ReleaseError("Bootstrap identity is incomplete.")
     if bootstrap_update and (action != "update" or bootstrap is None or force):
         raise ReleaseError("Explicit bootstrap update requires a verified bootstrap identity and no force flag.")
+    resource_only_update = (
+        action == "update" and bootstrap is None
+        and (
+            resources_only
+            or os.environ.get("OLYMPUS_UPDATE_RESOURCES_ONLY") == "1"
+        )
+    )
+    resource_only_uninstall = action == "uninstall" and bootstrap is None
+    resource_only_install = action == "install" and bootstrap is None and resources_only
+    manage_cli_package = (
+        (action == "install" and not resource_only_install)
+        or (action == "update" and not resource_only_update)
+    )
     if pinned_bootstrap and (
-        (action != "install" and not bootstrap_update) or bootstrap is None or not isinstance(bootstrap[0], str)
-        or _RELEASE_TAG.fullmatch(bootstrap[0]) is None
+        (action != "install" and not bootstrap_update) or bootstrap is None
+        or not isinstance(bootstrap[0], str) or _RELEASE_TAG.fullmatch(bootstrap[0]) is None
     ):
-        raise ReleaseError("Pinned release selection requires a stable bootstrap install identity or explicit bootstrap update.")
+        raise ReleaseError(
+            "Pinned release selection requires a stable bootstrap install identity or explicit bootstrap update."
+        )
     transport = transport or _HTTPTransport()
     source_root = source_root or _local_source_root()
     response = _response(action, dry_run, source_root)
@@ -1057,11 +864,9 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
     preserve_stage = False
     release: Release | None = None
     release_selection_tag = bootstrap[0] if pinned_bootstrap else None
-    recovery_target = None
-    recovery_checked = False
     try:
         if bootstrap is not None or action in ("install", "update") or (
-            action in ("verify", "uninstall") and source_root is None
+            action == "uninstall" and source_root is None
         ):
             release = (
                 _select_tag(transport, release_selection_tag)
@@ -1072,259 +877,138 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
                 raise ReleaseError("Bootstrap release identity could not be resolved.")
             _verify_bootstrap(transport, release, bootstrap, Path(__file__).resolve())
 
-        if bootstrap is not None and action == "install":
-            current = _bootstrap_install_preflight(transport, release)
-            if current is not None:
-                response, code = _success(
-                    response, release, dry_run=dry_run,
-                    result="preview" if dry_run else "ok",
-                    plan=[] if dry_run else None,
-                )
-                response["data"]["installation_state"] = "installed"
-                return response, code
-
-        if action == "uninstall" and source_root is not None and bootstrap is None:
-            lifecycle = _load_lifecycle(source_root)
-            global_cli, _, _ = lifecycle
-            effects_started = not dry_run
-            outcome, plan = _local_uninstall(global_cli, dry_run=dry_run, lifecycle=lifecycle)
+        if action == "uninstall" and source_root is not None:
+            global_install, _, cli = _load_lifecycle(source_root)
+            version, commit = _resource_identity(cli, source_root, None)
+            uv = None
+            installed = None
+            if not resource_only_uninstall:
+                uv = _uv_executable()
+                installed = _uv_tool_version(uv)
+            selected = Release(version, commit, "", "")
             if dry_run:
-                return _success(response, None, dry_run=True, result="preview", plan=plan)
-            return _success(response, None, dry_run=False, result="ok", outcome=outcome)
-
-        if action == "verify" and source_root is not None and bootstrap is None:
-            global_cli, _, _ = _load_lifecycle(source_root)
-            identity = global_cli.recorded_identity(allow_historical=True)
-            if identity is None:
-                raise ReleaseError("No verified Linux CLI/global installation exists.",
-                                   kind="lifecycle_blocked")
-            outcome = global_cli.verify(version=identity.version, commit=identity.commit)
-            return _success(response, None, dry_run=False, result="ok", outcome=outcome)
-
-        local_lifecycle = _load_lifecycle(source_root) if source_root is not None else None
-        current = None
-        if action in ("install", "update") and local_lifecycle is not None:
-            local_cli = local_lifecycle[0]
-            recovery = None
-            if action == "update" and not dry_run:
-                recovery = (
-                    local_cli._update_recovery_identity(force=True)
-                    if force else local_cli._update_recovery_identity()
-                )
-                recovery_checked = True
-            if recovery is not None:
-                if force:
-                    comparison = _release_version_compare(
-                        local_lifecycle[1], release.version, recovery.version,
-                    )
-                    if comparison < 0:
-                        raise ReleaseError(
-                            "Latest stable release is older than the recorded interrupted update.",
-                            kind="lifecycle_blocked",
-                        )
-                    if comparison == 0 and release.commit != recovery.commit:
-                        raise ReleaseError(
-                            "Latest release commit differs from the recorded interrupted update.",
-                            kind="lifecycle_blocked",
-                        )
-                    recovery_target = recovery
-                    current = recovery
-                elif (release.version, release.commit) != (recovery.version, recovery.commit):
-                    release_selection_tag = recovery.version
-                    release = _select_tag(transport, release_selection_tag)
-                    if (release.version, release.commit) != (recovery.version, recovery.commit):
-                        raise ReleaseError(
-                            "The immutable release does not match the recorded interrupted update.",
-                            kind="lifecycle_blocked",
-                        )
-                    current = recovery
-                else:
-                    current = recovery
-            else:
-                current = _check_local_install(
-                    local_cli, release, action=action, force=force,
-                )
-            if recovery is None and current is not None and (current.version, current.commit) == (
-                release.version, release.commit,
-            ) and not force:
-                if action == "update" and not dry_run:
-                    local_cli._ensure_current_durable(
-                        version=release.version, commit=release.commit,
-                    )
-                response, code = _success(
-                    response, release, dry_run=dry_run, result="preview" if dry_run else "ok",
-                    plan=[] if dry_run else None,
-                )
-                response["data"]["installation_state"] = "installed"
-                if action == "update":
+                plan = _change_plan(global_install, source_root, selected, "uninstall")
+                if not resource_only_uninstall:
+                    response["data"]["cli_tool"] = {
+                        "manager": "uv", "state": "preview",
+                        "installed_version": installed, "operation": "uninstall",
+                    }
                     response["data"]["native_stdout"] += (
-                        f"OLYMPUS_UPDATE: Already up to date ({release.version}).\n"
+                        "UV_TOOL_UNINSTALL: VALIDATED uv availability and tool state; "
+                        "no files or PATH entries changed.\n"
                     )
-                return response, code
-        elif action == "update" and (bootstrap is None or not (force or bootstrap_update)):
-            raise ReleaseError("The bootstrap entry supports install and uninstall; run update via installed olympus.",
-                               kind="lifecycle_blocked")
+                return _success(response, None, dry_run=True, result="preview", plan=plan)
+            effects_started = True
+            outcome = global_install.uninstall(source_root, version=version, commit=commit)
+            _resource_lifecycle_result(response, outcome)
+            if not resource_only_uninstall:
+                response["data"]["cli_tool"] = {
+                    "manager": "uv", "state": "uninstalling",
+                    "installed_version": installed, "operation": "uninstall",
+                }
+                stdout, stderr = _uninstall_uv_tool(uv, installed)
+                response["data"]["native_stdout"] += stdout
+                response["data"]["native_stderr"] += stderr
+                response["data"]["cli_tool"]["state"] = "uninstalled" if installed else "not_installed"
+            return _success(response, None, dry_run=False, result="ok", outcome=outcome)
 
         tree = _fetch_tree(transport, release)
         stage_root = Path(tempfile.mkdtemp(prefix="olympus-release-", dir=temp_parent))
         staged_source = _download_source(transport, release, tree, stage_root)
         lifecycle = _load_lifecycle(staged_source, isolated_name=uuid.uuid4().hex)
         _validate_source(staged_source, lifecycle, release, tree)
-        selected = (
+        selected_release = (
             _select_tag(transport, release_selection_tag)
             if release_selection_tag is not None else _select_latest(transport)
         )
-        if selected != release:
+        if selected_release != release:
             raise ReleaseError("Selected immutable release changed during acquisition; no lifecycle was started.")
+        global_install, _, _ = lifecycle
 
-        global_cli, global_install, _ = lifecycle
+        uv = None
+        installed = None
+        if manage_cli_package:
+            uv = _uv_executable()
+            installed = _check_uv_install(uv, global_install, release, action)
+        elif action == "uninstall" and not resource_only_uninstall:
+            uv = _uv_executable()
+            installed = _uv_tool_version(uv)
         if action in ("install", "update"):
-            if bootstrap_update and dry_run:
-                current = global_cli.recorded_identity(allow_historical=True)
-                if current is not None and (current.version, current.commit) == (release.version, release.commit):
-                    return _success(response, release, dry_run=True, result="preview", plan=[])
-                if current is not None and _release_version_compare(global_install, release.version, current.version) <= 0:
-                    raise ReleaseError("Selected release is not newer than the verified installed identity.",
-                                       kind="lifecycle_blocked")
-            if action == "update" and force and not recovery_checked and not dry_run:
-                recovery_target = global_cli._update_recovery_identity(force=True)
-                if recovery_target is not None:
-                    comparison = _release_version_compare(
-                        global_install, release.version, recovery_target.version,
-                    )
-                    if comparison < 0:
-                        raise ReleaseError(
-                            "Latest stable release is older than the recorded interrupted update.",
-                            kind="lifecycle_blocked",
-                        )
-                    if comparison == 0 and release.commit != recovery_target.commit:
-                        raise ReleaseError(
-                            "Latest release commit differs from the recorded interrupted update.",
-                            kind="lifecycle_blocked",
-                        )
             if dry_run:
-                if action == "update" and current is None:
-                    raise ReleaseError("Update requires a verified installed identity.", kind="lifecycle_blocked")
                 plan = _change_plan(global_install, staged_source, release, action, force=force)
-                data_root, bin_root = global_cli._user_paths()
-                if action == "install" and current is None:
-                    plan.extend([
-                        {"action": "create", "path": str(data_root / "versions" / release.version)},
-                        {"action": "create", "path": str(bin_root / "olympus")},
-                        {"action": "create", "path": str(data_root / global_cli._CURRENT)},
-                    ])
-                elif action == "update":
-                    plan.extend([
-                        {"action": "create", "path": str(data_root / "versions" / release.version)},
-                        {"action": "update", "path": str(data_root / global_cli._CURRENT)},
-                ])
-                return _success(response, release, dry_run=True, result="preview", plan=plan)
-            recovered_outcome = None
-            if action == "update" and force and recovery_target is not None:
-                target_release = _select_tag(transport, recovery_target.version)
-                if (target_release.version, target_release.commit) != (
-                    recovery_target.version, recovery_target.commit,
-                ):
-                    raise ReleaseError(
-                        "The immutable release does not match the recorded interrupted update.",
-                        kind="lifecycle_blocked",
+                if manage_cli_package:
+                    response["data"]["cli_tool"] = {
+                        "manager": "uv", "state": "preview",
+                        "installed_version": installed, "requested_version": release.version,
+                        "operation": "install",
+                    }
+                    response["data"]["native_stdout"] += (
+                        "UV_TOOL_INSTALL: VALIDATED immutable release source and uv tool target; "
+                        "no files or PATH entries changed.\n"
                     )
-                if (target_release.version, target_release.commit) != (release.version, release.commit):
-                    comparison = _release_version_compare(
-                        global_install, release.version, target_release.version,
+                else:
+                    response["data"]["native_stdout"] += (
+                        "OLYMPUS_CLI: package unchanged; run `uv tool install <verified_newer_source>` "
+                        "to upgrade; pinned sources do not float.\n"
                     )
-                    if comparison <= 0:
-                        raise ReleaseError(
-                            "Latest stable release cannot safely progress beyond the interrupted update.",
-                            kind="lifecycle_blocked",
-                        )
-                    recovery_tree = _fetch_tree(transport, target_release)
-                    recovery_source = _download_source(
-                        transport, target_release, recovery_tree, stage_root / "recovery",
-                    )
-                    _validate_source(recovery_source, lifecycle, target_release, recovery_tree)
-                    if _select_tag(transport, target_release.version) != target_release:
-                        raise ReleaseError(
-                            "Recorded interrupted release changed during acquisition; no recovery was started.",
-                        )
-                    effects_started = True
-                    recovered_outcome = global_cli.update(
-                        recovery_source, version=target_release.version,
-                        commit=target_release.commit, force=True,
-                        **({"allow_legacy": True} if _is_legacy_release(target_release) else {}),
-                    )
-                    global_cli.verify(
-                        version=target_release.version, commit=target_release.commit,
-                    )
-                    if _select_latest(transport) != release:
-                        raise ReleaseError(
-                            "Latest stable release changed during split recovery; retry update.",
-                            kind="lifecycle_blocked",
-                        )
-            effects_started = True
-            outcome = (
-                global_cli.install(
-                    staged_source, version=release.version, commit=release.commit,
-                    **({"allow_legacy": True} if _is_legacy_release(release) else {}),
+                return _success(
+                    response, release, dry_run=True, result="preview", plan=plan,
                 )
+
+            effects_started = True
+            if manage_cli_package:
+                stdout, stderr = _install_uv_tool(uv, staged_source, release)
+                response["data"]["native_stdout"] += stdout
+                response["data"]["native_stderr"] += stderr
+                response["data"]["cli_tool"] = {
+                    "manager": "uv", "state": "installed",
+                    "installed_version": release.version, "requested_version": release.version,
+                    "operation": "install",
+                }
+            else:
+                response["data"]["native_stdout"] += (
+                    "OLYMPUS_CLI: package unchanged; run `uv tool install <verified_newer_source>` "
+                    "to upgrade; pinned sources do not float.\n"
+                )
+            outcome = (
+                global_install.install(staged_source, version=release.version, commit=release.commit)
                 if action == "install"
-                else global_cli.update(
-                    staged_source, version=release.version, commit=release.commit, force=True,
-                    **({"allow_legacy": True} if _is_legacy_release(release) else {}),
-                ) if force else global_cli.update(
-                    staged_source, version=release.version, commit=release.commit,
-                    **({"allow_legacy": True} if _is_legacy_release(release) else {}),
+                else global_install.update(
+                    staged_source, version=release.version, commit=release.commit, force=force,
                 )
             )
-            global_cli.verify(version=release.version, commit=release.commit)
-            if recovered_outcome is not None:
-                values = {
-                    "changed_paths": tuple(dict.fromkeys((
-                        *recovered_outcome.changed_paths, *outcome.changed_paths,
-                    ))),
-                    "detail": "Recovered the exact interrupted update, then progressed to the latest release.",
+            _resource_lifecycle_result(response, outcome)
+            return _success(response, release, dry_run=False, result="ok", outcome=outcome)
+
+        if dry_run:
+            plan = _change_plan(global_install, staged_source, release, "uninstall")
+            if not resource_only_uninstall:
+                response["data"]["cli_tool"] = {
+                    "manager": "uv", "state": "preview",
+                    "installed_version": installed, "operation": "uninstall",
                 }
-                try:
-                    outcome = replace(outcome, **values)
-                except TypeError:
-                    outcome.changed_paths = values["changed_paths"]
-                    outcome.detail = values["detail"]
-            return _success(response, release, dry_run=False, result="ok", outcome=outcome)
+                response["data"]["native_stdout"] += (
+                    "UV_TOOL_UNINSTALL: VALIDATED uv availability and tool state; "
+                    "no files or PATH entries changed.\n"
+                )
+            return _success(response, release, dry_run=True, result="preview", plan=plan)
 
-        if action == "uninstall":
-            if dry_run:
-                current = global_cli.recorded_identity(allow_historical=True)
-                if current is None:
-                    return _success(response, release, dry_run=True, result="preview", plan=[])
-                global_cli.verify(version=current.version, commit=current.commit)
-                try:
-                    plan = _change_plan(
-                        global_install, current.package_root,
-                        Release(current.version, current.commit, release.tree, release.published_at),
-                        "uninstall",
-                    )
-                except (OSError, ValueError) as error:
-                    raise ReleaseError(f"Cannot validate current global uninstall plan: {error}") from error
-                plan.extend([
-                    {"action": "remove", "path": str(current.package_root)},
-                    {"action": "remove", "path": str(global_cli._user_paths()[0] / global_cli._CURRENT)},
-                    {"action": "remove", "path": str(global_cli._user_paths()[1] / "olympus")},
-                ])
-                return _success(response, release, dry_run=True, result="preview", plan=plan)
-            effects_started = True
-            outcome = global_cli._uninstall_current()
-            return _success(response, release, dry_run=False, result="ok", outcome=outcome)
-
-        if action == "verify":
-            identity = global_cli.recorded_identity(allow_historical=True)
-            if identity is None:
-                raise ReleaseError("No verified Linux CLI/global installation exists.",
-                                   kind="lifecycle_blocked")
-            outcome = global_cli.verify(version=identity.version, commit=identity.commit)
-            return _success(response, release, dry_run=False, result="ok", outcome=outcome)
-
-        raise ReleaseError("Unsupported Linux lifecycle operation.")
-    except KeyboardInterrupt as error:
+        effects_started = True
+        outcome = global_install.uninstall(
+            staged_source, version=release.version, commit=release.commit,
+        )
+        _resource_lifecycle_result(response, outcome)
+        if not resource_only_uninstall:
+            response["data"]["cli_tool"] = {
+                "manager": "uv", "state": "uninstalling",
+                "installed_version": installed, "operation": "uninstall",
+            }
+            stdout, stderr = _uninstall_uv_tool(uv, installed)
+            response["data"]["native_stdout"] += stdout
+            response["data"]["native_stderr"] += stderr
+            response["data"]["cli_tool"]["state"] = "uninstalled" if installed else "not_installed"
+        return _success(response, release, dry_run=False, result="ok", outcome=outcome)
+    except KeyboardInterrupt:
         preserve_stage = effects_started and stage_root is not None
         error = ReleaseError(
             "Lifecycle interrupted; effects are unconfirmed. Inspect the selected installation before retrying.",
@@ -1349,15 +1033,16 @@ def _parser() -> argparse.ArgumentParser:
         prog="launch-latest.py",
         description="Acquire an official immutable Olympus release for a Linux lifecycle operation.",
     )
-    parser.add_argument("action", choices=("install", "update", "verify", "uninstall"))
+    parser.add_argument("action", choices=("install", "update", "uninstall"))
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true",
-                        help="repair only receipt-owned managed files during update")
+                        help="repair only manifest-owned OpenCode resources during update; never force uv")
     parser.add_argument("--_response", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--_bootstrap", nargs=3, metavar=("VERSION", "COMMIT", "BLOB_SHA"),
                         help=argparse.SUPPRESS)
     parser.add_argument("--_pinned", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--_bootstrap-update", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--_resources-only", action="store_true", help=argparse.SUPPRESS)
     return parser
 
 
@@ -1365,6 +1050,10 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args._pinned and ((args.action != "install" and not args._bootstrap_update) or args._bootstrap is None):
         _parser().error("--_pinned is only valid for a bootstrap install.")
+    if args._resources_only and (
+        args.action not in ("install", "update") or args._bootstrap is not None
+    ):
+        _parser().error("--_resources-only is only valid for installed CLI install/update commands.")
     if args.force and args.action != "update":
         _parser().error("--force is only valid for update.")
     options = {
@@ -1376,6 +1065,8 @@ def main(argv: list[str] | None = None) -> int:
         options["force"] = True
     if args._bootstrap_update:
         options["bootstrap_update"] = True
+    if args._resources_only:
+        options["resources_only"] = True
     response, code = run_action(args.action, **options)
     if args._response:
         print(json.dumps(response, ensure_ascii=False, separators=(",", ":")))

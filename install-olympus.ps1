@@ -110,7 +110,7 @@ try {
     $requiredLauncherMarkers = @('Assert-ReleaseBoolean', 'LATEST_RELEASE_MUTABLE',
         'LATEST_RELEASE_NOT_PUBLISHED', 'LATEST_RELEASE_IDENTITY_MISMATCH',
         'UPDATE_FORCE_MODE_INVALID', 'UPDATE_DOWNGRADE_BLOCKED', '[switch]$Force',
-        "'global'", "'opencode'", 'published_at')
+        "'global'", "'opencode'", 'published_at', 'UV_TOOL_INSTALL', 'UV_TOOL_UNINSTALL')
     $missingLauncherMarkers = @($requiredLauncherMarkers | Where-Object { -not $launcherText.Contains($_) })
     if ($missingLauncherMarkers.Count -gt 0) {
         throw "LAUNCHER_BOOTSTRAP_CONTRACT_MISSING: Release '$tag' launcher lacks immutable global/OpenCode checks ($($missingLauncherMarkers -join ', ')); no older launcher fallback is attempted."

@@ -5,13 +5,14 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $Repository = 'Edulynch/OpenCode-OlympusAgents'
-$Version = 'v0.12.8'
-$ExpectedReleaseId = 456634162
-$ExpectedTagObject = '17d72b0f6c4b9ad013f9050b581c5d93eaa9e6f1'
-$ExpectedCommit = '7e1dfdf1a767929b76c6c8f1db1f8ab898bdb15c'
-$ExpectedInstallerSize = 6199
-$ExpectedInstallerSha256 = '4c85b0caaa116827a683f30ae574173ab8791f74294281d6e5dbbf2f6b811a2d'
-$ExpectedInstallBlob = 'c389063908e3f4cb2086f04c324395d8ca5b081c'
+$Version = 'v0.15.5'
+$ExpectedReleaseId = 477721641
+$ExpectedTagObject = '8b57a43177a7b58e7440567a124313c0eedb2c55'
+$ExpectedCommit = 'f4a34e89068b5bb1cff5fd370f0bf27ff719f809'
+$ExpectedInstallerSize = 6500
+$ExpectedInstallerSha256 = 'e643a99b2d6d0840abf0f55d160b73aa27196037ccfc26bb55a38d2c216d8370'
+$ExpectedInstallBlob = '340b056c26f3e2761a195cb8c99c9407943ab39b'
+$ExpectedUninstallBlob = '984815353bbb58a898b50abbada62f74b8944bb7'
 $ApiRoot = "https://api.github.com/repos/$Repository"
 $LatestInstallerUrl = "https://github.com/$Repository/releases/latest/download/install-olympus.ps1"
 $Headers = @{
@@ -62,7 +63,7 @@ function Assert-ExpectedRelease($Release) {
         $Release.draft -isnot [bool] -or $Release.draft -or
         $Release.prerelease -isnot [bool] -or $Release.prerelease -or
         [string]::IsNullOrWhiteSpace([string]$Release.published_at)) {
-        throw 'PUBLIC_RELEASE_IDENTITY_MISMATCH: latest must be the reviewed immutable v0.12.8 release.'
+        throw 'PUBLIC_RELEASE_IDENTITY_MISMATCH: latest must be the reviewed immutable v0.15.5 release.'
     }
     $assets = @($Release.assets | Where-Object { $_.name -ceq 'install-olympus.ps1' })
     if ($assets.Count -ne 1 -or
@@ -107,13 +108,18 @@ function Download-VerifiedTaggedFile([string]$Path, $Metadata, [string]$Destinat
     return $actualBlob
 }
 
-function Assert-TaggedInstallerIdentity([string]$Path) {
+function Assert-TaggedInstallerIdentity([string]$Path, [string]$VersionPath) {
     $text = [IO.File]::ReadAllText($Path)
-    $default = [regex]::Match($text, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']+)''\s*,?\s*$')
+    $versionBytes = [IO.File]::ReadAllBytes($VersionPath)
+    $versionText = [Text.Encoding]::ASCII.GetString($versionBytes)
+    $default = [regex]::Match($text, '(?m)^\s*\[string\]\$Version\s*=\s*''([^'']*)''\s*,?\s*$')
     $marker = [regex]::Match($text, '(?m)^\s*\$ReleaseVersion\s*=\s*''([^'']+)''\s*(?:#.*)?$')
-    if (-not $default.Success -or -not $marker.Success -or
-        $default.Groups[1].Value -cne $Version -or $marker.Groups[1].Value -cne $Version) {
-        throw 'TAGGED_INSTALLER_IDENTITY_MISMATCH: verified source does not declare v0.12.8.'
+    if ($versionBytes.Length -gt 128 -or @($versionBytes | Where-Object { $_ -gt 127 }).Count -gt 0 -or
+        $versionText -cnotin @($Version, "$Version`n", "$Version`r`n") -or
+        -not $text.Contains('function Get-CanonicalProjectVersion') -or
+        ($default.Success -and $default.Groups[1].Value -and $default.Groups[1].Value -cne $Version) -or
+        ($marker.Success -and $marker.Groups[1].Value -cne $Version)) {
+        throw "TAGGED_INSTALLER_IDENTITY_MISMATCH: verified source and canonical version file do not identify $Version."
     }
 }
 
@@ -296,7 +302,7 @@ function Read-And-CheckManifest([string]$ManifestPath, [string]$ConfigRoot) {
         $manifest.installed_version -cne $Version -or
         @($manifest.installed_harnesses).Count -ne 1 -or
         [string]$manifest.installed_harnesses[0] -cne 'opencode') {
-        throw 'PUBLIC_INSTALL_MANIFEST_IDENTITY_MISMATCH: expected global OpenCode v0.12.8.'
+        throw 'PUBLIC_INSTALL_MANIFEST_IDENTITY_MISMATCH: expected global OpenCode v0.15.5.'
     }
     $installedCommit = [string]$manifest.installed_from_commit
     if ($installedCommit -cne $ExpectedCommit -and $installedCommit -cne 'unknown') {
@@ -377,18 +383,20 @@ try {
 
     $tagRef = Get-GitHubJson "$ApiRoot/git/ref/tags/$Version"
     if ($tagRef.object.type -cne 'tag' -or $tagRef.object.sha -cne $ExpectedTagObject) {
-        throw 'PUBLIC_TAG_NOT_EXPECTED_ANNOTATED_OBJECT: v0.12.8 did not resolve to the reviewed tag object.'
+        throw 'PUBLIC_TAG_NOT_EXPECTED_ANNOTATED_OBJECT: v0.15.5 did not resolve to the reviewed tag object.'
     }
     $tag = Get-GitHubJson "$ApiRoot/git/tags/$ExpectedTagObject"
     if ($tag.tag -cne $Version -or $tag.object.type -cne 'commit' -or
         $tag.object.sha -cne $ExpectedCommit) {
-        throw 'PUBLIC_TAG_PEEL_MISMATCH: annotated v0.12.8 tag did not peel to the reviewed commit.'
+        throw 'PUBLIC_TAG_PEEL_MISMATCH: annotated v0.15.5 tag did not peel to the reviewed commit.'
     }
 
     $installMetadata = Get-CanonicalFileMetadata 'install.ps1'
     $uninstallMetadata = Get-CanonicalFileMetadata 'uninstall-olympus.ps1'
-    if ($installMetadata.sha -cne $ExpectedInstallBlob) {
-        throw 'TAGGED_INSTALLER_BLOB_MISMATCH: canonical v0.12.8 install.ps1 blob differs from the reviewed object.'
+    $versionMetadata = Get-CanonicalFileMetadata '.project-version'
+    if ($installMetadata.sha -cne $ExpectedInstallBlob -or
+        $uninstallMetadata.sha -cne $ExpectedUninstallBlob) {
+        throw 'TAGGED_INSTALLER_BLOB_MISMATCH: canonical v0.15.5 installer source differs from the reviewed objects.'
     }
 
     if (-not $env:RUNNER_TEMP -or -not [IO.Path]::IsPathFullyQualified($env:RUNNER_TEMP)) {
@@ -416,12 +424,14 @@ try {
 
     $taggedInstallerPath = Join-Path $runRoot 'tagged-install.ps1'
     $taggedUninstallerPath = Join-Path $runRoot 'tagged-uninstall-olympus.ps1'
+    $taggedVersionPath = Join-Path $runRoot 'tagged-project-version'
     $installBlob = Download-VerifiedTaggedFile 'install.ps1' $installMetadata $taggedInstallerPath
     $uninstallBlob = Download-VerifiedTaggedFile 'uninstall-olympus.ps1' $uninstallMetadata $taggedUninstallerPath
-    Assert-TaggedInstallerIdentity $taggedInstallerPath
+    $versionBlob = Download-VerifiedTaggedFile '.project-version' $versionMetadata $taggedVersionPath
+    Assert-TaggedInstallerIdentity $taggedInstallerPath $taggedVersionPath
     Write-Output "PUBLIC_RELEASE_PROVENANCE: PASS id=$ExpectedReleaseId version=$Version tag_object=$ExpectedTagObject commit=$ExpectedCommit"
     Write-Output "PUBLIC_INSTALL_ASSET: PASS size=$($assetBytes.Length) sha256=$assetSha"
-    Write-Output "PUBLIC_TAGGED_SOURCES: PASS install.ps1_blob=$installBlob uninstall_blob=$uninstallBlob"
+    Write-Output "PUBLIC_TAGGED_SOURCES: PASS install.ps1_blob=$installBlob uninstall_blob=$uninstallBlob project_version_blob=$versionBlob"
 
     $fixtureRoot = Join-Path $runRoot 'fixture'
     $configRoot = Join-Path $fixtureRoot 'opencode-config'
@@ -569,72 +579,8 @@ try {
     if ([Environment]::GetEnvironmentVariable('Path', 'Machine') -cne $originalMachinePath) {
         throw 'MACHINE_PATH_CHANGED: public install must never change machine PATH.'
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $cliBin 'olympus.cmd') -PathType Leaf) -or
-        -not (Test-Path -LiteralPath (Join-Path $cliRoot 'path-entry.txt') -PathType Leaf)) {
-        throw 'PUBLIC_CLI_INSTALL_INCOMPLETE: managed launcher or PATH ownership record is missing.'
-    }
-    $cliVersionRoot = [IO.Path]::GetFullPath((Join-Path $cliRoot "versions/$Version"))
-    $cliManifestPath = Join-Path $cliVersionRoot 'olympus-cli-manifest.json'
-    if (-not (Test-Path -LiteralPath $cliManifestPath -PathType Leaf)) {
-        throw 'PUBLIC_CLI_MANIFEST_MISSING: expected versioned CLI ownership marker is missing.'
-    }
-    try {
-        $cliManifest = [IO.File]::ReadAllText($cliManifestPath) | ConvertFrom-Json -Depth 30 -ErrorAction Stop
-    } catch {
-        throw 'PUBLIC_CLI_MANIFEST_INVALID: installed CLI ownership marker is not valid JSON.'
-    }
-    if ($cliManifest -isnot [System.Management.Automation.PSCustomObject]) {
-        throw 'PUBLIC_CLI_MANIFEST_INVALID: installed CLI ownership marker must be a JSON object.'
-    }
-    $manifestFields = @($cliManifest.PSObject.Properties.Name)
-    if (($cliManifest.schema_version -isnot [int] -and $cliManifest.schema_version -isnot [long]) -or
-        $cliManifest.schema_version -ne 1 -or $cliManifest.version -isnot [string] -or
-        $cliManifest.version -cne $Version -or
-        $manifestFields.Count -ne 3 -or
-        @($manifestFields | Where-Object { $_ -cnotin @('schema_version','version','files') }).Count -gt 0 -or
-        $null -eq $cliManifest.files -or $cliManifest.files -isnot [array] -or $cliManifest.files.Count -eq 0) {
-        throw 'PUBLIC_CLI_MANIFEST_MISMATCH: installed CLI marker is not v0.12.8.'
-    }
-    $managedCliFiles = [Collections.Generic.List[string]]::new()
-    $seenCliFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $cliVersionPrefix = $cliVersionRoot.TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
-    foreach ($entry in $cliManifest.files) {
-        if ($entry -isnot [System.Management.Automation.PSCustomObject]) {
-            throw 'PUBLIC_CLI_MANIFEST_ENTRY_INVALID: each managed file must be a path/SHA-256 object.'
-        }
-        $entryFields = @($entry.PSObject.Properties.Name)
-        if ($entryFields.Count -ne 2 -or
-            @($entryFields | Where-Object { $_ -cnotin @('path','sha256') }).Count -gt 0 -or
-            $entry.path -isnot [string] -or $entry.sha256 -isnot [string]) {
-            throw 'PUBLIC_CLI_MANIFEST_ENTRY_INVALID: each managed file must contain only string path and sha256 fields.'
-        }
-        $relative = $entry.path
-        $sha256 = $entry.sha256
-        $segments = $relative.Split('/')
-        if ([string]::IsNullOrWhiteSpace($relative) -or $relative.Contains('\') -or
-            [IO.Path]::IsPathRooted($relative) -or $relative.Contains(':') -or
-            @($segments | Where-Object { [string]::IsNullOrEmpty($_) -or $_ -in @('.','..') }).Count -gt 0 -or
-            $sha256 -cnotmatch '^[0-9a-f]{64}$' -or -not $seenCliFiles.Add($relative)) {
-            throw 'PUBLIC_CLI_MANIFEST_PATH_INVALID: managed paths and SHA-256 values must be canonical, safe, and unique.'
-        }
-        $full = [IO.Path]::GetFullPath((Join-Path $cliVersionRoot ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)))
-        if (-not $full.StartsWith($cliVersionPrefix, [StringComparison]::OrdinalIgnoreCase) -or
-            -not (Test-Path -LiteralPath $full -PathType Leaf)) {
-            throw 'PUBLIC_CLI_MANIFEST_FILE_MISSING: a declared managed payload file is missing or outside its version root.'
-        }
-        if ((Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha256) {
-            throw "PUBLIC_CLI_MANIFEST_FILE_HASH_MISMATCH: managed payload file differs from its ownership marker: $relative"
-        }
-        $managedCliFiles.Add($full)
-    }
-    $cliOutput = @(& (Join-Path $cliBin 'olympus.cmd') version 2>&1 | ForEach-Object { [string]$_ })
-    $cliExit = $LASTEXITCODE
-    if ($cliExit -ne 0 -or @($cliOutput | Where-Object { $_ -ceq "olympus $Version" }).Count -ne 1) {
-        throw 'PUBLIC_CLI_VERSION_MISMATCH: installed Olympus CLI did not report v0.12.8.'
-    }
     $manifestCommitAttests = $installed.Commit -ceq $ExpectedCommit
     Write-Output "PUBLIC_INSTALL_MANIFEST: PASS installed_version=$Version installed_from_commit=$($installed.Commit) manifest_commit_attests=$($manifestCommitAttests.ToString().ToLowerInvariant()) source_identity=independently_verified"
-    Write-Output "PUBLIC_CLI_VERSION: PASS $($cliOutput -join ' ')"
 
     $beforeVerify = Get-TreeSnapshot $fixtureRoot -IgnorePowerShellStartupProfileCache
     $pathBeforeVerify = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -697,7 +643,7 @@ if ($installAttempted -and $null -eq $failure) {
             @($uninstallResult.Lines | Where-Object {
                 $_ -match "(?m)^OLYMPUS_RELEASE_EXECUTED: tag=$([regex]::Escape($Version)) exit_code=0$"
             }).Count -ne 1) {
-            throw 'PUBLIC_UNINSTALL_ROUTE_MISMATCH: public uninstaller did not execute the expected v0.12.8 route.'
+            throw 'PUBLIC_UNINSTALL_ROUTE_MISMATCH: public uninstaller did not execute the expected v0.15.5 route.'
         }
         $latestAfterUninstall = Get-GitHubJson "$ApiRoot/releases/latest"
         [void](Assert-ExpectedRelease $latestAfterUninstall)
@@ -713,11 +659,6 @@ if ($installAttempted -and $null -eq $failure) {
                 throw 'PUBLIC_UNINSTALL_MANAGED_FILE_REMAINS: an unchanged manifest-owned resource was not removed.'
             }
         }
-        foreach ($path in $managedCliFiles) {
-            if (Test-Path -LiteralPath $path) {
-                throw 'PUBLIC_UNINSTALL_CLI_PAYLOAD_REMAINS: a manifest-owned CLI payload file was not removed.'
-            }
-        }
         if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($userConfigPath)) -cne $originalConfigBytes -or
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($sentinelPath)) -cne $originalSentinel) {
             throw 'PUBLIC_UNINSTALL_USER_DATA_CHANGED: sentinel config or binary bytes were not preserved.'
@@ -726,17 +667,8 @@ if ($installAttempted -and $null -eq $failure) {
         if ([Environment]::GetEnvironmentVariable('Path', 'Machine') -cne $originalMachinePath) {
             throw 'MACHINE_PATH_CHANGED: public uninstall changed machine PATH.'
         }
-        foreach ($path in @(
-                (Join-Path $cliBin 'olympus.cmd'),
-                (Join-Path $cliRoot 'path-entry.txt'),
-                (Join-Path $cliRoot 'current.txt'),
-                $cliManifestPath)) {
-            if (Test-Path -LiteralPath $path) {
-                throw 'PUBLIC_UNINSTALL_CLI_FILE_REMAINS: a managed CLI launcher, pointer, ownership file, or manifest remains.'
-            }
-        }
         $uninstallSucceeded = $true
-        Write-Output "PUBLIC_UNINSTALL: PASS managed_files_removed=$($installed.ManagedPaths.Count) cli_payload_files_removed=$($managedCliFiles.Count) user_path_fixture_entries_preserved=true user_config_bytes_preserved=true sentinel_bytes_preserved=true machine_path_unchanged=true"
+        Write-Output "PUBLIC_UNINSTALL: PASS managed_files_removed=$($installed.ManagedPaths.Count) user_path_fixture_entries_preserved=true user_config_bytes_preserved=true sentinel_bytes_preserved=true machine_path_unchanged=true"
     } catch {
         $cleanupFailure = $_.Exception.Message
     }

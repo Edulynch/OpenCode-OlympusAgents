@@ -80,6 +80,33 @@ function Get-TreeSnapshot([string]$Root) {
     })
 }
 
+function Get-FirstByteDifference([byte[]]$Expected, [byte[]]$Actual) {
+    $limit = [Math]::Min($Expected.Length, $Actual.Length)
+    for ($index = 0; $index -lt $limit; $index++) {
+        if ($Expected[$index] -ne $Actual[$index]) {
+            return ('offset={0} expected=0x{1:X2} actual=0x{2:X2}' -f
+                $index, $Expected[$index], $Actual[$index])
+        }
+    }
+    if ($Expected.Length -ne $Actual.Length) {
+        return "length expected=$($Expected.Length) actual=$($Actual.Length)"
+    }
+    return $null
+}
+
+function Get-UvToolVersion {
+    $output = (& $script:Uv tool list 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { throw "UV_TOOL_LIST_FAILED: exit=$LASTEXITCODE`n$output" }
+    $lines = @($output -split '\r?\n' | Where-Object { $_ -match '^\s*olympusagents(?:\s|$)' })
+    if ($lines.Count -gt 1) { throw "UV_TOOL_STATE_INVALID: duplicate olympusagents entries.`n$output" }
+    if ($lines.Count -eq 0) { return $null }
+    $match = [regex]::Match($lines[0], '^\s*olympusagents\s+v?(?<version>\S+)\s*$')
+    if (-not $match.Success) { throw "UV_TOOL_STATE_INVALID: version is unreadable.`n$output" }
+    $version = $match.Groups['version'].Value
+    if ($version.StartsWith('v', [StringComparison]::Ordinal)) { $version = $version.Substring(1) }
+    return 'v' + $version
+}
+
 function Get-AccessDaclSnapshot([string]$Path) {
     $acl = [IO.FileSystemAclExtensions]::GetAccessControl(
         [IO.FileInfo]::new($Path), [Security.AccessControl.AccessControlSections]::Access)
@@ -110,6 +137,7 @@ function Set-ProtectedFixtureDacl([string]$Path) {
 }
 
 $script:Pwsh = (Get-Command pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+$script:Uv = (Get-Command uv -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 
 if ($MockLatest) {
     function global:Invoke-SmokeFixtureHttp(
@@ -243,7 +271,7 @@ if ($Child) {
     [void](Invoke-Olympus 'version-before-update' @('version') (
         '\Aolympus ' + [regex]::Escape($env:OLYMPUS_SMOKE_SOURCE_VERSION) +
         ' \(Update available: ' + [regex]::Escape($env:OLYMPUS_SMOKE_RELEASE_VERSION) +
-        '\)\r?\nRun olympus update to upgrade\.\z'
+        '\)\r?\nRun `uv tool install <verified_newer_source>` to upgrade the CLI; the source must be newer and pinned sources do not float\.\z'
     ))
     $earlyPythonLatest = @([IO.File]::ReadAllLines($env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG))
     Assert 'PYTHON_LATEST_EARLY_VERSION_MOCKED' (
@@ -262,11 +290,15 @@ if ($Child) {
     try {
         $env:PYTHONPATH = $env:OLYMPUS_SMOKE_HOOK_DIR
         $env:OLYMPUS_SMOKE_UPDATE_HOOK = '1'
-        $updateOutput = Invoke-Olympus 'stable-update' @('update') ("Updated to " + [regex]::Escape($env:OLYMPUS_SMOKE_RELEASE_VERSION) + '\.')
+        $updateOutput = Invoke-Olympus 'stable-update' @('update') (
+            "Updated global OpenCode resources to " +
+            [regex]::Escape($env:OLYMPUS_SMOKE_RELEASE_VERSION) + '\.'
+        )
         Assert 'UPDATE_PROGRESS_AND_RESULT_VISIBLE' (
             $updateOutput.Contains('Checking for updates...') -and
-            $updateOutput.Contains("Updating Olympus from") -and
-            $updateOutput.Contains("Updated to $($env:OLYMPUS_SMOKE_RELEASE_VERSION).")
+            $updateOutput.Contains("Updating global OpenCode resources from") -and
+            $updateOutput.Contains("Updated global OpenCode resources to $($env:OLYMPUS_SMOKE_RELEASE_VERSION).") -and
+            $updateOutput.Contains("uv tool install <verified_newer_source>")
         )
         Assert 'UPDATE_DEFAULT_OUTPUT_IS_CONCISE' (
             $updateOutput -notmatch '(?m)^OLYMPUS_(SOURCE|RELEASE_SELECTED|ENTRYPOINT|RELEASE_EXECUTING|RELEASE_EXECUTED|GLOBAL_INSTALL|CLI|CLI_PATH):' -and
@@ -280,10 +312,14 @@ if ($Child) {
         [Environment]::SetEnvironmentVariable('PYTHONPATH', $oldPythonPath, 'Process')
         [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_UPDATE_HOOK', $oldHook, 'Process')
     }
+    Assert 'INSTALLED_CLI_UPDATE_PRESERVES_UV_TOOL' (
+        (Get-UvToolVersion) -ceq $env:OLYMPUS_SMOKE_SOURCE_VERSION
+    ) ([string](Get-UvToolVersion))
 
     [void](Invoke-Olympus 'version-after-update' @('version') (
-        '\Aolympus ' + [regex]::Escape($env:OLYMPUS_SMOKE_RELEASE_VERSION) +
-        ' \(Up to date\)\z'
+        '\Aolympus ' + [regex]::Escape($env:OLYMPUS_SMOKE_SOURCE_VERSION) +
+        ' \(Update available: ' + [regex]::Escape($env:OLYMPUS_SMOKE_RELEASE_VERSION) +
+        '\)\r?\nRun `uv tool install <verified_newer_source>` to upgrade the CLI; the source must be newer and pinned sources do not float\.\z'
     ))
     $allPythonLatest = @([IO.File]::ReadAllLines($env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG))
     Assert 'PYTHON_LATEST_VERSION_MOCKS_REMAIN_CONTAINED' (
@@ -293,16 +329,171 @@ if ($Child) {
         }).Count -eq 0
     ) ("requests=$($allPythonLatest -join ',')")
     [void](Invoke-Olympus 'agents-list-after-update' @('agents', 'list') '(?m)^[ \t]+nox[ \t]+openai/gpt-6\.1-sol[ \t]+high[ \t]+global override\r?$')
+    Assert 'DOCTOR_POWERSHELL_RESOLVES_ON_ISOLATED_PATH' (
+        $null -ne (Get-Command pwsh -CommandType Application -ErrorAction SilentlyContinue)
+    )
+
+    $resourceManifest = [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST) |
+        ConvertFrom-Json -AsHashtable -Depth 20
+    Assert 'RESOURCE_ONLY_UPDATE_ADVANCES_RESOURCES_NOT_PACKAGE' (
+        $resourceManifest.installed_version -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION -and
+        (Get-UvToolVersion) -ceq $env:OLYMPUS_SMOKE_SOURCE_VERSION
+    ) ("resources=$($resourceManifest.installed_version); package=$(Get-UvToolVersion)")
+    $versionMismatchOutput = Invoke-OlympusFailure 'doctor-detects-resource-package-version-mismatch' `
+        @('doctor', '--json') 3 'version_mismatch'
+    $versionMismatch = $versionMismatchOutput | ConvertFrom-Json -AsHashtable -Depth 20
+    Assert 'DOCTOR_REPORTS_RESOURCE_PACKAGE_VERSION_MISMATCH' (
+        $versionMismatch.result -ceq 'blocked' -and
+        $versionMismatch.data.harnesses.opencode.installed_version -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION -and
+        $versionMismatch.data.harnesses.opencode.state -ceq 'version_mismatch' -and
+        $versionMismatch.issues[0].code -ceq 'version_mismatch'
+    ) $versionMismatchOutput
+
+    # Reuse the exact archive that the authenticated fixture release installed.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $uvArchiveRoot = Join-Path $env:OLYMPUS_SMOKE_FIXTURE_ROOT 'uv-archive-source'
+    [IO.Directory]::CreateDirectory($uvArchiveRoot) | Out-Null
+    [IO.Compression.ZipFile]::ExtractToDirectory($env:OLYMPUS_SMOKE_RELEASE_ARCHIVE, $uvArchiveRoot)
+    $uvArchiveSource = Join-Path $uvArchiveRoot (Split-Path -Leaf $env:OLYMPUS_SMOKE_SOURCE_ROOT)
+    if (-not (Test-Path -LiteralPath $uvArchiveSource -PathType Container)) {
+        throw "UV_ARCHIVE_SOURCE_MISSING: $uvArchiveSource"
+    }
+    $archiveSourceDifferences = @(Compare-Object `
+        (Get-TreeSnapshot $env:OLYMPUS_SMOKE_SOURCE_ROOT) (Get-TreeSnapshot $uvArchiveSource))
+    Assert 'UV_ARCHIVE_SOURCE_MATCHES_ARCHIVE_INPUT' ($archiveSourceDifferences.Count -eq 0) `
+        ($archiveSourceDifferences | Select-Object -First 1 | Out-String)
+
+    $uvUpgradeOutput = (& $script:Uv tool install --force $uvArchiveSource 2>&1 | Out-String)
+    $uvUpgradeExitCode = $LASTEXITCODE
+    $toolVersionAfterUpgrade = Get-UvToolVersion
+    Assert 'FIXTURE_UV_TOOL_UPGRADED_TO_RESOURCE_VERSION' (
+        $uvUpgradeExitCode -eq 0 -and
+        $toolVersionAfterUpgrade -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION
+    ) $uvUpgradeOutput
+    $packageVersionOutput = Invoke-Olympus 'fixture-cli-version-after-uv-upgrade' @('--version', '--json') (
+        '"local_version"\s*:\s*"' + [regex]::Escape($env:OLYMPUS_SMOKE_RELEASE_VERSION) + '"'
+    )
+    $packageVersion = $packageVersionOutput | ConvertFrom-Json -AsHashtable -Depth 20
+    Assert 'FIXTURE_CLI_REPORTS_RESOURCE_VERSION' (
+        $packageVersion.data.local_version -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION
+    ) $packageVersionOutput
+
+    $archiveInputSha256 = (Get-FileHash -LiteralPath $env:OLYMPUS_SMOKE_RELEASE_ARCHIVE -Algorithm SHA256).Hash
+    $packagePython = Get-ChildItem -LiteralPath $env:UV_TOOL_DIR -Filter 'python.exe' -File -Recurse |
+        Select-Object -First 1
+    Assert 'UV_TOOL_PYTHON_FOUND_FOR_SOURCE_DIAGNOSTIC' ($null -ne $packagePython)
+    $expectedPackageRoot = Join-Path $env:OLYMPUS_SMOKE_FIXTURE_ROOT 'doctor-package-expected'
+$expectedPackageScript = @'
+import json
+import sys
+from pathlib import Path
+
+from olympus import cli, global_readonly, user_config
+from olympus.package_resources import source_root
+
+source = source_root()
+renderer = cli.load_renderer(source)
+canonical = global_readonly._expected(
+    source, renderer, ("opencode",), include_default_agent=True
+)["opencode"]
+def write_outputs(root, outputs):
+    root.mkdir(parents=True, exist_ok=False)
+    for relative, content in outputs.items():
+        path = Path(*relative.split("/"))
+        if path.is_absolute() or ".." in path.parts:
+            raise ValueError(f"Unsafe expected resource path: {relative}")
+        destination = root / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(content)
+
+write_outputs(Path(sys.argv[1]), canonical)
+expected = dict(canonical)
+user_config.apply_to_expected(source, expected)
+write_outputs(Path(sys.argv[2]), expected)
+print(json.dumps({
+    "source_root": str(source),
+    "version": (source / ".project-version").read_text(encoding="utf-8").strip(),
+    "files": sorted(expected),
+}))
+'@
+    $canonicalPackageRoot = Join-Path $env:OLYMPUS_SMOKE_FIXTURE_ROOT 'doctor-package-canonical'
+    $expectedPackageOutput = (& $packagePython.FullName -B -c $expectedPackageScript `
+        $canonicalPackageRoot $expectedPackageRoot 2>&1 | Out-String)
+    $expectedPackageExitCode = $LASTEXITCODE
+    Assert 'DOCTOR_PACKAGE_EXPECTED_BYTES_CAPTURED' ($expectedPackageExitCode -eq 0) $expectedPackageOutput
+    $expectedPackageEvidence = $expectedPackageOutput | ConvertFrom-Json -AsHashtable -Depth 10
+    $resourceManifest = [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST) |
+        ConvertFrom-Json -AsHashtable -Depth 20
+    $sourceComparisons = foreach ($entry in @($resourceManifest.managed_files | Sort-Object path)) {
+        $relative = ([string]$entry.path).Replace('\','/')
+        $archiveResource = if ($relative -in @('agents/kael.md','agents/atlas.md','agents/helios.md',
+                'agents/kovan.md','agents/nox.md','agents/talos.md','agents/thales.md','agents/vera.md',
+                'agents/veyra.md') -or
+            $relative.StartsWith('plugins/olympus-activity/', [StringComparison]::Ordinal) -or
+            $relative.StartsWith('commands/', [StringComparison]::Ordinal)) {
+            Join-Path $uvArchiveSource ('.opencode/' + $relative)
+        } elseif ($relative -ceq 'opencode.jsonc') {
+            Join-Path $uvArchiveSource 'olympus/harnesses/opencode/global-permissions.jsonc'
+        } else {
+            throw "DOCTOR_SOURCE_PATH_UNMAPPED: $relative"
+        }
+        $canonicalResource = Join-Path $canonicalPackageRoot $relative
+        $expectedResource = Join-Path $expectedPackageRoot $relative
+        $actualResource = Join-Path $env:OPENCODE_CONFIG_DIR $relative
+        foreach ($path in @($archiveResource, $canonicalResource, $expectedResource, $actualResource)) {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+                throw "DOCTOR_SOURCE_RESOURCE_MISSING: $relative ($path)"
+            }
+        }
+        $archiveBytes = [IO.File]::ReadAllBytes($archiveResource)
+        $canonicalBytes = [IO.File]::ReadAllBytes($canonicalResource)
+        $expectedBytes = [IO.File]::ReadAllBytes($expectedResource)
+        $actualBytes = [IO.File]::ReadAllBytes($actualResource)
+        $archiveCanonicalDifference = if ($relative -ceq 'opencode.jsonc') {
+            $null
+        } else {
+            # Package materialization normalizes raw bundled CRLF; keep installed bytes exact below.
+            $materializedArchiveBytes = [Text.Encoding]::UTF8.GetBytes(
+                [Text.Encoding]::UTF8.GetString($archiveBytes).Replace("`r`n", "`n")
+            )
+            Get-FirstByteDifference $materializedArchiveBytes $canonicalBytes
+        }
+        $actualHash = (Get-FileHash -LiteralPath $actualResource -Algorithm SHA256).Hash.ToLowerInvariant()
+        [pscustomobject]@{
+            Path = $relative
+            Receipt = ([string]$entry.sha256).ToLowerInvariant()
+            Archive = (Get-FileHash -LiteralPath $archiveResource -Algorithm SHA256).Hash.ToLowerInvariant()
+            Canonical = (Get-FileHash -LiteralPath $canonicalResource -Algorithm SHA256).Hash.ToLowerInvariant()
+            Expected = (Get-FileHash -LiteralPath $expectedResource -Algorithm SHA256).Hash.ToLowerInvariant()
+            Actual = $actualHash
+            ArchiveCanonicalDifference = $archiveCanonicalDifference
+            CanonicalExpectedDifference = Get-FirstByteDifference $canonicalBytes $expectedBytes
+            ExpectedActualDifference = (Get-FirstByteDifference $expectedBytes $actualBytes)
+            ReceiptActualMatch = ([string]$entry.sha256).ToLowerInvariant() -ceq $actualHash
+        }
+    }
+    Write-Output "DOCTOR_SOURCE_PROVENANCE: archive_sha256=$archiveInputSha256 archive_source=$uvArchiveSource package_python=$($packagePython.FullName) package_source=$($expectedPackageEvidence.source_root) package_version=$($expectedPackageEvidence.version) installed_root=$($env:OPENCODE_CONFIG_DIR) managed=$($sourceComparisons.Count)"
+    $firstSourceDifference = @($sourceComparisons | Where-Object {
+        $_.ArchiveCanonicalDifference -or $_.ExpectedActualDifference -or -not $_.ReceiptActualMatch
+    } | Select-Object -First 1)
+    if ($firstSourceDifference.Count -gt 0) {
+        Write-Output ("DOCTOR_SOURCE_FIRST_DIFFERENCE: " +
+            ($firstSourceDifference[0] | ConvertTo-Json -Compress -Depth 5))
+        throw 'DOCTOR_SOURCE_BYTES_DIFFER: The exact release archive input, packaged VerifyOnly expectation, installed bytes, and receipt did not agree.'
+    }
+    Assert 'DOCTOR_SOURCE_ARCHIVE_EXPECTATION_ACTUAL_AND_RECEIPT_MATCH' (
+        $expectedPackageEvidence.version -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION -and
+        $sourceComparisons.Count -eq 14
+    ) ("archive_sha256=$archiveInputSha256; source=$($expectedPackageEvidence.source_root); managed=$($sourceComparisons.Count)")
     [void](Invoke-Olympus 'doctor' @('doctor') 'doctor: ok')
 
     $globalBeforeNoOp = @(Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)
-    $cliBeforeNoOp = @(Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)
     $requestCountBeforeNoOp = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" |
         Where-Object { $_ }).Count
     try {
         $env:PYTHONPATH = $env:OLYMPUS_SMOKE_HOOK_DIR
         $env:OLYMPUS_SMOKE_UPDATE_HOOK = '1'
-        $sameVersionResult = "Already up to date ($($env:OLYMPUS_SMOKE_RELEASE_VERSION))."
+        $sameVersionResult = "Updated global OpenCode resources to $($env:OLYMPUS_SMOKE_RELEASE_VERSION)."
         $defaultNoOp = Invoke-Olympus 'same-version-update-1' @('update') ([regex]::Escape($sameVersionResult))
         $verboseNoOp = Invoke-Olympus 'same-version-update-2' @('update', '--verbose') ([regex]::Escape($sameVersionResult))
     } finally {
@@ -310,23 +501,24 @@ if ($Child) {
         [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_UPDATE_HOOK', $oldHook, 'Process')
     }
     Assert 'UPDATE_VERBOSE_OUTPUT_RETAINS_TECHNICAL_DETAILS' (
-        $verboseNoOp -match 'Global OpenCode and active CLI version markers match' -and
-        $verboseNoOp -match ('Active global CLI installation path: ' + [regex]::Escape($env:OLYMPUS_SMOKE_INSTALL_ROOT)) -and
-        $defaultNoOp -notmatch 'Active global CLI installation path:'
+        $verboseNoOp -match 'Global OpenCode version is' -and
+        $defaultNoOp -notmatch 'Global OpenCode version is'
     )
     Assert 'SAME_VERSION_UPDATE_GLOBAL_FILES_UNCHANGED' (@(Compare-Object $globalBeforeNoOp (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0)
-    Assert 'SAME_VERSION_UPDATE_CLI_AND_PATH_UNCHANGED' (@(Compare-Object $cliBeforeNoOp (Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)).Count -eq 0)
+    Assert 'SAME_VERSION_UPDATE_UV_TOOL_UNCHANGED' (
+        (Get-UvToolVersion) -ceq $toolVersionAfterUpgrade
+    )
     $sameVersionRequests = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" |
         Where-Object { $_ })
     Assert 'SAME_VERSION_UPDATE_CHECKS_METADATA_TWICE' (@($sameVersionRequests | Where-Object { $_ -like 'metadata *' }).Count -eq 3)
-    Assert 'SAME_VERSION_UPDATE_NEVER_REDOWNLOADS_ASSETS' (
-        @($sameVersionRequests | Where-Object { $_ -like 'installer *' }).Count -eq 1 -and
-        @($sameVersionRequests | Where-Object { $_ -like 'archive *' }).Count -eq 1 -and
-        $sameVersionRequests.Count -eq ($requestCountBeforeNoOp + 2)
+    Assert 'SAME_VERSION_UPDATE_REFRESHES_IMMUTABLE_RELEASE' (
+        @($sameVersionRequests | Where-Object { $_ -like 'installer *' }).Count -eq 3 -and
+        @($sameVersionRequests | Where-Object { $_ -like 'version *' }).Count -eq 3 -and
+        @($sameVersionRequests | Where-Object { $_ -like 'archive *' }).Count -eq 3 -and
+        $sameVersionRequests.Count -eq ($requestCountBeforeNoOp + 10)
     )
 
     $originalManifestBytes = [IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST)
-    $originalCurrentBytes = [IO.File]::ReadAllBytes((Join-Path $env:OLYMPUS_SMOKE_INSTALL_ROOT 'current.txt'))
     $requestCountBeforeBlocked = $sameVersionRequests.Count
     try {
         $env:PYTHONPATH = $env:OLYMPUS_SMOKE_HOOK_DIR
@@ -343,17 +535,6 @@ if ($Child) {
         [void](Invoke-OlympusFailure 'unknown-global-version-update-blocked' @('update') 3 'UPDATE_VERSION_UNKNOWN')
         [IO.File]::WriteAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST, $originalManifestBytes)
 
-        $manifest = [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST) | ConvertFrom-Json -AsHashtable -Depth 20
-        $manifest.installed_version = 'v0.0.0'
-        [IO.File]::WriteAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST,
-            ($manifest | ConvertTo-Json -Depth 20) + "`n", $Utf8NoBom)
-        [void](Invoke-OlympusFailure 'split-version-update-blocked' @('update') 3 'UPDATE_VERSION_MISMATCH')
-        [IO.File]::WriteAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST, $originalManifestBytes)
-
-        [IO.File]::WriteAllText((Join-Path $env:OLYMPUS_SMOKE_INSTALL_ROOT 'current.txt'), '../invalid' + "`n", $Utf8NoBom)
-        [void](Invoke-OlympusFailure 'invalid-cli-pointer-update-blocked' @('update') 3 'Olympus CLI release files are missing')
-        [IO.File]::WriteAllBytes((Join-Path $env:OLYMPUS_SMOKE_INSTALL_ROOT 'current.txt'), $originalCurrentBytes)
-
         $requestsBeforeNetworkFailure = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" |
             Where-Object { $_ })
         Assert 'BLOCKED_LOCAL_VERSIONS_FAIL_BEFORE_METADATA' (@($requestsBeforeNetworkFailure | Where-Object { $_ -like 'metadata *' }).Count -eq 3)
@@ -361,18 +542,17 @@ if ($Child) {
         [void](Invoke-OlympusFailure 'metadata-network-failure-no-write' @('update') 3 'SMOKE_METADATA_UNAVAILABLE')
     } finally {
         [IO.File]::WriteAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST, $originalManifestBytes)
-        [IO.File]::WriteAllBytes((Join-Path $env:OLYMPUS_SMOKE_INSTALL_ROOT 'current.txt'), $originalCurrentBytes)
         [Environment]::SetEnvironmentVariable('PYTHONPATH', $oldPythonPath, 'Process')
         [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_UPDATE_HOOK', $oldHook, 'Process')
         [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_METADATA_FAIL', $null, 'Process')
     }
     Assert 'BLOCKED_UPDATES_DO_NOT_CHANGE_GLOBAL_FILES' (@(Compare-Object $globalBeforeNoOp (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0)
-    Assert 'BLOCKED_UPDATES_DO_NOT_CHANGE_CLI_OR_PATH' (@(Compare-Object $cliBeforeNoOp (Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)).Count -eq 0)
+    Assert 'BLOCKED_UPDATES_DO_NOT_CHANGE_UV_TOOL' ((Get-UvToolVersion) -ceq $toolVersionAfterUpgrade)
     $requestsAfterFailures = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" | Where-Object { $_ })
     Assert 'NETWORK_FAILURE_ONLY_ADDS_METADATA_REQUEST' (@($requestsAfterFailures | Where-Object { $_ -like 'metadata *' }).Count -eq 4)
     Assert 'NETWORK_FAILURE_DOES_NOT_FETCH_ASSETS' (
-        @($requestsAfterFailures | Where-Object { $_ -like 'installer *' }).Count -eq 1 -and
-        @($requestsAfterFailures | Where-Object { $_ -like 'archive *' }).Count -eq 1 -and
+        @($requestsAfterFailures | Where-Object { $_ -like 'installer *' }).Count -eq 3 -and
+        @($requestsAfterFailures | Where-Object { $_ -like 'archive *' }).Count -eq 3 -and
         $requestsAfterFailures.Count -eq ($requestCountBeforeBlocked + 1)
     )
 
@@ -385,21 +565,11 @@ if ($Child) {
         $manifest.installed_version = $env:OLYMPUS_SMOKE_SOURCE_VERSION
         [IO.File]::WriteAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST,
             ($manifest | ConvertTo-Json -Depth 20) + "`n", $Utf8NoBom)
-        [IO.File]::WriteAllText((Join-Path $env:OLYMPUS_SMOKE_INSTALL_ROOT 'current.txt'),
-            $env:OLYMPUS_SMOKE_SOURCE_VERSION + "`n", $Utf8NoBom)
-        $failingInstaller = @"
-[CmdletBinding()]
-param(
-    [string]`$Version = '',
-    [string]`$Scope = 'global',
-    [string]`$Harness = 'opencode',
-    [switch]`$Update
-)
-function Get-CanonicalProjectVersion([string]`$Source) {
-    return [IO.File]::ReadAllText((Join-Path `$Source '.project-version')).Trim()
-}
-exit 23
-"@
+        $installerText = [Text.Encoding]::UTF8.GetString($originalFixtureInstallerBytes)
+        $installerEntry = [regex]::Match($installerText, '(?m)^try \{')
+        if (-not $installerEntry.Success) { throw 'FIXTURE_INSTALLER_ENTRYPOINT_ANCHOR_MISSING' }
+        $installerNewline = if ($installerText.Contains("`r`n")) { "`r`n" } else { "`n" }
+        $failingInstaller = $installerText.Insert($installerEntry.Index, 'exit 23' + $installerNewline)
         [IO.File]::WriteAllText($env:OLYMPUS_SMOKE_RELEASE_INSTALLER, $failingInstaller, $Utf8NoBom)
         [void](Invoke-OlympusFailure 'installer-failure-exit-23-preserved' @('update') 23 'Effects may be partial')
         [IO.File]::WriteAllText($env:OLYMPUS_SMOKE_RELEASE_INSTALLER, $failingInstaller.Replace('exit 23', 'exit 3'), $Utf8NoBom)
@@ -410,50 +580,25 @@ exit 23
         )
     } finally {
         [IO.File]::WriteAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST, $originalManifestBytes)
-        [IO.File]::WriteAllBytes((Join-Path $env:OLYMPUS_SMOKE_INSTALL_ROOT 'current.txt'), $originalCurrentBytes)
         [IO.File]::WriteAllBytes($env:OLYMPUS_SMOKE_RELEASE_INSTALLER, $originalFixtureInstallerBytes)
         [Environment]::SetEnvironmentVariable('PYTHONPATH', $oldPythonPath, 'Process')
         [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_UPDATE_HOOK', $oldHook, 'Process')
     }
     Assert 'INSTALLER_FAILURE_DOES_NOT_CHANGE_GLOBAL_FILES' (@(Compare-Object $globalBeforeNoOp (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0)
-    Assert 'INSTALLER_FAILURE_DOES_NOT_CHANGE_CLI_OR_PATH' (@(Compare-Object $cliBeforeNoOp (Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)).Count -eq 0)
+    Assert 'INSTALLER_FAILURE_DOES_NOT_CHANGE_UV_TOOL' ((Get-UvToolVersion) -ceq $toolVersionAfterUpgrade)
     $requestsAfterInstallerFailure = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" | Where-Object { $_ })
     Assert 'INSTALLER_FAILURE_IS_FIXTURED_WITHOUT_ARCHIVE' (
-        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'installer *' }).Count -eq 3 -and
-        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'archive *' }).Count -eq 1 -and
-        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'version *' }).Count -eq 3 -and
+        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'installer *' }).Count -eq 5 -and
+        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'version *' }).Count -eq 5 -and
+        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'archive *' }).Count -eq 3 -and
         $requestsAfterInstallerFailure.Count -eq ($requestCountBeforeInstallerFailure + 6)
-    )
-
-    $wrapper = Join-Path $env:OLYMPUS_SMOKE_INSTALL_ROOT 'bin/olympus.cmd'
-    $sourceWrapper = [IO.File]::ReadAllText((Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT 'scripts/olympus.cmd'))
-    $alternateWrapper = if ($sourceWrapper.Contains("`r`n")) {
-        $sourceWrapper.Replace("`r`n", "`n")
-    } else {
-        $sourceWrapper.Replace("`n", "`r`n")
-    }
-    if ($alternateWrapper -ceq $sourceWrapper) { throw 'SMOKE_NEWLINE_VARIANT_UNAVAILABLE' }
-    [IO.File]::WriteAllText($wrapper, $alternateWrapper, [Text.Encoding]::ASCII)
-    $alternateWrapperBytes = [IO.File]::ReadAllBytes($wrapper)
-    $normalCliReinstall = Invoke-PowerShell @('-File',
-        (Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT 'scripts/install-cli.ps1'),
-        '-Action','install','-Version',$env:OLYMPUS_SMOKE_RELEASE_VERSION,
-        '-SourceRoot',$env:OLYMPUS_SMOKE_SOURCE_ROOT,
-        '-InstallRoot',$env:OLYMPUS_SMOKE_INSTALL_ROOT,'-PathStorePath',$env:OLYMPUS_SMOKE_PATH_STORE)
-    Assert 'CLI_LAUNCHER_ACCEPTS_AND_PRESERVES_LF_CRLF_EQUIVALENCE' (
-        $normalCliReinstall -match 'OLYMPUS_CLI: READY' -and
-        [Convert]::ToBase64String($alternateWrapperBytes) -ceq
-            [Convert]::ToBase64String([IO.File]::ReadAllBytes($wrapper))
     )
 
     $globalAgent = Join-Path $env:OPENCODE_CONFIG_DIR 'agents/kael.md'
     $missingGlobalAgent = Join-Path $env:OPENCODE_CONFIG_DIR 'agents/nox.md'
-    $cliManagedFile = Join-Path $env:OLYMPUS_SMOKE_INSTALL_ROOT `
-        ("versions/$($env:OLYMPUS_SMOKE_RELEASE_VERSION)/olympus/cli.py")
     $expectedGlobalNox = [IO.File]::ReadAllText($missingGlobalAgent)
     [IO.File]::AppendAllText($globalAgent, "`n# fixture-only managed drift`n", $Utf8NoBom)
     [IO.File]::Delete($missingGlobalAgent)
-    [IO.File]::AppendAllText($cliManagedFile, "`n# fixture-only managed drift`n", $Utf8NoBom)
     $manifest = [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST) |
         ConvertFrom-Json -AsHashtable -Depth 20
     $manifest.installed_version = $env:OLYMPUS_SMOKE_SOURCE_VERSION
@@ -461,42 +606,18 @@ exit 23
         ($manifest | ConvertTo-Json -Depth 20) + "`n", $Utf8NoBom)
 
     $globalBeforeForceChecks = @(Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)
-    $cliBeforeForceChecks = @(Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)
     $nonForceGlobalRepair = Invoke-PowerShellResult @('-File',
         (Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT 'scripts/global-install.ps1'),
-        '-Harness','opencode','-SourceVersion',$env:OLYMPUS_SMOKE_RELEASE_VERSION,'-Update')
+        '-Harness','opencode','-SourceVersion',$env:OLYMPUS_SMOKE_RELEASE_VERSION,
+        '-ProjectTarget',$env:OLYMPUS_SMOKE_OTHER_DIR,'-Update')
     Assert 'GLOBAL_NONFORCE_UPDATE_REFUSES_MANAGED_DRIFT' (
         $nonForceGlobalRepair.Code -ne 0 -and $nonForceGlobalRepair.Text -match 'GLOBAL_MANAGED_FILE_DRIFT' -and
         @(Compare-Object $globalBeforeForceChecks (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0
     ) $nonForceGlobalRepair.Text
-    $nonForceCliRepair = Invoke-PowerShellResult @('-File',
-        (Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT 'scripts/install-cli.ps1'),
-        '-Action','install','-Version',$env:OLYMPUS_SMOKE_RELEASE_VERSION,
-        '-SourceRoot',$env:OLYMPUS_SMOKE_SOURCE_ROOT,
-        '-InstallRoot',$env:OLYMPUS_SMOKE_INSTALL_ROOT,'-PathStorePath',$env:OLYMPUS_SMOKE_PATH_STORE)
-    Assert 'CLI_NONFORCE_INSTALL_REFUSES_MANAGED_DRIFT' (
-        $nonForceCliRepair.Code -ne 0 -and $nonForceCliRepair.Text -match 'CLI_VERSION_CONFLICT' -and
-        @(Compare-Object $cliBeforeForceChecks (Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)).Count -eq 0
-    ) $nonForceCliRepair.Text
 
     $userConfigBeforeForce = [IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_OPENCODE_CONFIG)
     $globalMarkerBeforeForce = [IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MARKER)
-    $binMarkerBeforeForce = [IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_BIN_MARKER)
-    $versionMarkerBeforeForce = [IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_VERSION_MARKER)
-    [IO.File]::WriteAllText($wrapper, '@echo off' + "`n" + 'rem unproven user launcher' + "`n",
-        [Text.Encoding]::ASCII)
-    $globalBeforeLauncherConflict = @(Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)
-    $cliBeforeLauncherConflict = @(Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)
     $env:OLYMPUS_SMOKE_LAUNCHER = Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT 'scripts/launch-latest.ps1'
-    $forceLauncherConflict = Invoke-PowerShellResult @('-File',$env:OLYMPUS_SMOKE_SCRIPT,
-        '-MockLatest','-Action','install','-Update','-Force')
-    Assert 'UNPROVEN_LAUNCHER_BLOCKS_FORCE_BEFORE_OPENCODE_WRITES' (
-        $forceLauncherConflict.Code -ne 0 -and $forceLauncherConflict.Text -match 'CLI_LAUNCHER_CONFLICT' -and
-        @(Compare-Object $globalBeforeLauncherConflict (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0 -and
-        @(Compare-Object $cliBeforeLauncherConflict (Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)).Count -eq 0
-    ) $forceLauncherConflict.Text
-    [IO.File]::WriteAllBytes($wrapper, $alternateWrapperBytes)
-
     $forceRepair = Invoke-PowerShellResult @('-File',$env:OLYMPUS_SMOKE_SCRIPT,
         '-MockLatest','-Action','install','-Update','-Force')
     Assert 'FORCE_UPDATE_SUCCEEDED_FROM_RECOGNIZED_SPLIT' (
@@ -507,258 +628,27 @@ exit 23
     Assert 'FORCE_REPAIRS_GLOBAL_VERSION_MARKER' (
         $forcedGlobalManifest.installed_version -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION
     ) ([string]$forcedGlobalManifest.installed_version)
-    $fixtureGlobalAgent = Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT '.opencode/agents/kael.md'
-    $fixtureAgentHash = (Get-FileHash -LiteralPath $fixtureGlobalAgent -Algorithm SHA256).Hash
-    $expectedAgentHash = (Get-FileHash -LiteralPath $env:OLYMPUS_SMOKE_EXPECTED_GLOBAL_AGENT -Algorithm SHA256).Hash
+    Assert 'FORCE_UPDATES_UV_TOOL_VERSION' (
+        (Get-UvToolVersion) -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION
+    ) ([string](Get-UvToolVersion))
+    $globalAgentSource = $env:OLYMPUS_SMOKE_EXPECTED_GLOBAL_AGENT
     $installedAgentHash = (Get-FileHash -LiteralPath $globalAgent -Algorithm SHA256).Hash
-    $forceRepairAgentEvidence = "replica_sha256=$fixtureAgentHash; renderer_sha256=$expectedAgentHash; installed_sha256=$installedAgentHash"
+    $expectedAgentHash = (Get-FileHash -LiteralPath $globalAgentSource -Algorithm SHA256).Hash
+    $forceRepairAgentEvidence = "renderer_sha256=$expectedAgentHash; installed_sha256=$installedAgentHash"
     Assert 'FORCE_REPAIRS_CHANGED_GLOBAL_AGENT' (
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($globalAgent)) -ceq
-            [Convert]::ToBase64String([IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_EXPECTED_GLOBAL_AGENT))
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($globalAgentSource))
     ) $forceRepairAgentEvidence
     Write-Output "FORCE_REPAIR_GLOBAL_AGENT_COMPARE: $forceRepairAgentEvidence"
     Assert 'FORCE_RESTORES_MISSING_GLOBAL_AGENT' (
         [IO.File]::ReadAllText($missingGlobalAgent) -ceq $expectedGlobalNox
     )
-    Assert 'FORCE_REPAIRS_CLI_VERSIONED_FILES' (
-        [IO.File]::ReadAllText((Join-Path $env:OLYMPUS_SMOKE_INSTALL_ROOT 'current.txt')).Trim() -ceq
-            $env:OLYMPUS_SMOKE_RELEASE_VERSION -and
-        [IO.File]::ReadAllText($cliManagedFile) -ceq
-            [IO.File]::ReadAllText((Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT 'olympus/cli.py'))
-    )
-    Assert 'FORCE_PRESERVES_USER_FILES_AND_NEWLINE_EQUIVALENT_LAUNCHER' (
+    Assert 'FORCE_PRESERVES_USER_GLOBAL_FILES' (
         [Convert]::ToBase64String($userConfigBeforeForce) -ceq
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_OPENCODE_CONFIG)) -and
         [Convert]::ToBase64String($globalMarkerBeforeForce) -ceq
-            [Convert]::ToBase64String([IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MARKER)) -and
-        [Convert]::ToBase64String($binMarkerBeforeForce) -ceq
-            [Convert]::ToBase64String([IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_BIN_MARKER)) -and
-        [Convert]::ToBase64String($versionMarkerBeforeForce) -ceq
-            [Convert]::ToBase64String([IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_VERSION_MARKER)) -and
-        [Convert]::ToBase64String($alternateWrapperBytes) -ceq
-        [Convert]::ToBase64String([IO.File]::ReadAllBytes($wrapper))
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MARKER))
     )
-
-    $unprovenCliRoot = Join-Path (Split-Path -Parent $env:OLYMPUS_SMOKE_OTHER_DIR) 'cli-current-without-receipt'
-    $unprovenCliBin = Join-Path $unprovenCliRoot 'bin'
-    [IO.Directory]::CreateDirectory($unprovenCliBin) | Out-Null
-    [IO.File]::WriteAllText((Join-Path $unprovenCliRoot 'current.txt'),
-        $env:OLYMPUS_SMOKE_RELEASE_VERSION + "`n", $Utf8NoBom)
-    [IO.File]::WriteAllText((Join-Path $unprovenCliBin 'olympus.cmd'), $sourceWrapper, [Text.Encoding]::ASCII)
-    $unprovenCliBefore = @(Get-TreeSnapshot $unprovenCliRoot)
-    $unprovenCliForce = Invoke-PowerShellResult @('-File',
-        (Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT 'scripts/install-cli.ps1'),
-        '-Action','install','-Version',$env:OLYMPUS_SMOKE_RELEASE_VERSION,'-Force',
-        '-SourceRoot',$env:OLYMPUS_SMOKE_SOURCE_ROOT,
-        '-InstallRoot',$unprovenCliRoot,'-PathStorePath',(Join-Path $unprovenCliRoot 'path-store.txt'))
-    Assert 'FORCE_REFUSES_MISSING_CLI_RECEIPT_WITHOUT_WRITES' (
-        $unprovenCliForce.Code -ne 0 -and $unprovenCliForce.Text -match 'CLI_VERSION_CONFLICT' -and
-        @(Compare-Object $unprovenCliBefore (Get-TreeSnapshot $unprovenCliRoot)).Count -eq 0
-    ) $unprovenCliForce.Text
-
-    $globalBeforeMissingLauncher = @(Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)
-    [IO.File]::Delete($wrapper)
-    $missingLauncherForce = Invoke-PowerShellResult @('-File',
-        (Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT 'scripts/install-cli.ps1'),
-        '-Action','install','-Version',$env:OLYMPUS_SMOKE_RELEASE_VERSION,'-Force',
-        '-SourceRoot',$env:OLYMPUS_SMOKE_SOURCE_ROOT,
-        '-InstallRoot',$env:OLYMPUS_SMOKE_INSTALL_ROOT,'-PathStorePath',$env:OLYMPUS_SMOKE_PATH_STORE)
-    Assert 'FORCE_RESTORES_ABSENT_RECEIPTED_LAUNCHER' (
-        $missingLauncherForce.Code -eq 0 -and
-        [IO.File]::ReadAllText($wrapper) -ceq $sourceWrapper -and
-        @(Compare-Object $globalBeforeMissingLauncher (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0
-    ) $missingLauncherForce.Text
-
-    $currentPath = Join-Path $env:OLYMPUS_SMOKE_INSTALL_ROOT 'current.txt'
-    $currentDacl = Set-ProtectedFixtureDacl $currentPath
-    $activeReleaseRoot = Join-Path $env:OLYMPUS_SMOKE_INSTALL_ROOT `
-        "versions/$($env:OLYMPUS_SMOKE_RELEASE_VERSION)"
-    $missingActiveLauncher = Join-Path $activeReleaseRoot 'scripts/launch-latest.ps1'
-    [IO.File]::Delete($missingActiveLauncher)
-    $missingPayloadRepair = Invoke-PowerShellResult @('-File',$env:OLYMPUS_SMOKE_SCRIPT,
-        '-MockLatest','-Action','install','-Update','-Force')
-    $currentDaclAfterRepair = Get-AccessDaclSnapshot $currentPath
-    Assert 'FORCE_PREFLIGHT_REPAIRS_MISSING_RECEIPTED_ACTIVE_PAYLOAD' (
-        $missingPayloadRepair.Code -eq 0 -and
-        (Test-Path -LiteralPath $missingActiveLauncher -PathType Leaf) -and
-        [IO.File]::ReadAllText($currentPath).Trim() -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION -and
-        $currentDaclAfterRepair.Sddl -ceq $currentDacl.Sddl -and
-        $currentDaclAfterRepair.Protected -and
-        $currentDaclAfterRepair.ExplicitCount -eq $currentDacl.ExplicitCount -and
-        $currentDaclAfterRepair.InheritedCount -eq $currentDacl.InheritedCount
-    ) $missingPayloadRepair.Text
-
-    $fixtureRoot = Split-Path -Parent $env:OLYMPUS_SMOKE_OTHER_DIR
-    $bootstrapLauncherFixture = Join-Path $fixtureRoot 'official-bootstrap-launcher.ps1'
-    $bootstrapSourceText = [IO.File]::ReadAllText((Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT 'scripts/launch-latest.ps1'))
-    $bootstrapNewline = if ($bootstrapSourceText.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $bootstrapLauncherMock = @'
-function global:Invoke-RestMethod {
-    [CmdletBinding()]
-    param([string]$Uri, [hashtable]$Headers)
-    return [pscustomobject]@{
-        immutable=$true; draft=$false; prerelease=$false
-        tag_name=$env:OLYMPUS_SMOKE_RELEASE_VERSION
-        published_at=[DateTimeOffset]::UtcNow.AddMinutes(-1)
-    }
-}
-function global:Invoke-WebRequest {
-    [CmdletBinding()]
-    param([string]$Uri, [string]$OutFile, [hashtable]$Headers)
-    $installerUri = "https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$($env:OLYMPUS_SMOKE_RELEASE_VERSION)/install.ps1"
-    if ($Uri -ceq $installerUri) {
-        [IO.File]::Copy($env:OLYMPUS_SMOKE_BOOTSTRAP_INSTALLER, $OutFile, $true)
-        return
-    }
-    $versionUri = "https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$($env:OLYMPUS_SMOKE_RELEASE_VERSION)/.project-version"
-    if ($Uri -ceq $versionUri) {
-        [IO.File]::Copy((Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT '.project-version'), $OutFile, $true)
-        return
-    }
-    throw "Unexpected fixture release request: $Uri"
-}
-'@
-    $bootstrapLauncherMock = $bootstrapLauncherMock.Replace("`n", $bootstrapNewline) + $bootstrapNewline
-    $launcherTry = [regex]::Match($bootstrapSourceText, '(?m)^try \{\r?\n')
-    if (-not $launcherTry.Success) { throw 'BOOTSTRAP_LAUNCHER_FIXTURE_ANCHOR_MISSING' }
-    $launcherTry = $launcherTry.Index + $launcherTry.Length
-    $bootstrapSourceText = $bootstrapSourceText.Insert($launcherTry, $bootstrapLauncherMock)
-    [IO.File]::WriteAllText($bootstrapLauncherFixture, $bootstrapSourceText, $Utf8NoBom)
-
-    $bootstrapInstallerFixture = Join-Path $fixtureRoot 'official-bootstrap-installer.ps1'
-    $bootstrapInstallerLog = Join-Path $fixtureRoot 'official-bootstrap-installer.log'
-    $bootstrapInstallerText = @'
-[CmdletBinding()]
-param(
-    [string]$Version = '',
-    [string]$Scope,
-    [string]$Harness,
-    [switch]$Update,
-    [switch]$Force
-)
-function Get-CanonicalProjectVersion([string]$Source) {
-    return [IO.File]::ReadAllText((Join-Path $Source '.project-version')).Trim()
-}
-if (-not $Force) { exit 41 }
-[IO.File]::WriteAllText($env:OLYMPUS_SMOKE_BOOTSTRAP_LOG, "force=$($Force.IsPresent);version=$Version")
-$cliArgs = @(
-    '-NoProfile','-File',(Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT 'scripts/install-cli.ps1'),
-    '-Action','install','-Version',$Version,'-SourceRoot',$env:OLYMPUS_SMOKE_SOURCE_ROOT,
-    '-InstallRoot',$env:OLYMPUS_SMOKE_INSTALL_ROOT,'-PathStorePath',$env:OLYMPUS_SMOKE_PATH_STORE,'-Force'
-)
-& $env:OLYMPUS_SMOKE_PWSH @cliArgs
-exit $LASTEXITCODE
-'@
-    [IO.File]::WriteAllText($bootstrapInstallerFixture, $bootstrapInstallerText, $Utf8NoBom)
-
-    $bootstrapFixture = Join-Path $fixtureRoot 'official-install-olympus.ps1'
-    $bootstrapEntryText = [IO.File]::ReadAllText((Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT 'install-olympus.ps1'))
-    $bootstrapEntryMock = @'
-function global:Invoke-RestMethod {
-    [CmdletBinding()]
-    param([string]$Uri, [hashtable]$Headers)
-    return [pscustomobject]@{
-        immutable=$true; draft=$false; prerelease=$false
-        tag_name=$env:OLYMPUS_SMOKE_RELEASE_VERSION
-        published_at=[DateTimeOffset]::UtcNow.AddMinutes(-1)
-    }
-}
-function global:Invoke-WebRequest {
-    [CmdletBinding()]
-    param([string]$Uri, [string]$OutFile, [hashtable]$Headers)
-    $expected = "https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/$($env:OLYMPUS_SMOKE_RELEASE_VERSION)/scripts/launch-latest.ps1"
-    if ($Uri -cne $expected) { throw "Unexpected fixture launcher request: $Uri" }
-    [IO.File]::Copy($env:OLYMPUS_SMOKE_BOOTSTRAP_LAUNCHER, $OutFile, $true)
-}
-'@
-    $bootstrapEntryNewline = if ($bootstrapEntryText.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $bootstrapEntryMock = $bootstrapEntryMock.Replace("`n", $bootstrapEntryNewline) + $bootstrapEntryNewline
-    $entryTry = [regex]::Match($bootstrapEntryText, '(?m)^try \{\r?\n')
-    if (-not $entryTry.Success) { throw 'OFFICIAL_BOOTSTRAP_FIXTURE_ANCHOR_MISSING' }
-    $entryTry = $entryTry.Index + $entryTry.Length
-    $bootstrapEntryText = $bootstrapEntryText.Insert($entryTry, $bootstrapEntryMock)
-    [IO.File]::WriteAllText($bootstrapFixture, $bootstrapEntryText, $Utf8NoBom)
-
-    $missingCliPayload = Join-Path $activeReleaseRoot 'scripts/olympus_cli.py'
-    [IO.File]::Delete($missingCliPayload)
-    $env:OLYMPUS_SMOKE_BOOTSTRAP_LAUNCHER = $bootstrapLauncherFixture
-    $env:OLYMPUS_SMOKE_BOOTSTRAP_INSTALLER = $bootstrapInstallerFixture
-    $env:OLYMPUS_SMOKE_BOOTSTRAP_LOG = $bootstrapInstallerLog
-    $officialBootstrap = Invoke-PowerShellResult @('-File',$bootstrapFixture,'-Force')
-    $currentDaclAfterBootstrap = Get-AccessDaclSnapshot $currentPath
-    Assert 'OFFICIAL_BOOTSTRAP_REPAIRS_WITH_OLD_CLI_PAYLOAD_ABSENT' (
-        $officialBootstrap.Code -eq 0 -and
-        (Test-Path -LiteralPath $missingCliPayload -PathType Leaf) -and
-        [IO.File]::ReadAllText($bootstrapInstallerLog) -match '^force=True;' -and
-        [IO.File]::ReadAllText($currentPath).Trim() -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION -and
-        $currentDaclAfterBootstrap.Sddl -ceq $currentDacl.Sddl -and
-        $currentDaclAfterBootstrap.Protected -and
-        $currentDaclAfterBootstrap.ExplicitCount -eq $currentDacl.ExplicitCount -and
-        $currentDaclAfterBootstrap.InheritedCount -eq $currentDacl.InheritedCount
-    ) $officialBootstrap.Text
-    foreach ($name in @('OLYMPUS_SMOKE_BOOTSTRAP_LAUNCHER','OLYMPUS_SMOKE_BOOTSTRAP_INSTALLER',
-            'OLYMPUS_SMOKE_BOOTSTRAP_LOG')) {
-        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
-    }
-
-    $activeIdentityPath = Join-Path $activeReleaseRoot 'install.ps1'
-    $activeIdentityBytes = [IO.File]::ReadAllBytes($activeIdentityPath)
-    try {
-        [IO.File]::AppendAllText($activeIdentityPath, "`n# fixture-only identity drift`n", $Utf8NoBom)
-        $globalBeforeActiveIdentityDrift = @(Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)
-        $cliBeforeActiveIdentityDrift = @(Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)
-        $requestsBeforeActiveIdentityDrift = [IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_REQUEST_LOG)
-        $activeIdentityDrift = Invoke-PowerShellResult @('-File',$env:OLYMPUS_SMOKE_SCRIPT,
-            '-MockLatest','-Action','install','-Update','-Force')
-        Assert 'FORCE_PREFLIGHT_REJECTS_ACTIVE_CLI_IDENTITY_RECEIPT_MISMATCH' (
-            $activeIdentityDrift.Code -ne 0 -and
-            $activeIdentityDrift.Text -match 'UPDATE_CLI_VERSION_UNKNOWN' -and
-            @(Compare-Object $globalBeforeActiveIdentityDrift (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0 -and
-            @(Compare-Object $cliBeforeActiveIdentityDrift (Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)).Count -eq 0 -and
-            [Convert]::ToBase64String($requestsBeforeActiveIdentityDrift) -ceq
-                [Convert]::ToBase64String([IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_REQUEST_LOG))
-        ) $activeIdentityDrift.Text
-
-        [IO.File]::Delete($activeIdentityPath)
-        $globalBeforeMissingActiveIdentity = @(Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)
-        $cliBeforeMissingActiveIdentity = @(Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)
-        $requestsBeforeMissingActiveIdentity = [IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_REQUEST_LOG)
-        $missingActiveIdentity = Invoke-PowerShellResult @('-File',$env:OLYMPUS_SMOKE_SCRIPT,
-            '-MockLatest','-Action','install','-Update','-Force')
-        Assert 'FORCE_PREFLIGHT_REJECTS_MISSING_ACTIVE_CLI_IDENTITY' (
-            $missingActiveIdentity.Code -ne 0 -and
-            $missingActiveIdentity.Text -match 'UPDATE_CLI_VERSION_UNKNOWN' -and
-            @(Compare-Object $globalBeforeMissingActiveIdentity (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0 -and
-            @(Compare-Object $cliBeforeMissingActiveIdentity (Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)).Count -eq 0 -and
-            [Convert]::ToBase64String($requestsBeforeMissingActiveIdentity) -ceq
-                [Convert]::ToBase64String([IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_REQUEST_LOG))
-        ) $missingActiveIdentity.Text
-    } finally {
-        [IO.File]::WriteAllBytes($activeIdentityPath, $activeIdentityBytes)
-    }
-
-    $cliManifestPath = Join-Path $activeReleaseRoot 'olympus-cli-manifest.json'
-    $validCliManifestBytes = [IO.File]::ReadAllBytes($cliManifestPath)
-    try {
-        $malformedCliManifest = [IO.File]::ReadAllText($cliManifestPath) |
-            ConvertFrom-Json -AsHashtable -Depth 20
-        $malformedCliManifest.files[0].sha256 = 'not-a-sha256'
-        [IO.File]::WriteAllText($cliManifestPath,
-            ($malformedCliManifest | ConvertTo-Json -Depth 20) + "`n", $Utf8NoBom)
-        $globalBeforeMalformedReceipt = @(Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)
-        $cliBeforeMalformedReceipt = @(Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)
-        $malformedReceiptUpdate = Invoke-PowerShellResult @('-File',$env:OLYMPUS_SMOKE_SCRIPT,
-            '-MockLatest','-Action','install','-Update','-Force')
-        Assert 'FORCE_PREFLIGHT_REJECTS_MALFORMED_ACTIVE_CLI_RECEIPT' (
-            $malformedReceiptUpdate.Code -ne 0 -and
-            $malformedReceiptUpdate.Text -match 'UPDATE_CLI_VERSION_UNKNOWN' -and
-            @(Compare-Object $globalBeforeMalformedReceipt (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0 -and
-            @(Compare-Object $cliBeforeMalformedReceipt (Get-TreeSnapshot $env:OLYMPUS_SMOKE_INSTALL_ROOT)).Count -eq 0
-        ) $malformedReceiptUpdate.Text
-    } finally {
-        [IO.File]::WriteAllBytes($cliManifestPath, $validCliManifestBytes)
-    }
-
     $originalFixtureMetadataBytes = [IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_METADATA_FIXTURE)
     try {
         $lowerRelease = [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_METADATA_FIXTURE) |
@@ -782,9 +672,7 @@ function global:Invoke-WebRequest {
     } finally {
         [IO.File]::WriteAllBytes($env:OLYMPUS_SMOKE_METADATA_FIXTURE, $originalFixtureMetadataBytes)
     }
-    [IO.File]::WriteAllText($wrapper, $sourceWrapper, [Text.Encoding]::ASCII)
     [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_LAUNCHER', $null, 'Process')
-
     try {
         $env:PYTHONPATH = $env:OLYMPUS_SMOKE_HOOK_DIR
         $env:OLYMPUS_SMOKE_UPDATE_HOOK = '1'
@@ -795,16 +683,27 @@ function global:Invoke-WebRequest {
     }
     Assert 'USER_OPENCODE_CONFIG_PRESERVED' (Test-Path -LiteralPath $env:OLYMPUS_SMOKE_OPENCODE_CONFIG -PathType Leaf)
     Assert 'USER_GLOBAL_FILE_PRESERVED' (Test-Path -LiteralPath $env:OLYMPUS_SMOKE_GLOBAL_MARKER -PathType Leaf)
-    Assert 'USER_CLI_BIN_FILE_PRESERVED' (Test-Path -LiteralPath $env:OLYMPUS_SMOKE_BIN_MARKER -PathType Leaf)
-    Assert 'USER_CLI_VERSION_DIRECTORY_PRESERVED' (Test-Path -LiteralPath $env:OLYMPUS_SMOKE_VERSION_MARKER -PathType Leaf)
     Assert 'GLOBAL_MANIFEST_UNINSTALLED' (-not (Test-Path -LiteralPath $env:OLYMPUS_SMOKE_GLOBAL_MANIFEST))
-    Assert 'CLI_CURRENT_POINTER_UNINSTALLED' (-not (Test-Path -LiteralPath (Join-Path $env:OLYMPUS_SMOKE_INSTALL_ROOT 'current.txt')))
+    Assert 'UV_TOOL_PRESERVED_AFTER_RESOURCE_UNINSTALL' (
+        (Get-UvToolVersion) -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION
+    ) ([string](Get-UvToolVersion))
     Write-Output 'INSTALLED_CLI_LIFECYCLE: PASS'
     exit 0
 }
 
 $source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$python = (Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+$pythonCommand = (Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+$pythonPath = & $pythonCommand -B -c 'import sys; print(sys.executable)'
+if ($LASTEXITCODE -ne 0 -or -not $pythonPath) { throw 'PYTHON_UNQUALIFIED: Cannot resolve the active Python executable.' }
+$python = [IO.Path]::GetFullPath(($pythonPath | Select-Object -Last 1).ToString().Trim())
+if ($python -match '(?i)[\\/]WindowsApps[\\/]') {
+    $pythonLauncher = Get-Command py -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $pythonLauncher) { throw 'PYTHON_UNQUALIFIED: WindowsApps Python requires the Python launcher.' }
+    $pythonPath = & $pythonLauncher.Source -c 'import sys; print(sys.executable)'
+    if ($LASTEXITCODE -ne 0 -or -not $pythonPath) { throw 'PYTHON_UNQUALIFIED: Python launcher did not resolve an interpreter.' }
+    $python = [IO.Path]::GetFullPath(($pythonPath | Select-Object -Last 1).ToString().Trim())
+    if ($python -match '(?i)[\\/]WindowsApps[\\/]') { throw 'PYTHON_UNQUALIFIED: Python launcher resolved another WindowsApps alias.' }
+}
 $git = (Get-Command git.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'PLATFORM_UNQUALIFIED: This smoke requires Windows.' }
 $powerShellVersion = & $script:Pwsh -NoProfile -Command '$PSVersionTable.PSVersion.Major'
@@ -821,7 +720,7 @@ if (-not $defaultVersion.Success -or
     (-not [string]::IsNullOrEmpty($defaultVersion.Groups['version'].Value) -and
         $defaultVersion.Groups['version'].Value -cne $sourceVersion) -or
     ($releaseVersionMatch.Success -and $releaseVersionMatch.Groups['version'].Value -cne $sourceVersion)) {
-    throw 'SOURCE_VERSION_INVALID: Canonical version and meaningful legacy installer markers disagree.'
+    throw 'SOURCE_VERSION_INVALID: Canonical version and installer markers disagree.'
 }
 $stableVersion = [regex]::Match($sourceVersion, '^v(?<major>0|[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)$')
 if (-not $stableVersion.Success) { throw "SOURCE_VERSION_UNSUPPORTED: $sourceVersion" }
@@ -842,21 +741,23 @@ $fixtureParent = Join-Path $tempRoot 'olympus-cli-smoke'
 $run = Join-Path $fixtureParent ('run-' + [guid]::NewGuid().ToString('N'))
 $runCreated = $false
 $environmentNames = @(
-    'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOME', 'OPENCODE_CONFIG_DIR', 'OLYMPUS_CONFIG_HOME',
-    'OLYMPUS_CONFIG_FILE', 'PYTHONDONTWRITEBYTECODE', 'OLYMPUS_SMOKE_INSTALL_ROOT',
-    'OLYMPUS_SMOKE_PATH_STORE', 'OLYMPUS_SMOKE_RELEASE_VERSION', 'OLYMPUS_SMOKE_RELEASE_INSTALLER',
+    'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOME', 'TEMP', 'TMP', 'TMPDIR',
+    'OPENCODE_CONFIG_DIR', 'OLYMPUS_CONFIG_HOME',
+    'OLYMPUS_CONFIG_FILE', 'PYTHONDONTWRITEBYTECODE',
+    'OLYMPUS_SMOKE_RELEASE_VERSION', 'OLYMPUS_SMOKE_RELEASE_INSTALLER',
     'OLYMPUS_SMOKE_RELEASE_ARCHIVE', 'OLYMPUS_SMOKE_SOURCE_ROOT', 'OLYMPUS_SMOKE_METADATA_FIXTURE', 'OLYMPUS_SMOKE_REQUEST_LOG',
     'OLYMPUS_SMOKE_METADATA_URI', 'OLYMPUS_SMOKE_METADATA_TAG_URI', 'OLYMPUS_SMOKE_RAW_BASE',
     'OLYMPUS_SMOKE_ARCHIVE_URI', 'OLYMPUS_SMOKE_PWSH',
     'OLYMPUS_SMOKE_HTTP_FIXTURE', 'OLYMPUS_SMOKE_HTTP_BASE', 'OLYMPUS_SMOKE_HTTP_TRACE', 'OLYMPUS_SMOKE_HTTP_CLI',
     'OLYMPUS_SMOKE_PYTHON_LATEST_FIXTURE', 'OLYMPUS_SMOKE_PYTHON_LATEST_LOG', 'OLYMPUS_SMOKE_FIXTURE_ROOT',
     'OLYMPUS_SMOKE_METADATA_FAIL', 'OLYMPUS_SMOKE_SOURCE_VERSION',
-    'OLYMPUS_UPDATE_COMPACT', 'OLYMPUS_CLI_UPDATE_COMPACT',
+    'OLYMPUS_UPDATE_COMPACT', 'OLYMPUS_UPDATE_RESOURCES_ONLY',
     'OLYMPUS_SMOKE_SCRIPT', 'OLYMPUS_SMOKE_HOOK_DIR', 'OLYMPUS_SMOKE_OTHER_DIR', 'OLYMPUS_SMOKE_LAUNCHER_PATH',
-    'OLYMPUS_SMOKE_EXPECTED_GLOBAL_AGENT', 'OLYMPUS_SMOKE_LAUNCHER',
-    'OLYMPUS_SMOKE_OPENCODE_CONFIG', 'OLYMPUS_SMOKE_GLOBAL_MARKER', 'OLYMPUS_SMOKE_BIN_MARKER',
-    'OLYMPUS_SMOKE_VERSION_MARKER', 'OLYMPUS_SMOKE_GLOBAL_MANIFEST', 'OLYMPUS_SMOKE_USER_CONFIG',
-    'OLYMPUS_CLI_ROOT', 'OLYMPUS_CLI_PATH_STORE', 'XDG_CONFIG_HOME'
+    'OLYMPUS_SMOKE_EXPECTED_GLOBAL_AGENT',
+    'OLYMPUS_SMOKE_OPENCODE_CONFIG', 'OLYMPUS_SMOKE_GLOBAL_MARKER',
+    'OLYMPUS_SMOKE_GLOBAL_MANIFEST', 'OLYMPUS_SMOKE_USER_CONFIG',
+    'UV_TOOL_DIR', 'UV_TOOL_BIN_DIR', 'UV_CACHE_DIR', 'UV_PYTHON', 'UV_NO_CONFIG',
+    'UV_NO_PROGRESS', 'XDG_CONFIG_HOME'
 )
 $originalEnvironment = @{}
 foreach ($name in $environmentNames) { $originalEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
@@ -885,9 +786,10 @@ try {
     $opencodeRoot = Join-Path $run 'opencode-global'
     $otherDirectory = Join-Path $run 'other-folder'
     $tempDirectory = Join-Path $run 'temp'
-    $installRoot = Join-Path $localAppData 'Programs/Olympus'
-    $bin = Join-Path $installRoot 'bin'
-    $pathStore = Join-Path $installRoot 'path-store.txt'
+    $uvRoot = Join-Path $run 'uv'
+    $uvToolDir = Join-Path $uvRoot 'tools'
+    $uvToolBinDir = Join-Path $uvRoot 'bin'
+    $uvCacheDir = Join-Path $uvRoot 'cache'
     $releaseSource = Join-Path $run ("OpenCode-OlympusAgents-$nextVersion")
     $releaseArchive = Join-Path $run ("release-$nextVersion.zip")
     $metadataFixture = Join-Path $run 'release-metadata.json'
@@ -896,8 +798,6 @@ try {
     $hookDirectory = Join-Path $run 'python-hook'
     $opencodeConfig = Join-Path $opencodeRoot 'opencode.jsonc'
     $globalMarker = Join-Path $opencodeRoot 'user-owned.txt'
-    $binMarker = Join-Path $bin 'user-owned.cmd'
-    $versionMarker = Join-Path $installRoot "versions/unmanaged/user-owned.txt"
     $manifest = Join-Path $opencodeRoot 'olympus/orchestrator-install.json'
     $userConfig = Join-Path $appData 'Olympus/config.json'
 
@@ -905,20 +805,73 @@ try {
             $tempDirectory, $hookDirectory)) {
         [IO.Directory]::CreateDirectory($directory) | Out-Null
     }
+    foreach ($directory in @($uvToolDir, $uvToolBinDir, $uvCacheDir)) {
+        [IO.Directory]::CreateDirectory($directory) | Out-Null
+    }
+
+    $wrapperFixture = Join-Path $run 'checkout-wrapper'
+    $wrapperScripts = Join-Path $wrapperFixture 'scripts'
+    $versionedScripts = Join-Path $wrapperFixture 'versions/v0.15.0/scripts'
+    foreach ($directory in @($wrapperScripts, $versionedScripts)) {
+        [IO.Directory]::CreateDirectory($directory) | Out-Null
+    }
+    Copy-Item -LiteralPath (Join-Path $source 'scripts/olympus.cmd') `
+        -Destination (Join-Path $wrapperScripts 'olympus.cmd')
+    [IO.File]::WriteAllText(
+        (Join-Path $wrapperScripts 'olympus_cli.py'), "print('checkout-source')`n", $Utf8NoBom
+    )
+    [IO.File]::WriteAllText(
+        (Join-Path $versionedScripts 'olympus_cli.py'), "print('pointer-release')`n", $Utf8NoBom
+    )
+    [IO.File]::WriteAllText((Join-Path $wrapperFixture 'current.txt'), "v0.15.0`n", $Utf8NoBom)
+    $previousOlympusPython = [Environment]::GetEnvironmentVariable('OLYMPUS_PYTHON', 'Process')
+    try {
+        [Environment]::SetEnvironmentVariable('OLYMPUS_PYTHON', $python, 'Process')
+        $wrapperOutput = (& (Join-Path $wrapperScripts 'olympus.cmd') 2>&1 | Out-String)
+        $wrapperExitCode = $LASTEXITCODE
+    } finally {
+        [Environment]::SetEnvironmentVariable('OLYMPUS_PYTHON', $previousOlympusPython, 'Process')
+    }
+    Assert 'CHECKOUT_WRAPPER_IGNORES_CURRENT_POINTER' (
+        $wrapperExitCode -eq 0 -and $wrapperOutput.Trim() -ceq 'checkout-source'
+    ) $wrapperOutput
+
+    $legacyIdentityFixture = Join-Path $run 'legacy-identity'
+    [IO.Directory]::CreateDirectory($legacyIdentityFixture) | Out-Null
+    [IO.File]::WriteAllText(
+        (Join-Path $legacyIdentityFixture 'install.ps1'),
+        "[string]`$Version = 'v0.15.0'`n`$ReleaseVersion = 'v0.15.0'`n",
+        $Utf8NoBom
+    )
+    $legacyIdentityResult = Invoke-PowerShellResult @(
+        '-File', (Join-Path $source 'install.ps1'), '-Version', 'v0.15.0',
+        '-SourceRoot', $legacyIdentityFixture, '-DryRun'
+    )
+    Assert 'LEGACY_INSTALLER_MARKERS_CANNOT_REPLACE_PROJECT_VERSION' (
+        $legacyIdentityResult.Code -ne 0 -and
+        $legacyIdentityResult.Text -match 'Canonical \.project-version is required'
+    ) $legacyIdentityResult.Text
 
     $env:APPDATA = $appData
     $env:LOCALAPPDATA = $localAppData
     $env:USERPROFILE = $profile
     $env:HOME = $profile
+    $env:TEMP = $tempDirectory
+    $env:TMP = $tempDirectory
+    $env:TMPDIR = $tempDirectory
     $env:OPENCODE_CONFIG_DIR = $opencodeRoot
-    $env:OLYMPUS_CLI_ROOT = $installRoot
-    $env:OLYMPUS_CLI_PATH_STORE = $pathStore
+    $env:UV_TOOL_DIR = $uvToolDir
+    $env:UV_TOOL_BIN_DIR = $uvToolBinDir
+    $env:UV_CACHE_DIR = $uvCacheDir
+    $env:UV_PYTHON = [IO.Path]::GetFullPath($python)
+    $env:UV_NO_CONFIG = '1'
+    $env:UV_NO_PROGRESS = '1'
     $env:XDG_CONFIG_HOME = Join-Path $run 'xdg'
     $env:PYTHONDONTWRITEBYTECODE = '1'
     foreach ($name in @('OLYMPUS_CONFIG_HOME', 'OLYMPUS_CONFIG_FILE')) {
         [Environment]::SetEnvironmentVariable($name, $null, 'Process')
     }
-    foreach ($name in @('OLYMPUS_UPDATE_COMPACT', 'OLYMPUS_CLI_UPDATE_COMPACT')) {
+    foreach ($name in @('OLYMPUS_UPDATE_COMPACT', 'OLYMPUS_UPDATE_RESOURCES_ONLY')) {
         [Environment]::SetEnvironmentVariable($name, $null, 'Process')
     }
     $env:OLYMPUS_CONFIG_FILE = $userConfig
@@ -936,6 +889,9 @@ try {
     Copy-Item -LiteralPath (Join-Path $source '.project-version') -Destination $releaseSource
     Copy-Item -LiteralPath (Join-Path $source 'install.ps1') -Destination $releaseSource
     Copy-Item -LiteralPath (Join-Path $source 'install-olympus.ps1') -Destination $releaseSource
+    foreach ($filename in @('README.md', 'LICENSE', 'MANIFEST.in', 'pyproject.toml')) {
+        Copy-Item -LiteralPath (Join-Path $source $filename) -Destination $releaseSource
+    }
 
     $fixtureInstallerPath = Join-Path $releaseSource 'install.ps1'
     [IO.File]::WriteAllText(
@@ -1045,18 +1001,6 @@ try {
     $archiveMock = $archiveMock.Replace("`n", $newline) + $newline
     $fixtureInstaller = $fixtureInstaller.Insert($tryPosition, $archiveMock)
 
-    $cliAnchor = '& $pwsh.Source @cliArgs'
-    if (($fixtureInstaller.Split(@($cliAnchor), [StringSplitOptions]::None).Count - 1) -ne 1) {
-        throw 'FIXTURE_CLI_ISOLATION_ANCHOR_INVALID'
-    }
-    $cliIsolation = @'
-if ($env:OLYMPUS_SMOKE_INSTALL_ROOT -and $env:OLYMPUS_SMOKE_PATH_STORE) {
-    $cliArgs += @('-InstallRoot', $env:OLYMPUS_SMOKE_INSTALL_ROOT,
-        '-PathStorePath', $env:OLYMPUS_SMOKE_PATH_STORE)
-}
-'@
-    $cliIsolation = $cliIsolation.Replace("`n", $newline) + $newline + '            '
-    $fixtureInstaller = $fixtureInstaller.Replace($cliAnchor, $cliIsolation + $cliAnchor)
     [IO.File]::WriteAllText($fixtureInstallerPath, $fixtureInstaller, $Utf8NoBom)
 
     $expectedRenderRoot = Join-Path $run 'force-repair-expected-render'
@@ -1069,6 +1013,21 @@ if ($env:OLYMPUS_SMOKE_INSTALL_ROOT -and $env:OLYMPUS_SMOKE_PATH_STORE) {
         $renderExitCode -eq 0 -and $renderOutput -match 'HARNESS_RENDER: PASS \(opencode;' -and
         (Test-Path -LiteralPath $expectedGlobalAgent -PathType Leaf)
     ) $renderOutput
+
+    # The installer installs renderer output, not CRLF checkout copies; package and archive must share those bytes.
+    $releaseRenderOutput = (& $python -B $renderer render --harness opencode --root $releaseSource 2>&1 | Out-String)
+    $releaseRenderExitCode = $LASTEXITCODE
+    Assert 'FIXTURE_RELEASE_OUTPUTS_RENDERED_FROM_CANONICAL_SOURCE' (
+        $releaseRenderExitCode -eq 0 -and
+        $releaseRenderOutput -match 'HARNESS_RENDER: PASS \(opencode;' -and
+        (Test-Path -LiteralPath (Join-Path $releaseSource '.opencode/agents/kael.md') -PathType Leaf)
+    ) $releaseRenderOutput
+    $releaseAtlasText = [IO.File]::ReadAllText(
+        (Join-Path $releaseSource '.opencode/agents/atlas.md')
+    )
+    Assert 'FIXTURE_RELEASE_RENDERED_OUTPUT_HAS_LINE_BREAKS' (
+        $releaseAtlasText.Contains("`n")
+    )
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory(
@@ -1158,9 +1117,6 @@ def _run(command, *positional, **options):
             environment["OLYMPUS_SMOKE_LAUNCHER"] = launcher
             forwarded["env"] = environment
             return _real_run(replacement, *positional, **forwarded)
-        if os.path.basename(launcher).lower() == "install-cli.ps1":
-            command = [*command, "-InstallRoot", os.environ["OLYMPUS_SMOKE_INSTALL_ROOT"],
-                       "-PathStorePath", os.environ["OLYMPUS_SMOKE_PATH_STORE"]]
     return _real_run(command, *positional, **options)
 
 subprocess.run = _run
@@ -1171,8 +1127,6 @@ subprocess.run = _run
     $tagMetadataUri = "https://api.github.com/repos/$repository/releases/tags/$nextVersion"
     $rawBase = "https://raw.githubusercontent.com/$repository"
     $archiveUri = "https://github.com/$repository/archive/refs/tags/$nextVersion.zip"
-    $env:OLYMPUS_SMOKE_INSTALL_ROOT = $installRoot
-    $env:OLYMPUS_SMOKE_PATH_STORE = $pathStore
     $env:OLYMPUS_SMOKE_RELEASE_VERSION = $nextVersion
     $env:OLYMPUS_SMOKE_SOURCE_VERSION = $sourceVersion
     $env:OLYMPUS_SMOKE_RELEASE_INSTALLER = $fixtureInstallerPath
@@ -1192,11 +1146,8 @@ subprocess.run = _run
     $env:OLYMPUS_SMOKE_SCRIPT = [IO.Path]::GetFullPath($PSCommandPath)
     $env:OLYMPUS_SMOKE_HOOK_DIR = $hookDirectory
     $env:OLYMPUS_SMOKE_OTHER_DIR = $otherDirectory
-    $env:OLYMPUS_SMOKE_LAUNCHER_PATH = $bin + [IO.Path]::DirectorySeparatorChar + 'olympus.cmd'
     $env:OLYMPUS_SMOKE_OPENCODE_CONFIG = $opencodeConfig
     $env:OLYMPUS_SMOKE_GLOBAL_MARKER = $globalMarker
-    $env:OLYMPUS_SMOKE_BIN_MARKER = $binMarker
-    $env:OLYMPUS_SMOKE_VERSION_MARKER = $versionMarker
     $env:OLYMPUS_SMOKE_GLOBAL_MANIFEST = $manifest
     $env:OLYMPUS_SMOKE_USER_CONFIG = $userConfig
 
@@ -1207,49 +1158,43 @@ subprocess.run = _run
     if ($globalInstall -notmatch ('OLYMPUS_GLOBAL_INSTALL: OPENCODE ' + [regex]::Escape($sourceVersion) + ' READY')) {
         throw "GLOBAL_INSTALL_ASSERTION_FAILED`n$globalInstall"
     }
+    $initialManifest = [IO.File]::ReadAllText($manifest) | ConvertFrom-Json -AsHashtable -Depth 20
+    $installedAtlasPath = Join-Path $opencodeRoot 'agents/atlas.md'
+    $installedAtlasText = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($installedAtlasPath))
+    $installedAtlasHash = (Get-FileHash -LiteralPath $installedAtlasPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $atlasReceipt = @($initialManifest.managed_files | Where-Object { $_.path -ceq 'agents/atlas.md' })
+    Assert 'GLOBAL_INSTALL_WRITES_RENDERER_LF_WITH_EXACT_RECEIPT' (
+        $atlasReceipt.Count -eq 1 -and
+        $installedAtlasText.Contains("`n") -and -not $installedAtlasText.Contains("`r") -and
+        ([string]$atlasReceipt[0].sha256).ToLowerInvariant() -ceq $installedAtlasHash
+    ) ("receipt_count=$($atlasReceipt.Count); receipt=$($atlasReceipt[0].sha256); installed=$installedAtlasHash")
 
-    $cliInstall = Invoke-PowerShell @('-File', (Join-Path $source 'scripts/install-cli.ps1'),
-        '-Action', 'install', '-Version', $sourceVersion, '-SourceRoot', $source,
-        '-InstallRoot', $installRoot, '-PathStorePath', $pathStore)
-    if ($cliInstall -notmatch ('OLYMPUS_CLI: INSTALLED version=' + [regex]::Escape($sourceVersion))) {
-        throw "CLI_INSTALL_ASSERTION_FAILED`n$cliInstall"
+    $cliInstall = Invoke-PowerShell @('-File', (Join-Path $source 'install.ps1'),
+        '-Version', $sourceVersion, '-Scope', 'global', '-Harness', 'opencode', '-SourceRoot', $source)
+    if ($cliInstall -notmatch 'OLYMPUS_CLI: INSTALLED by uv') {
+        throw "UV_TOOL_INSTALL_ASSERTION_FAILED`n$cliInstall"
     }
-    $packagedSource = Join-Path $installRoot "versions/$sourceVersion"
-    Assert 'PACKAGED_OPENCODE_GENERATED_ASSETS' ((Test-Path -LiteralPath (Join-Path $packagedSource '.opencode/agents/kael.md')) -and
-        (Test-Path -LiteralPath (Join-Path $packagedSource '.opencode/plugins/olympus-activity/activity.ts')) -and
-        (Test-Path -LiteralPath (Join-Path $packagedSource '.opencode/scripts/worktree-setup.ps1')) -and
-        (Test-Path -LiteralPath (Join-Path $packagedSource '.opencode/scripts/olympus-shell-deadline/index.ts')))
+    Assert 'UV_TOOL_INSTALLED_IN_ISOLATED_DIR' ((Get-UvToolVersion) -ceq $sourceVersion)
     Assert 'PROJECT_DEADLINE_NOT_INSTALLED_GLOBALLY' (-not (Test-Path -LiteralPath (Join-Path $opencodeRoot 'scripts/olympus-shell-deadline/index.ts')))
-    Assert 'PACKAGED_SOURCE_HAS_NO_RETIRED_CODEX_OUTPUTS' (
-        -not (Test-Path -LiteralPath (Join-Path $packagedSource '.codex')) -and
-        -not (Test-Path -LiteralPath (Join-Path $packagedSource 'CODEX.md'))
-    )
-    $packagedCommandDirectory = Join-Path $packagedSource '.opencode/commands'
-    $packagedCommands = @(if (Test-Path -LiteralPath $packagedCommandDirectory -PathType Container) {
-        @(Get-ChildItem -LiteralPath $packagedCommandDirectory -File | ForEach-Object { $_.Name })
-    })
-    $expectedCommands = @('olympus.performance-ultra.md','olympus.performance.md','olympus.ultra.md')
-    Assert 'PACKAGED_ONLY_REQUIRED_GLOBAL_COMMANDS' (
-        $packagedCommands.Count -eq $expectedCommands.Count -and
-        @(Compare-Object $expectedCommands $packagedCommands -CaseSensitive).Count -eq 0
-    )
-    $persistedPath = [IO.File]::ReadAllText($pathStore)
-    Assert 'PATH_STORE_ISOLATED' ($persistedPath -ceq [IO.Path]::GetFullPath($bin))
-    $userPathCollision = @(($originalUserPath -split ';') | Where-Object {
-        $_ -and [string]::Equals($_.TrimEnd('\', '/'),
-            $bin.TrimEnd('\', '/'), [StringComparison]::OrdinalIgnoreCase)
-    }).Count -gt 0
-    Assert 'NO_USER_PATH_COLLISION' (-not $userPathCollision)
 
-    [IO.File]::WriteAllText($binMarker, '@echo off' + $newline + 'exit /b 0' + $newline, [Text.Encoding]::ASCII)
-    [IO.Directory]::CreateDirectory((Split-Path -Parent $versionMarker)) | Out-Null
-    [IO.File]::WriteAllText($versionMarker, 'unmanaged version directory' + $newline, $Utf8NoBom)
+    $processPathBeforeToolLookup = $env:PATH
+    try {
+        $env:PATH = $uvToolBinDir + [IO.Path]::PathSeparator + $processPathBeforeToolLookup
+        $launcherCommand = Get-Command olympus -CommandType Application -ErrorAction Stop | Select-Object -First 1
+        $launcherPath = [IO.Path]::GetFullPath($launcherCommand.Source)
+        $toolBinPath = [IO.Path]::GetFullPath($uvToolBinDir).TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
+        if (-not $launcherPath.StartsWith($toolBinPath, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "UV_TOOL_LAUNCHER_ESCAPED_ISOLATION: $launcherPath"
+        }
+        $env:OLYMPUS_SMOKE_LAUNCHER_PATH = $launcherPath
+    } finally { $env:PATH = $processPathBeforeToolLookup }
 
     $necessaryPath = @(
-        $persistedPath,
+        $uvToolBinDir,
         (Split-Path -Parent $python),
         (Split-Path -Parent $script:Pwsh),
         (Split-Path -Parent $git),
+        (Split-Path -Parent $script:Uv),
         (Join-Path $env:SystemRoot 'System32')
     ) | Select-Object -Unique
     $childPath = $necessaryPath -join ';'
@@ -1338,11 +1283,18 @@ finally:
     $start.Environment['HOME'] = $profile
     $start.Environment['TEMP'] = $tempDirectory
     $start.Environment['TMP'] = $tempDirectory
+    $start.Environment['TMPDIR'] = $tempDirectory
     $start.Environment['OPENCODE_CONFIG_DIR'] = $opencodeRoot
     $start.Environment['PYTHONDONTWRITEBYTECODE'] = '1'
     $start.Environment['PYTHONPATH'] = $hookDirectory
     $start.Environment['OLYMPUS_PYTHON'] = [IO.Path]::GetFullPath($python)
-    foreach ($name in @('OLYMPUS_SMOKE_INSTALL_ROOT', 'OLYMPUS_SMOKE_PATH_STORE', 'OLYMPUS_SMOKE_RELEASE_VERSION',
+    $start.Environment['UV_TOOL_DIR'] = $uvToolDir
+    $start.Environment['UV_TOOL_BIN_DIR'] = $uvToolBinDir
+    $start.Environment['UV_CACHE_DIR'] = $uvCacheDir
+    $start.Environment['UV_PYTHON'] = [IO.Path]::GetFullPath($python)
+    $start.Environment['UV_NO_CONFIG'] = '1'
+    $start.Environment['UV_NO_PROGRESS'] = '1'
+    foreach ($name in @('OLYMPUS_SMOKE_RELEASE_VERSION',
             'OLYMPUS_SMOKE_RELEASE_INSTALLER', 'OLYMPUS_SMOKE_RELEASE_ARCHIVE', 'OLYMPUS_SMOKE_SOURCE_ROOT', 'OLYMPUS_SMOKE_METADATA_FIXTURE',
             'OLYMPUS_SMOKE_REQUEST_LOG', 'OLYMPUS_SMOKE_METADATA_URI', 'OLYMPUS_SMOKE_METADATA_TAG_URI', 'OLYMPUS_SMOKE_RAW_BASE',
             'OLYMPUS_SMOKE_ARCHIVE_URI', 'OLYMPUS_SMOKE_PWSH', 'OLYMPUS_SMOKE_METADATA_FAIL',
@@ -1350,8 +1302,8 @@ finally:
             'OLYMPUS_SMOKE_PYTHON_LATEST_FIXTURE', 'OLYMPUS_SMOKE_PYTHON_LATEST_LOG', 'OLYMPUS_SMOKE_FIXTURE_ROOT',
             'OLYMPUS_SMOKE_SOURCE_VERSION',
             'OLYMPUS_SMOKE_SCRIPT', 'OLYMPUS_SMOKE_HOOK_DIR', 'OLYMPUS_SMOKE_EXPECTED_GLOBAL_AGENT',
-            'OLYMPUS_SMOKE_OTHER_DIR', 'OLYMPUS_SMOKE_LAUNCHER_PATH', 'OLYMPUS_SMOKE_LAUNCHER', 'OLYMPUS_SMOKE_OPENCODE_CONFIG',
-            'OLYMPUS_SMOKE_GLOBAL_MARKER', 'OLYMPUS_SMOKE_BIN_MARKER', 'OLYMPUS_SMOKE_VERSION_MARKER',
+            'OLYMPUS_SMOKE_OTHER_DIR', 'OLYMPUS_SMOKE_LAUNCHER_PATH', 'OLYMPUS_SMOKE_OPENCODE_CONFIG',
+            'OLYMPUS_SMOKE_GLOBAL_MARKER',
             'OLYMPUS_SMOKE_GLOBAL_MANIFEST', 'OLYMPUS_SMOKE_USER_CONFIG')) {
         $start.Environment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
     }
@@ -1412,12 +1364,12 @@ finally:
     Assert 'MOCKED_RELEASE_ARCHIVE' ($requests -match ('(?m)^archive ' + [regex]::Escape($archiveUri) + '$'))
     $pythonLatestRequests = @([IO.File]::ReadAllLines($pythonLatestLog))
     Assert 'PYTHON_LATEST_ENDPOINT_MOCK_TAKEN' (
-        $pythonLatestRequests.Count -eq 2 -and
+        $pythonLatestRequests.Count -eq 3 -and
         @($pythonLatestRequests | Where-Object { $_ -cne "python-latest $apiUri" }).Count -eq 0
     ) ("count=$($pythonLatestRequests.Count); requests=$($pythonLatestRequests -join ',')")
     Assert 'ALL_RELEASE_REQUESTS_FIXTURED' (
-        $requestLines.Count -eq 30 -and
-        @($requestLines | Where-Object { $_ -like 'metadata *' }).Count -eq 10 -and
+        $requestLines.Count -eq 28 -and
+        @($requestLines | Where-Object { $_ -like 'metadata *' }).Count -eq 8 -and
         @($requestLines | Where-Object { $_ -like 'auth *' }).Count -eq 4 -and
         @($requestLines | Where-Object { $_ -like 'installer *' }).Count -eq 6 -and
         @($requestLines | Where-Object { $_ -like 'version *' }).Count -eq 6 -and
@@ -1430,13 +1382,11 @@ finally:
     $userConfiguration = [IO.File]::ReadAllText($userConfig) | ConvertFrom-Json -AsHashtable -Depth 20
     Assert 'USER_OVERRIDE_PRESERVED' ($userConfiguration.overrides.nox.model -ceq 'openai/gpt-6.1-sol' -and
         $userConfiguration.overrides.nox.effort -ceq 'high')
-    Assert 'USER_CLI_BIN_FILE_PRESERVED' (Test-Path -LiteralPath $binMarker -PathType Leaf)
-    Assert 'USER_CLI_VERSION_DIRECTORY_PRESERVED' (Test-Path -LiteralPath $versionMarker -PathType Leaf)
     Assert 'GLOBAL_MANAGED_RESOURCES_UNINSTALLED' (-not (Test-Path -LiteralPath $manifest) -and
         -not (Test-Path -LiteralPath (Join-Path $opencodeRoot 'agents/nox.md')))
-    Assert 'CLI_MANAGED_RELEASES_UNINSTALLED' (-not (Test-Path -LiteralPath (Join-Path $installRoot 'current.txt')) -and
-        -not (Test-Path -LiteralPath (Join-Path $bin 'olympus.cmd')))
-    Assert 'OWNED_PATH_ENTRY_UNINSTALLED' ([IO.File]::ReadAllText($pathStore) -ceq '')
+    Assert 'UV_TOOL_PRESERVED_AFTER_RESOURCE_UNINSTALL' (
+        (Get-UvToolVersion) -ceq $nextVersion
+    ) ([string](Get-UvToolVersion))
     # User PATH can expand %USERPROFILE%; compare under the original environment.
     foreach ($name in $environmentNames) {
         [Environment]::SetEnvironmentVariable($name, $originalEnvironment[$name], 'Process')

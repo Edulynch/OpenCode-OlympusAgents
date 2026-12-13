@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import http.client
+import importlib
 import importlib.util
 import json
 import os
@@ -54,7 +55,7 @@ class RootParser(Parser):
             "  olympus doctor --scope global  Check your global installation\n"
             "\n"
             "More commands:\n"
-            "  install, uninstall          Manage the global installation (upgrade = update)\n"
+            "  install, update, uninstall  Manage global OpenCode resources\n"
             "  agents, models, config      View or configure models and settings\n"
             "  status, completion, help    Read metadata, set up completion, or see help\n"
             "  olympus nox set-effort high  Change an agent's reasoning effort\n"
@@ -105,15 +106,16 @@ def parser() -> Parser:
     version.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     _set_help(version, version.description, "olympus version")
     update = commands.add_parser(
-        "update", aliases=["upgrade"], help="update the global OpenCode installation",
+        "update", aliases=["upgrade"], help="update global OpenCode resources",
         allow_abbrev=False,
         description=(
-            "Update the fixed global OpenCode installation. --force requests a full reinstall of "
-            "manifest-owned files and permits replacing drift only on those paths."
+            "Update fixed global OpenCode resources without replacing the running CLI environment. "
+            "To upgrade the CLI, run `uv tool install <verified_newer_source>`; pinned sources do not float. "
+            "--force repairs manifest-owned OpenCode files only."
         ),
     )
     update.add_argument("--force", action="store_true",
-                        help="reinstall proven managed files; replace drift only on those paths")
+                        help="repair manifest-owned OpenCode files only; never change the CLI package")
     _set_help(update, update.description, "olympus update --force")
     update.set_defaults(command="update")
     completion = commands.add_parser("completion", help="print session-local shell completion registration",
@@ -269,9 +271,11 @@ def parser() -> Parser:
     _set_help(apply, apply.description,
               "olympus config apply --scope project --target <absolute-worktree-root> --harness opencode --dry-run")
     install = commands.add_parser(
-        "install", help="install the latest global OpenCode release", allow_abbrev=False,
+        "install", help="install the latest global OpenCode resources", allow_abbrev=False,
         description=(
-            "Install the fixed global OpenCode release. --dry-run previews; otherwise the installer executes. "
+            "Install fixed global OpenCode resources without installing or replacing the uv-managed CLI. "
+            "CLI upgrades are separate: run `uv tool install <verified_newer_source>`; pinned sources do not float. "
+            "--dry-run previews; otherwise the installer executes. "
             "Preview may leave temporary/cache effects."
         ),
     )
@@ -281,10 +285,10 @@ def parser() -> Parser:
     install.add_argument("--json", action="store_true", help="emit one JSON result with captured native output")
     _set_help(install, install.description, "olympus install --dry-run")
     uninstall = commands.add_parser(
-        "uninstall", help="remove the global OpenCode installation", allow_abbrev=False,
+        "uninstall", help="remove global OpenCode resources", allow_abbrev=False,
         description=(
-            "Remove unchanged manifest-owned global OpenCode resources and the CLI PATH entry. "
-            "--dry-run previews when supported; otherwise the uninstall engine executes."
+            "Remove unchanged manifest-owned global OpenCode resources without uninstalling the running CLI. "
+            "To remove the uv-managed CLI, run `uv tool uninstall olympusagents` separately."
         ),
     )
     uninstall_mode = uninstall.add_mutually_exclusive_group()
@@ -565,8 +569,28 @@ def _completion_registration(arguments: list[str]) -> str | None:
     return None
 
 
+def _package_resources():
+    try:
+        return importlib.import_module(f"{__package__}.package_resources")
+    except ModuleNotFoundError as error:
+        if error.name != f"{__package__}.package_resources":
+            raise
+        raise CLIError(
+            "Installed Olympus package is missing its required source-resource helper.",
+            3,
+        ) from error
+
+
+def _default_source_root() -> Path:
+    package_resources = _package_resources()
+    try:
+        return package_resources.source_root()
+    except package_resources.PackageResourceError as error:
+        raise CLIError(str(error), 3) from error
+
+
 def source_root(requested: Path | None) -> Path:
-    candidate = requested if requested is not None else Path(__file__).resolve().parents[1]
+    candidate = requested if requested is not None else _default_source_root()
     if not candidate.is_absolute():
         raise CLIError("--source must be an absolute trusted checkout path", 2)
     source = candidate.resolve()
@@ -580,7 +604,7 @@ def source_root(requested: Path | None) -> Path:
 
 def recovery_source_root(requested: Path | None) -> Path:
     """Resolve recovery's source context without preflighting models or batch state."""
-    candidate = requested if requested is not None else Path(__file__).resolve().parents[1]
+    candidate = requested if requested is not None else _default_source_root()
     if not candidate.is_absolute():
         raise CLIError("--source must be an absolute trusted checkout path", 2)
     try:
@@ -592,38 +616,11 @@ def recovery_source_root(requested: Path | None) -> Path:
     return source
 
 
-def release_version(source: Path, *, allow_legacy: str | None = None) -> str:
+def release_version(source: Path) -> str:
     try:
         return read_project_version(source)
     except ProjectVersionError as error:
-        if allow_legacy is None:
-            raise CLIError(str(error)) from error
-        try:
-            (source / ".project-version").lstat()
-        except FileNotFoundError:
-            pass
-        except OSError as stat_error:
-            raise CLIError("Cannot inspect canonical project version metadata.") from stat_error
-        else:
-            raise CLIError(str(error)) from error
-        installer = source / "install.ps1"
-        try:
-            text = installer.read_text(encoding="utf-8")
-        except OSError as read_error:
-            raise CLIError(f"Cannot read legacy release identity: {installer}") from read_error
-        default = re.search(r"(?m)^\s*\[string\]\$Version\s*=\s*'([^']+)'\s*,?\s*$", text)
-        marker = re.search(r"(?m)^\s*\$ReleaseVersion\s*=\s*'([^']+)'\s*(?:#.*)?$", text)
-        legacy_pattern = (
-            r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-            r"(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?"
-        )
-        if (default is None or marker is None or default[1] != marker[1]
-                or default[1] != allow_legacy or re.fullmatch(legacy_pattern, default[1]) is None):
-            raise CLIError(
-                "Legacy release identity is unsupported or contradictory; "
-                "the canonical .project-version file is required."
-            ) from error
-        return default[1]
+        raise CLIError(str(error)) from error
 
 
 class _RejectRedirects(HTTPRedirectHandler):
@@ -729,7 +726,10 @@ def _version_result(source: Path, as_json: bool) -> int:
         if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
             text = f"\033[33m{text}\033[0m"
         print(text)
-        print("Run olympus update to upgrade.")
+        print(
+            "Run `uv tool install <verified_newer_source>` to upgrade the CLI; "
+            "the source must be newer and pinned sources do not float."
+        )
     elif state == "up_to_date":
         text = f"olympus {local} (Up to date)"
         if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
@@ -1275,6 +1275,12 @@ def _adopt_preview(response: dict, preview: dict) -> None:
 def _run_model_edit(source: Path, args, response: dict) -> int:
     # Both modules are intentionally imported only after argparse and source
     # context validation. TOML Kit itself remains lazy inside model_edit.
+    package_resources = _package_resources()
+    if not args.dry_run and package_resources.is_materialized_source(source):
+        raise CLIError(
+            "Bundled wheel resources are read-only; pass --source with a canonical checkout to edit model intent.",
+            3,
+        )
     from . import model_edit, source_edit
 
     try:
@@ -1458,7 +1464,16 @@ def _main(argv: list[str] | None = None) -> int:
         if args.command == "update":
             from . import system_cli
 
-            return system_cli.update(source, verbose=bool(args.verbose), force=bool(args.force))
+            resources_only_name = "OLYMPUS_UPDATE_RESOURCES_ONLY"
+            previous_resources_only = os.environ.get(resources_only_name)
+            os.environ[resources_only_name] = "1"
+            try:
+                return system_cli.update(source, verbose=bool(args.verbose), force=bool(args.force))
+            finally:
+                if previous_resources_only is None:
+                    os.environ.pop(resources_only_name, None)
+                else:
+                    os.environ[resources_only_name] = previous_resources_only
         if args.command == "agents" and args.action == "list":
             from . import user_config
 

@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "olympusagents"
+dynamic = ["version"]
+description = "Olympus operator CLI and OpenCode resources"
+readme = "README.md"
+requires-python = ">=3.11"
+
+[project.scripts]
+olympus = "olympus.cli:main"
+
+[tool.setuptools]
+packages = ["olympus", "olympus.source"]
+include-package-data = false
+
+[tool.setuptools.package-dir]
+"olympus.source" = "."
+
+[tool.setuptools.dynamic]
+version = {file = ".project-version"}
+
+[tool.setuptools.package-data]
+olympus = [
+    "README.md",
+    "core/*.toml",
+    "core/*.json",
+    "policies/*.md",
+    "policies/*.toml",
+    "roles/*.md",
+    "harnesses/*.md",
+    "harnesses/*.toml",
+    "harnesses/opencode/*",
+    "harnesses/opencode/**/*",
+]
+"olympus.source" = [
+    ".project-version",
+    "install.ps1",
+    "scripts/bootstrap.ps1",
+    "scripts/global-install.ps1",
+    "scripts/retired-preferences.ps1",
+    "scripts/render_harnesses.py",
+    "scripts/olympus_cli.py",
+    "scripts/olympus",
+    "scripts/target-writer-lock.ps1",
+    "scripts/launch-latest.ps1",
+    "scripts/launch-latest.py",
+    "opencode.jsonc",
+    ".opencode/agents/atlas.md",
+    ".opencode/agents/helios.md",
+    ".opencode/agents/kael.md",
+    ".opencode/agents/kovan.md",
+    ".opencode/agents/nox.md",
+    ".opencode/agents/talos.md",
+    ".opencode/agents/thales.md",
+    ".opencode/agents/vera.md",
+    ".opencode/agents/veyra.md",
+    ".opencode/commands/olympus.performance-ultra.md",
+    ".opencode/commands/olympus.performance.md",
+    ".opencode/commands/olympus.ultra.md",
+    ".opencode/plugins/olympus-activity/activity.ts",
+    ".opencode/plugins/olympus-activity/tui.tsx",
+    ".opencode/scripts/olympus-shell-deadline/index.ts",
+    ".opencode/scripts/worktree-setup.ps1",
+]

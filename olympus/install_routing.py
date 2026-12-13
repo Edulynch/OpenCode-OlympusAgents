@@ -1,4 +1,4 @@
-"""Narrow CLI routing to the existing Windows install/uninstall engines."""
+"""Narrow CLI routing to the native Linux and Windows lifecycle engines."""
 
 from __future__ import annotations
 
@@ -91,6 +91,8 @@ def _run_linux_launcher(source: Path, operation: str, *, dry_run: bool, force: b
     command = [
         sys.executable, "-I", "-S", "-B", str(launcher), operation, "--_response",
     ]
+    if operation in ("install", "update"):
+        command.append("--_resources-only")
     if dry_run:
         command.append("--dry-run")
     if force:
@@ -297,6 +299,7 @@ def run(source: Path, args, response: dict, *, emit, as_json: bool) -> int:
     command = [executable, "-NoProfile", "-NonInteractive", "-File", str(script)]
     if operation == "install":
         command.extend(["-Action", "install"])
+        command.append("-ResourcesOnly")
         if dry_run:
             command.append("-DryRun")
     else:
@@ -342,20 +345,6 @@ def run(source: Path, args, response: dict, *, emit, as_json: bool) -> int:
         "native_stderr": completed.stderr or "",
     })
     if completed.returncode == 0:
-        if operation == "uninstall" and not dry_run:
-            cli_uninstaller = source / "scripts" / "install-cli.ps1"
-            if cli_uninstaller.is_file():
-                cleanup = subprocess.run(
-                    [executable, "-NoProfile", "-NonInteractive", "-File", str(cli_uninstaller), "-Action", "uninstall"],
-                    capture_output=True, text=True, encoding="utf-8", errors="replace",
-                    check=False, timeout=_ENGINE_TIMEOUT, env=environment, shell=False,
-                )
-                response["data"]["native_stdout"] += cleanup.stdout or ""
-                response["data"]["native_stderr"] += cleanup.stderr or ""
-                if cleanup.returncode != 0:
-                    response["data"].update({"state": "unconfirmed", "effects": "global harness removed; CLI cleanup failed"})
-                    return _finish(response, emit, as_json, 4, "unconfirmed", "global_cli_cleanup_failed",
-                                   "Global managed resources were removed but CLI PATH cleanup failed; inspect the installation before retrying.")
         if dry_run:
             response["data"].update({
                 "state": "preview",

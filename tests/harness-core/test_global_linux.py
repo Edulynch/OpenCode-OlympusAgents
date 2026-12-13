@@ -206,7 +206,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         )
         self.assertEqual(("verified", None, 0), (state, issue, code))
 
-    def test_previous_inventory_is_read_only_rejected_before_lifecycle_actions(self):
+    def test_v01210_inventory_is_read_only_rejected_before_lifecycle_actions(self):
         global_install.install(ROOT, version="local", commit="fixture-previous")
         manifest_path = self.root / "olympus/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -235,6 +235,8 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
             for item in old_entries if item["path"].startswith("agents/")
         )))
         manifest["managed_files"] = sorted(old_entries, key=lambda item: item["path"])
+        manifest["installed_version"] = "v0.12.10"
+        manifest["installed_from_commit"] = "c8a4eb442b274dcf6dd6ce674d1986d7c28f3c74"
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
                                  encoding="utf-8")
         before = self._tree_snapshot()

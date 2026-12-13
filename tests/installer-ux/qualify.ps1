@@ -13,11 +13,12 @@ $script:dispatches = @()
 $script:metadataCalls = 0
 $script:installerText = @'
 [string]$Version = ''
+# UV_TOOL_INSTALL UV_TOOL_UNINSTALL
 function Get-CanonicalProjectVersion([string]$Source) {
     return [pscustomobject]@{ Found=$true; Value='v9.8.7' }
 }
 '@
-$script:legacyLauncher = $false
+$script:obsoleteLauncher = $false
 
 function Check([string]$Id, [bool]$Condition, [string]$Evidence = '') {
     if (-not $Condition) { throw "$Id FAIL`n$Evidence" }
@@ -28,7 +29,7 @@ function New-Release {
     return @{ tag_name='v9.8.7'; immutable=$true; draft=$false; prerelease=$false; published_at='2026-10-01T12:00:00Z' }
 }
 
-function Set-UpdateFixture([string]$GlobalVersion, [string]$CliVersion) {
+function Set-UpdateFixture([string]$GlobalVersion) {
     $globalManifest = Join-Path $env:OPENCODE_CONFIG_DIR 'olympus/orchestrator-install.json'
     [IO.Directory]::CreateDirectory((Split-Path -Parent $globalManifest)) | Out-Null
     $globalState = [ordered]@{
@@ -39,26 +40,6 @@ function Set-UpdateFixture([string]$GlobalVersion, [string]$CliVersion) {
     } | ConvertTo-Json -Depth 5
     [IO.File]::WriteAllText($globalManifest, $globalState + "`n", [Text.UTF8Encoding]::new($false))
 
-    $installRoot = Join-Path $env:LOCALAPPDATA 'Programs/Olympus'
-    $versionRoot = Join-Path $installRoot "versions/$CliVersion"
-    $files = @(
-        @{ path='install.ps1'; content="[string]`$Version = '$CliVersion',`n`$ReleaseVersion = '$CliVersion'`n" },
-        @{ path='.project-version'; content="$CliVersion`n" },
-        @{ path='olympus/project_version.py'; content="PROJECT_VERSION = '$CliVersion'`n" },
-        @{ path='scripts/olympus_cli.py'; content="# fixture CLI $CliVersion`n" },
-        @{ path='scripts/launch-latest.ps1'; content="# fixture launcher $CliVersion`n" }
-    )
-    $entries = foreach ($file in $files) {
-        $path = Join-Path $versionRoot $file.path
-        [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
-        [IO.File]::WriteAllText($path, $file.content, [Text.UTF8Encoding]::new($false))
-        @{ path=$file.path; sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
-    }
-    $cliManifest = [ordered]@{ schema_version=1; version=$CliVersion; files=@($entries) } | ConvertTo-Json -Depth 10
-    [IO.File]::WriteAllText((Join-Path $versionRoot 'olympus-cli-manifest.json'),
-        $cliManifest + "`n", [Text.UTF8Encoding]::new($false))
-    [IO.File]::WriteAllText((Join-Path $installRoot 'current.txt'),
-        $CliVersion + "`n", [Text.UTF8Encoding]::new($false))
 }
 
 function Invoke-RestMethod {
@@ -78,7 +59,7 @@ function Invoke-WebRequest {
     if ($Uri -ceq 'https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1') {
         Copy-Item (Join-Path $source 'install-olympus.ps1') $OutFile
     } elseif ($Uri -ceq 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/v9.8.7/scripts/launch-latest.ps1') {
-        if ($script:legacyLauncher) { [IO.File]::WriteAllText($OutFile, '# obsolete launcher') }
+        if ($script:obsoleteLauncher) { [IO.File]::WriteAllText($OutFile, '# obsolete launcher') }
         else { Copy-Item (Join-Path $source 'scripts/launch-latest.ps1') $OutFile }
     } elseif ($Uri -ceq 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/v9.8.7/install.ps1') {
         [IO.File]::WriteAllText($OutFile, $script:installerText)
@@ -196,20 +177,21 @@ try {
     $dry = Invoke-Subject 'scripts/launch-latest.ps1' @{Action='install'; DryRun=$true}
     Check 'LAUNCHER_DRYRUN_FORWARDED' ($dry.Code -eq 0 -and $dry.Dispatch.Contains('-DryRun')) $dry.Text
 
-    Set-UpdateFixture 'v9.8.7' 'v9.8.7'
+    Set-UpdateFixture 'v9.8.7'
     $sameVersion = Invoke-Subject 'scripts/launch-latest.ps1' @{Action='install'; Update=$true}
-    Check 'UPDATE_SAME_VERSION_NO_INSTALLER_DOWNLOAD' (
-        $sameVersion.Code -eq 0 -and -not $sameVersion.Dispatched -and
-        $script:metadataCalls -eq 1 -and $script:downloads.Count -eq 0 -and
-        $sameVersion.Text.Contains('Already up to date (v9.8.7).')
+    Check 'UPDATE_SAME_GLOBAL_VERSION_REFRESHES_UV_CLI' (
+        $sameVersion.Code -eq 0 -and $sameVersion.Dispatched -and
+        $script:metadataCalls -eq 1 -and $script:downloads.Count -eq 2 -and
+        $sameVersion.Dispatch.Contains('-Update') -and
+        $sameVersion.Text.Contains('Refreshing the uv-managed CLI for OpenCode v9.8.7.')
     ) $sameVersion.Text
-    Set-UpdateFixture 'v9.8.8' 'v9.8.8'
-    $newerLocal = Invoke-Subject 'scripts/launch-latest.ps1' @{Action='install'; Update=$true}
-    Check 'UPDATE_NEWER_LOCAL_NO_DOWNGRADE' (
-        $newerLocal.Code -eq 0 -and -not $newerLocal.Dispatched -and
+    Set-UpdateFixture 'v9.8.8'
+    $newerGlobal = Invoke-Subject 'scripts/launch-latest.ps1' @{Action='install'; Update=$true}
+    Check 'UPDATE_NEWER_GLOBAL_NO_DOWNGRADE' (
+        $newerGlobal.Code -eq 0 -and -not $newerGlobal.Dispatched -and
         $script:metadataCalls -eq 1 -and $script:downloads.Count -eq 0 -and
-        $newerLocal.Text.Contains('Already up to date (v9.8.8 is newer than latest stable v9.8.7).')
-    ) $newerLocal.Text
+        $newerGlobal.Text.Contains('Already up to date (v9.8.8 is newer than latest stable v9.8.7).')
+    ) $newerGlobal.Text
 
     $invalidMetadata = @(
         @{ Field='immutable'; Value=$false; Reason='LATEST_RELEASE_MUTABLE' },
@@ -265,11 +247,13 @@ try {
             $result.Code -ne 0 -and $result.Text.Contains('LATEST_RELEASE_IDENTITY_MISMATCH') -and -not $result.Dispatched
         ) $result.Text
     }
-    $script:legacyLauncher = $true
-    $result = Invoke-Subject 'install-olympus.ps1'
-    Check 'NO_OLDER_LAUNCHER_FALLBACK' (
-        $result.Code -ne 0 -and $result.Text.Contains('LAUNCHER_BOOTSTRAP_CONTRACT_MISSING') -and -not $result.Dispatched
-    ) $result.Text
+    $script:obsoleteLauncher = $true
+    foreach ($entry in @('install-olympus.ps1','uninstall-olympus.ps1')) {
+        $result = Invoke-Subject $entry
+        Check "NO_OLDER_LAUNCHER_FALLBACK_$($entry.Split('-')[0].ToUpperInvariant())" (
+            $result.Code -ne 0 -and $result.Text.Contains('LAUNCHER_BOOTSTRAP_CONTRACT_MISSING') -and -not $result.Dispatched
+        ) $result.Text
+    }
     Write-Output 'INSTALLER UX QUALIFICATION: PASS (controlled metadata and native dispatch fixture; not a live endpoint test)'
 } finally {
     $env:PATH = $originalPath

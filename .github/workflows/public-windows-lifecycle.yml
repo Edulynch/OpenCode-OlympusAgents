@@ -30,7 +30,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Public v0.12.8 Windows lifecycle (ephemeral hosted account; mocked OpenCode)
+      - name: Public v0.15.5 pre-uv Windows lifecycle (ephemeral hosted account; mocked OpenCode)
         shell: pwsh
         run: |
           pwsh -NoProfile -File ./tests/release/verify-windows-public-lifecycle.ps1

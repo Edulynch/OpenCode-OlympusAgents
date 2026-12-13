@@ -36,8 +36,6 @@ OPENCODE_STABLE_V2_VERSION = re.compile(
 PUBLIC_JSON_MAX_ATTEMPTS = 3
 PUBLIC_JSON_DEADLINE_SECONDS = 90
 PUBLIC_JSON_MAX_RETRY_WAIT_SECONDS = 60
-HISTORICAL_VERSION = "v0.15.0"
-HISTORICAL_V0150_COMMIT = "e49c958a1bb29ee73e8e6d9521decb13da118b08"
 NATIVE_WORKFLOW_ID = 413329232
 NATIVE_WORKFLOW_PATH = ".github/workflows/native-permission-api.yml"
 NATIVE_WORKFLOW_NAME = "Native V2 / Permission API"
@@ -783,28 +781,6 @@ def extract_release_version(project_version: str, source: str) -> str:
     return match.group(1)
 
 
-def _authenticated_historical_v0150(installer: str, source: str) -> str:
-    defaults = re.findall(
-        r"(?m)^[ \t]*\[string\]\$Version[ \t]*=[ \t]*'([^']+)'[ \t]*,?[ \t]*$",
-        installer,
-    )
-    markers = re.findall(
-        r"(?m)^[ \t]*\$ReleaseVersion[ \t]*=[ \t]*'([^']+)'[ \t]*(?:#.*)?$",
-        installer,
-    )
-    if (
-        len(defaults) != 1
-        or len(markers) != 1
-        or defaults[0] != HISTORICAL_VERSION
-        or markers[0] != HISTORICAL_VERSION
-    ):
-        reject(
-            "RELEASE_VERSION_FILE_MISSING",
-            f"{source} has no .project-version; only authenticated historical {HISTORICAL_VERSION} is supported",
-        )
-    return HISTORICAL_VERSION
-
-
 def _decode_api_version_file(response: object, path: str, label: str) -> str:
     if (
         not isinstance(response, dict)
@@ -827,8 +803,6 @@ def _api_project_version(
     api: ReadOnlyGitHub | GitHub,
     sha: str,
     label: str,
-    *,
-    allow_historical: bool = False,
 ) -> str:
     if not isinstance(sha, str) or not SHA.fullmatch(sha):
         reject("HOSTED_VERSION_METADATA_INVALID", f"{label} commit identity is malformed")
@@ -838,31 +812,13 @@ def _api_project_version(
         return extract_release_version(
             _decode_api_version_file(response, ".project-version", label), label
         )
-    if not allow_historical:
-        reject(
-            "RELEASE_VERSION_FILE_MISSING",
-            f"{label} .project-version is missing at the exact authenticated commit",
-        )
-    installer = api.get(f"/contents/install.ps1?ref={ref}", optional=True)
-    if installer is None:
-        reject(
-            "RELEASE_VERSION_FILE_MISSING",
-            f"{label} has no .project-version or authenticated historical installer",
-        )
-    legacy = _decode_api_version_file(installer, "install.ps1", label)
-    return _authenticated_historical_v0150(legacy.removeprefix("\ufeff"), label)
+    reject(
+        "RELEASE_VERSION_FILE_MISSING",
+        f"{label} .project-version is missing at the exact authenticated commit",
+    )
 
 
-def _git_project_version(
-    revision: str, label: str, *, allow_historical: bool = False
-) -> str:
-    # Only the exact immutable pre-canonical release may supply a previous-master identity.
-    if allow_historical and revision == HISTORICAL_V0150_COMMIT:
-        try:
-            installer = git_bytes(revision, "install.ps1").decode("utf-8-sig")
-        except UnicodeDecodeError:
-            reject("RELEASE_VERSION_FILE_INVALID", f"{label} historical installer is not valid UTF-8")
-        return _authenticated_historical_v0150(installer, label)
+def _git_project_version(revision: str, label: str) -> str:
     try:
         content = git_bytes(revision, ".project-version").decode("utf-8")
     except UnicodeDecodeError:
@@ -1563,9 +1519,7 @@ def qualify_hosted_readonly(_: argparse.Namespace) -> None:
     if not isinstance(promotion_number, int) or promotion_number <= 0:
         reject("PROMOTION_PR_METADATA_INVALID", "associated promotion PR has no valid number")
 
-    version_before = _api_project_version(
-        api, parents[0], "previous", allow_historical=True
-    )
+    version_before = _api_project_version(api, parents[0], "previous")
     version_after = _api_project_version(api, master_sha, "candidate")
     mode = classify_existing_release(
         version_before=version_before,
@@ -2727,9 +2681,7 @@ def verify_opencode_release_compatibility_command(_: argparse.Namespace) -> None
     if develop_sha != sha:
         reject("STALE_DEVELOP_SHA", "preparation SHA is not the current develop tip")
     master_sha = _api_ref_sha(api.get("/git/ref/heads/master"), "master")
-    previous_version = _api_project_version(
-        api, master_sha, "current master", allow_historical=True
-    )
+    previous_version = _api_project_version(api, master_sha, "current master")
     candidate_version = _git_project_version(sha, "develop candidate")
     if candidate_version == previous_version:
         if _api_ref_sha(api.get("/git/ref/heads/develop"), "develop") != sha:
@@ -2840,7 +2792,7 @@ def verify_opencode_preparation_pr_command(args: argparse.Namespace) -> None:
     if _public_canonical_ref_sha("develop") != preparation_pr["base_sha"]:
         reject("STALE_DEVELOP_SHA", "release preparation must use the current develop base")
 
-    previous_version = _git_project_version(master_sha, "current master", allow_historical=True)
+    previous_version = _git_project_version(master_sha, "current master")
     candidate_version = _git_project_version(sha, "release preparation candidate")
     if version_key(candidate_version) < version_key(previous_version):
         reject("RELEASE_VERSION_NOT_INCREASING", "release preparation version is older than master")
@@ -2952,7 +2904,7 @@ def verify_opencode_promotion_command(args: argparse.Namespace) -> None:
             "pull request merge parents do not equal the current master base and exact source head",
         )
 
-    previous_version = _git_project_version(base_sha, "promotion base", allow_historical=True)
+    previous_version = _git_project_version(base_sha, "promotion base")
     candidate_version = _git_project_version(source_sha, "promotion candidate")
     if candidate_version == previous_version:
         if _public_canonical_ref_sha("master") != base_sha:
@@ -3097,9 +3049,7 @@ def prepare(args: argparse.Namespace) -> None:
             "NATIVE_PROOF_SOURCE_MISMATCH",
             "native or FAST proof differs from the exact integrated master candidate",
         )
-    version_before = _api_project_version(
-        api, parents[0], "previous", allow_historical=True
-    )
+    version_before = _api_project_version(api, parents[0], "previous")
     if version_before == version_after:
         print(f"RELEASE_NOOP: {version_after} unchanged from previous master; no tag or release mutation")
         write_output({

@@ -23,16 +23,6 @@ foreach ($name in @('Get-InstallItemOrNull','Get-CanonicalProjectVersion','Get-D
     if ($null -eq $definition) { throw "QUALIFICATION_SOURCE_GUARD_MISSING: $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
 }
-$cliInstaller = Join-Path $source 'scripts/install-cli.ps1'
-$cliAst = [Management.Automation.Language.Parser]::ParseFile($cliInstaller, [ref]$tokens, [ref]$parseErrors)
-if ($parseErrors.Count) { throw 'QUALIFICATION_CLI_INSTALLER_PARSE_FAILED' }
-foreach ($name in @('Fail','Get-ExistingCliItem','Get-ReleaseIdentity')) {
-    $definition = $cliAst.Find({ param($node)
-        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name
-    }.GetNewClosure(), $true)
-    if ($null -eq $definition) { throw "QUALIFICATION_CLI_SOURCE_GUARD_MISSING: $name" }
-    . ([scriptblock]::Create($definition.Extent.Text))
-}
 $script:CandidateVersion = Get-DeclaredReleaseVersion $source
 $script:CandidateRegex = [regex]::Escape($script:CandidateVersion)
 $script:CandidateHeading = "## $($script:CandidateVersion)"
@@ -137,8 +127,19 @@ $run = Join-Path $tempOpencode ('olympus-release-qualification-' + $RecoveryRunI
 $receiptPath = Join-Path $tempOpencode ('olympus-release-qualification-' + $RecoveryRunId + '.json')
 $transcriptPath = Join-Path $tempOpencode ('olympus-release-qualification-' + $RecoveryRunId + '.log')
 [IO.Directory]::CreateDirectory($tempOpencode) | Out-Null
-$cliInstallRoot = Join-Path $run 'cli-install'
-$cliPathStorePath = Join-Path $cliInstallRoot 'cli-path.json'
+$uvRoot = Join-Path $run 'uv-cli'
+$uvToolDir = Join-Path $uvRoot 'tools'
+$uvToolBinDir = Join-Path $uvRoot 'bin'
+$uvCacheDir = Join-Path $uvRoot 'cache'
+$uvEnvironmentNames = @('UV_TOOL_DIR','UV_TOOL_BIN_DIR','UV_CACHE_DIR','UV_NO_CONFIG','UV_NO_PROGRESS')
+$originalUvEnvironment = @{}
+$originalPath = [Environment]::GetEnvironmentVariable('Path', 'Process')
+$script:UvCliInstalled = $false
+$script:QualificationCliPath = $null
+$script:QualificationCliVersion = $null
+foreach ($name in $uvEnvironmentNames) {
+    $originalUvEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
 . (Join-Path $PSScriptRoot '../installer-test-environment.ps1')
 $isolatedEnvironment = $null
 $utf8 = [Text.UTF8Encoding]::new($false)
@@ -226,6 +227,9 @@ function New-SourceArchive(
         foreach ($relative in @(
             '.project-version',
             'olympus/project_version.py',
+            'olympus/package_resources.py',
+            'pyproject.toml',
+            'MANIFEST.in',
             'olympus/harnesses/opencode/commands/olympus.ultra.md',
             'olympus/harnesses/opencode/commands/olympus.performance.md',
             'olympus/harnesses/opencode/commands/olympus.performance-ultra.md',
@@ -255,34 +259,56 @@ function New-SourceArchive(
     return $archivePath
 }
 
-function Assert-QualificationCliTargets([string]$InstallRoot, [string]$PathStorePath) {
-    if ([string]::IsNullOrWhiteSpace($InstallRoot) -or -not [IO.Path]::IsPathFullyQualified($InstallRoot) -or
-        [string]::IsNullOrWhiteSpace($PathStorePath) -or -not [IO.Path]::IsPathFullyQualified($PathStorePath)) {
-        throw 'CLI_FIXTURE_TARGET_INVALID: CLI install root and PATH store must be absolute.'
-    }
+function Test-QualificationUvTargets {
     $fixturePrefix = [IO.Path]::GetFullPath($run).TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
-    $installRoot = [IO.Path]::GetFullPath($InstallRoot).TrimEnd([char[]]@('\','/'))
-    $pathStore = [IO.Path]::GetFullPath($PathStorePath)
-    if (-not $installRoot.StartsWith($fixturePrefix, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'CLI_FIXTURE_TARGET_INVALID: CLI install root must be inside this qualification run.'
+    foreach ($path in @($uvRoot,$uvToolDir,$uvToolBinDir,$uvCacheDir)) {
+        if (-not [IO.Path]::IsPathFullyQualified($path) -or
+            -not [IO.Path]::GetFullPath($path).StartsWith($fixturePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            return $false
+        }
     }
-    $installPrefix = $installRoot + [IO.Path]::DirectorySeparatorChar
-    if (-not $pathStore.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'CLI_FIXTURE_TARGET_INVALID: PATH store must be inside the fixture CLI install root.'
-    }
+    return $true
 }
 
-function Test-QualificationCliTargetsReject([string]$InstallRoot, [string]$PathStorePath) {
-    try {
-        Assert-QualificationCliTargets $InstallRoot $PathStorePath
-        return $false
-    } catch {
-        return $true
+function Install-QualificationCli([string]$SourceRoot) {
+    if ($script:UvCliInstalled) {
+        return [pscustomobject]@{ Text="UV_TOOL_INSTALL: reused isolated candidate CLI`n"; Code=0 }
+    }
+    $uv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $uv) {
+        return [pscustomobject]@{ Text='UV_REQUIRED: uv must be installed for release qualification.'; Code=1 }
+    }
+    $output = (& $uv.Source tool install $SourceRoot 2>&1 | Out-String)
+    $code = $LASTEXITCODE
+    if ($code -ne 0) { return [pscustomobject]@{ Text=$output; Code=$code } }
+
+    $cli = Get-Command olympus -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $cli) {
+        return [pscustomobject]@{ Text=$output + "`nUV_TOOL_INSTALL_UNCONFIRMED: uv did not expose the Olympus launcher."; Code=1 }
+    }
+    $cliPath = [IO.Path]::GetFullPath($cli.Source)
+    $binPrefix = [IO.Path]::GetFullPath($uvToolBinDir).TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
+    if (-not $cliPath.StartsWith($binPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        return [pscustomobject]@{ Text=$output + "`nUV_TOOL_TARGET_INVALID: Olympus launcher is outside the isolated uv bin directory."; Code=1 }
+    }
+    $versionOutput = (& $cli.Source --version --json 2>&1 | Out-String)
+    $code = $LASTEXITCODE
+    if ($code -ne 0) { return [pscustomobject]@{ Text=$output + $versionOutput; Code=$code } }
+    try { $versionData = $versionOutput | ConvertFrom-Json -AsHashtable -Depth 30 -ErrorAction Stop }
+    catch { return [pscustomobject]@{ Text=$output + "`nUV_TOOL_VERSION_INVALID: Olympus did not return valid JSON version data."; Code=1 } }
+    if ($null -eq $versionData.data -or $versionData.data.local_version -cne $script:CandidateVersion) {
+        return [pscustomobject]@{ Text=$output + "`nUV_TOOL_VERSION_MISMATCH: Installed CLI version does not match the release candidate."; Code=1 }
+    }
+    $script:UvCliInstalled = $true
+    $script:QualificationCliPath = $cliPath
+    $script:QualificationCliVersion = [string]$versionData.data.local_version
+    return [pscustomobject]@{
+        Text=$output + "OLYMPUS_UV_CLI: version=$($script:QualificationCliVersion) path=$cliPath`n"
+        Code=0
     }
 }
 
 function Install([string]$target, [string]$archive, [string]$version = '') {
-    Assert-QualificationCliTargets $cliInstallRoot $cliPathStorePath
     if (-not $version) { $version = $script:CandidateVersion }
     try {
         $fixture = Expand-ProjectQualificationSource $archive $version
@@ -292,17 +318,17 @@ function Install([string]$target, [string]$archive, [string]$version = '') {
         $code = $LASTEXITCODE
         if ($code -eq 0) {
             $output += "OLYMPUS_INSTALL: $version READY_OR_NO_CHANGES`n"
-            $output += (& pwsh -NoProfile -File (Join-Path $fixture 'scripts/install-cli.ps1') `
-                -Action install -SourceRoot $fixture -Version $version `
-                -InstallRoot $cliInstallRoot -PathStorePath $cliPathStorePath 2>&1 | Out-String)
-            $code = $LASTEXITCODE
+            if ($version -ceq $script:CandidateVersion) {
+                $cliResult = Install-QualificationCli $fixture
+                $output += $cliResult.Text
+                $code = $cliResult.Code
+            }
         }
         return [pscustomobject]@{ Text=$output; Code=$code }
     } catch { return [pscustomobject]@{ Text=$_.Exception.Message; Code=1 } }
 }
 
 function Verify([string]$target, [string]$archive, [string]$version) {
-    Assert-QualificationCliTargets $cliInstallRoot $cliPathStorePath
     try {
         $fixture = Expand-ProjectQualificationSource $archive $version
         $bootstrap = Join-Path $fixture 'scripts/bootstrap.ps1'
@@ -340,29 +366,21 @@ function Get-ProjectSnapshot([string]$target) {
 }
 
 try {
-    # Capture the caller's destination before replacing LOCALAPPDATA with the fixture.
-    $hostDefaultCliRoot = Join-Path $env:LOCALAPPDATA 'Programs/Olympus'
     $isolatedEnvironment = Enter-OlympusInstallerTestEnvironment $run
     [IO.Directory]::CreateDirectory($run) | Out-Null
+    foreach ($path in @($uvToolDir,$uvToolBinDir,$uvCacheDir)) {
+        [IO.Directory]::CreateDirectory($path) | Out-Null
+    }
+    $env:UV_TOOL_DIR = $uvToolDir
+    $env:UV_TOOL_BIN_DIR = $uvToolBinDir
+    $env:UV_CACHE_DIR = $uvCacheDir
+    $env:UV_NO_CONFIG = '1'
+    $env:UV_NO_PROGRESS = '1'
+    $env:PATH = $uvToolBinDir + [IO.Path]::PathSeparator + $env:PATH
     Start-Transcript -LiteralPath $transcriptPath -Force | Out-Null
-    $validCliTargets = $false
-    try {
-        Assert-QualificationCliTargets $cliInstallRoot $cliPathStorePath
-        $validCliTargets = $true
-    } catch {}
-    $outsideFixtureCliRoot = Join-Path $tempOpencode ('outside-' + $RecoveryRunId)
-    $cliTargetRejections = @(
-        (Test-QualificationCliTargetsReject '' $cliPathStorePath),
-        (Test-QualificationCliTargetsReject $cliInstallRoot ''),
-        (Test-QualificationCliTargetsReject 'relative-cli-root' $cliPathStorePath),
-        (Test-QualificationCliTargetsReject $cliInstallRoot 'relative-path-store.json'),
-        (Test-QualificationCliTargetsReject $outsideFixtureCliRoot (Join-Path $outsideFixtureCliRoot 'cli-path.json')),
-        (Test-QualificationCliTargetsReject $cliInstallRoot (Join-Path $run 'escaped-cli-path.json')),
-        (Test-QualificationCliTargetsReject $hostDefaultCliRoot (Join-Path $hostDefaultCliRoot 'cli-path.json'))
-    )
-    Check 'R0_CLI_TARGETS_FAIL_CLOSED' ($validCliTargets -and $cliTargetRejections.Count -eq 7 -and
-        @($cliTargetRejections | Where-Object { -not $_ }).Count -eq 0) `
-        "valid fixture paths accepted; missing, relative, escaping, and host-default destinations rejected"
+    $uv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    Check 'R0_UV_CLI_TARGETS_ISOLATED' ((Test-QualificationUvTargets) -and $null -ne $uv) `
+        "uv tool, launcher, and cache directories are confined to the disposable qualification run"
     if ($MockOpenCode) {
         $mockBin = Join-Path $run 'mock-bin'
         [IO.Directory]::CreateDirectory($mockBin) | Out-Null
@@ -431,38 +449,32 @@ try {
     # The current prerelease request uses a local ZIP with the same GitHub tag-root layout.
     $target = New-Target 'fresh-candidate-default'
     $first = Install $target $candidateArchive
-    $expectedCliRoot = [IO.Path]::GetFullPath($cliInstallRoot).TrimEnd([char[]]@('\','/'))
-    $cliRootReport = [regex]::Match($first.Text, '(?m)^OLYMPUS_CLI: .* root=(?<root>.+?)\s*$')
-    $reportedCliRoot = $null
-    if ($cliRootReport.Success) {
-        try { $reportedCliRoot = [IO.Path]::GetFullPath($cliRootReport.Groups['root'].Value.Trim()).TrimEnd([char[]]@('\','/')) }
-        catch { $reportedCliRoot = $null }
-    }
-    $reportedCliRootMatches = ($null -ne $reportedCliRoot -and
-        [string]::Equals($reportedCliRoot, $expectedCliRoot, [StringComparison]::OrdinalIgnoreCase))
-    $currentCliMarkerPath = Join-Path $cliInstallRoot 'current.txt'
-    $currentCliMarker = if (Test-Path -LiteralPath $currentCliMarkerPath -PathType Leaf) {
-        [IO.File]::ReadAllText($currentCliMarkerPath).Trim()
-    } else { $null }
-    $currentCliMarkerMatches = $currentCliMarker -ceq $script:CandidateVersion
-    $cliPathStoreExists = Test-Path -LiteralPath $cliPathStorePath -PathType Leaf
+    $expectedCliBin = [IO.Path]::GetFullPath($uvToolBinDir).TrimEnd([char[]]@('\','/'))
+    $reportedCliPath = $script:QualificationCliPath
+    $cliPathIsIsolated = ($null -ne $reportedCliPath -and
+        $reportedCliPath.StartsWith($expectedCliBin + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase))
+    $cliVersionMatches = $script:QualificationCliVersion -ceq $script:CandidateVersion
+    $uvToolDirExists = Test-Path -LiteralPath $uvToolDir -PathType Container
+    $uvToolBinExists = Test-Path -LiteralPath $uvToolBinDir -PathType Container
     $cliFixtureCheckResult = if ($first.Code -ne 0) { 'INSTALL_FAILED' }
-        elseif ($reportedCliRootMatches -and $currentCliMarkerMatches -and $cliPathStoreExists) { 'PASS' }
+        elseif ((Test-QualificationUvTargets) -and $cliPathIsIsolated -and $cliVersionMatches -and
+            $uvToolDirExists -and $uvToolBinExists) { 'PASS' }
         else { 'FAIL' }
     $script:QualificationReceipt.cli_fixture = [ordered]@{
-        expected_root = $expectedCliRoot
-        reported_root = $reportedCliRoot
-        reported_root_matches = $reportedCliRootMatches
-        current_marker = $currentCliMarker
-        current_marker_matches_candidate = $currentCliMarkerMatches
-        path_store_exists = $cliPathStoreExists
+        expected_bin = $expectedCliBin
+        reported_launcher = $reportedCliPath
+        launcher_is_isolated = $cliPathIsIsolated
+        installed_version = $script:QualificationCliVersion
+        version_matches_candidate = $cliVersionMatches
+        tool_dir_exists = $uvToolDirExists
+        tool_bin_exists = $uvToolBinExists
         check_result = $cliFixtureCheckResult
     }
     Save-QualificationReceipt
     Check 'R1_ISOLATED_CLI_FIXTURE_DESTINATION' ($cliFixtureCheckResult -eq 'PASS') `
-        ("result=$cliFixtureCheckResult; expected_root=$expectedCliRoot; reported_root=$reportedCliRoot; " +
-            "reported_root_matches=$reportedCliRootMatches; current_marker=$currentCliMarker; " +
-            "current_marker_matches_candidate=$currentCliMarkerMatches; path_store_exists=$cliPathStoreExists")
+        ("result=$cliFixtureCheckResult; expected_bin=$expectedCliBin; launcher=$reportedCliPath; " +
+            "launcher_is_isolated=$cliPathIsIsolated; installed_version=$($script:QualificationCliVersion); " +
+            "version_matches_candidate=$cliVersionMatches; tool_dir_exists=$uvToolDirExists; tool_bin_exists=$uvToolBinExists")
     if (-not $ResumeAtPermissions) {
         $r1Pass = ($first.Code -eq 0 -and
             $first.Text -match "OLYMPUS_SOURCE: requested=$($script:CandidateRegex) resolved=$($script:CandidateRegex) origin=LOCAL_ARCHIVE" -and
@@ -566,25 +578,22 @@ try {
         return $identityRoot
     }
     function Test-SourceIdentityRejected(
-        [string]$Fixture, [string]$RootError, [string]$CliError
+        [string]$Fixture, [string]$ExpectedError
     ) {
-        $rootRejected = $false
+        $rejected = $false
         try { [void](Get-DeclaredReleaseVersion $Fixture) }
-        catch { $rootRejected = $_.Exception.Message.StartsWith($RootError + ':', [StringComparison]::Ordinal) }
-        $cliRejected = $false
-        try { [void](Get-ReleaseIdentity $Fixture) }
-        catch { $cliRejected = $_.Exception.Message.StartsWith($CliError + ':', [StringComparison]::Ordinal) }
-        return ($rootRejected -and $cliRejected)
+        catch { $rejected = $_.Exception.Message.StartsWith($ExpectedError + ':', [StringComparison]::Ordinal) }
+        return $rejected
     }
     $unsupportedIdentity = New-SourceIdentityFixture 'unsupported' 'v0.3.0-preview.1'
     $malformedIdentity = New-SourceIdentityFixture 'malformed' 'v0.3.0-alpha.01'
     Check 'R14_INVALID_PRERELEASE_IDENTITIES_REJECTED' (
-        (Test-SourceIdentityRejected $unsupportedIdentity 'SOURCE_INVALID' 'SOURCE_INVALID') -and
-        (Test-SourceIdentityRejected $malformedIdentity 'SOURCE_INVALID' 'SOURCE_INVALID')
+        (Test-SourceIdentityRejected $unsupportedIdentity 'SOURCE_INVALID') -and
+        (Test-SourceIdentityRejected $malformedIdentity 'SOURCE_INVALID')
     )
     $contradictoryIdentity = New-SourceIdentityFixture 'contradictory' 'v0.3.0-alpha.1' 'v0.3.0-beta.2'
     Check 'R14_CONTRADICTORY_PRERELEASE_IDENTITY_REJECTED' (
-        Test-SourceIdentityRejected $contradictoryIdentity 'SOURCE_VERSION_MISMATCH' 'SOURCE_INVALID'
+        Test-SourceIdentityRejected $contradictoryIdentity 'SOURCE_VERSION_MISMATCH'
     )
 
     $otherBetaTarget = New-Target 'verify-other-beta'
@@ -858,7 +867,7 @@ try {
         codex = $env:CODEX_HOME
         environmentCli = $env:OLYMPUS_CLI_ROOT
         olympusUserConfig = $badVersionUserConfigRoot
-        cliInstall = $cliInstallRoot
+        uvCli = $uvRoot
         projectTarget = $badVersionProject
     }
     $badVersionRunPrefix = [IO.Path]::GetFullPath($run).TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
@@ -872,11 +881,10 @@ try {
         $badVersionSnapshotsBefore[$name] = Get-ProjectSnapshot $root
     }
     # TEMP contains transient installer scratch, not stable destination state.
-    Assert-QualificationCliTargets $cliInstallRoot $cliPathStorePath
     Push-Location -LiteralPath $badVersionProject
     try {
-        $badVersion = (& pwsh -NoProfile -File $installer -Version 'v1.2.3-preview.1' -SourceArchive $candidateArchive `
-            -CliInstallRoot $cliInstallRoot -CliPathStorePath $cliPathStorePath 2>&1 | Out-String)
+        $badVersion = (& pwsh -NoProfile -File $installer -Version 'v1.2.3-preview.1' `
+            -SourceArchive $candidateArchive 2>&1 | Out-String)
         $badVersionExitCode = $LASTEXITCODE
     } finally { Pop-Location }
     $badVersionDestinationsUnchanged = $true
@@ -978,6 +986,10 @@ try {
     exit 1
 } finally {
     if ($null -ne $isolatedEnvironment) { Exit-OlympusInstallerTestEnvironment $isolatedEnvironment }
+    foreach ($name in $uvEnvironmentNames) {
+        [Environment]::SetEnvironmentVariable($name, $originalUvEnvironment[$name], 'Process')
+    }
+    [Environment]::SetEnvironmentVariable('Path', $originalPath, 'Process')
     try { Stop-Transcript | Out-Null } catch { }
     if ($MockOpenCode -and $run -and (Test-Path -LiteralPath $run)) {
         $mockBin = Join-Path $run 'mock-bin'

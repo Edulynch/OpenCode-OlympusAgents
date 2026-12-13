@@ -21,6 +21,14 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("candidate_renderer", ROOT / "scripts/render_harnesses.py")
 renderer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(renderer)
+launcher_spec = importlib.util.spec_from_file_location(
+    "renderer_linux_release_launcher", ROOT / "scripts/launch-latest.py",
+)
+if launcher_spec is None or launcher_spec.loader is None:
+    raise RuntimeError("Cannot load the Linux release launcher fixture.")
+launcher = importlib.util.module_from_spec(launcher_spec)
+sys.modules[launcher_spec.name] = launcher
+launcher_spec.loader.exec_module(launcher)
 
 
 class CandidateRendererTests(unittest.TestCase):
@@ -250,13 +258,12 @@ class CandidateRendererTests(unittest.TestCase):
         self.assertIn("--output-root is only supported with render/check", error.getvalue())
 
     def test_renderer_works_from_exact_linux_package_inputs(self):
-        from olympus import global_cli
         from olympus.cli import load_renderer
 
         package = self.sandbox / "package inputs"
         # No checkout fallback: the Linux CLI stage carries only this verified
         # source inventory plus generated outputs, not every Core document.
-        for relative in global_cli._PACKAGE_INPUTS:
+        for relative in launcher._PACKAGE_FILES:
             target = package / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, target)

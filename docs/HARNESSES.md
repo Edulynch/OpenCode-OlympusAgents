@@ -167,13 +167,19 @@ behavior not covered by those explicit substitutions—must be kept manually in
 sync with Core. A rendered prompt or a `SUPPORTED` status is not proof that
 OpenCode enforces every instruction.
 
-Public install/update/uninstall supports **global OpenCode only**, without
-project/harness menus or CWD target selection. Kael is selected through a
-reversible root `default_agent` receipt. Project-scoped OpenCode configuration,
-model overrides, apply/recovery, status, and read-only doctor are separate CLI
-operations; managed installation ownership is manifest/hash based and
-`VerifyOnly` remains read-only. See [installation](INSTALLATION.md) for current
-command scopes and effects.
+Public bootstrap install/update/uninstall supports **global OpenCode only**,
+without project/harness menus or CWD target selection. In the uv-distribution
+candidate, installed `olympus install/update/uninstall` commands manage only
+manifest-owned OpenCode resources; `uv tool install`/`uninstall` operate on the
+CLI package only. The CLI package and resources share one canonical product
+version but are applied independently; `doctor` can report a mismatch without
+repairing it. The latest published v0.15.5 release predates this candidate, so
+candidate behavior is not yet available through public Fast Install. Kael is
+selected through a reversible root `default_agent` receipt. Project-scoped
+OpenCode configuration, model overrides, apply/recovery, status, and read-only
+doctor are separate CLI operations; managed installation ownership is
+manifest/hash based and `VerifyOnly` remains read-only. See
+[installation](INSTALLATION.md) for current command scopes and effects.
 
 ## Current managed installation contract
 
@@ -183,7 +189,8 @@ are separate CLI operations; they do not install a project. Current manifests
 use `schema_version=1`, explicit scope, and hash-own only declared resources.
 An existing current-format project manifest requires `scope=project`,
 `installed_harnesses=["opencode"]`, nonempty `installed_version` and
-`installed_from_commit`, and the current 14-path managed inventory. A current
+`installed_from_commit`, and the current 14-path managed inventory (nine
+agents, two Activity files, two generated scripts, and `opencode.jsonc`). A current
 global manifest requires `scope=global`, exactly OpenCode,
 `installed_version=local` or a release tag, nonempty `installed_from_commit`,
 and a valid `default_agent_receipt`.
@@ -196,15 +203,16 @@ bytes. If neither config file exists, Olympus creates a managed config and
 manages 15 resources. The global manifest excludes the generated worktree
 setup and shell-deadline scripts. Both counts are current formats. All three command files
 are global-only and excluded from the 14-path project inventory; project
-`config apply` does not create duplicate command files. The exact v0.12.10
-historical global inventory is supported only through the explicit
-[global migration procedure](INSTALLATION.md#migrate-a-v01210-installation).
-Other old role/command inventories, unsupported legacy manifests, and receipt-less global manifests
+`config apply` does not create duplicate command files. Older role/command
+inventories, unsupported legacy manifests, and receipt-less global manifests
 are rejected rather than migrated or adopted. `--force` does not bypass those
 checks. Read-only `olympus doctor` explains the reported state; it does not
-migrate or repair it. For an unsupported older installation, uninstall with the
-Olympus version that created it, then install the current version. Do not
-manually delete files or receipts.
+migrate or repair it. The documented
+[v0.15.5 CLI transition](INSTALLATION.md#one-time-linux-cli-transition-from-v0155)
+changes CLI managers side by side; it does not migrate resource manifests and
+requires no v0.11.1-or-older CLI release. For an unsupported resource inventory,
+preserve files and receipts and seek maintainer guidance; never force or
+manually delete managed files.
 
 An existing `opencode.json` or `opencode.jsonc` must have a valid ordered V2
 `permissions` array with an effective `external_directory * ASK` or `DENY`
@@ -212,8 +220,7 @@ fallback. Unsafe, malformed, or ambiguous config blocks before writes; Olympus
 does not patch or replace a user-owned config to bypass the guard.
 `VerifyOnly` remains read-only; updates and uninstall preserve user changes,
 drift, and unowned files. Unsupported or incomplete formats fail closed without
-conversion, adoption, or deletion. Use the matching release to remove an
-unsupported older installation. No other project is scanned or modified.
+conversion, adoption, or deletion. No other project is scanned or modified.
 
 The default-agent receipt records actual prior field presence/value and
 reconciles `pending_set`, `committed`, and `pending_uninstall` under the existing

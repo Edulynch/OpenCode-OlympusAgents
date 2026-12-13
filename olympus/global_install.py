@@ -112,7 +112,6 @@ class _Candidate:
     commit: str
     expected: dict[str, bytes]
     fingerprint: str
-    inactive_roles: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,11 +150,11 @@ def _candidate(source: Path, version: str, commit: str) -> _Candidate:
         expected = global_readonly._expected(
             source, load_renderer(source), ("opencode",), include_default_agent=True,
         )["opencode"]
-        inactive_roles = user_config.apply_to_expected(source, expected)
+        user_config.apply_to_expected(source, expected)
     except Exception as error:
         raise GlobalInstallError(f"Cannot stage a verified OpenCode renderer inventory: {error}") from error
     fingerprint = _digest(_canonical({path: _digest(raw) for path, raw in sorted(expected.items())}))
-    return _Candidate(source, version, commit.strip(), expected, fingerprint, inactive_roles)
+    return _Candidate(source, version, commit.strip(), expected, fingerprint)
 
 
 def _ensure_root(root: Path, *, create: bool) -> tuple[Path, tuple[int, int]]:
@@ -467,14 +466,14 @@ def _manifest_bytes(version: str, commit: str, entries: dict[str, bytes],
     return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
-def _manifest(root: Path, candidate: _Candidate, *, allow_historical: bool = False
+def _manifest(root: Path, candidate: _Candidate
               ) -> tuple[dict | None, dict[str, str], bytes | None, os.stat_result | None]:
     raw, metadata = _read(root, _MANIFEST)
     if raw is None:
         return None, {}, None, None
     try:
         data, entries = global_readonly._parse_manifest_bytes(
-            raw, "opencode", candidate.expected, allow_historical=allow_historical,
+            raw, "opencode", candidate.expected,
         )
     except global_readonly.GlobalFault as error:
         raise GlobalInstallError(str(error), error.code) from error
@@ -620,7 +619,7 @@ def _force_acl_preflight(root: Path, root_identity: tuple[int, int],
 
 def _build_install(root: Path, candidate: _Candidate, *, update: bool,
                    force: bool = False) -> tuple[_Change, ...]:
-    manifest, old_entries, old_manifest, manifest_meta = _manifest(root, candidate, allow_historical=update)
+    manifest, old_entries, old_manifest, manifest_meta = _manifest(root, candidate)
     if manifest is None:
         if update:
             raise GlobalInstallError("Cannot update an OpenCode global installation without its ownership manifest.")
@@ -693,15 +692,7 @@ def _build_install(root: Path, candidate: _Candidate, *, update: bool,
     if comparison < 0:
         raise GlobalInstallError(f"Refusing to downgrade OpenCode global installation from {old_version} to {candidate.version}.")
     owns_guard = "opencode.jsonc" in old_entries
-    migrating = old_version == global_readonly._HISTORICAL_VERSION
-    current = _validate_owned_files(root, old_entries, allow_drift=force and not migrating)
-    if migrating:
-        try:
-            global_readonly._default_agent_status(root, manifest)
-        except global_readonly.GlobalFault as error:
-            raise GlobalInstallError(str(error), error.code) from error
-        if owns_guard and current["opencode.jsonc"][0] != candidate.expected["opencode.jsonc"]:
-            raise GlobalInstallError("The historical owned guard differs from the selected guard; migration would change permissions.")
+    current = _validate_owned_files(root, old_entries, allow_drift=force)
     if update:
         _assert_shared_primary_caps_coherent(current)
     if force and owns_guard:
@@ -754,10 +745,6 @@ def _build_install(root: Path, candidate: _Candidate, *, update: bool,
             raise GlobalInstallError("An unowned opencode.json conflicts with the owned opencode.jsonc guard.")
     desired_entries = _inventory_for_receipt(candidate.expected, owns_guard)
     changes = []
-    if migrating:
-        for relative in sorted(global_readonly._RETIRED_AGENTS):
-            old, metadata = current[relative]
-            changes.append(_make_change(relative, old, metadata, None))
     for relative, desired in sorted(desired_entries.items()):
         old_pair = current.get(relative)
         if old_pair is None:
@@ -1015,8 +1002,6 @@ def _validate_record(root: Path, candidate: _Candidate, lock, record: Any, scrat
             or files[-1].get("path") != _MANIFEST):
         raise GlobalInstallError("Lifecycle file inventory is empty or not manifest-last.", 4)
     allowed = set(candidate.expected) | {"opencode.json"}
-    if record["operation"] == "update":
-        allowed |= global_readonly._RETIRED_AGENTS
     file_map: dict[str, dict] = {}
     expected_backups, expected_staged = set(), set()
     previous = ""
@@ -1093,7 +1078,6 @@ def _validate_record(root: Path, candidate: _Candidate, lock, record: Any, scrat
         try:
             data, entries = global_readonly._parse_manifest_bytes(
                 raw, "opencode", candidate.expected,
-                allow_historical=label == "old" and record["operation"] == "update",
             )
         except global_readonly.GlobalFault as error:
             raise GlobalInstallError(f"Lifecycle {label} manifest is invalid: {error}", 4) from error
@@ -1149,13 +1133,6 @@ def _validate_record(root: Path, candidate: _Candidate, lock, record: Any, scrat
                 path for path in set(old_entries) | set(new_entries)
                 if old_entries.get(path) != new_entries.get(path)
             }
-            if old_value["installed_version"] == global_readonly._HISTORICAL_VERSION:
-                if actual_paths != changed_managed or any(
-                    file_map[path]["old_sha256"] != old_entries.get(path)
-                    or file_map[path]["new_sha256"] != new_entries.get(path)
-                    for path in changed_managed
-                ) or old_entries.get("opencode.jsonc") != new_entries.get("opencode.jsonc"):
-                    raise GlobalInstallError("Roster migration journal contradicts the historical ownership manifest.", 4)
         elif (comparison == 0
               and old_value["installed_from_commit"] == candidate.commit
               and new_value["installed_from_commit"] == candidate.commit
@@ -1504,7 +1481,7 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
             raise GlobalInstallError("Global installation changed before locked revalidation.")
         if not changes:
             return "no_changes"
-        preserve_acl = force or global_readonly._RETIRED_AGENTS.issubset(item.path for item in changes)
+        preserve_acl = force
         if preserve_acl:
             _force_acl_preflight(root, root_identity, changes)
         for item in changes:
@@ -1764,10 +1741,7 @@ def _operate(source: Path, version: str, commit: str, operation: str, *,
                     root, root_identity, candidate, operation, changes, lock=lock, force=force,
                 )
         changed_paths = tuple(item.path for item in changes)
-        detail = ""
-        if candidate.inactive_roles and global_readonly._RETIRED_AGENTS.issubset(changed_paths):
-            detail = "Retained inactive Olympus preferences for " + ", ".join(candidate.inactive_roles) + "."
-        return LifecycleOutcome(operation, result, str(root), candidate.version, changed_paths, detail)
+        return LifecycleOutcome(operation, result, str(root), candidate.version, changed_paths)
     finally:
         if lock is not None:
             try:
@@ -1795,41 +1769,6 @@ def _preflight_force_update(source: Path, *, version: str, commit: str) -> None:
             source_edit._release_lock(lock)
         except source_edit.LockError as error:
             raise GlobalInstallError(f"Global writer lock identity is unconfirmed: {error}", 4) from error
-
-
-def _preflight_roster_update(source: Path, *, version: str, commit: str,
-                             recovery_source: Path | None) -> None:
-    """Validate the migration before publishing the package, or resume its exact journal."""
-    root, root_identity = _resolve_root(create=False)
-    lock = _existing_lock(root, root_identity)
-    if lock is None:
-        raise GlobalInstallError("Roster migration requires the existing stable global writer lock.", 4)
-    try:
-        _verify_root(root, root_identity)
-        if config_apply_transaction.pending(root):
-            if recovery_source is None or os.path.lexists(root / source_edit._SCRATCH_NAME):
-                raise GlobalInstallError("Pending global work requires its exact owning source for recovery.", 4)
-            context = _record_context(root, lock)
-            if context is None or not isinstance(context[0], dict) or context[0].get("operation") != "update":
-                raise GlobalInstallError("Pending global work is not an update journal.", 4)
-            candidate = _candidate(recovery_source, version, commit)
-            _check_roots(candidate.source, root)
-            try:
-                old_manifest, _ = global_readonly._parse_manifest_bytes(
-                    base64.b64decode(context[0]["manifest_old_b64"], validate=True),
-                    "opencode", candidate.expected, allow_historical=True,
-                )
-            except (KeyError, TypeError, ValueError) as error:
-                raise GlobalInstallError("Pending migration has no valid prior manifest.", 4) from error
-            if old_manifest["installed_version"] != global_readonly._HISTORICAL_VERSION:
-                raise GlobalInstallError("Pending global update belongs to a different transition.", 4)
-            _recover_locked(root, candidate, lock, context, root_identity, guard_acl=True)
-        candidate = _candidate(source, version, commit)
-        _check_roots(candidate.source, root)
-        changes = _build_install(root, candidate, update=True)
-        _force_acl_preflight(root, root_identity, changes)
-    finally:
-        source_edit._release_lock(lock)
 
 
 def install(source: Path, *, version: str = "local", commit: str = "unknown") -> LifecycleOutcome:

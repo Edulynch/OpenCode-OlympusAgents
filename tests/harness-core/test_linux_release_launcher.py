@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import base64
 from contextlib import redirect_stderr, redirect_stdout
-import gzip
-import hashlib
 import importlib.util
 import io
 import json
@@ -17,7 +15,6 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
-from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -96,7 +93,7 @@ class LinuxReleaseLauncher(unittest.TestCase):
             for path, digest in sorted(self.hashes.items())
         ]
         entries.append({
-            "path": "README.md", "type": "blob", "mode": "100644", "sha": "c" * 40,
+            "path": "tests/fixture.md", "type": "blob", "mode": "100644", "sha": "c" * 40,
         })
         return json.dumps({
             "sha": self.tree_sha, "truncated": False, "tree": entries,
@@ -132,13 +129,13 @@ class LinuxReleaseLauncher(unittest.TestCase):
         return stream.getvalue()
 
     def _source_release_files(self):
-        from olympus import global_cli
         from olympus.cli import load_renderer
 
         # Render generated release members in memory; checked-in .opencode outputs may lag.
-        generated = global_cli._generated_paths(
-            ROOT, load_renderer(ROOT), set(global_cli._ROLE_NAMES),
-        )
+        generated = {
+            path.relative_to(ROOT).as_posix(): content
+            for path, content in load_renderer(ROOT).outputs_for(ROOT, "opencode").items()
+        }
         return {
             path: (
                 generated[path].encode("utf-8")
@@ -173,36 +170,6 @@ class LinuxReleaseLauncher(unittest.TestCase):
             blobs[archive_url] = self._archive()
         return FakeTransport(documents, blobs), (self.version, self.commit, blob_sha)
 
-    def _write_current_package(self, home: Path):
-        data_root = home / "data" / "olympus"
-        package_root = data_root / "versions" / self.version
-        package_root.mkdir(parents=True)
-        for name, raw in self.files.items():
-            path = package_root.joinpath(*name.split("/"))
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(raw)
-            path.chmod(0o444)
-        receipt = b"fixture receipt\n"
-        receipt_path = package_root / "olympus-cli-package.json"
-        receipt_path.write_bytes(receipt)
-        receipt_path.chmod(0o444)
-        for directory in sorted(
-            (path for path in package_root.rglob("*") if path.is_dir()),
-            key=lambda path: len(path.parts), reverse=True,
-        ):
-            directory.chmod(0o555)
-        package_root.chmod(0o555)
-        current = (
-            f"{self.version}\n{self.commit}\n{hashlib.sha256(receipt).hexdigest()}\n"
-        ).encode()
-        (data_root / "current").write_bytes(current)
-        (data_root / "current").chmod(0o600)
-        bin_root = home / ".local" / "bin"
-        bin_root.mkdir(parents=True)
-        (bin_root / "olympus").write_bytes(b"fixture launcher\n")
-        (bin_root / "olympus").chmod(0o755)
-        return data_root, package_root
-
     def _public_script_path(self, temporary: Path) -> Path:
         path = temporary / "launch-latest.py"
         path.write_bytes((ROOT / "scripts" / "launch-latest.py").read_bytes())
@@ -234,72 +201,44 @@ class LinuxReleaseLauncher(unittest.TestCase):
         with self.assertRaisesRegex(LAUNCHER.ReleaseError, "full commit SHA"):
             LAUNCHER._select_latest(transport)
 
-    def test_v015_legacy_inventory_requires_the_canonical_release_identity(self):
-        version = LAUNCHER._LEGACY_PROJECT_VERSION
-        commit = LAUNCHER._LEGACY_RELEASE_COMMIT
-        tree_sha = "b" * 40
-
-        def transport_for(*, release_id=LAUNCHER._LEGACY_RELEASE_ID, selected_commit=commit):
-            documents = {
-                f"{LAUNCHER._API}/releases/latest": json.dumps({
-                    "id": release_id, "immutable": True, "draft": False,
-                    "prerelease": False, "tag_name": version,
-                    "published_at": "2020-01-01T00:00:00Z",
-                }).encode(),
-                f"{LAUNCHER._API}/commits/{version}": json.dumps({
-                    "sha": selected_commit, "commit": {"tree": {"sha": tree_sha}},
-                }).encode(),
-            }
-            return FakeTransport(documents)
-
-        transport = transport_for()
+    def test_v015_tag_uses_current_identity_and_exact_release_inventory(self):
+        version = "v0.15.0"
+        documents = {
+            f"{LAUNCHER._API}/releases/latest": json.dumps({
+                "immutable": True, "draft": False, "prerelease": False,
+                "tag_name": version, "published_at": "2020-01-01T00:00:00Z",
+            }).encode(),
+            f"{LAUNCHER._API}/commits/{version}": json.dumps({
+                "sha": self.commit, "commit": {"tree": {"sha": self.tree_sha}},
+            }).encode(),
+        }
+        transport = FakeTransport(documents)
         release = LAUNCHER._select_latest(transport)
-        self.assertTrue(LAUNCHER._is_legacy_release(release))
-        self.assertEqual(LAUNCHER._LEGACY_RELEASE_FILES, LAUNCHER._release_files(release))
         self.assertEqual(
-            LAUNCHER._RELEASE_FILES,
-            LAUNCHER._release_files(LAUNCHER.Release(
-                version, "c" * 40, tree_sha, release.published_at,
-                LAUNCHER._LEGACY_RELEASE_ID,
-            )),
+            LAUNCHER.Release(version, self.commit, self.tree_sha, "2020-01-01T00:00:00Z"),
+            release,
         )
-        self.assertEqual(
-            LAUNCHER._RELEASE_FILES,
-            LAUNCHER._release_files(LAUNCHER.Release(
-                version, commit, tree_sha, release.published_at,
-                LAUNCHER._LEGACY_RELEASE_ID + 1,
-            )),
-        )
-        tree_url = f"{LAUNCHER._API}/git/trees/{tree_sha}?recursive=1"
-        legacy_entries = [
-            {"path": path, "type": "blob", "mode": "100644", "sha": "d" * 40}
-            for path in sorted(LAUNCHER._LEGACY_RELEASE_FILES)
+
+        tree_url = f"{LAUNCHER._API}/git/trees/{self.tree_sha}?recursive=1"
+        current_entries = [
+            {"path": path, "type": "blob", "mode": "100644", "sha": self.hashes[path]}
+            for path in sorted(LAUNCHER._RELEASE_FILES)
         ]
         transport.documents[tree_url] = json.dumps({
-            "sha": tree_sha, "truncated": False, "tree": legacy_entries,
+            "sha": self.tree_sha, "truncated": False, "tree": current_entries,
         }).encode()
         self.assertEqual(
-            LAUNCHER._LEGACY_RELEASE_FILES,
+            LAUNCHER._RELEASE_FILES,
             frozenset(LAUNCHER._fetch_tree(transport, release)),
         )
-        with_canonical_identity = [
-            *legacy_entries,
-            {
-                "path": ".project-version", "type": "blob",
-                "mode": "100644", "sha": "e" * 40,
-            },
-        ]
+
         transport.documents[tree_url] = json.dumps({
-            "sha": tree_sha, "truncated": False, "tree": with_canonical_identity,
+            "sha": self.tree_sha,
+            "truncated": False,
+            "tree": [entry for entry in current_entries if entry["path"] != ".project-version"],
         }).encode()
-        with self.assertRaises(LAUNCHER.ReleaseError):
+        with self.assertRaisesRegex(LAUNCHER.ReleaseError, r"missing required payload files: \.project-version"):
             LAUNCHER._fetch_tree(transport, release)
-        for bad_transport in (
-            transport_for(release_id=LAUNCHER._LEGACY_RELEASE_ID + 1),
-            transport_for(selected_commit="c" * 40),
-        ):
-            with self.assertRaises(LAUNCHER.ReleaseError):
-                LAUNCHER._select_latest(bad_transport)
 
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary)
@@ -307,19 +246,41 @@ class LinuxReleaseLauncher(unittest.TestCase):
                 "[string]$Version = 'v0.15.0'\n$ReleaseVersion = 'v0.15.0'\n",
                 encoding="utf-8",
             )
-            from olympus import global_cli
+            from olympus import global_install
+            from olympus.cli import release_version
 
-            tree = {path: "d" * 40 for path in LAUNCHER._LEGACY_RELEASE_FILES}
-            with mock.patch.object(global_cli, "_validated_source") as validate:
-                LAUNCHER._validate_source(source, (global_cli, None, None), release, tree)
-            validate.assert_called_once_with(
-                source, version, commit, allow_legacy=True,
-            )
-            with self.assertRaises(LAUNCHER.ReleaseError):
-                LAUNCHER._validate_source(
-                    source, (global_cli, None, None), release, {"README.md": "d" * 40},
-                )
-            validate.assert_called_once()
+            with mock.patch.object(global_install, "_candidate") as candidate:
+                with self.assertRaisesRegex(
+                    LAUNCHER.ReleaseError, "Canonical release source failed package validation",
+                ):
+                    LAUNCHER._validate_source(
+                        source,
+                        (global_install, None, SimpleNamespace(release_version=release_version)),
+                        release,
+                        {path: self.hashes[path] for path in LAUNCHER._RELEASE_FILES},
+                    )
+            candidate.assert_not_called()
+
+    def test_package_resource_resolution_fails_closed_without_wheel_payload(self):
+        from olympus import package_resources
+
+        with (
+            mock.patch.object(package_resources, "_is_checkout", return_value=False),
+            mock.patch.object(package_resources, "_has_bundled_resources", return_value=False),
+        ):
+            with self.assertRaisesRegex(
+                package_resources.PackageResourceError, "missing its bundled source resources",
+            ):
+                package_resources.source_root()
+
+    def test_missing_package_resource_helper_does_not_fall_back_to_package_parent(self):
+        from olympus import cli
+
+        missing = ModuleNotFoundError("missing helper")
+        missing.name = f"{cli.__package__}.package_resources"
+        with mock.patch.object(cli.importlib, "import_module", side_effect=missing):
+            with self.assertRaisesRegex(cli.CLIError, "missing its required source-resource helper"):
+                cli._package_resources()
 
     def test_tag_selection_requires_exact_immutable_published_stable_identity(self):
         endpoint = f"{LAUNCHER._API}/releases/tags/{self.version}"
@@ -709,7 +670,7 @@ class LinuxReleaseLauncher(unittest.TestCase):
             }
             self.assertEqual(LAUNCHER._RELEASE_FILES, files)
             self.assertEqual(self.files["install.ps1"], (source / "install.ps1").read_bytes())
-            self.assertFalse((source / "README.md").exists())
+            self.assertFalse((source / "tests/fixture.md").exists())
 
     def test_archive_rejects_escape_links_and_git_tree_byte_mismatch(self):
         tree = dict(self.hashes)
@@ -735,560 +696,249 @@ class LinuxReleaseLauncher(unittest.TestCase):
                         )
 
             changed = dict(self.files)
-            changed["olympus/global_cli.py"] = b"tampered but parseable\n"
+            changed["olympus/cli.py"] = b"tampered but parseable\n"
             with self.assertRaisesRegex(LAUNCHER.ReleaseError, "immutable Git tree"):
                 LAUNCHER._extract_archive(
                     self._archive(changes=changed), self.release, tree,
                     Path(temporary) / "mismatch",
                 )
 
-    def test_release_inventory_matches_global_cli_allowlist_and_renderer_outputs(self):
-        from olympus import global_cli
+    def test_release_inventory_matches_uv_source_allowlist_and_renderer_outputs(self):
         from olympus.cli import load_renderer
 
         expected_roles = {
             "kael", "atlas", "veyra", "kovan", "nox", "vera", "helios", "talos", "thales",
         }
-        expected_commands = {"olympus.ultra", "olympus.performance", "olympus.performance-ultra"}
-        command_source_prefix = "olympus/harnesses/opencode/commands/"
-        command_output_prefix = ".opencode/commands/"
-        self.assertEqual(expected_roles, set(global_cli._ROLE_NAMES))
         self.assertEqual(expected_roles, set(LAUNCHER._ROLE_NAMES))
-        self.assertEqual(
-            {f"{command_source_prefix}{name}.md" for name in expected_commands},
-            {path for path in global_cli._STATIC_INPUTS if path.startswith(command_source_prefix)},
-        )
-        self.assertEqual(
-            {f"{command_output_prefix}{name}.md" for name in expected_commands},
-            {path for path in global_cli._OUTPUT_FIXED if path.startswith(command_output_prefix)},
-        )
-        generated = global_cli._generated_paths(
-            ROOT, load_renderer(ROOT), {Path(item).stem for item in global_cli._ROLE_INPUTS},
-        )
-        expected = set(global_cli._PACKAGE_INPUTS) | set(generated)
-        self.assertEqual(expected, LAUNCHER._RELEASE_FILES)
-
-    def test_old_package_receipts_are_rejected_before_tree_validation_or_repair(self):
-        from olympus import global_cli
-
-        receipt = global_cli._canonical({
-            "schema_version": 1,
-            "kind": global_cli._PACKAGE_KIND,
-            "version": "v0.10.0",
-            "commit": "a" * 40,
-            "files": [{
-                "path": "olympus/roles/argus.md",
-                "sha256": "b" * 64,
-            }],
-        })
-        receipt_metadata = SimpleNamespace(st_mode=0o100444)
-        with tempfile.TemporaryDirectory() as temporary:
-            package_root = Path(temporary) / "package"
-            for validator in (global_cli._validate_package, global_cli._validate_force_package):
-                with self.subTest(validator=validator.__name__):
-                    with (
-                        mock.patch.object(
-                            global_cli, "_ensure_directory",
-                            return_value=(package_root, (1, 2)),
-                        ),
-                        mock.patch.object(global_cli, "_verify_directory"),
-                        mock.patch.object(
-                            global_cli, "_safe_read",
-                            return_value=(receipt, receipt_metadata),
-                        ),
-                        mock.patch.object(global_cli, "_scan_package_tree") as scan_tree,
-                    ):
-                        with self.assertRaisesRegex(
-                            global_cli.GlobalCliError,
-                            r"v0\.10\.0.*cannot be adopted or force-repaired.*Uninstall.*\(v0\.10\.0\)",
-                        ):
-                            validator(package_root)
-                        scan_tree.assert_not_called()
-
-    def test_update_current_identity_does_not_fetch_archive_or_tree(self):
-        from olympus import global_cli
-
-        version = self.version
-        commit = "d" * 40
-        release_data = {
-            f"{LAUNCHER._API}/releases/latest": json.dumps({
-                "immutable": True, "draft": False, "prerelease": False,
-                "tag_name": version, "published_at": "2020-01-01T00:00:00Z",
-            }).encode(),
-            f"{LAUNCHER._API}/commits/{version}": json.dumps({
-                "sha": commit, "commit": {"tree": {"sha": self.tree_sha}},
-            }).encode(),
+        expected_commands = {
+            "olympus.ultra", "olympus.performance", "olympus.performance-ultra",
         }
-        transport = FakeTransport(release_data)
-        identity = SimpleNamespace(version=version, commit=commit, package_root=ROOT)
-        with (
-            mock.patch.object(global_cli, "recorded_identity", return_value=identity),
-            mock.patch.object(global_cli, "_update_recovery_identity", return_value=None),
-            mock.patch.object(global_cli, "_ensure_current_durable") as ensure_durable,
-            mock.patch.object(global_cli, "verify") as verify,
+        self.assertEqual(
+            expected_roles,
+            {Path(path).stem for path in LAUNCHER._PACKAGE_FILES
+             if path.startswith("olympus/roles/")},
+        )
+        generated = {
+            path.relative_to(ROOT).as_posix(): content
+            for path, content in load_renderer(ROOT).outputs_for(ROOT, "opencode").items()
+        }
+        self.assertEqual(LAUNCHER._GENERATED_FILES, set(generated))
+        self.assertEqual(
+            {f".opencode/commands/{name}.md" for name in expected_commands},
+            {path for path in LAUNCHER._GENERATED_FILES if path.startswith(".opencode/commands/")},
+        )
+        self.assertEqual(
+            {f"olympus/harnesses/opencode/commands/{name}.md" for name in expected_commands},
+            {path for path in LAUNCHER._PACKAGE_FILES
+             if path.startswith("olympus/harnesses/opencode/commands/")},
+        )
+        self.assertEqual(LAUNCHER._PACKAGE_FILES | LAUNCHER._GENERATED_FILES,
+                         LAUNCHER._RELEASE_FILES)
+        self.assertTrue(all((ROOT / path).is_file() for path in LAUNCHER._PACKAGE_FILES))
+        self.assertTrue(all(path.startswith(".opencode/") or path == "opencode.jsonc"
+                            for path in LAUNCHER._GENERATED_FILES))
+
+    def test_uv_tool_list_requires_one_canonical_version(self):
+        for stdout, expected in (
+            ("olympusagents 1.2.3\n", "v1.2.3"),
+            ("other-tool 1.0.0\n", None),
         ):
-            response, code = LAUNCHER.run_action(
-                "update", source_root=ROOT, transport=transport,
-            )
-        self.assertEqual(0, code)
-        self.assertEqual("ok", response["result"])
-        self.assertEqual([f"{LAUNCHER._API}/releases/latest",
-                          f"{LAUNCHER._API}/commits/{version}"], transport.urls)
-        verify.assert_called_once_with(version=version, commit=commit)
-        ensure_durable.assert_called_once_with(version=version, commit=commit)
+            with self.subTest(stdout=stdout):
+                with mock.patch.object(
+                    LAUNCHER.subprocess, "run",
+                    return_value=SimpleNamespace(returncode=0, stdout=stdout, stderr=""),
+                ):
+                    self.assertEqual(expected, LAUNCHER._uv_tool_version("uv"))
 
-    def test_force_update_acquires_and_repairs_when_latest_identity_is_already_installed(self):
-        from olympus import global_cli
+        for stdout in (
+            "olympusagents 1.2.3\nolympusagents 1.2.4\n",
+            "olympusagents unknown\n",
+        ):
+            with self.subTest(stdout=stdout):
+                with mock.patch.object(
+                    LAUNCHER.subprocess, "run",
+                    return_value=SimpleNamespace(returncode=0, stdout=stdout, stderr=""),
+                ):
+                    with self.assertRaises(LAUNCHER.ReleaseError):
+                        LAUNCHER._uv_tool_version("uv")
 
+    def test_uv_update_rejects_missing_or_newer_tool_without_repairing_it(self):
+        from olympus import global_install
+
+        with mock.patch.object(LAUNCHER, "_uv_tool_version", return_value=None):
+            with self.assertRaisesRegex(LAUNCHER.ReleaseError, "requires an existing uv-managed"):
+                LAUNCHER._check_uv_install("uv", global_install, self.release, "update")
+
+        newer = LAUNCHER.Release("v1.2.4", self.commit, self.tree_sha, self.release.published_at)
+        with mock.patch.object(LAUNCHER, "_uv_tool_version", return_value=newer.version):
+            with self.assertRaisesRegex(LAUNCHER.ReleaseError, "Refusing to replace"):
+                LAUNCHER._check_uv_install("uv", global_install, self.release, "update")
+
+    def test_uv_tool_install_and_uninstall_require_verified_postconditions(self):
+        source = Path("verified-source")
+        with (
+            mock.patch.object(LAUNCHER, "_uv_command", return_value=("install output", "")) as command,
+            mock.patch.object(LAUNCHER, "_uv_tool_version", return_value=self.version),
+        ):
+            stdout, stderr = LAUNCHER._install_uv_tool("uv", source, self.release)
+        command.assert_called_once_with("uv", ["tool", "install", str(source)])
+        self.assertIn("INSTALLED by uv", stdout)
+        self.assertEqual("", stderr)
+
+        with (
+            mock.patch.object(LAUNCHER, "_uv_command", return_value=("", "")),
+            mock.patch.object(LAUNCHER, "_uv_tool_version", return_value="v1.2.4"),
+        ):
+            with self.assertRaisesRegex(LAUNCHER.ReleaseError, "state is unconfirmed"):
+                LAUNCHER._install_uv_tool("uv", source, self.release)
+
+        with (
+            mock.patch.object(LAUNCHER, "_uv_command", return_value=("uninstall output", "")) as command,
+            mock.patch.object(LAUNCHER, "_uv_tool_version", return_value=None),
+        ):
+            stdout, stderr = LAUNCHER._uninstall_uv_tool("uv", self.version)
+        command.assert_called_once_with("uv", ["tool", "uninstall", "olympusagents"])
+        self.assertIn("UNINSTALLED by uv", stdout)
+        self.assertEqual("", stderr)
+
+        with (
+            mock.patch.object(LAUNCHER, "_uv_command", return_value=("", "")),
+            mock.patch.object(LAUNCHER, "_uv_tool_version", return_value=self.version),
+        ):
+            with self.assertRaisesRegex(LAUNCHER.ReleaseError, "state is unconfirmed"):
+                LAUNCHER._uninstall_uv_tool("uv", self.version)
+
+    def test_verified_release_installs_cli_and_global_resources_as_separate_effects(self):
         transport, _ = self._bootstrap_transport(include_tree=True, archive=True)
-        identity = SimpleNamespace(
-            version=self.version, commit=self.commit, package_root=Path("/fixture/package"),
-        )
+        events = []
         outcome = SimpleNamespace(
-            operation="update", result="committed", version=self.version, commit=self.commit,
-            package_root="/fixture/package", global_root="/fixture/global",
-            changed_paths=(), detail="repaired",
+            operation="install", result="committed", version=self.version, commit=self.commit,
+            changed_paths=("agents/kael.md",), detail="installed", root="/fixture/global",
         )
-        global_cli = SimpleNamespace(
-            __package__="olympus",
-            _update_recovery_identity=mock.Mock(return_value=None),
-            _force_update_identity=mock.Mock(return_value=identity),
-            update=mock.Mock(return_value=outcome),
-            verify=mock.Mock(return_value=outcome),
-        )
-        global_install = SimpleNamespace(_version_compare=lambda left, right: 0)
+
+        def install_resources(*args, **kwargs):
+            events.append("global-resources")
+            return outcome
+
+        global_install = SimpleNamespace(install=mock.Mock(side_effect=install_resources))
+
+        def install_tool(uv, source, release):
+            events.append("uv-tool")
+            return "uv install output\n", ""
+
         with tempfile.TemporaryDirectory() as temporary:
             temporary_path = Path(temporary)
             with (
-                mock.patch.object(Path, "home", return_value=temporary_path / "home"),
-                mock.patch.dict(os.environ, {
-                    "XDG_DATA_HOME": str(temporary_path / "data"),
-                    "OPENCODE_CONFIG_DIR": str(temporary_path / "global"),
-                }),
                 mock.patch.object(
-                    LAUNCHER, "_load_lifecycle",
-                    return_value=(global_cli, global_install, None),
+                    LAUNCHER, "_load_lifecycle", return_value=(global_install, None, None),
                 ),
                 mock.patch.object(LAUNCHER, "_validate_source"),
+                mock.patch.object(LAUNCHER, "_uv_executable", return_value="uv"),
+                mock.patch.object(LAUNCHER, "_uv_tool_version", return_value=None),
+                mock.patch.object(LAUNCHER, "_install_uv_tool", side_effect=install_tool) as install_cli,
             ):
                 response, code = LAUNCHER.run_action(
-                    "update", force=True, source_root=ROOT, transport=transport,
+                    "install", source_root=ROOT, transport=transport,
                     temp_parent=temporary_path,
                 )
-        self.assertEqual(0, code, response["data"]["native_stderr"])
-        self.assertEqual("ok", response["result"])
-        global_cli._force_update_identity.assert_called_once_with()
-        global_cli.update.assert_called_once()
-        self.assertTrue(global_cli.update.call_args.kwargs["force"])
-        global_cli.verify.assert_called_once_with(version=self.version, commit=self.commit)
-        self.assertIn(
-            LAUNCHER._archive_root_name(self.commit)[1],
-            transport.urls,
-            "force must acquire the selected immutable source rather than take the default no-op",
-        )
 
-    def test_official_force_bootstrap_routes_to_update_and_validates_existing_state(self):
+        self.assertEqual((0, "ok"), (code, response["result"]))
+        self.assertEqual(["uv-tool", "global-resources"], events)
+        staged_source = install_cli.call_args.args[1]
+        self.assertEqual("source", staged_source.name)
+        global_install.install.assert_called_once_with(
+            staged_source, version=self.version, commit=self.commit,
+        )
+        self.assertEqual("installed", response["data"]["cli_tool"]["state"])
+        self.assertEqual(
+            {"result": "committed", "changed_paths": ["agents/kael.md"]},
+            response["data"]["resource_lifecycle"],
+        )
+        self.assertIn(LAUNCHER._archive_root_name(self.commit)[1], transport.urls)
+
+    def test_installed_cli_install_only_manages_resources(self):
         transport, bootstrap = self._bootstrap_transport(include_tree=True, archive=True)
         outcome = SimpleNamespace(
-            operation="update", result="committed", version=self.version, commit=self.commit,
-            package_root="/fixture/package", global_root="/fixture/global",
-            changed_paths=(), detail="repaired",
+            operation="install", result="committed", version=self.version, commit=self.commit,
+            changed_paths=("agents/kael.md",), detail="installed", root="/fixture/global",
         )
-        global_cli = SimpleNamespace(
-            _update_recovery_identity=mock.Mock(return_value=None),
-            update=mock.Mock(return_value=outcome),
-            verify=mock.Mock(return_value=outcome),
-        )
-        global_install = SimpleNamespace(_version_compare=lambda left, right: 0)
+        global_install = SimpleNamespace(install=mock.Mock(return_value=outcome))
+
         with tempfile.TemporaryDirectory() as temporary:
-            temporary_path = Path(temporary)
-            launcher_path = self._public_script_path(temporary_path)
             with (
-                mock.patch.object(Path, "home", return_value=temporary_path / "home"),
-                mock.patch.dict(os.environ, {
-                    "XDG_DATA_HOME": str(temporary_path / "data"),
-                    "OPENCODE_CONFIG_DIR": str(temporary_path / "global"),
-                }),
-                mock.patch.object(LAUNCHER, "__file__", str(launcher_path)),
                 mock.patch.object(
-                    LAUNCHER, "_load_lifecycle",
-                    return_value=(global_cli, global_install, None),
+                    LAUNCHER, "_load_lifecycle", return_value=(global_install, None, None),
                 ),
                 mock.patch.object(LAUNCHER, "_validate_source"),
+                mock.patch.object(
+                    LAUNCHER, "_uv_executable",
+                    side_effect=AssertionError("installed CLI install must not invoke uv"),
+                ) as uv_executable,
+                mock.patch.object(LAUNCHER, "_uv_tool_version") as uv_version,
+                mock.patch.object(LAUNCHER, "_install_uv_tool") as install_cli,
             ):
                 response, code = LAUNCHER.run_action(
-                    "update", force=True, bootstrap=bootstrap, transport=transport,
-                    temp_parent=temporary_path,
+                    "install", resources_only=True, source_root=ROOT,
+                    transport=transport, temp_parent=Path(temporary),
                 )
-        self.assertEqual(0, code, response["data"]["native_stderr"])
-        self.assertEqual("ok", response["result"])
-        global_cli._update_recovery_identity.assert_called_once_with(force=True)
-        global_cli.update.assert_called_once()
-        self.assertTrue(global_cli.update.call_args.kwargs["force"])
-        self.assertIn(
-            f"{LAUNCHER._API}/contents/scripts/launch-latest.py?ref={self.commit}",
-            transport.urls,
-        )
 
-    def test_force_split_recovery_then_progresses_to_latest(self):
-        from olympus import global_cli
+        self.assertEqual((0, "ok"), (code, response["result"]))
+        self.assertNotIn("cli_tool", response["data"])
+        self.assertEqual(
+            {"result": "committed", "changed_paths": ["agents/kael.md"]},
+            response["data"]["resource_lifecycle"],
+        )
+        self.assertIn("package unchanged", response["data"]["native_stdout"])
+        global_install.install.assert_called_once()
+        uv_executable.assert_not_called()
+        uv_version.assert_not_called()
+        install_cli.assert_not_called()
+        self.assertIn(f"{LAUNCHER._API}/git/trees/{self.tree_sha}?recursive=1", transport.urls)
+        self.assertIn(LAUNCHER._archive_root_name(self.commit)[1], transport.urls)
 
-        target_commit = self.commit
-        latest_version = "v1.2.4"
-        latest_commit = "c" * 40
-        documents = self._documents(
-            release_changes={"tag_name": latest_version}, commit=latest_commit,
-        )
-        documents.update(self._documents(tag=self.version))
-        transport = FakeTransport(documents)
-        target = SimpleNamespace(
-            version=self.version, commit=target_commit, package_root=Path("/fixture/target"),
-        )
-        recovered = SimpleNamespace(
-            operation="update", result="committed", version=self.version, commit=target_commit,
-            package_root="/fixture/target", global_root="/fixture/global",
-            changed_paths=("recovered",), detail="recovered",
-        )
-        progressed = SimpleNamespace(
-            operation="update", result="committed", version=latest_version, commit=latest_commit,
-            package_root="/fixture/latest", global_root="/fixture/global",
-            changed_paths=("latest",), detail="progressed",
-        )
-        global_cli = SimpleNamespace(
-            _update_recovery_identity=mock.Mock(return_value=target),
-            update=mock.Mock(side_effect=(recovered, progressed)),
-            verify=mock.Mock(side_effect=(recovered, progressed, progressed)),
+        with self.assertRaisesRegex(LAUNCHER.ReleaseError, "only for installed CLI"):
+            LAUNCHER.run_action(
+                "install", resources_only=True, bootstrap=bootstrap, transport=transport,
+            )
+
+    def test_force_update_repairs_resources_without_changing_uv_manager_policy(self):
+        from olympus import global_install as resource_install
+
+        transport, _ = self._bootstrap_transport(include_tree=True, archive=True)
+        outcome = SimpleNamespace(
+            operation="update", result="committed", version=self.version, commit=self.commit,
+            changed_paths=("agents/kael.md",), detail="repaired", root="/fixture/global",
         )
         global_install = SimpleNamespace(
-            _version_compare=lambda left, right: (left > right) - (left < right),
+            _version_compare=resource_install._version_compare,
+            update=mock.Mock(return_value=outcome),
         )
+
         with tempfile.TemporaryDirectory() as temporary:
             temporary_path = Path(temporary)
             with (
                 mock.patch.object(
-                    LAUNCHER, "_load_lifecycle",
-                    return_value=(global_cli, global_install, None),
+                    LAUNCHER, "_load_lifecycle", return_value=(global_install, None, None),
                 ),
                 mock.patch.object(LAUNCHER, "_validate_source"),
-                mock.patch.object(LAUNCHER, "_fetch_tree", return_value={}),
-                mock.patch.object(
-                    LAUNCHER, "_download_source",
-                    side_effect=(temporary_path / "latest-source", temporary_path / "target-source"),
-                ) as download,
+                mock.patch.object(LAUNCHER, "_uv_executable", return_value="uv"),
+                mock.patch.object(LAUNCHER, "_uv_tool_version", return_value=self.version),
+                mock.patch.object(LAUNCHER, "_install_uv_tool", return_value=("uv output\n", "")) as install_cli,
             ):
                 response, code = LAUNCHER.run_action(
                     "update", force=True, source_root=ROOT, transport=transport,
                     temp_parent=temporary_path,
                 )
-        self.assertEqual(0, code, response["data"]["native_stderr"])
-        self.assertEqual("ok", response["result"])
-        self.assertEqual(2, global_cli.update.call_count)
-        self.assertEqual(
-            [(self.version, target_commit), (latest_version, latest_commit)],
-            [(call.kwargs["version"], call.kwargs["commit"])
-             for call in global_cli.update.call_args_list],
+
+        self.assertEqual((0, "ok"), (code, response["result"]))
+        self.assertIn(LAUNCHER._archive_root_name(self.commit)[1], transport.urls)
+        staged_source = install_cli.call_args.args[1]
+        self.assertEqual(3, len(install_cli.call_args.args), "force is not forwarded to uv")
+        global_install.update.assert_called_once_with(
+            staged_source, version=self.version, commit=self.commit, force=True,
         )
-        self.assertTrue(all(call.kwargs["force"] for call in global_cli.update.call_args_list))
-        self.assertEqual(2, download.call_count)
-        self.assertEqual(
-            "Recovered the exact interrupted update, then progressed to the latest release.",
-            response["data"]["detail"],
-        )
-        self.assertEqual(["recovered", "latest"], response["data"]["changed_paths"])
-
-    def test_update_recovery_uses_exact_tag_when_latest_has_advanced_then_public_verify(self):
-        from olympus import global_cli
-
-        target_commit = self.commit
-        latest_version = "v1.2.4"
-        latest_commit = "c" * 40
-        documents = self._documents(
-            release_changes={"tag_name": latest_version}, commit=latest_commit,
-        )
-        documents.update(self._documents(tag=self.version))
-        tag_url = f"{LAUNCHER._API}/releases/tags/{self.version}"
-        tree_url = f"{LAUNCHER._API}/git/trees/{self.tree_sha}?recursive=1"
-        _, archive_url = LAUNCHER._archive_root_name(target_commit)
-        transport = FakeTransport(
-            {
-                **documents,
-                tree_url: self._tree_document(),
-            },
-            {archive_url: self._archive()},
-        )
-        target = SimpleNamespace(
-            version=self.version, commit=target_commit, package_root=Path("/fixture/target"),
-        )
-        outcome = SimpleNamespace(
-            operation="update", result="committed", version=self.version,
-            commit=target_commit, package_root=str(target.package_root),
-            global_root="/fixture/global", changed_paths=(), detail="recovered",
-        )
-        global_cli = SimpleNamespace(
-            _update_recovery_identity=mock.Mock(return_value=target),
-            recorded_identity=mock.Mock(side_effect=AssertionError(
-                "strict current/global preflight must be bypassed only for recognized recovery",
-            )),
-            update=mock.Mock(return_value=outcome),
-            verify=mock.Mock(return_value=outcome),
-        )
-        with tempfile.TemporaryDirectory() as temporary:
-            temporary_path = Path(temporary)
-            launcher_path = self._public_script_path(temporary_path)
-
-            with (
-                mock.patch.object(Path, "home", return_value=temporary_path / "home"),
-                mock.patch.dict(os.environ, {
-                    "XDG_DATA_HOME": str(temporary_path / "data"),
-                    "OPENCODE_CONFIG_DIR": str(temporary_path / "global"),
-                }),
-                mock.patch.object(LAUNCHER, "__file__", str(launcher_path)),
-                mock.patch.object(
-                    LAUNCHER, "_load_lifecycle",
-                    return_value=(global_cli, SimpleNamespace(), None),
-                ),
-                mock.patch.object(LAUNCHER, "_validate_source"),
-            ):
-                response, code = LAUNCHER.run_action(
-                    "update", source_root=ROOT, transport=transport,
-                    temp_parent=temporary_path,
-                )
-                self.assertEqual(0, code, response["data"]["native_stderr"])
-                self.assertEqual("ok", response["result"])
-                staged_source = global_cli.update.call_args.args[0]
-                self.assertEqual("source", staged_source.name)
-                global_cli.update.assert_called_once_with(
-                    staged_source,
-                    version=self.version, commit=target_commit,
-                )
-                global_cli.verify.assert_called_once_with(
-                    version=self.version, commit=target_commit,
-                )
-
-                global_cli.recorded_identity.side_effect = None
-                global_cli.recorded_identity.return_value = target
-                verify_response, verify_code = LAUNCHER.run_action(
-                    "verify", source_root=ROOT, transport=transport,
-                )
-                self.assertEqual(0, verify_code, verify_response["data"]["native_stderr"])
-                self.assertEqual("ok", verify_response["result"])
-
-        global_cli._update_recovery_identity.assert_called_once_with()
-        global_cli.recorded_identity.assert_called_once_with(allow_historical=True)
-        self.assertEqual(2, transport.urls.count(tag_url))
-        self.assertEqual(1, transport.urls.count(f"{LAUNCHER._API}/releases/latest"))
-        self.assertIn(f"{LAUNCHER._API}/commits/{latest_version}", transport.urls)
-        self.assertEqual(2, transport.urls.count(f"{LAUNCHER._API}/commits/{self.version}"))
-        self.assertIn(tree_url, transport.urls)
-        self.assertIn(archive_url, transport.urls)
-        self.assertEqual(2, global_cli.verify.call_count)
-
-    def test_update_recovery_rejects_tag_commit_mismatch_before_source_acquisition(self):
-        from olympus import global_cli
-
-        latest_version = "v1.2.4"
-        latest_commit = "c" * 40
-        documents = self._documents(
-            release_changes={"tag_name": latest_version}, commit=latest_commit,
-        )
-        documents.update(self._documents(tag=self.version, commit=latest_commit))
-        transport = FakeTransport(documents)
-        target = SimpleNamespace(
-            version=self.version, commit=self.commit, package_root=Path("/fixture/target"),
-        )
-        global_cli = SimpleNamespace(
-            _update_recovery_identity=mock.Mock(return_value=target),
-            recorded_identity=mock.Mock(side_effect=AssertionError("ordinary preflight ran")),
-            update=mock.Mock(),
-        )
-        with tempfile.TemporaryDirectory() as temporary:
-            temporary_path = Path(temporary)
-            with (
-                mock.patch.object(
-                    LAUNCHER, "_load_lifecycle",
-                    return_value=(global_cli, SimpleNamespace(), None),
-                ),
-                mock.patch.object(LAUNCHER, "_download_source") as download,
-            ):
-                response, code = LAUNCHER.run_action(
-                    "update", source_root=ROOT, transport=transport,
-                    temp_parent=temporary_path,
-                )
-        self.assertEqual(3, code)
-        self.assertEqual("blocked", response["result"])
-        self.assertIn("does not match the recorded interrupted update",
-                      response["data"]["native_stderr"])
-        global_cli._update_recovery_identity.assert_called_once_with()
-        global_cli.recorded_identity.assert_not_called()
-        global_cli.update.assert_not_called()
-        download.assert_not_called()
-        self.assertNotIn(f"{LAUNCHER._API}/git/trees/{self.tree_sha}?recursive=1",
-                         transport.urls)
-
-    def test_update_dry_run_does_not_attempt_split_recovery(self):
-        from olympus import global_cli
-
-        version = "v1.2.4"
-        commit = "c" * 40
-        transport = FakeTransport(self._documents(
-            release_changes={"tag_name": version}, commit=commit,
-        ))
-        global_cli = SimpleNamespace(
-            _update_recovery_identity=mock.Mock(
-                side_effect=AssertionError("dry-run must not inspect recovery state"),
-            ),
-            recorded_identity=mock.Mock(side_effect=RuntimeError("split state is not verified")),
-            update=mock.Mock(),
-        )
-        with mock.patch.object(
-            LAUNCHER, "_load_lifecycle",
-            return_value=(global_cli, SimpleNamespace(), None),
-        ):
-            response, code = LAUNCHER.run_action(
-                "update", dry_run=True, source_root=ROOT, transport=transport,
-            )
-        self.assertEqual(3, code)
-        self.assertEqual("blocked", response["result"])
-        global_cli._update_recovery_identity.assert_not_called()
-        global_cli.update.assert_not_called()
-        self.assertFalse(any("/git/trees/" in url or urlsplit(url).hostname == "codeload.github.com"
-                             for url in transport.urls))
-
-    def test_public_bootstrap_install_current_verified_identity_skips_archive(self):
-        for dry_run in (False, True):
-            with self.subTest(dry_run=dry_run):
-                transport, bootstrap = self._bootstrap_transport(include_tree=True)
-                with tempfile.TemporaryDirectory() as temporary:
-                    temporary_path = Path(temporary)
-                    home = Path(temporary) / "home"
-                    home.mkdir()
-                    launcher_path = self._public_script_path(temporary_path)
-                    _, package_root = self._write_current_package(home)
-                    identity = SimpleNamespace(
-                        version=self.version, commit=self.commit,
-                        package_root=package_root, receipt_sha256="fixture",
-                    )
-                    global_cli = SimpleNamespace(
-                        recorded_identity=mock.Mock(return_value=identity),
-                        verify=mock.Mock(),
-                    )
-                    with (
-                        mock.patch.object(Path, "home", return_value=home),
-                        mock.patch.dict(os.environ, {
-                            "XDG_DATA_HOME": str(home / "data"),
-                            "OPENCODE_CONFIG_DIR": str(home / "config"),
-                        }),
-                        mock.patch.object(LAUNCHER, "__file__", str(launcher_path)),
-                        mock.patch.object(
-                            LAUNCHER, "_load_lifecycle", return_value=(global_cli, None, None),
-                        ),
-                    ):
-                        response, code = LAUNCHER.run_action(
-                            "install", dry_run=dry_run, bootstrap=bootstrap, transport=transport,
-                        )
-                self.assertEqual(0, code, response["data"]["native_stderr"])
-                self.assertEqual("preview" if dry_run else "ok", response["result"])
-                self.assertEqual("installed", response["data"]["installation_state"])
-                self.assertIn(f"{LAUNCHER._API}/git/trees/{self.tree_sha}?recursive=1", transport.urls)
-                self.assertFalse(any(urlsplit(url).hostname == "codeload.github.com" for url in transport.urls))
-                global_cli.recorded_identity.assert_called_once_with(allow_historical=True)
-                global_cli.verify.assert_called_once_with(version=self.version, commit=self.commit)
-
-    def test_public_pinned_install_mismatched_identity_blocks_before_tree_or_archive(self):
-        transport, bootstrap = self._bootstrap_transport(tag=self.version)
-        with tempfile.TemporaryDirectory() as temporary:
-            temporary_path = Path(temporary)
-            home = temporary_path / "home"
-            data_root = home / "data" / "olympus"
-            data_root.mkdir(parents=True)
-            launcher_path = self._public_script_path(temporary_path)
-            current = data_root / "current"
-            current.write_text(
-                f"v1.0.0\n{'e' * 40}\n{'f' * 64}\n", encoding="ascii",
-            )
-            current.chmod(0o600)
-            bin_launcher = home / ".local" / "bin" / "olympus"
-            bin_launcher.parent.mkdir(parents=True)
-            bin_launcher.write_text("fixture\n", encoding="ascii")
-            with (
-                mock.patch.object(Path, "home", return_value=home),
-                mock.patch.dict(os.environ, {
-                    "XDG_DATA_HOME": str(home / "data"),
-                    "OPENCODE_CONFIG_DIR": str(home / "config"),
-                }),
-                mock.patch.object(LAUNCHER, "__file__", str(launcher_path)),
-                mock.patch.object(LAUNCHER, "_download_source") as download,
-            ):
-                response, code = LAUNCHER.run_action(
-                    "install", bootstrap=bootstrap, transport=transport,
-                    pinned_bootstrap=True,
-                )
-        self.assertNotEqual(0, code)
-        self.assertEqual("blocked", response["result"])
-        self.assertFalse(any("/git/trees/" in url or urlsplit(url).hostname == "codeload.github.com"
-                             for url in transport.urls))
-        self.assertEqual(
-            1, transport.urls.count(f"{LAUNCHER._API}/releases/tags/{self.version}"),
-        )
-        self.assertNotIn(f"{LAUNCHER._API}/releases/latest", transport.urls)
-        download.assert_not_called()
-
-    def test_public_bootstrap_install_does_not_import_package_from_marker_alone(self):
-        transport, bootstrap = self._bootstrap_transport(include_tree=True)
-        with tempfile.TemporaryDirectory() as temporary:
-            temporary_path = Path(temporary)
-            home = temporary_path / "home"
-            home.mkdir()
-            _, package_root = self._write_current_package(home)
-            module = package_root / "olympus" / "global_cli.py"
-            module.chmod(0o644)
-            module.write_bytes(b"untrusted local module\n")
-            module.chmod(0o444)
-            launcher_path = self._public_script_path(temporary_path)
-            with (
-                mock.patch.object(Path, "home", return_value=home),
-                mock.patch.dict(os.environ, {
-                    "XDG_DATA_HOME": str(home / "data"),
-                    "OPENCODE_CONFIG_DIR": str(home / "config"),
-                }),
-                mock.patch.object(LAUNCHER, "__file__", str(launcher_path)),
-                mock.patch.object(LAUNCHER, "_load_lifecycle") as load_lifecycle,
-                mock.patch.object(LAUNCHER, "_download_source") as download,
-            ):
-                response, code = LAUNCHER.run_action(
-                    "install", bootstrap=bootstrap, transport=transport,
-                )
-        self.assertNotEqual(0, code)
-        self.assertEqual("blocked", response["result"])
-        self.assertIn("pinned Git tree", response["data"]["native_stderr"])
-        self.assertFalse(any(urlsplit(url).hostname == "codeload.github.com" for url in transport.urls))
-        load_lifecycle.assert_not_called()
-        download.assert_not_called()
-
-    def test_public_bootstrap_install_partial_data_without_current_blocks(self):
-        transport, bootstrap = self._bootstrap_transport()
-        with tempfile.TemporaryDirectory() as temporary:
-            temporary_path = Path(temporary)
-            home = temporary_path / "home"
-            data_root = home / "data" / "olympus"
-            data_root.mkdir(parents=True)
-            (data_root / "uninstall-pending.json").write_text("pending", encoding="ascii")
-            launcher_path = self._public_script_path(temporary_path)
-            with (
-                mock.patch.object(Path, "home", return_value=home),
-                mock.patch.dict(os.environ, {
-                    "XDG_DATA_HOME": str(home / "data"),
-                    "OPENCODE_CONFIG_DIR": str(home / "config"),
-                }),
-                mock.patch.object(LAUNCHER, "__file__", str(launcher_path)),
-            ):
-                response, code = LAUNCHER.run_action(
-                    "install", bootstrap=bootstrap, transport=transport,
-                )
-        self.assertNotEqual(0, code)
-        self.assertEqual("blocked", response["result"])
-        self.assertFalse(any("/git/trees/" in url or urlsplit(url).hostname == "codeload.github.com"
-                             for url in transport.urls))
+        self.assertEqual("installed", response["data"]["cli_tool"]["state"])
+        self.assertEqual("committed", response["data"]["resource_lifecycle"]["result"])
 
     def test_public_bootstrap_install_clean_absence_keeps_staged_dry_run_and_rechecks_route(self):
         self.commit = "d" * 40

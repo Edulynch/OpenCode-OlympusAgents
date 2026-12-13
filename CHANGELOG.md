@@ -22,7 +22,7 @@ Use the [v0.16.2 installation guide](https://github.com/Edulynch/OpenCode-Olympu
 
 ## Verify installation
 
-See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source). Confirm the intended uv launcher resolves on PATH, run `olympus version` and `olympus doctor --scope global`, and distinguish CLI identity from installed resource state.
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm the intended uv launcher resolves on PATH, run `olympus version` and `olympus doctor --scope global`, and distinguish CLI identity from installed resource state.
 
 ## v0.16.1
 

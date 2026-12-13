@@ -233,31 +233,45 @@ def valid_release_notes(version):
 
 
 def extract_tag_guard_script():
-    text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    job = re.search(r"(?ms)^  tag:\n(?P<body>.*?)(?=^  [a-z][a-z-]*:\n|\Z)", text)
-    if job is None:
-        raise AssertionError("release tag job is missing")
-    script = re.search(
-        r"(?ms)^          python3 - <<'PY'\r?\n(?P<body>.*?)^          PY[ \t]*\r?$",
-        job.group("body"),
-    )
-    if script is None:
-        raise AssertionError("release tag guard heredoc is missing")
-    return textwrap.dedent(script.group("body"))
+    return extract_release_job_script("tag")
 
 
 def extract_release_job_script(name):
+    """Reassemble the exact workflow-owned source used by each privileged job."""
+    if name not in ("tag", "draft", "publish"):
+        raise AssertionError(f"unknown release writer: {name}")
     text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
     job = re.search(rf"(?ms)^  {re.escape(name)}:\n(?P<body>.*?)(?=^  [a-z][a-z-]*:\n|\Z)", text)
     if job is None:
         raise AssertionError(f"release {name} job is missing")
+    directory = "$RUNNER_TEMP/olympus-release-writer"
+    helpers = [("release_writer_common", "common.py")]
+    if name != "publish":
+        helpers.append(("release_writer_tag_draft", "tag-draft.py"))
+    sources = []
+    for anchor, filename in helpers:
+        declaration = f"      - {'&' if name == 'tag' else '*'}{anchor}\n"
+        if job.group("body").count(declaration) != 1:
+            raise AssertionError(f"release {name} must use {anchor} exactly once")
+        command = f'          cat > "{directory}/{filename}" <<\'PY\''
+        script = re.search(
+            rf"(?ms)^{re.escape(command)}\n(?P<body>.*?)^          PY[ \t]*$",
+            text,
+        )
+        if script is None:
+            raise AssertionError(f"release writer helper {filename} is missing")
+        sources.append(textwrap.dedent(script.group("body")))
+    inputs = " ".join(f'"{directory}/{filename}"' for _, filename in helpers)
+    command = f'          cat {inputs} - > "{directory}/writer.py" <<\'PY\''
+    execute = f'          python3 - < "{directory}/writer.py"'
     script = re.search(
-        r"(?ms)^          python3 - <<'PY'\r?\n(?P<body>.*?)^          PY[ \t]*\r?$",
+        rf"(?ms)^{re.escape(command)}\n(?P<body>.*?)^          PY[ \t]*\n{re.escape(execute)}[ \t]*$",
         job.group("body"),
     )
     if script is None:
-        raise AssertionError(f"release {name} heredoc is missing")
-    return textwrap.dedent(script.group("body"))
+        raise AssertionError(f"release {name} writer assembly or execution is missing")
+    sources.append(textwrap.dedent(script.group("body")))
+    return "\n".join(sources)
 
 
 def extract_promotion_guard_script():

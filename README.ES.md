@@ -36,21 +36,21 @@ Kael conserva la evidencia de validación aplicable durante la implementación, 
 
 ### Windows
 
-**Requisitos:** PowerShell 7 (`pwsh`), OpenCode V2 y Python 3.11+.
+**Requisitos:** PowerShell 7 (`pwsh`), OpenCode V2, Python 3.11+ y [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```powershell
 & ([scriptblock]::Create((irm 'https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1')))
 ```
 
-✅ **Después de instalar:** abre una nueva ventana de PowerShell 7 y ejecuta `olympus version`.
+✅ **Después de instalar:** comprueba que el directorio indicado por `uv tool dir --bin` esté en PATH, abre una nueva ventana de PowerShell 7 y ejecuta `Get-Command olympus -All`, `olympus version` y `olympus doctor --scope global`.
 
 Para instalar desde un checkout local y confiable en Windows, consulta las [instrucciones avanzadas](docs/INSTALLATION.md#advanced-install-from-a-local-source-checkout). Es una ruta distinta de la instalación rápida y no demuestra que esa versión esté publicada.
 
-**Distribución:** v0.16.1 introduce paquetes Python administrados por uv. La instalación pública rápida selecciona la última versión estable e inmutable publicada; hasta que se publique v0.16.1, selecciona v0.15.5 (v0.16.0 no se publicó). Consulta la [guía de instalación](docs/INSTALLATION.md) para conocer los requisitos de uv y los límites de la transición.
+**Distribución:** [v0.16.1](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/tag/v0.16.1) es la primera versión publicada administrada por uv. La instalación rápida selecciona la última versión estable e inmutable publicada. **¿Actualizas desde v0.15.5 o anterior?** Conserva el CLI operativo hasta verificar el nuevo ejecutable de uv; la transición real desde la distribución anterior solo se ha cualificado en Linux. Consulta la [guía de instalación](docs/INSTALLATION.md#one-time-linux-cli-transition-from-v0155) antes de modificar una instalación existente.
 
 ### Linux
 
-**Requisitos:** `curl`, `sh`, OpenCode V2 y Python 3.11+.
+**Requisitos:** `curl`, `sh`, OpenCode V2, Python 3.11+ y [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 La [última versión estable](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) incluye el instalador para Linux:
 
@@ -60,7 +60,15 @@ curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/do
 
 Validado en Ubuntu 24.04 con WSL 2. [Configuración y verificación en Linux (en inglés) →](docs/INSTALLATION.md#linux-sh-entrypoint)
 
-🔄 **Para el CLI administrado por uv (desde v0.16.1):** `olympus update` actualiza únicamente los recursos globales de OpenCode; no actualiza el paquete CLI. Usa `uv tool install <fuente verificada más reciente>` para actualizar el CLI por separado.
+🔄 **Actualización:** actualiza el paquete CLI con uv y los recursos de OpenCode con Olympus. Elige un tag inmutable más reciente y verificado (sustituye `vX.Y.Z`):
+
+```sh
+uv tool install "git+https://github.com/Edulynch/OpenCode-OlympusAgents@vX.Y.Z"
+olympus update
+olympus doctor --scope global
+```
+
+Ejecuta el CLI administrado por uv que corresponda. `olympus update` actualiza únicamente los recursos; no actualiza el paquete CLI. Un tag fijo no selecciona automáticamente versiones posteriores.
 
 🛡️ **Alcance:** la instalación es **global para tu usuario y solo para OpenCode**. Selecciona una versión publicada e inmutable y configura a Kael como agente global predeterminado. [Detalles de instalación y seguridad (en inglés) →](docs/INSTALLATION.md)
 
@@ -158,9 +166,10 @@ obligatoria.
 
 ```powershell
 olympus uninstall
+uv tool uninstall olympusagents
 ```
 
-Elimina únicamente los recursos globales de OpenCode administrados por Olympus que no se hayan modificado. Para el CLI administrado por uv, elimina el paquete CLI por separado con `uv tool uninstall olympusagents`; esto no toca los recursos de OpenCode. [Detalles de desinstalación (en inglés) →](docs/INSTALLATION.md)
+El primer comando elimina únicamente los recursos globales de OpenCode administrados por Olympus que no se hayan modificado. Ejecuta el segundo tras eliminar los recursos correctamente para quitar el paquete CLI administrado por uv. La eliminación del paquete por sí sola no toca los recursos de OpenCode. [Detalles de desinstalación (en inglés) →](docs/INSTALLATION.md)
 
 <a id="guides"></a>
 

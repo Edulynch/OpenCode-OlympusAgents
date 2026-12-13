@@ -34,21 +34,21 @@ Need parallel work or a performance review? See [OpenCode commands](#task-parall
 
 ### Windows
 
-**Requirements:** PowerShell 7 (`pwsh`), OpenCode V2, and Python 3.11+.
+**Requirements:** PowerShell 7 (`pwsh`), OpenCode V2, Python 3.11+, and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```powershell
 & ([scriptblock]::Create((irm 'https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1')))
 ```
 
-✅ **After installing:** open a new PowerShell 7 window and run `olympus version`.
+✅ **After installing:** ensure the directory reported by `uv tool dir --bin` is on your PATH, open a new PowerShell 7 window, and run `Get-Command olympus -All`, `olympus version`, and `olympus doctor --scope global`.
 
 For a trusted local Windows source checkout, see the [advanced local-source instructions](docs/INSTALLATION.md#advanced-install-from-a-local-source-checkout). This is separate from Fast Install and does not establish that the checkout's version is publicly released.
 
-**Distribution:** v0.16.1 introduces uv-managed Python packaging. Public Fast Install selects the latest published immutable stable release; until v0.16.1 is published, it selects v0.15.5 (v0.16.0 was not published). See the [installation guide](docs/INSTALLATION.md) for uv prerequisites and pre-uv transition limits.
+**Distribution:** [v0.16.1](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/tag/v0.16.1) is the first published uv-managed release. Fast Install selects the latest published immutable stable release. **Upgrading from v0.15.5 or earlier?** Keep your existing working CLI until the new uv launcher is verified; the authentic pre-uv transition is qualified on Linux only. See the [installation guide](docs/INSTALLATION.md#one-time-linux-cli-transition-from-v0155) before changing an existing installation.
 
 ### Linux
 
-**Requirements:** `curl`, `sh`, OpenCode V2, and Python 3.11+.
+**Requirements:** `curl`, `sh`, OpenCode V2, Python 3.11+, and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 The [latest stable release](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) includes the Linux entrypoint:
 
@@ -58,7 +58,15 @@ curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/do
 
 Validated on Ubuntu 24.04 with WSL 2. [Linux setup and verification →](docs/INSTALLATION.md#linux-sh-entrypoint)
 
-🔄 **For the uv-managed CLI (v0.16.1 onward):** `olympus update` refreshes global OpenCode resources only; it does not upgrade the CLI package. Use `uv tool install <verified newer source>` for a separate CLI upgrade.
+🔄 **Update:** upgrade the CLI package with uv and the OpenCode resources with Olympus. Choose an intended verified newer immutable release tag (replace `vX.Y.Z`):
+
+```sh
+uv tool install "git+https://github.com/Edulynch/OpenCode-OlympusAgents@vX.Y.Z"
+olympus update
+olympus doctor --scope global
+```
+
+Run the intended uv-managed launcher. `olympus update` updates resources only; it does not upgrade the CLI package. A pinned tag does not float to newer releases.
 
 🛡️ **Scope:** installation is **global and OpenCode-only** for your user. It selects a published, immutable release and sets Kael as the global default. [Installation safeguards →](docs/INSTALLATION.md)
 
@@ -153,9 +161,10 @@ these before/after examples are guidance, not a required template.
 
 ```powershell
 olympus uninstall
+uv tool uninstall olympusagents
 ```
 
-🗑️ Removes unchanged Olympus-managed global OpenCode resources only. For the uv-managed CLI, remove the CLI package separately with `uv tool uninstall olympusagents`; that leaves OpenCode resources untouched. [Removal details →](docs/INSTALLATION.md)
+🗑️ The first command removes unchanged Olympus-managed global OpenCode resources only. Run the second after successful resource removal to remove the uv-managed CLI package. The package operation alone leaves OpenCode resources untouched. [Removal details →](docs/INSTALLATION.md)
 
 <a id="guides"></a>
 

@@ -255,18 +255,22 @@ foreign repositories, invalid/self-source refs, stale source branches and
 mismatched proofs fail closed.
 
 The master-push candidate rechecks the exact native run/jobs/attempt, source
-SHA/tree, workflow blob, and current stable runtime before creating or resuming
-a tag or draft. Immediately before publication, the publisher repeats the
-proof, current-master, immutable-state, and runtime checks. The proof lookup
+SHA/tree, workflow blob, and current stable GitHub/npm runtime agreement before
+creating or resuming a tag or draft. The write jobs reuse that candidate's
+official GitHub release proof and recheck the current npm latest version and
+integrity before protected writes, rather than repeatedly scanning the upstream
+GitHub release history. Immediately before publication, the publisher repeats the
+exact proof, current-master, immutable-state, and npm runtime checks. The proof lookup
 uses the fixed canonical workflow ID/path and official public REST API without
 an Actions/Checks token permission. It requires the successful native job and
 each required step; missing, skipped, partial, failed, ambiguous, stale, or
 wrong-runtime evidence blocks. A candidate PR status, display name, or
 caller-supplied run ID alone is not proof.
 
-If a newer stable V2 target appears, update both README badges and the reviewed
-candidate, then qualify that exact source with the current runtime. A stale
-proof blocks a new tag/draft or final publication; any existing tag or draft
+If candidate preparation finds a newer stable V2 target, or the npm latest
+identity changes during publication, update both README badges as applicable and
+qualify the reviewed source with the current runtime. A stale proof blocks a new
+tag/draft or final publication; any existing tag or draft
 is retained as recovery evidence and must not be deleted or rewritten. Do not
 rerun the campaign just to obtain a different run ID when the exact source,
 tree, workflow content, and runtime remain applicable.

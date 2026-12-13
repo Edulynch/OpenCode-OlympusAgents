@@ -36,10 +36,10 @@ Kael conserva la evidencia de validación aplicable durante la implementación, 
 
 **Requisitos:** OpenCode V2, Python 3.11+, Git y [uv](https://docs.astral.sh/uv/getting-started/installation/). En Windows, las operaciones sobre recursos también requieren PowerShell 7 (`pwsh`). Los mismos comandos funcionan en Windows y Linux.
 
-Elige un tag de las [versiones estables publicadas](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest). Por ejemplo, instala el paquete CLI v0.16.2 y después los recursos globales:
+Elige un tag de las [versiones estables publicadas](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest). Por ejemplo, instala el paquete CLI v0.16.3 y después los recursos globales:
 
 ```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.2
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.3
 olympus install
 ```
 

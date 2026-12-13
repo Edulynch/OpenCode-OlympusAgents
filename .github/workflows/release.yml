@@ -257,7 +257,7 @@ jobs:
               raise SystemExit("RELEASE_LIST_INCOMPLETE")
           def runtime_error(reason):
               raise SystemExit(
-                  f"{reason}: verify current stable OpenCode V2 GitHub/npm metadata, then retry"
+                  f"{reason}: verify current stable OpenCode V2 npm metadata, then retry"
               )
           def unique_json_object(pairs):
               result = {}
@@ -276,7 +276,7 @@ jobs:
                       **(headers or {}),
                   },
               )
-              runtime_metadata = purpose in ("OPENCODE_RELEASES", "OPENCODE_NPM", "OPENCODE_RELEASE")
+              runtime_metadata = purpose == "OPENCODE_NPM"
               deadline = time.monotonic() + 90.0 if runtime_metadata else None
               def retry_delay(response_headers, retry_number):
                   delays = []
@@ -364,10 +364,6 @@ jobs:
                               path_matches = final.path == path
                               if host == "registry.npmjs.org":
                                   path_matches = urllib.parse.unquote(final.path).casefold() == path.casefold()
-                              if host == "api.github.com" and path == "/repos/anomalyco/opencode/releases":
-                                  path_matches = path_matches or bool(
-                                      re.fullmatch(r"/repositories/[0-9]+/releases", final.path)
-                                  )
                               if (
                                   final.scheme != "https" or final.netloc.casefold() != host.casefold()
                                   or not path_matches or final.fragment or final.username is not None
@@ -413,73 +409,20 @@ jobs:
                       finally:
                           if handler_installed:
                               signal.signal(signal.SIGALRM, previous_handler)
-          def latest_stable_v2():
-              route = "/repos/anomalyco/opencode/releases"
-              releases = []
-              page = 1
-              while page <= 100:
-                  query = {"per_page": "100", "page": str(page)}
-                  response, link = public_json(
-                      "https://api.github.com" + route + "?" + urllib.parse.urlencode(query),
-                      "api.github.com", route, query, "OPENCODE_RELEASES",
-                  )
-                  if not isinstance(response, list) or len(response) > 100 or (page > 1 and not response):
-                      runtime_error("OPENCODE_RELEASES_INVALID")
-                  releases.extend(response)
-                  next_urls = []
-                  if link:
-                      for entry in link.split(","):
-                          match = re.fullmatch(r'\s*<([^<>]+)>\s*;\s*rel="([^"]+)"\s*', entry)
-                          if not match:
-                              runtime_error("OPENCODE_RELEASE_PAGINATION_INVALID")
-                          if "next" in match.group(2).split():
-                              next_urls.append(match.group(1))
-                  if len(next_urls) > 1:
-                      runtime_error("OPENCODE_RELEASE_PAGINATION_INVALID")
-                  if not next_urls:
-                      if len(response) == 100:
-                          runtime_error("OPENCODE_RELEASE_PAGINATION_INCOMPLETE")
-                      break
-                  next_url = urllib.parse.urlparse(next_urls[0])
-                  expected_query = {"per_page": ["100"], "page": [str(page + 1)]}
-                  if (
-                      next_url.scheme != "https" or next_url.netloc.casefold() != "api.github.com"
-                      or not (
-                          re.fullmatch(r"/repositories/[0-9]+/releases", next_url.path)
-                          or next_url.path == route
-                      )
-                      or next_url.fragment
-                      or urllib.parse.parse_qs(next_url.query, strict_parsing=True) != expected_query
-                      or len(response) != 100
-                  ):
-                      runtime_error("OPENCODE_RELEASE_PAGINATION_INVALID")
-                  page += 1
-              else:
-                  runtime_error("OPENCODE_RELEASE_PAGINATION_INCOMPLETE")
-              candidates, seen = {}, set()
-              for item in releases:
-                  if not isinstance(item, dict) or not isinstance(item.get("tag_name"), str):
-                      runtime_error("OPENCODE_RELEASES_INVALID")
-                  match = re.fullmatch(r"v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", item["tag_name"])
-                  if not match:
-                      continue
-                  key = (2, int(match.group(1)), int(match.group(2)))
-                  if key in seen or type(item.get("draft")) is not bool or type(item.get("prerelease")) is not bool:
-                      runtime_error("OPENCODE_RELEASES_INVALID")
-                  seen.add(key)
-                  if not item["draft"] and not item["prerelease"]:
-                      candidates[key] = ".".join(str(part) for part in key)
-              if not candidates:
-                  runtime_error("OPENCODE_RELEASE_MISSING")
-              target = candidates[max(candidates)]
+          def current_npm_runtime():
+              # Candidate already proved stable GitHub release and npm agreement.
+              # Writers recheck installable npm identity without rescanning GitHub history.
               npm, _ = public_json(
                   "https://registry.npmjs.org/%40opencode%2fcli/latest",
                   "registry.npmjs.org", "/@opencode/cli/latest", {}, "OPENCODE_NPM",
                   {"Accept": "application/json"},
               )
+              target = npm.get("version") if isinstance(npm, dict) else None
               if (
-                  not isinstance(npm, dict) or npm.get("name") != "@opencode/cli"
-                  or npm.get("_id") != f"@opencode/cli@{target}" or npm.get("version") != target
+                  not isinstance(target, str)
+                  or not re.fullmatch(r"2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", target)
+                  or npm.get("name") != "@opencode/cli"
+                  or npm.get("_id") != f"@opencode/cli@{target}"
               ):
                   runtime_error("OPENCODE_NPM_MISMATCH")
               dist = npm.get("dist") or {}
@@ -500,26 +443,9 @@ jobs:
                   or parsed_tarball.query or parsed_tarball.fragment
               ):
                   runtime_error("OPENCODE_NPM_MANIFEST_INVALID")
-              tag = f"v{target}"
-              release_path = f"/repos/anomalyco/opencode/releases/tags/{urllib.parse.quote(tag, safe='')}"
-              release, _ = public_json(
-                  "https://api.github.com" + release_path,
-                  "api.github.com", release_path, {}, "OPENCODE_RELEASE",
-              )
-              published_at = release.get("published_at") if isinstance(release, dict) else None
-              try:
-                  published = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
-              except (AttributeError, ValueError):
-                  published = None
-              if (
-                  not isinstance(release, dict) or release.get("tag_name") != tag
-                  or release.get("draft") is not False or release.get("prerelease") is not False
-                  or published is None or published.tzinfo is None or published.utcoffset() is None
-              ):
-                  runtime_error("OPENCODE_RELEASE_MISMATCH")
-              return {"version": target, "tag": tag, "npm_integrity": integrity}
+              return {"version": target, "tag": f"v{target}", "npm_integrity": integrity}
           def assert_current_runtime():
-              if latest_stable_v2() != expected_runtime:
+              if current_npm_runtime() != expected_runtime:
                   raise SystemExit(
                       "OPENCODE_RELEASE_TARGET_STALE: stable V2 target changed since candidate "
                       "qualification; update both README badges and rerun native qualification "
@@ -1173,7 +1099,7 @@ jobs:
                       raise SystemExit("IMMUTABILITY_DISABLED")
           def runtime_error(reason):
               raise SystemExit(
-                  f"{reason}: verify current stable OpenCode V2 GitHub/npm metadata, then retry"
+                  f"{reason}: verify current stable OpenCode V2 npm metadata, then retry"
               )
           def unique_json_object(pairs):
               result = {}
@@ -1192,7 +1118,7 @@ jobs:
                       **(headers or {}),
                   },
               )
-              runtime_metadata = purpose in ("OPENCODE_RELEASES", "OPENCODE_NPM", "OPENCODE_RELEASE")
+              runtime_metadata = purpose == "OPENCODE_NPM"
               deadline = time.monotonic() + 90.0 if runtime_metadata else None
               def retry_delay(response_headers, retry_number):
                   delays = []
@@ -1280,10 +1206,6 @@ jobs:
                               path_matches = final.path == path
                               if host == "registry.npmjs.org":
                                   path_matches = urllib.parse.unquote(final.path).casefold() == path.casefold()
-                              if host == "api.github.com" and path == "/repos/anomalyco/opencode/releases":
-                                  path_matches = path_matches or bool(
-                                      re.fullmatch(r"/repositories/[0-9]+/releases", final.path)
-                                  )
                               if (
                                   final.scheme != "https" or final.netloc.casefold() != host.casefold()
                                   or not path_matches or final.fragment or final.username is not None
@@ -1329,73 +1251,20 @@ jobs:
                       finally:
                           if handler_installed:
                               signal.signal(signal.SIGALRM, previous_handler)
-          def latest_stable_v2():
-              route = "/repos/anomalyco/opencode/releases"
-              releases = []
-              page = 1
-              while page <= 100:
-                  query = {"per_page": "100", "page": str(page)}
-                  response, link = public_json(
-                      "https://api.github.com" + route + "?" + urllib.parse.urlencode(query),
-                      "api.github.com", route, query, "OPENCODE_RELEASES",
-                  )
-                  if not isinstance(response, list) or len(response) > 100 or (page > 1 and not response):
-                      runtime_error("OPENCODE_RELEASES_INVALID")
-                  releases.extend(response)
-                  next_urls = []
-                  if link:
-                      for entry in link.split(","):
-                          match = re.fullmatch(r'\s*<([^<>]+)>\s*;\s*rel="([^"]+)"\s*', entry)
-                          if not match:
-                              runtime_error("OPENCODE_RELEASE_PAGINATION_INVALID")
-                          if "next" in match.group(2).split():
-                              next_urls.append(match.group(1))
-                  if len(next_urls) > 1:
-                      runtime_error("OPENCODE_RELEASE_PAGINATION_INVALID")
-                  if not next_urls:
-                      if len(response) == 100:
-                          runtime_error("OPENCODE_RELEASE_PAGINATION_INCOMPLETE")
-                      break
-                  next_url = urllib.parse.urlparse(next_urls[0])
-                  expected_query = {"per_page": ["100"], "page": [str(page + 1)]}
-                  if (
-                      next_url.scheme != "https" or next_url.netloc.casefold() != "api.github.com"
-                      or not (
-                          re.fullmatch(r"/repositories/[0-9]+/releases", next_url.path)
-                          or next_url.path == route
-                      )
-                      or next_url.fragment
-                      or urllib.parse.parse_qs(next_url.query, strict_parsing=True) != expected_query
-                      or len(response) != 100
-                  ):
-                      runtime_error("OPENCODE_RELEASE_PAGINATION_INVALID")
-                  page += 1
-              else:
-                  runtime_error("OPENCODE_RELEASE_PAGINATION_INCOMPLETE")
-              candidates, seen = {}, set()
-              for item in releases:
-                  if not isinstance(item, dict) or not isinstance(item.get("tag_name"), str):
-                      runtime_error("OPENCODE_RELEASES_INVALID")
-                  match = re.fullmatch(r"v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", item["tag_name"])
-                  if not match:
-                      continue
-                  key = (2, int(match.group(1)), int(match.group(2)))
-                  if key in seen or type(item.get("draft")) is not bool or type(item.get("prerelease")) is not bool:
-                      runtime_error("OPENCODE_RELEASES_INVALID")
-                  seen.add(key)
-                  if not item["draft"] and not item["prerelease"]:
-                      candidates[key] = ".".join(str(part) for part in key)
-              if not candidates:
-                  runtime_error("OPENCODE_RELEASE_MISSING")
-              target = candidates[max(candidates)]
+          def current_npm_runtime():
+              # Candidate already proved stable GitHub release and npm agreement.
+              # Writers recheck installable npm identity without rescanning GitHub history.
               npm, _ = public_json(
                   "https://registry.npmjs.org/%40opencode%2fcli/latest",
                   "registry.npmjs.org", "/@opencode/cli/latest", {}, "OPENCODE_NPM",
                   {"Accept": "application/json"},
               )
+              target = npm.get("version") if isinstance(npm, dict) else None
               if (
-                  not isinstance(npm, dict) or npm.get("name") != "@opencode/cli"
-                  or npm.get("_id") != f"@opencode/cli@{target}" or npm.get("version") != target
+                  not isinstance(target, str)
+                  or not re.fullmatch(r"2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", target)
+                  or npm.get("name") != "@opencode/cli"
+                  or npm.get("_id") != f"@opencode/cli@{target}"
               ):
                   runtime_error("OPENCODE_NPM_MISMATCH")
               dist = npm.get("dist") or {}
@@ -1416,26 +1285,9 @@ jobs:
                   or parsed_tarball.query or parsed_tarball.fragment
               ):
                   runtime_error("OPENCODE_NPM_MANIFEST_INVALID")
-              tag = f"v{target}"
-              release_path = f"/repos/anomalyco/opencode/releases/tags/{urllib.parse.quote(tag, safe='')}"
-              release, _ = public_json(
-                  "https://api.github.com" + release_path,
-                  "api.github.com", release_path, {}, "OPENCODE_RELEASE",
-              )
-              published_at = release.get("published_at") if isinstance(release, dict) else None
-              try:
-                  published = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
-              except (AttributeError, ValueError):
-                  published = None
-              if (
-                  not isinstance(release, dict) or release.get("tag_name") != tag
-                  or release.get("draft") is not False or release.get("prerelease") is not False
-                  or published is None or published.tzinfo is None or published.utcoffset() is None
-              ):
-                  runtime_error("OPENCODE_RELEASE_MISMATCH")
-              return {"version": target, "tag": tag, "npm_integrity": integrity}
+              return {"version": target, "tag": f"v{target}", "npm_integrity": integrity}
           def assert_current_runtime():
-              if latest_stable_v2() != expected_runtime:
+              if current_npm_runtime() != expected_runtime:
                   raise SystemExit(
                       "OPENCODE_RELEASE_TARGET_STALE: stable V2 target changed since candidate "
                       "qualification; update both README badges and rerun native qualification "
@@ -2089,7 +1941,7 @@ jobs:
                       **(headers or {}),
                   },
               )
-              runtime_metadata = purpose in ("OPENCODE_RELEASES", "OPENCODE_NPM", "OPENCODE_RELEASE")
+              runtime_metadata = purpose == "OPENCODE_NPM"
               deadline = time.monotonic() + 90.0 if runtime_metadata else None
               def retry_delay(response_headers, retry_number):
                   delays = []
@@ -2177,10 +2029,6 @@ jobs:
                               path_matches = final.path == path
                               if host == "registry.npmjs.org":
                                   path_matches = urllib.parse.unquote(final.path).casefold() == path.casefold()
-                              if host == "api.github.com" and path == "/repos/anomalyco/opencode/releases":
-                                  path_matches = path_matches or bool(
-                                      re.fullmatch(r"/repositories/[0-9]+/releases", final.path)
-                                  )
                               if (
                                   final.scheme != "https" or final.netloc.casefold() != host.casefold()
                                   or not path_matches or final.fragment or final.username is not None
@@ -2493,73 +2341,20 @@ jobs:
                   or job.get("conclusion") != "success"
               ):
                   raise SystemExit("FAST_PROOF_JOB_INVALID")
-          def latest_stable_v2():
-              route = "/repos/anomalyco/opencode/releases"
-              releases = []
-              page = 1
-              while page <= 100:
-                  query = {"per_page": "100", "page": str(page)}
-                  url = "https://api.github.com" + route + "?" + urllib.parse.urlencode(query)
-                  response, link = public_json(
-                      url, "api.github.com", route, query, "OPENCODE_RELEASES"
-                  )
-                  if not isinstance(response, list) or len(response) > 100:
-                      raise SystemExit("OPENCODE_RELEASES_INVALID")
-                  if page > 1 and not response:
-                      raise SystemExit("OPENCODE_RELEASE_PAGINATION_INVALID")
-                  releases.extend(response)
-                  next_urls = []
-                  if link:
-                      for entry in link.split(","):
-                          match = re.fullmatch(r'\s*<([^<>]+)>\s*;\s*rel="([^"]+)"\s*', entry)
-                          if not match:
-                              raise SystemExit("OPENCODE_RELEASE_PAGINATION_INVALID")
-                          if "next" in match.group(2).split():
-                              next_urls.append(match.group(1))
-                  if len(next_urls) > 1:
-                      raise SystemExit("OPENCODE_RELEASE_PAGINATION_INVALID")
-                  if not next_urls:
-                      if len(response) == 100:
-                          raise SystemExit("OPENCODE_RELEASE_PAGINATION_INCOMPLETE")
-                      break
-                  next_url = urllib.parse.urlparse(next_urls[0])
-                  expected_path = re.fullmatch(r"/repositories/[0-9]+/releases", next_url.path) or next_url.path == route
-                  expected_query = {"per_page": ["100"], "page": [str(page + 1)]}
-                  if (
-                      next_url.scheme != "https" or next_url.netloc.casefold() != "api.github.com"
-                      or not expected_path or next_url.fragment
-                      or urllib.parse.parse_qs(next_url.query, strict_parsing=True) != expected_query
-                      or len(response) != 100
-                  ):
-                      raise SystemExit("OPENCODE_RELEASE_PAGINATION_INVALID")
-                  page += 1
-              else:
-                  raise SystemExit("OPENCODE_RELEASE_PAGINATION_INCOMPLETE")
-              candidates = {}
-              seen = set()
-              for item in releases:
-                  if not isinstance(item, dict) or not isinstance(item.get("tag_name"), str):
-                      raise SystemExit("OPENCODE_RELEASES_INVALID")
-                  match = re.fullmatch(r"v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", item["tag_name"])
-                  if not match:
-                      continue
-                  key = (2, int(match.group(1)), int(match.group(2)))
-                  if key in seen or type(item.get("draft")) is not bool or type(item.get("prerelease")) is not bool:
-                      raise SystemExit("OPENCODE_RELEASES_INVALID")
-                  seen.add(key)
-                  if not item["draft"] and not item["prerelease"]:
-                      candidates[key] = ".".join(str(part) for part in key)
-              if not candidates:
-                  raise SystemExit("OPENCODE_RELEASE_MISSING")
-              target = candidates[max(candidates)]
+          def current_npm_runtime():
+              # Candidate already proved stable GitHub release and npm agreement.
+              # Writers recheck installable npm identity without rescanning GitHub history.
               npm_url = "https://registry.npmjs.org/%40opencode%2fcli/latest"
               npm, _ = public_json(
                   npm_url, "registry.npmjs.org", "/@opencode/cli/latest", {},
                   "OPENCODE_NPM", {"Accept": "application/json"},
               )
+              target = npm.get("version") if isinstance(npm, dict) else None
               if (
-                  not isinstance(npm, dict) or npm.get("name") != "@opencode/cli"
-                  or npm.get("_id") != f"@opencode/cli@{target}" or npm.get("version") != target
+                  not isinstance(target, str)
+                  or not re.fullmatch(r"2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", target)
+                  or npm.get("name") != "@opencode/cli"
+                  or npm.get("_id") != f"@opencode/cli@{target}"
               ):
                   raise SystemExit("OPENCODE_NPM_MISMATCH")
               dist = npm.get("dist") or {}
@@ -2580,30 +2375,13 @@ jobs:
                   or parsed_tarball.query or parsed_tarball.fragment
               ):
                   raise SystemExit("OPENCODE_NPM_MANIFEST_INVALID")
-              tag = f"v{target}"
-              release_path = f"/repos/anomalyco/opencode/releases/tags/{urllib.parse.quote(tag, safe='')}"
-              release, _ = public_json(
-                  "https://api.github.com" + release_path,
-                  "api.github.com", release_path, {}, "OPENCODE_RELEASE",
-              )
-              published_at = release.get("published_at") if isinstance(release, dict) else None
-              try:
-                  published = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
-              except (AttributeError, ValueError):
-                  published = None
-              if (
-                  not isinstance(release, dict) or release.get("tag_name") != tag
-                  or release.get("draft") is not False or release.get("prerelease") is not False
-                  or published is None or published.tzinfo is None or published.utcoffset() is None
-              ):
-                  raise SystemExit("OPENCODE_RELEASE_MISMATCH")
-              return {"version": target, "tag": tag, "npm_integrity": integrity}
+              return {"version": target, "tag": f"v{target}", "npm_integrity": integrity}
           def checked_current_runtime():
               try:
-                  return latest_stable_v2()
+                  return current_npm_runtime()
               except SystemExit as error:
                   raise SystemExit(
-                      f"{error}: verify current stable OpenCode V2 GitHub/npm metadata before retrying; "
+                      f"{error}: verify current stable OpenCode V2 npm metadata before retrying; "
                       "the existing release remains a draft"
                   ) from None
           try:

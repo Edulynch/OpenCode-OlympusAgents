@@ -3951,7 +3951,6 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
         self.proof_jobs_override = None
         self.runtime_versions = None
         self.runtime_npm_manifest = None
-        self.runtime_release_metadata = None
         self.fast_workflow_metadata = {
             "id": 987654,
             "path": release.FAST_WORKFLOW_PATH,
@@ -4073,7 +4072,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             parsed = urllib.parse.urlparse(request.full_url)
             query = urllib.parse.parse_qs(parsed.query)
             self.public_calls.append(parsed.path)
-            if parsed.path == "/repos/anomalyco/opencode/releases":
+            if parsed.path == "/%40opencode%2fcli/latest":
                 self.runtime_metadata_calls.append(parsed.path)
                 self.runtime_timeouts.append(timeout)
                 if self.public_elapsed:
@@ -4131,31 +4130,20 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             elif parsed.path.endswith("/contents/.github/workflows/native-permission-api.yml"):
                 self.assertEqual(query, {"ref": [self.proof_source_sha]})
                 payload = {"type": "file", "sha": self.remote_workflow_blob}
-            elif parsed.path == "/repos/anomalyco/opencode/releases":
-                self.assertEqual(query, {"per_page": ["100"], "page": ["1"]})
+            elif parsed.path == "/%40opencode%2fcli/latest":
+                self.assertNotIn("authorization", headers)
                 active_runtime["version"] = next(runtime_versions, self.runtime_version)
-                payload = [opencode_release(f"v{active_runtime['version']}")]
+                payload = (
+                    self.runtime_npm_manifest
+                    if self.runtime_npm_manifest is not None
+                    else npm_opencode_manifest(active_runtime["version"])
+                )
                 if self.runtime_slow_body:
                     self.runtime_slow_body = False
                     self.slow_body_response = FakeSlowBodyUrlResponse(
                         payload, request.full_url, self.signal_timer, self.public_clock
                     )
                     return self.slow_body_response
-            elif parsed.path == "/%40opencode%2fcli/latest":
-                payload = (
-                    self.runtime_npm_manifest
-                    if self.runtime_npm_manifest is not None
-                    else npm_opencode_manifest(active_runtime["version"])
-                )
-            elif parsed.path == (
-                "/repos/anomalyco/opencode/releases/tags/"
-                f"v{active_runtime['version']}"
-            ):
-                payload = (
-                    self.runtime_release_metadata
-                    if self.runtime_release_metadata is not None
-                    else opencode_release(f"v{active_runtime['version']}")
-                )
             else:
                 raise AssertionError(f"unexpected unauthenticated request: {request.full_url}")
             return FakeUrlResponse(payload, request.full_url)
@@ -4244,7 +4232,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
                 self.run_retry_writer(script, api, env)
                 self.assertEqual(len(self.runtime_metadata_calls[:6]), 6)
                 self.assertIn(
-                    "PUBLIC_METADATA_RETRY: OPENCODE_RELEASES HTTP_403 "
+                    "PUBLIC_METADATA_RETRY: OPENCODE_NPM HTTP_403 "
                     "attempt=5/6 delay=0.0s",
                     self.script_output,
                 )
@@ -4273,7 +4261,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
                 self.run_retry_writer(script, api, env)
                 self.assertGreaterEqual(len(self.runtime_metadata_calls), 2)
                 self.assertIn(
-                    "PUBLIC_METADATA_RETRY: OPENCODE_RELEASES HTTP_403 "
+                    "PUBLIC_METADATA_RETRY: OPENCODE_NPM HTTP_403 "
                     "attempt=1/6 delay=0.0s",
                     self.script_output,
                 )
@@ -4283,7 +4271,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
         for name, script, api, env in self.retry_writer_cases():
             with self.subTest(writer=name):
                 self.public_http_failures = [(403, {})]
-                with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASES_HTTP_403"):
+                with self.assertRaisesRegex(SystemExit, "OPENCODE_NPM_HTTP_403"):
                     self.run_retry_writer(script, api, env)
                 self.assertEqual(len(self.runtime_metadata_calls), 1)
                 self.assertNotIn("PUBLIC_METADATA_RETRY:", self.script_output)
@@ -4293,7 +4281,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
         for name, script, api, env in self.retry_writer_cases():
             with self.subTest(writer=name), mock.patch.object(time, "sleep") as sleep:
                 self.public_http_failures = [(503, {})] * 6
-                with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASES_HTTP_503"):
+                with self.assertRaisesRegex(SystemExit, "OPENCODE_NPM_HTTP_503"):
                     self.run_retry_writer(script, api, env)
                 self.assertEqual(len(self.runtime_metadata_calls), 6)
                 self.assertEqual(sleep.call_count, 5)
@@ -4304,11 +4292,11 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
         for name, script, api, env in self.retry_writer_cases():
             with self.subTest(writer=name), mock.patch.object(time, "sleep") as sleep:
                 self.public_http_failures = [(403, headers)]
-                with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASES_HTTP_403"):
+                with self.assertRaisesRegex(SystemExit, "OPENCODE_NPM_HTTP_403"):
                     self.run_retry_writer(script, api, env)
                 self.assertEqual(len(self.runtime_metadata_calls), 1)
                 self.assertIn(
-                    "PUBLIC_METADATA_RETRY_LIMIT: OPENCODE_RELEASES deadline",
+                    "PUBLIC_METADATA_RETRY_LIMIT: OPENCODE_NPM deadline",
                     self.script_output,
                 )
                 self.assertNotIn("91", self.script_output)
@@ -4327,7 +4315,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             ):
                 self.public_http_failures = [(503, {})]
                 self.public_elapsed = 91.0
-                with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASES_HTTP_503"):
+                with self.assertRaisesRegex(SystemExit, "OPENCODE_NPM_HTTP_503"):
                     self.run_retry_writer(script, api, env)
                 self.assertEqual(len(self.runtime_metadata_calls), 1)
                 self.assertEqual(self.runtime_timeouts, [30.0])
@@ -4345,7 +4333,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             ):
                 self.public_clock["now"] = 0.0
                 self.runtime_slow_body = True
-                with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASES_UNAVAILABLE"):
+                with self.assertRaisesRegex(SystemExit, "OPENCODE_NPM_UNAVAILABLE"):
                     self.run_retry_writer(script, api, env)
                 response = self.slow_body_response
                 self.assertIsNotNone(response)
@@ -4353,7 +4341,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
                 self.assertFalse(response.read_completed)
                 self.assertEqual(len(self.runtime_metadata_calls), 1)
                 self.assertIn(
-                    "PUBLIC_METADATA_RETRY_LIMIT: OPENCODE_RELEASES deadline",
+                    "PUBLIC_METADATA_RETRY_LIMIT: OPENCODE_NPM deadline",
                     self.script_output,
                 )
                 self.assert_no_release_writes(api)
@@ -4549,11 +4537,12 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
 
     def test_bad_runtime_metadata_blocks_draft_with_actionable_diagnostic(self):
         api = FakeDraftApi(self.version, self.sha, self.body, self.contents)
-        self.runtime_npm_manifest = npm_opencode_manifest("2.4.3")
+        self.runtime_npm_manifest = npm_opencode_manifest("2.4.4")
+        self.runtime_npm_manifest["_id"] = "@opencode/cli@2.4.3"
 
         with self.assertRaisesRegex(
             SystemExit,
-            "OPENCODE_NPM_MISMATCH.*verify current stable OpenCode V2 GitHub/npm metadata",
+            "OPENCODE_NPM_MISMATCH.*verify current stable OpenCode V2 npm metadata",
         ):
             self.run_script(self.draft_script, api, self.env(mode="create"))
 
@@ -4769,7 +4758,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
         self.assert_no_release_writes(api)
         self.assertTrue(api.release["draft"])
 
-    def test_publisher_requires_exact_official_versioned_opencode_release(self):
+    def test_publisher_reuses_candidate_github_release_proof_and_rechecks_npm(self):
         assets = [
             {
                 "name": name,
@@ -4778,20 +4767,18 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             }
             for name, item in self.expected.items()
         ]
-        self.runtime_release_metadata = opencode_release("v2.4.3")
         api = FakeDraftApi(
             self.version, self.sha, self.body, self.contents,
             existing_release=self.make_draft(assets=assets),
         )
-        with self.assertRaisesRegex(SystemExit, "OPENCODE_RELEASE_MISMATCH"):
-            self.run_script(self.publish_script, api, self.env())
-        self.assertIn(
-            "/repos/anomalyco/opencode/releases/tags/v2.4.4",
-            self.public_calls,
-        )
-        self.assertEqual(api.patch_ids, [])
-        self.assert_no_release_writes(api)
-        self.assertTrue(api.release["draft"])
+        self.run_script(self.publish_script, api, self.env())
+        self.assertEqual(api.patch_ids, [456])
+        self.assertTrue(api.release["immutable"])
+        self.assertEqual(self.runtime_metadata_calls, ["/%40opencode%2fcli/latest"] * 2)
+        self.assertFalse(any(
+            path.startswith("/repos/anomalyco/opencode/releases")
+            for path in self.public_calls
+        ))
 
     def test_publisher_rejects_same_version_with_changed_npm_integrity(self):
         assets = [
@@ -4846,17 +4833,10 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
         )
         final_runtime = max(
             index for index, path in enumerate(self.public_calls)
-            if path == "/repos/anomalyco/opencode/releases"
+            if path == "/%40opencode%2fcli/latest"
         )
         self.assertGreater(final_runtime, workflow_proof)
-        self.assertEqual(
-            self.public_calls[-3:],
-            [
-                "/repos/anomalyco/opencode/releases",
-                "/%40opencode%2fcli/latest",
-                "/repos/anomalyco/opencode/releases/tags/v2.4.5",
-            ],
-        )
+        self.assertEqual(self.public_calls[-1], "/%40opencode%2fcli/latest")
 
     def test_missing_or_ambiguous_draft_fails_before_any_write(self):
         no_draft = FakeDraftApi(self.version, self.sha, self.body, self.contents)
@@ -5389,10 +5369,8 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("release_id: ${{ steps.attach.outputs.release_id }}", text)
         self.assertIn("RELEASE_ID: ${{ needs.draft.outputs.release_id }}", text)
         self.assertIn("ps1_size: ${{ steps.plan.outputs.ps1_size }}", text)
-        self.assertIn(
-            'release_path = f"/repos/anomalyco/opencode/releases/tags/',
-            extract_release_job_script("publish"),
-        )
+        for writer in ("tag", "draft", "publish"):
+            self.assertNotIn("/repos/anomalyco/opencode/releases", extract_release_job_script(writer))
         for job in ("tag", "draft", "publish"):
             block = re.search(rf"(?ms)^  {job}:\n(?P<body>.*?)(?=^  [a-z][a-z-]*:\n|\Z)", text)
             self.assertIsNotNone(block, job)
@@ -5464,7 +5442,7 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("def recheck_native_proof():", publisher)
         self.assertIn("def recheck_fast_proof():", publisher)
         self.assertIn("FAST / Windows", publisher)
-        self.assertIn("def latest_stable_v2():", publisher)
+        self.assertIn("def current_npm_runtime():", publisher)
         self.assertIn("OPENCODE_RELEASE_TARGET_STALE", publisher)
         self.assertIn("NATIVE_PROOF_SOURCE_MISMATCH", publisher)
         public_request = publisher.split("def public_json(", 1)[1].split("def validate_marker", 1)[0]

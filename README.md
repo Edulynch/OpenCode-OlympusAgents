@@ -34,10 +34,10 @@ Need parallel work or a performance review? See [OpenCode commands](#task-parall
 
 **Requirements:** OpenCode V2, Python 3.11+, Git, and [uv](https://docs.astral.sh/uv/getting-started/installation/). On Windows, resource operations also require PowerShell 7 (`pwsh`). The same commands work on Windows and Linux.
 
-Choose a tag from the [published stable releases](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest). For example, install the v0.16.2 CLI package, then install global resources:
+Choose a tag from the [published stable releases](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest). For example, install the v0.16.3 CLI package, then install global resources:
 
 ```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.2
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.3
 olympus install
 ```
 

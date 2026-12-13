@@ -100,7 +100,7 @@ The stable installer version comes from [`.project-version`](../.project-version
 Routine stable release preparation changes `.project-version` and the
 corresponding reviewed version block in `CHANGELOG.md`. A distribution-changing
 release may also update directly affected publication documentation, as for
-v0.16.0. Keep the version monotonic and the notes valid; do not hand-edit
+v0.16.1, including a narrowly scoped release-runner prerequisite correction. Keep the version monotonic and the notes valid; do not hand-edit
 generated tags/releases or add installer-version copies. Source versions do not
 establish public release identity: verify the immutable release and exact tag
 before claiming availability. The historical branch cutover stayed at v0.15.0.
@@ -117,7 +117,7 @@ the release consumer workflow's `github.sha`. It must be the exact current
 Before the human merge, inspect the target version's existing tag/release state:
 the integration can publish automatically if the version is new. An unchanged
 version is expected to be a no-op. v0.15.5 is the preceding pre-uv release;
-v0.16.0 introduces the uv distribution under a new identity. Promote one PR at a
+v0.16.0 remained unpublished after pre-tag qualification failed; v0.16.1 introduces the uv distribution under a new publishable identity. Promote one PR at a
 time and wait for its complete release chain; Actions concurrency retains only
 one pending run, not a FIFO queue.
 
@@ -631,7 +631,7 @@ separate combined lifecycle. `olympus version` reports/checks the CLI source;
 `olympus doctor` checks resources against the selected source and can report a
 version or managed-resource mismatch without repairing it.
 
-v0.16.0 introduces the uv-managed CLI, following the pre-uv v0.15.5 release.
+v0.16.1 introduces the uv-managed CLI, following the pre-uv v0.15.5 release.
 Public Fast Install selects the latest immutable published stable release; source
 qualification alone does not establish public availability or lifecycle.
 

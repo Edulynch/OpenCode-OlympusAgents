@@ -5406,6 +5406,30 @@ class WorkflowBoundaryTests(unittest.TestCase):
             self.assertNotIn("actions/checkout", body)
             self.assertNotIn("qualify.ps1", body)
             self.assertNotIn("release.py", body)
+        # Both read-only release qualification jobs need uv before invoking
+        # the current package lifecycle; a green FAST runner is separate.
+        for job, qualifier in (
+            ("candidate", "pwsh -NoProfile -File ./tests/release/qualify.ps1"),
+            ("tagged-qualification", "pwsh -NoProfile -File ./tests/release/verify-public-install.ps1"),
+        ):
+            with self.subTest(job=job):
+                block = re.search(
+                    rf"(?ms)^  {re.escape(job)}:\n(?P<body>.*?)(?=^  [a-z][a-z-]*:\n|\Z)",
+                    text,
+                )
+                self.assertIsNotNone(block, job)
+                body = block.group("body")
+                self.assertIn("contents: read", body)
+                self.assertNotIn("contents: write", body)
+                self.assertLess(
+                    body.index("uses: actions/setup-python@"),
+                    body.index("python -m pip install --disable-pip-version-check uv"),
+                )
+                self.assertLess(
+                    body.index("python -m pip install --disable-pip-version-check uv"),
+                    body.index("uv --version"),
+                )
+                self.assertLess(body.index("uv --version"), body.index(qualifier))
         self.assertIn("verify-public-install.ps1", text)
         self.assertIn("PUBLIC_INSTALL_LIFECYCLE: PENDING", (ROOT / ".github/release.py").read_text(encoding="utf-8"))
 

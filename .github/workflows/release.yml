@@ -70,6 +70,16 @@ jobs:
             --out-dir (Join-Path $env:RUNNER_TEMP 'olympus-release')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Install uv on the ephemeral runner
+        if: ${{ steps.plan.outputs.mode == 'create' || steps.plan.outputs.mode == 'resume' || steps.plan.outputs.mode == 'provisional' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --disable-pip-version-check uv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Qualify exact candidate and release notes (mocked OpenCode)
         if: ${{ steps.plan.outputs.mode == 'create' || steps.plan.outputs.mode == 'resume' || steps.plan.outputs.mode == 'provisional' }}
         shell: pwsh
@@ -929,6 +939,20 @@ jobs:
           ref: ${{ needs.candidate.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install uv on the ephemeral runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --disable-pip-version-check uv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Qualify exact remote tag archive in isolated Windows roots
         shell: pwsh

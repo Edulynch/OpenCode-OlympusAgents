@@ -6,18 +6,18 @@ Quick guides: [English](../README.md) · [Español](../README.ES.md).
 
 The [Fast Install](../README.md#fast-install) is per-user, global, and OpenCode-only. It has no project/harness selectors or menus, and the current directory never selects the installation target. It installs the `olympus` CLI and exactly `/olympus.ultra`, `/olympus.performance`, and `/olympus.performance-ultra` as global OpenCode commands; bare aliases are not provided.
 
-At this candidate snapshot, v0.15.5 is the latest published stable release and predates the uv-managed CLI candidate. Public latest-release URLs continue to select v0.15.5; they do not install this candidate. The uv-specific behavior below describes the source candidate and is not a public-release claim.
+The uv-managed CLI distribution starts with v0.16.0. This guide describes that distribution; public latest-release URLs select it only after immutable publication. v0.15.5 is the preceding pre-uv release. The representative pre-uv transition is qualified on Linux only (see [transition guidance](#one-time-linux-cli-transition-from-v0155)); Windows package lifecycle is qualified, but an authentic historical Windows migration is not. Do not assume an automatic in-place migration or remove an existing working launcher without a verified replacement.
 
 Choose the latest published stable release below or [install a specific version](#install-a-specific-version). Do not execute installers from a mutable `master` URL.
 
-For the uv-managed candidate, installed `olympus install`, `olympus update`, and `olympus uninstall` commands manage global OpenCode resources only. Upgrade the CLI package separately with `uv tool install <verified newer source>`; remove it with `uv tool uninstall olympusagents`. These uv operations affect the CLI package only, not OpenCode resources. The public bootstrap entrypoints are a distinct lifecycle; use the matching bootstrap for combined CLI/resource installation or removal.
+For the uv-managed CLI, installed `olympus install`, `olympus update`, and `olympus uninstall` commands manage global OpenCode resources only. Upgrade the CLI package separately with `uv tool install <verified newer source>`; remove it with `uv tool uninstall olympusagents`. These uv operations affect the CLI package only, not OpenCode resources. The public bootstrap entrypoints are a distinct lifecycle; use the matching bootstrap for combined CLI/resource installation or removal.
 
 The public entrypoints are executable code. They select an immutable stable release and validate the tag/installer identity before use; GitHub's immutability assertion is not independent cryptographic signature verification.
 
 ## Requirements and platform limits
 
-- **Windows:** PowerShell 7 (`pwsh`) on `PATH`. Windows PowerShell 5.1 alone is insufficient. Tag-archive operations other than uninstall—including install/update, `-DryRun`, and `-VerifyOnly`—also require Python 3.11+ on `PATH` to render and check generated OpenCode resources before target changes; trusted `-SourceRoot` checkout mode is not rendered. The uv-managed candidate also requires uv for CLI package operations.
-- **Linux:** POSIX `sh` and `curl` for the one-line command. The uv-managed candidate requires Python 3.11+ and uv. Its lifecycle and runtime discovery were validated on Ubuntu 24.04 in WSL 2 with OpenCode V2.3.2. This does not qualify native Linux.
+- **Windows:** PowerShell 7 (`pwsh`) on `PATH`. Windows PowerShell 5.1 alone is insufficient. Tag-archive operations other than uninstall—including install/update, `-DryRun`, and `-VerifyOnly`—also require Python 3.11+ on `PATH` to render and check generated OpenCode resources before target changes; trusted `-SourceRoot` checkout mode is not rendered. The uv-managed CLI requires uv for CLI package operations.
+- **Linux:** POSIX `sh` and `curl` for the one-line command. The uv-managed CLI requires Python 3.11+ and uv. Real uv package lifecycle checks passed on hosted Windows and Linux. Historical runtime discovery evidence on Ubuntu 24.04 in WSL 2 with OpenCode V2.3.2 is separate and does not establish universal native Linux runtime discovery.
 - **macOS:** no CI coverage and not qualified.
 - **All supported installs:** OpenCode V2 and Python 3.11+. Runtime discovery on every OpenCode version is not implied.
 
@@ -56,7 +56,7 @@ After installing, run:
 
 On Linux, the launcher is `~/.local/bin/olympus` and packages live under `$XDG_DATA_HOME/olympus` (default `~/.local/share/olympus`). Use the full launcher path if `~/.local/bin` is not on `PATH`. The installer leaves `PATH` and shell profiles unchanged.
 
-With the uv-managed candidate, run `~/.local/bin/olympus uninstall` to remove unchanged manifest-owned OpenCode resources; it leaves the CLI package installed. `uv tool uninstall olympusagents` removes only the CLI package and leaves OpenCode resources. For combined bootstrap cleanup, use the public uninstall entrypoint from the matching release. If resource cleanup was interrupted after the launcher was removed, pass `uninstall` to the bootstrap:
+With the uv-managed CLI, run `~/.local/bin/olympus uninstall` to remove unchanged manifest-owned OpenCode resources; it leaves the CLI package installed. `uv tool uninstall olympusagents` removes only the CLI package and leaves OpenCode resources. For combined bootstrap cleanup, use the public uninstall entrypoint from the matching release. If resource cleanup was interrupted after the launcher was removed, pass `uninstall` to the bootstrap:
 
 ```sh
 curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.sh | sh -s -- uninstall
@@ -80,7 +80,7 @@ Pass the exact tag of a published stable, immutable release that supports instal
 curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.sh | sh -s -- vX.Y.Z
 ```
 
-Replace `vX.Y.Z` with the release tag. Add `--dry-run` after the tag to preview. The bootstrap stops if the tag is unavailable, the selected launcher does not support installation by tag, or a different installation is already present. It never falls back to another release or replaces an existing installation with an older one. With the uv-managed candidate, `olympus update` updates global resources only; upgrade the CLI package separately from a verified newer source.
+Replace `vX.Y.Z` with the release tag. Add `--dry-run` after the tag to preview. The bootstrap stops if the tag is unavailable, the selected launcher does not support installation by tag, or a different installation is already present. It never falls back to another release or replaces an existing installation with an older one. With the uv-managed CLI, `olympus update` updates global resources only; upgrade the CLI package separately from a verified newer source.
 
 ### Supported route and selector validation
 
@@ -146,7 +146,7 @@ The v0.15.5 Linux CLI used the pre-uv manager. The qualified transition installs
 the uv-managed CLI beside that launcher using separate tool and binary
 directories; it does not uninstall the old CLI, alter shell profiles or
 persistent `PATH`, or change the installed OpenCode resources. Use a trusted
-source checkout; this procedure does not make the current candidate public.
+source checkout for the intended version; this procedure does not establish public release identity.
 
 ```bash
 export UV_TOOL_DIR="$HOME/.local/share/olympus-uv-transition/tools"
@@ -294,7 +294,7 @@ $env:PATH = $env:UV_TOOL_BIN_DIR + [IO.Path]::PathSeparator + $env:PATH
 
 Run the install from that same PowerShell process. Check that the first application returned by `Get-Command olympus -CommandType Application -All` is under `$env:UV_TOOL_BIN_DIR` before running `olympus`; otherwise the legacy launcher may take precedence. These overrides separate CLI package/launcher state only: the install still targets the user's configured global OpenCode resources.
 
-With the uv-managed candidate, `olympus uninstall` removes unchanged
+With the uv-managed CLI, `olympus uninstall` removes unchanged
 manifest-owned OpenCode resources and leaves the CLI package installed.
 `uv tool uninstall olympusagents` removes only the CLI package/launcher and
 leaves OpenCode resources untouched. Use the matching public bootstrap

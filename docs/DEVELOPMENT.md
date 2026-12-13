@@ -97,15 +97,13 @@ bypass from this response.
 ### Stable version and routine release
 
 The stable installer version comes from [`.project-version`](../.project-version).
-A routine stable release changes exactly two files in its reviewed release
-preparation: `.project-version` and the corresponding reviewed version block in
-`CHANGELOG.md`. Keep the version monotonic and the notes valid; do not hand-edit
-generated tags/releases or add installer-version copies. At this candidate
-snapshot, the latest published stable release is v0.15.5 and predates the
-uv-managed CLI distribution. The source candidate also declares v0.15.5 but is
-not that published release and is not publicly available; do not claim its
-candidate bytes as a release. Prepare a new monotonic product version before
-publishing the candidate. The historical branch cutover stayed at v0.15.0.
+Routine stable release preparation changes `.project-version` and the
+corresponding reviewed version block in `CHANGELOG.md`. A distribution-changing
+release may also update directly affected publication documentation, as for
+v0.16.0. Keep the version monotonic and the notes valid; do not hand-edit
+generated tags/releases or add installer-version copies. Source versions do not
+establish public release identity: verify the immutable release and exact tag
+before claiming availability. The historical branch cutover stayed at v0.15.0.
 
 The production workflow has **no `OLYMPUS_RELEASE_ENABLED` switch and no manual
 release dispatch**. It listens for completion of **Native V2 / Permission API**
@@ -118,8 +116,8 @@ the release consumer workflow's `github.sha`. It must be the exact current
 
 Before the human merge, inspect the target version's existing tag/release state:
 the integration can publish automatically if the version is new. An unchanged
-version is expected to be a no-op. v0.15.5 is the current published pre-uv
-release; do not reuse its version to publish the distinct candidate. Promote one PR at a
+version is expected to be a no-op. v0.15.5 is the preceding pre-uv release;
+v0.16.0 introduces the uv distribution under a new identity. Promote one PR at a
 time and wait for its complete release chain; Actions concurrency retains only
 one pending run, not a FIFO queue.
 
@@ -349,9 +347,9 @@ does not independently verify a cryptographic signature.
 The intended public URL is:
 `https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1`.
 This procedure is documentation, not authorization to change a version, tag,
-release setting, PATH, or real installation. The current candidate has not been
-published; existing v0.15.5 availability does not establish candidate
-installability or lifecycle qualification.
+release setting, PATH, or real installation. Public release identity must be
+verified for the intended version; prior release availability does not establish
+current public installer lifecycle qualification.
 
 ### Source and hosted-state boundaries
 
@@ -633,11 +631,9 @@ separate combined lifecycle. `olympus version` reports/checks the CLI source;
 `olympus doctor` checks resources against the selected source and can report a
 version or managed-resource mismatch without repairing it.
 
-At this candidate snapshot, v0.15.5 is the latest published stable release and
-uses the pre-uv CLI manager. The current source candidate is not published, and
-public Fast Install still selects v0.15.5. Do not claim that the candidate is
-available through the public release endpoint or reuse the published v0.15.5
-identity for its different bytes.
+v0.16.0 introduces the uv-managed CLI, following the pre-uv v0.15.5 release.
+Public Fast Install selects the latest immutable published stable release; source
+qualification alone does not establish public availability or lifecycle.
 
 Run `python -B tests/uv_distribution.py` for the real-uv local-source lifecycle
 fixture. It uses disposable tool/config directories and synthetic old/new

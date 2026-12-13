@@ -17,8 +17,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 PINNED_BASE_VERSION = "v0.15.5"
 PINNED_BASE_COMMIT = "f4a34e89068b5bb1cff5fd370f0bf27ff719f809"
-SYNTHETIC_LEGACY_VERSION = PINNED_BASE_VERSION
-SYNTHETIC_LEGACY_COMMIT = "a" * 40
+SYNTHETIC_BASELINE_COMMIT = "a" * 40
 SYNTHETIC_NEWER_COMMIT = "b" * 40
 GENERATED_OUTPUTS = (
     "opencode.jsonc",
@@ -226,14 +225,12 @@ class UvDistributionQualification(unittest.TestCase):
         self.tool_installed = False
         self.cli_executable: Path | None = None
 
-        current_version = (ROOT / ".project-version").read_text(encoding="ascii").strip()
-        if current_version != SYNTHETIC_LEGACY_VERSION:
-            self.fail(
-                f"Expected the assigned synthetic legacy source "
-                f"{SYNTHETIC_LEGACY_VERSION}, found {current_version}."
-            )
-        self.newer_version = self._next_patch(current_version)
-        self.legacy_source = self._copy_source("legacy-v0.15.5", current_version)
+        self.current_version = (ROOT / ".project-version").read_text(encoding="ascii").strip()
+        self.assertRegex(
+            self.current_version, r"\Av(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z",
+        )
+        self.newer_version = self._next_patch(self.current_version)
+        self.baseline_source = self._copy_source("baseline-source", self.current_version)
         self.newer_source = self._copy_source("newer-source", self.newer_version)
 
         for path in (
@@ -339,11 +336,11 @@ class UvDistributionQualification(unittest.TestCase):
         )
         self._require_success(result, "git init in isolated project")
 
-    def _seed_legacy_project(self) -> Path:
-        renderer = load_renderer(self.legacy_source)
+    def _seed_baseline_project(self) -> Path:
+        renderer = load_renderer(self.baseline_source)
         entries = []
-        for output, content in renderer.outputs_for(self.legacy_source, "opencode").items():
-            relative = output.relative_to(self.legacy_source).as_posix()
+        for output, content in renderer.outputs_for(self.baseline_source, "opencode").items():
+            relative = output.relative_to(self.baseline_source).as_posix()
             if not (relative.startswith(".opencode/") or relative == "opencode.jsonc"):
                 continue
             if relative.startswith(".opencode/commands/"):
@@ -364,8 +361,8 @@ class UvDistributionQualification(unittest.TestCase):
         manifest = {
             "schema_version": 1,
             "scope": "project",
-            "installed_version": SYNTHETIC_LEGACY_VERSION,
-            "installed_from_commit": SYNTHETIC_LEGACY_COMMIT,
+            "installed_version": self.current_version,
+            "installed_from_commit": SYNTHETIC_BASELINE_COMMIT,
             "installed_harnesses": ["opencode"],
             "managed_files": sorted(entries, key=lambda item: item["path"]),
         }
@@ -376,11 +373,11 @@ class UvDistributionQualification(unittest.TestCase):
         return user_file
 
     def test_real_uv_distribution_and_lifecycle(self) -> None:
-        # Migrate a synthetic v0.15.5 fixture to a newer source.
+        # Exercise the current uv source and a synthetic next-patch upgrade.
         self.assertIn(
-            b"\r\n", (self.legacy_source / ".opencode/agents/atlas.md").read_bytes(),
+            b"\r\n", (self.baseline_source / ".opencode/agents/atlas.md").read_bytes(),
         )
-        self._install_source(self.legacy_source, SYNTHETIC_LEGACY_VERSION)
+        self._install_source(self.baseline_source, self.current_version)
 
         package_resources = list(self.tool_dir.rglob("olympus/package_resources.py"))
         self.assertEqual(1, len(package_resources), "uv must install one Olympus package.")
@@ -445,9 +442,9 @@ class UvDistributionQualification(unittest.TestCase):
         ):
             with self.assertRaises(global_install.GlobalInstallError):
                 global_install.install(
-                    self.legacy_source,
-                    version=SYNTHETIC_LEGACY_VERSION,
-                    commit=SYNTHETIC_LEGACY_COMMIT,
+                    self.baseline_source,
+                    version=self.current_version,
+                    commit=SYNTHETIC_BASELINE_COMMIT,
                 )
         self.assertEqual(before_conflict, _tree_snapshot(self.global_root))
         conflict.unlink()
@@ -457,22 +454,22 @@ class UvDistributionQualification(unittest.TestCase):
             "olympus.global_install.Path.cwd", return_value=self.outside,
         ):
             installed = global_install.install(
-                self.legacy_source,
-                version=SYNTHETIC_LEGACY_VERSION,
-                commit=SYNTHETIC_LEGACY_COMMIT,
+                self.baseline_source,
+                version=self.current_version,
+                commit=SYNTHETIC_BASELINE_COMMIT,
             )
         self.assertEqual(("install", "committed"), (installed.operation, installed.result))
         with patch.dict(os.environ, self.env, clear=True), patch(
             "olympus.global_install.Path.cwd", return_value=self.outside,
         ):
-            verified_legacy = global_install.verify(
-                self.legacy_source,
-                version=SYNTHETIC_LEGACY_VERSION,
-                commit=SYNTHETIC_LEGACY_COMMIT,
+            verified_baseline = global_install.verify(
+                self.baseline_source,
+                version=self.current_version,
+                commit=SYNTHETIC_BASELINE_COMMIT,
             )
-        self.assertEqual("verified", verified_legacy.result)
+        self.assertEqual("verified", verified_baseline.result)
 
-        project_user_file = self._seed_legacy_project()
+        project_user_file = self._seed_baseline_project()
         project_config = self._cli(
             "kael", "set-model", "openai/gpt-6-luna",
             "--scope", "project", "--target", str(self.project),

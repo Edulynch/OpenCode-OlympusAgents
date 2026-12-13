@@ -46,7 +46,7 @@ Kael conserva la evidencia de validación aplicable durante la implementación, 
 
 Para instalar desde un checkout local y confiable en Windows, consulta las [instrucciones avanzadas](docs/INSTALLATION.md#advanced-install-from-a-local-source-checkout). Es una ruta distinta de la instalación rápida y no demuestra que esa versión esté publicada.
 
-**Estado de publicación:** La última versión estable publicada es v0.15.5 y es anterior al candidato con CLI administrado por uv. La instalación pública rápida sigue seleccionando esa versión publicada; el candidato no está disponible en las URL públicas de última versión.
+**Distribución:** v0.16.0 introduce paquetes Python administrados por uv. La instalación pública rápida selecciona la última versión estable e inmutable publicada; hasta que se publique v0.16.0, selecciona la versión anterior. Consulta la [guía de instalación](docs/INSTALLATION.md) para conocer los requisitos de uv y los límites de la transición.
 
 ### Linux
 
@@ -60,7 +60,7 @@ curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/do
 
 Validado en Ubuntu 24.04 con WSL 2. [Configuración y verificación en Linux (en inglés) →](docs/INSTALLATION.md#linux-sh-entrypoint)
 
-🔄 **Para el candidato con CLI administrado por uv:** `olympus update` actualiza únicamente los recursos globales de OpenCode; no actualiza el paquete CLI. Usa `uv tool install <fuente verificada más reciente>` para actualizar el CLI por separado. Este comportamiento del candidato aún no está en la versión pública v0.15.5.
+🔄 **Para el CLI administrado por uv (desde v0.16.0):** `olympus update` actualiza únicamente los recursos globales de OpenCode; no actualiza el paquete CLI. Usa `uv tool install <fuente verificada más reciente>` para actualizar el CLI por separado.
 
 🛡️ **Alcance:** la instalación es **global para tu usuario y solo para OpenCode**. Selecciona una versión publicada e inmutable y configura a Kael como agente global predeterminado. [Detalles de instalación y seguridad (en inglés) →](docs/INSTALLATION.md)
 
@@ -160,7 +160,7 @@ obligatoria.
 olympus uninstall
 ```
 
-Elimina únicamente los recursos globales de OpenCode administrados por Olympus que no se hayan modificado. Para el candidato con CLI administrado por uv, elimina el paquete CLI por separado con `uv tool uninstall olympusagents`; esto no toca los recursos de OpenCode. [Detalles de desinstalación (en inglés) →](docs/INSTALLATION.md)
+Elimina únicamente los recursos globales de OpenCode administrados por Olympus que no se hayan modificado. Para el CLI administrado por uv, elimina el paquete CLI por separado con `uv tool uninstall olympusagents`; esto no toca los recursos de OpenCode. [Detalles de desinstalación (en inglés) →](docs/INSTALLATION.md)
 
 <a id="guides"></a>
 

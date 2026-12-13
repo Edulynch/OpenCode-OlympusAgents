@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## v0.16.2
+
+### Highlights
+
+- Fix installed wheel resource materialization on Python implementations whose namespace-package Traversable accepts one joinpath component at a time.
+- Exercise the existing real uv package lifecycle on the minimum supported Python 3.11 on Windows and Linux.
+- Make uv the primary CLI installation, upgrade and removal route in both README languages. Keep global OpenCode resource operations explicit and the existing verified bootstrap as an advanced alternative.
+
+### Capability limits
+
+- CLI package management and OpenCode resources are separate. A pinned Git tag selects the CLI package, not a floating release channel; resource install/update selects the latest immutable stable release. Historical resource selection uses the matching release guidance.
+- The representative authentic pre-uv transition is qualified on Linux only. Do not remove a working Windows launcher or existing configuration before the replacement has been verified. macOS remains unqualified.
+- Mocked release qualification does not establish a real public installer lifecycle or model-provider access.
+
+## Installation
+
+Use the [v0.16.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.2/docs/INSTALLATION.md) for the uv-first CLI lifecycle, global resource operations, Fast Install and Fast Uninstall, and transition safeguards.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source). Confirm the intended uv launcher resolves on PATH, run `olympus version` and `olympus doctor --scope global`, and distinguish CLI identity from installed resource state.
+
 ## v0.16.1
 
 ### Highlights

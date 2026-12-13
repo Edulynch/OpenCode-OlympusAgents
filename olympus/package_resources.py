@@ -93,7 +93,9 @@ def _materialize_source_root() -> Path:
         _copy_package_tree(files(__package__), root / "olympus")
         bundled = files(f"{__package__}.source")
         for relative in _BUNDLED_FILES:
-            resource = bundled.joinpath(*PurePosixPath(relative).parts)
+            resource = bundled
+            for part in PurePosixPath(relative).parts:
+                resource = resource.joinpath(part)
             if not resource.is_file():
                 raise PackageResourceError(f"Missing bundled source resource: {relative}")
             destination = root.joinpath(*PurePosixPath(relative).parts)

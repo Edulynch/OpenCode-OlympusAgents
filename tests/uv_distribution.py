@@ -388,7 +388,7 @@ class UvDistributionQualification(unittest.TestCase):
                 str(self.python), "-B", "-c",
                 "from importlib.resources import files\n"
                 "from olympus.package_resources import is_materialized_source, source_root\n"
-                "bundled_atlas = files('olympus.source').joinpath('.opencode', 'agents', 'atlas.md').read_bytes()\n"
+                "bundled_atlas = files('olympus.source').joinpath('.opencode').joinpath('agents').joinpath('atlas.md').read_bytes()\n"
                 "assert b'\\r\\n' in bundled_atlas, 'fixture must package a CRLF Windows checkout'\n"
                 "source = source_root()\n"
                 "required = ('.project-version', 'install.ps1', "

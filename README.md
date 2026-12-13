@@ -32,61 +32,31 @@ Need parallel work or a performance review? See [OpenCode commands](#task-parall
 
 ## Fast Install
 
-### Windows
+**Requirements:** OpenCode V2, Python 3.11+, Git, and [uv](https://docs.astral.sh/uv/getting-started/installation/). On Windows, resource operations also require PowerShell 7 (`pwsh`). The same commands work on Windows and Linux.
 
-**Requirements:** PowerShell 7 (`pwsh`), OpenCode V2, Python 3.11+, and [uv](https://docs.astral.sh/uv/getting-started/installation/).
-
-```powershell
-& ([scriptblock]::Create((irm 'https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1')))
-```
-
-✅ **After installing:** ensure the directory reported by `uv tool dir --bin` is on your PATH, open a new PowerShell 7 window, and run `Get-Command olympus -All`, `olympus version`, and `olympus doctor --scope global`.
-
-For a trusted local Windows source checkout, see the [advanced local-source instructions](docs/INSTALLATION.md#advanced-install-from-a-local-source-checkout). This is separate from Fast Install and does not establish that the checkout's version is publicly released.
-
-**Distribution:** [v0.16.1](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/tag/v0.16.1) is the first published uv-managed release. Fast Install selects the latest published immutable stable release. **Upgrading from v0.15.5 or earlier?** Keep your existing working CLI until the new uv launcher is verified; the authentic pre-uv transition is qualified on Linux only. See the [installation guide](docs/INSTALLATION.md#one-time-linux-cli-transition-from-v0155) before changing an existing installation.
-
-### Linux
-
-**Requirements:** `curl`, `sh`, OpenCode V2, Python 3.11+, and [uv](https://docs.astral.sh/uv/getting-started/installation/).
-
-The [latest stable release](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) includes the Linux entrypoint:
+Choose a tag from the [published stable releases](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest). For example, install the v0.16.2 CLI package, then install global resources:
 
 ```sh
-curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.sh | sh
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.2
+olympus install
 ```
 
-Validated on Ubuntu 24.04 with WSL 2. [Linux setup and verification →](docs/INSTALLATION.md#linux-sh-entrypoint)
+Ensure the directory reported by `uv tool dir --bin` is on PATH and the intended uv-managed `olympus` resolves before running resource commands. Verify with `olympus version` and `olympus doctor --scope global`.
 
-🔄 **Update:** upgrade the CLI package with uv and the OpenCode resources with Olympus. Choose an intended verified newer immutable release tag (replace `vX.Y.Z`):
+🛡️ **Scope:** installation is **global and OpenCode-only** for your user. Resource operations select a published, immutable stable release and set Kael as the global default. The CLI package and resources are managed separately.
 
-```sh
-uv tool install "git+https://github.com/Edulynch/OpenCode-OlympusAgents@vX.Y.Z"
-olympus update
-olympus doctor --scope global
-```
-
-Run the intended uv-managed launcher. `olympus update` updates resources only; it does not upgrade the CLI package. A pinned tag does not float to newer releases.
-
-🛡️ **Scope:** installation is **global and OpenCode-only** for your user. It selects a published, immutable release and sets Kael as the global default. [Installation safeguards →](docs/INSTALLATION.md)
+**Upgrading from v0.15.5 or earlier?** Keep your working CLI until the uv launcher is verified. Authentic pre-uv migration is qualified on Linux only. See the [transition guidance](docs/INSTALLATION.md#one-time-linux-cli-transition-from-v0155) and [Windows launcher guidance](docs/INSTALLATION.md#advanced-install-from-a-local-source-checkout).
 
 ## Install a specific version
 
-Choose a published immutable stable tag and replace both `vX.Y.Z` values with that exact tag.
-
-**Windows:**
-
-```powershell
-& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/vX.Y.Z/install.ps1'))) -Version 'vX.Y.Z'
-```
-
-The URL tag and `-Version` must match. Fast Install selects the latest stable release; a tag-specific `install-olympus.ps1` URL still selects latest.
-
-**Linux:** use the same selected stable tag when it supports Linux installation:
+Choose a verified newer immutable release tag and replace `vX.Y.Z`. To update the CLI and global resources:
 
 ```sh
-curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.sh | sh -s -- vX.Y.Z
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@vX.Y.Z
+olympus update
 ```
+
+The Git reference pins the CLI package only; `olympus install` and `olympus update` select the latest published immutable resources. For matching historical resources, use the [advanced installation guide](docs/INSTALLATION.md#install-a-specific-version). `@latest` is not a GitHub release selector. A pinned tag does not automatically float to newer versions.
 
 <a id="the-team"></a>
 
@@ -159,7 +129,7 @@ these before/after examples are guidance, not a required template.
 
 ## Fast Uninstall
 
-```powershell
+```sh
 olympus uninstall
 uv tool uninstall olympusagents
 ```

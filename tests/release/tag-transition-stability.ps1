@@ -25,7 +25,7 @@ function Get-ProjectVersion([string]$Identity) {
 }
 
 function Get-PowerShellStatements([string]$Markdown) {
-    foreach ($block in [regex]::Matches($Markdown, '(?ims)^```(?:powershell|pwsh|ps1)[ \t]*\r?\n(?<body>.*?)^```[ \t]*\r?$')) {
+    foreach ($block in [regex]::Matches($Markdown, '(?ims)^```(?:powershell|pwsh|ps1|sh|bash)[ \t]*\r?\n(?<body>.*?)^```[ \t]*\r?$')) {
         $tokens = $null
         $errors = $null
         $ast = [Management.Automation.Language.Parser]::ParseInput($block.Groups['body'].Value, [ref]$tokens, [ref]$errors)
@@ -39,13 +39,26 @@ function Test-ReadmeCommands([string]$Readme, [string]$Version, [string]$Languag
         $installTitle = if ($Language -eq 'es') { '⚡ Instala o actualiza' } else { 'Fast Install' }
         $uninstallTitle = if ($Language -eq 'es') { '🗑️ Desinstala' } else { 'Fast Uninstall' }
         $specificTitle = if ($Language -eq 'es') { '📌 Instala una versión específica' } else { 'Install a specific version' }
-        foreach ($action in @('Install','Uninstall')) {
-            $title = if ($action -eq 'Install') { $installTitle } else { $uninstallTitle }
+        $expected = @()
+        $sourceUrl = 'git+https://github.com/Edulynch/OpenCode-OlympusAgents'
+        $installPattern = '\Auv tool install ' + [regex]::Escape($sourceUrl) + '@(?<tag>v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))\z'
+        foreach ($title in @($installTitle, $specificTitle, $uninstallTitle)) {
             $section = [regex]::Matches($Readme, '(?ms)^## ' + [regex]::Escape($title) + '[ \t]*\r?\n(?<body>.*?)(?=^## |\z)')
             if ($section.Count -ne 1) { return $false }
             $statements = @(Get-PowerShellStatements $section[0].Groups['body'].Value)
-            $expected = if ($action -eq 'Install') { $installCommand } else { 'olympus uninstall' }
-            if ($statements.Count -ne 1 -or $statements[0].Extent.Text.Trim() -cne $expected) { return $false }
+            if ($statements.Count -ne 2) { return $false }
+            $first = $statements[0].Extent.Text.Trim()
+            $second = $statements[1].Extent.Text.Trim()
+            if ($title -ceq $installTitle) {
+                $match = [regex]::Match($first, $installPattern)
+                if (-not $match.Success -or $second -cne 'olympus install') { return $false }
+                if ([version]($match.Groups['tag'].Value.Substring(1)) -gt [version]($Version.Substring(1))) { return $false }
+            } elseif ($title -ceq $specificTitle) {
+                if ($first -cne "uv tool install $sourceUrl@vX.Y.Z" -or $second -cne 'olympus update') { return $false }
+            } elseif ($first -cne 'olympus uninstall' -or $second -cne 'uv tool uninstall olympusagents') {
+                return $false
+            }
+            $expected += @($first, $second)
         }
         $fastHeadings = if ($Language -eq 'es') {
             [regex]::Matches($Readme, '(?m)^## (?:⚡ Instala o actualiza|🗑️ Desinstala)[ \t]*\r?$').Count
@@ -53,27 +66,31 @@ function Test-ReadmeCommands([string]$Readme, [string]$Version, [string]$Languag
             [regex]::Matches($Readme, '(?m)^## Fast ').Count
         }
         if ($fastHeadings -ne 2) { return $false }
-        $pinnedSection = [regex]::Matches($Readme, '(?ms)^## ' + [regex]::Escape($specificTitle) + '[ \t]*\r?\n(?<body>.*?)(?=^## |\z)')
-        if ($pinnedSection.Count -ne 1) { return $false }
-        $pinnedStatements = @(Get-PowerShellStatements $pinnedSection[0].Groups['body'].Value)
-        if ($pinnedStatements.Count -ne 1 -or $pinnedStatements[0].Extent.Text.Trim() -cne $pinnedCommand) { return $false }
-        $remoteCount = 0
+        # Shell-neutral lifecycle examples are shared by PowerShell and sh.
+        # Other ordinary CLI examples and prose are not part of this contract.
+        $actual = @()
         foreach ($statement in @(Get-PowerShellStatements $Readme)) {
             $commands = @($statement.FindAll({ param($node)
                 $node -is [Management.Automation.Language.CommandAst]
             }, $true))
             foreach ($command in $commands) {
                 $name = [string]$command.GetCommandName()
-                if ($name -match '^(?i:irm|iwr|curl(?:\.exe)?|wget(?:\.exe)?|Invoke-RestMethod|Invoke-WebRequest|iex|Invoke-Expression)$') {
-                    if ($statement.Extent.Text.Trim() -cnotin @($installCommand, $pinnedCommand) -or $name -cne 'irm') { return $false }
-                    $remoteCount++
-                }
+                if ($name -match '^(?i:irm|iwr|curl(?:\.exe)?|wget(?:\.exe)?|Invoke-RestMethod|Invoke-WebRequest|iex|Invoke-Expression)$') { return $false }
                 if ($name -match '^(?i:pwsh(?:\.exe)?|powershell(?:\.exe)?|Start-Process)$' -and
                     $statement.Extent.Text -match '(?:un)?install.*\.ps1') { return $false }
                 if ($name -match '(?i)(?:^|[\\/])(?:un)?install(?:-olympus)?\.ps1$') { return $false }
+                if ($name -match '^(?i:uv(?:\.exe)?|olympus(?:\.exe)?)$' -and
+                    $command.Extent.Text -match '^(?i:uv(?:\.exe)?\s+tool\s+(?:install|uninstall|upgrade)|olympus(?:\.exe)?\s+(?:install|update|upgrade|uninstall))(?:\s|$)') {
+                    if ($command.Extent.Text.Trim() -cne $statement.Extent.Text.Trim()) { return $false }
+                    $actual += $statement.Extent.Text.Trim()
+                }
             }
         }
-        return $remoteCount -eq 2
+        if ($actual.Count -ne $expected.Count) { return $false }
+        for ($index = 0; $index -lt $expected.Count; $index++) {
+            if ($actual[$index] -cne $expected[$index]) { return $false }
+        }
+        return $true
     } catch { return $false }
 }
 
@@ -254,35 +271,37 @@ foreach ($tagState in @('PRE_TAG','SIMULATED_POST_TAG')) {
     if ($issues.Count) { throw "${tagState}_SEMANTIC_VALIDATION_FAIL: $($issues -join ',')" }
     Write-Output "${tagState}_SEMANTIC_VALIDATION: PASS"
 }
+$uvInstall = [regex]::Match($docs['README.md'], '(?m)^uv tool install git\+https://github\.com/Edulynch/OpenCode-OlympusAgents@v[0-9]+\.[0-9]+\.[0-9]+(?=\r?$)').Value
+$uvPinned = 'uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@vX.Y.Z'
+if (-not $uvInstall) { throw 'REGRESSION_UV_INSTALL_EXAMPLE_MISSING' }
 foreach ($replacement in @(
-    "& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/master/install-olympus.ps1')))",
-    "& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/v0.6.1/install-olympus.ps1')))",
+    'uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@master',
+    'uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@latest',
+    'uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents',
+    'uv tool install git+https://example.invalid/olympus@v0.16.2',
+    $installCommand,
     "irm $genericUrl | iex",
-    "$installCommand -Harness opencode",
-    "$installCommand`n$installCommand"
+    "$uvInstall --force",
+    "$uvInstall`n$uvInstall"
 )) {
     $bad = $docs.Clone()
-    $bad['README.md'] = $bad['README.md'].Replace($installCommand, $replacement)
+    $bad['README.md'] = $bad['README.md'].Replace($uvInstall, $replacement)
     Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 }
-$bad = $docs.Clone()
-$bad['README.md'] = $bad['README.md'].Replace(
+foreach ($action in @('olympus install', 'olympus update', 'uv tool uninstall olympusagents')) {
+    $bad = $docs.Clone()
+    $bad['README.md'] = $bad['README.md'].Replace($action, '# missing operation')
+    Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
+}
+foreach ($extra in @(
+    'pwsh -NoProfile -File .\install-olympus.ps1 -Project -Here -Harness all',
     $installCommand,
-    $installCommand + "`n" + 'pwsh -NoProfile -File .\install-olympus.ps1 -Project -Here -Harness all')
-Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
-$bad = $docs.Clone()
-$bad['README.md'] += "`n## Alternative setup`n`n" + '```powershell' + "`n" +
-    'pwsh -NoProfile -File .\install-olympus.ps1 -Project -Here -Harness all' + "`n" + '```' + "`n"
-Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
-$bad = $docs.Clone()
-$bad['README.md'] += "`n## Alternative setup`n`n" + '```powershell' + "`n" +
-    "& ([scriptblock]::Create((irm '$genericUrl'))) -Global -Harness all" + "`n" + '```' + "`n"
-Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
-$bad = $docs.Clone()
-$bad['README.md'] = $bad['README.md'].Replace(
-    $installCommand,
-    "& ([scriptblock]::Create((irm 'https://example.invalid/install-olympus.ps1')))")
-Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
+    "curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.sh | sh"
+)) {
+    $bad = $docs.Clone()
+    $bad['README.md'] += "`n## Alternative setup`n`n" + '```sh' + "`n$extra`n" + '```' + "`n"
+    Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
+}
 $readmeWithLf = $docs.Clone()
 $readmeWithLf['README.md'] = $readmeWithLf['README.md'].Replace("`r`n", "`n")
 $readmeWithCrLf = $docs.Clone()
@@ -305,23 +324,21 @@ $bad = $docs.Clone()
 $bad['README.md'] += "`r`n## Fast Extra`r`n"
 Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 $bad = $docs.Clone()
-$bad['README.md'] += "`n## Alternative`n" + '```powershell' + "`n$installCommand`n" + '```'
+$bad['README.md'] += "`n## Alternative`n" + '```sh' + "`n$uvInstall`n" + '```'
 Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 foreach ($replacement in @(
-    $pinnedCommand.Replace("/$pinnedVersion/", '/master/'),
-    $pinnedCommand.Replace('/install.ps1', '/install-olympus.ps1'),
-    $pinnedCommand.Replace(" -Version '$pinnedVersion'", ''),
-    $pinnedCommand.Replace(" -Version '$pinnedVersion'", " -Version '$version'"),
-    '# missing pinned installer'
+    $uvPinned.Replace('@vX.Y.Z', '@master'),
+    $uvPinned.Replace('@vX.Y.Z', '@latest'),
+    $uvPinned.Replace('@vX.Y.Z', ''),
+    $uvPinned.Replace('@vX.Y.Z', "@$version"),
+    '# missing pinned install'
 )) {
     $bad = $docs.Clone()
-    $bad['README.md'] = $bad['README.md'].Replace($pinnedCommand, $replacement)
+    $bad['README.md'] = $bad['README.md'].Replace($uvPinned, $replacement)
     Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 }
 $bad = $docs.Clone()
-$bad['README.ES.md'] = $bad['README.ES.md'].Replace(
-    $pinnedCommand,
-    $pinnedCommand.Replace("/$pinnedVersion/", '/master/'))
+$bad['README.ES.md'] = $bad['README.ES.md'].Replace($uvPinned, $uvPinned.Replace('@vX.Y.Z', '@master'))
 Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 $bad = $docs.Clone()
 $bad['.project-version'] = 'v9.9.9'

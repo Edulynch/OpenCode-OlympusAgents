@@ -169,12 +169,12 @@ OpenCode enforces every instruction.
 
 Public bootstrap install/update/uninstall supports **global OpenCode only**,
 without project/harness menus or CWD target selection. In the uv distribution
-(v0.16.0 onward), installed `olympus install/update/uninstall` commands manage only
+(v0.16.1 onward), installed `olympus install/update/uninstall` commands manage only
 manifest-owned OpenCode resources; `uv tool install`/`uninstall` operate on the
 CLI package only. The CLI package and resources share one canonical product
 version but are applied independently; `doctor` can report a mismatch without
 repairing it. Public Fast Install selects the uv distribution only when the
-selected immutable release is v0.16.0 or later. Kael is
+selected immutable release is v0.16.1 or later. Kael is
 selected through a reversible root `default_agent` receipt. Project-scoped
 OpenCode configuration, model overrides, apply/recovery, status, and read-only
 doctor are separate CLI operations; managed installation ownership is

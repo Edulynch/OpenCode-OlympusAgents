@@ -2,7 +2,33 @@
 
 ## [Unreleased]
 
+## v0.16.1
+
+### Highlights
+
+- Provision Python and uv explicitly in the read-only candidate and tagged-source qualification jobs. v0.16.0 remained unpublished because its release qualifier lacked the required runner prerequisite.
+- Adopt standard Python packaging and the global `olympus` entry point with uv-managed environments, installation, upgrades, launchers and removal (#309, #310).
+- Separate CLI package management from explicit OpenCode resource installation, update, removal and doctor operations. Package all required runtime resources, retain one canonical version and preserve ownership, user preferences and permission protections.
+- Apply Zero Legacy Code: retire the custom distribution manager, superseded activation paths and obsolete historical migration fixtures, including the v0.12.10 to v0.15.0 qualification.
+- Preserve immutable-release selection, provenance and existing applicable security checks. Use a verified newer source for CLI upgrades; an immutable source reference is not a floating update channel.
+
+### Capability limits
+
+- Real uv package lifecycle checks passed on hosted Windows and Linux. The representative authentic pre-uv v0.15.5 transition was qualified on Linux using separate tool/bin directories and preserving the original installation and resources. Historical Windows migration has not been qualified; do not assume an automatic in-place migration.
+- Release qualification uses mocked OpenCode where documented. It does not prove real public installer lifecycle, universal runtime discovery or model-backed behavior. macOS remains unqualified.
+- Package removal alone does not remove managed OpenCode resources. Older unsupported resource inventories are not automatically adopted or migrated.
+
+## Installation
+
+Use the [v0.16.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.1/docs/INSTALLATION.md) for uv prerequisites, Fast Install or Fast Uninstall and explicit CLI/resource operations. Existing pre-uv users should review the transition guidance and command-resolution limitations before replacing their working installation. Install or upgrade the CLI from an intended verified source, separately from resource updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm the intended `olympus` executable resolves on PATH, run `olympus version` and `olympus doctor`, and distinguish CLI identity from installed resource state.
+
 ## v0.16.0
+
+**Publication status:** integrated but not published. The pre-tag release qualifier failed on its uv prerequisite; no v0.16.0 tag or public release was created. Superseded by the v0.16.1 release preparation. The distribution changes below are preserved as source history.
 
 ### Highlights
 
@@ -19,11 +45,11 @@
 
 ## Installation
 
-Use the [v0.16.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.0/docs/INSTALLATION.md) for uv prerequisites, Fast Install or Fast Uninstall and explicit CLI/resource operations. Existing pre-uv users should review the transition guidance and command-resolution limitations before replacing their working installation. Install or upgrade the CLI from an intended verified source, separately from resource updates.
+No public v0.16.0 installation route exists. See the v0.16.1 installation guide in the succeeding release notes once publication is verified.
 
 ## Verify installation
 
-See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm the intended `olympus` executable resolves on PATH, run `olympus version` and `olympus doctor`, and distinguish CLI identity from installed resource state.
+There is no public v0.16.0 release identity to verify. The original integrated source remains available in repository history.
 
 ## v0.15.5
 

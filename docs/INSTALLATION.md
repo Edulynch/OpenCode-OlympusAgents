@@ -6,7 +6,7 @@ Quick guides: [English](../README.md) · [Español](../README.ES.md).
 
 The [Fast Install](../README.md#fast-install) is per-user, global, and OpenCode-only. It has no project/harness selectors or menus, and the current directory never selects the installation target. It installs the `olympus` CLI and exactly `/olympus.ultra`, `/olympus.performance`, and `/olympus.performance-ultra` as global OpenCode commands; bare aliases are not provided.
 
-The uv-managed CLI distribution starts with v0.16.0. This guide describes that distribution; public latest-release URLs select it only after immutable publication. v0.15.5 is the preceding pre-uv release. The representative pre-uv transition is qualified on Linux only (see [transition guidance](#one-time-linux-cli-transition-from-v0155)); Windows package lifecycle is qualified, but an authentic historical Windows migration is not. Do not assume an automatic in-place migration or remove an existing working launcher without a verified replacement.
+The uv-managed CLI distribution starts with v0.16.1. This guide describes that distribution; public latest-release URLs select it only after immutable publication. v0.15.5 is the preceding published pre-uv release; v0.16.0 was not published. The representative pre-uv transition is qualified on Linux only (see [transition guidance](#one-time-linux-cli-transition-from-v0155)); Windows package lifecycle is qualified, but an authentic historical Windows migration is not. Do not assume an automatic in-place migration or remove an existing working launcher without a verified replacement.
 
 Choose the latest published stable release below or [install a specific version](#install-a-specific-version). Do not execute installers from a mutable `master` URL.
 

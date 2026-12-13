@@ -695,8 +695,18 @@ def _version_parts(version: str) -> tuple[tuple[int, str], ...]:
     return tuple((len(part), part) for part in version[1:].split("."))
 
 
-def _version_result(source: Path, as_json: bool) -> int:
-    local = release_version(source)
+def _version_result(source: Path | None, as_json: bool) -> int:
+    if source is None:
+        package_resources = _package_resources()
+        try:
+            local = package_resources.installed_version()
+        except package_resources.PackageResourceError as error:
+            raise CLIError(str(error), 3) from error
+        if local is None:
+            source = source_root(None)
+            local = release_version(source)
+    else:
+        local = release_version(source)
     latest = latest_published_version()
     comparison = _version_parts(latest) > _version_parts(local) if latest else None
     equal = _version_parts(latest) == _version_parts(local) if latest else False
@@ -1449,6 +1459,14 @@ def _main(argv: list[str] | None = None) -> int:
             raise CLIError("--json for config apply requires --dry-run", 2)
         if args.command == "agents" and args.action == "set-model" and args.family is None and args.effort is None:
             raise CLIError("agents set-model requires --family and/or --effort", 2)
+        # Help has no resource dependency. Keep explicit --source validation
+        # and the existing JSON version context on their normal paths.
+        if args.source is None:
+            if args.command == "help":
+                print(cli_parser.format_help(), end="")
+                return 0
+            if operation == "version" and not args.json:
+                return _version_result(None, False)
         source = recovery_source_root(args.source) if operation == "config recover" else source_root(args.source)
         response["context"] = {"source": str(source), "kind": "canonical_source"}
         if operation != "config recover" and (source / ".olympus-cli-edit").exists():

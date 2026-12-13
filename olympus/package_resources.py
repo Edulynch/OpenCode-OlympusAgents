@@ -66,6 +66,25 @@ def _is_checkout(root: Path) -> bool:
     )
 
 
+def installed_version() -> str | None:
+    """Read the installed version marker without staging the resource tree.
+
+    Checkouts and non-filesystem resource providers keep the normal source
+    resolution path.
+    """
+    if _is_checkout(Path(__file__).resolve().parent.parent):
+        return None
+    try:
+        if not _has_bundled_resources():
+            return None
+        marker = files(f"{__package__}.source").joinpath(".project-version")
+        if not isinstance(marker, Path):
+            return None
+        return read_project_version(marker.parent)
+    except (ModuleNotFoundError, OSError, ProjectVersionError, TypeError) as error:
+        raise PackageResourceError(f"Cannot read installed Olympus version: {error}") from error
+
+
 def _copy_package_tree(source, destination: Path, relative: tuple[str, ...] = ()) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     for item in sorted(source.iterdir(), key=lambda entry: entry.name):

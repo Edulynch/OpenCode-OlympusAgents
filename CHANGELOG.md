@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## v0.16.4
+
+### Highlights
+
+- Avoid materializing the installed source tree for ordinary human-readable `olympus version` and `olympus --version` calls and default `olympus help`. Preserve the canonical version marker, bounded update lookup, explicit source validation and existing JSON version context (#317).
+- Remove three obsolete manual qualification fixture preparers while retaining active behavioral and security checks (#317).
+- Reuse identical workflow-owned release validation functions across tag, draft and publish jobs. Preserve independent writer permissions, exact native/FAST proof and immutable release guards; do not execute candidate code in privileged jobs (#318).
+- Deduplicate identical FAST Windows runner setup and verification steps while preserving all job identities, shards, test-count checks and permissions (#319).
+
+### Capability limits
+
+- CLI package management and global OpenCode resources remain separate. A pinned Git tag is not a floating release channel. No changes to agent prompts, default models, permissions, or supported runtime behavior.
+- The startup optimization avoids unnecessary staging; no measured latency improvement is claimed. JSON version output and operations that require the resource tree retain the existing materialization path.
+- Existing mocked writer qualification is not evidence of a real public installer lifecycle or model-provider access. The representative pre-uv transition is qualified on Linux; the maintainer's Windows v0.16.3 migration was verified in that particular installation, not a general historical migration guarantee. macOS remains unqualified.
+
+## Installation
+
+Use the [v0.16.4 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.4/docs/INSTALLATION.md) for uv-first CLI management, global resource operations, Fast Install and Fast Uninstall, and transition safeguards.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.4/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm the intended uv launcher resolves on PATH, run `olympus version` and `olympus doctor --scope global`, and distinguish CLI identity from installed resource state.
+
 ## v0.16.3
 
 ### Highlights

@@ -335,7 +335,7 @@ if ($Child) {
     ))
     $allPythonLatest = @([IO.File]::ReadAllLines($env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG))
     Assert 'PYTHON_LATEST_VERSION_MOCKS_REMAIN_CONTAINED' (
-        $allPythonLatest.Count -eq 2 -and
+        $allPythonLatest.Count -eq 3 -and
         @($allPythonLatest | Where-Object {
             $_ -cne 'python-latest https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest'
         }).Count -eq 0
@@ -505,7 +505,7 @@ print(json.dumps({
     try {
         $env:PYTHONPATH = $env:OLYMPUS_SMOKE_HOOK_DIR
         $env:OLYMPUS_SMOKE_UPDATE_HOOK = '1'
-        $sameVersionResult = "Updated global OpenCode resources to $($env:OLYMPUS_SMOKE_RELEASE_VERSION)."
+        $sameVersionResult = "Already up to date ($($env:OLYMPUS_SMOKE_RELEASE_VERSION))."
         $defaultNoOp = Invoke-Olympus 'same-version-update-1' @('update') ([regex]::Escape($sameVersionResult))
         $verboseNoOp = Invoke-Olympus 'same-version-update-2' @('update', '--verbose') ([regex]::Escape($sameVersionResult))
     } finally {
@@ -513,8 +513,8 @@ print(json.dumps({
         [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_UPDATE_HOOK', $oldHook, 'Process')
     }
     Assert 'UPDATE_VERBOSE_OUTPUT_RETAINS_TECHNICAL_DETAILS' (
-        $verboseNoOp -match 'Global OpenCode version is' -and
-        $defaultNoOp -notmatch 'Global OpenCode version is'
+        $verboseNoOp -match 'Global OpenCode resources verified; no update was started\.' -and
+        $defaultNoOp -notmatch 'Global OpenCode resources verified'
     )
     Assert 'SAME_VERSION_UPDATE_GLOBAL_FILES_UNCHANGED' (@(Compare-Object $globalBeforeNoOp (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0)
     Assert 'SAME_VERSION_UPDATE_UV_TOOL_UNCHANGED' (
@@ -522,12 +522,15 @@ print(json.dumps({
     )
     $sameVersionRequests = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" |
         Where-Object { $_ })
-    Assert 'SAME_VERSION_UPDATE_CHECKS_METADATA_TWICE' (@($sameVersionRequests | Where-Object { $_ -like 'metadata *' }).Count -eq 3)
-    Assert 'SAME_VERSION_UPDATE_REFRESHES_IMMUTABLE_RELEASE' (
-        @($sameVersionRequests | Where-Object { $_ -like 'installer *' }).Count -eq 3 -and
-        @($sameVersionRequests | Where-Object { $_ -like 'version *' }).Count -eq 3 -and
-        @($sameVersionRequests | Where-Object { $_ -like 'archive *' }).Count -eq 3 -and
-        $sameVersionRequests.Count -eq ($requestCountBeforeNoOp + 10)
+    $sameVersionPythonLatest = @([IO.File]::ReadAllLines($env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG))
+    Assert 'SAME_VERSION_UPDATE_CHECKS_METADATA_TWICE' (
+        $sameVersionPythonLatest.Count -eq 6 -and
+        @($sameVersionPythonLatest | Where-Object {
+            $_ -cne 'python-latest https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest'
+        }).Count -eq 0
+    )
+    Assert 'SAME_VERSION_UPDATE_SKIPS_RELEASE_INSTALLER' (
+        $sameVersionRequests.Count -eq $requestCountBeforeNoOp
     )
 
     $originalManifestBytes = [IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST)
@@ -549,7 +552,7 @@ print(json.dumps({
 
         $requestsBeforeNetworkFailure = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" |
             Where-Object { $_ })
-        Assert 'BLOCKED_LOCAL_VERSIONS_FAIL_BEFORE_METADATA' (@($requestsBeforeNetworkFailure | Where-Object { $_ -like 'metadata *' }).Count -eq 3)
+        Assert 'BLOCKED_LOCAL_VERSIONS_FAIL_BEFORE_METADATA' (@($requestsBeforeNetworkFailure | Where-Object { $_ -like 'metadata *' }).Count -eq 1)
         $env:OLYMPUS_SMOKE_METADATA_FAIL = '1'
         [void](Invoke-OlympusFailure 'metadata-network-failure-no-write' @('update') 3 'SMOKE_METADATA_UNAVAILABLE')
     } finally {
@@ -561,10 +564,10 @@ print(json.dumps({
     Assert 'BLOCKED_UPDATES_DO_NOT_CHANGE_GLOBAL_FILES' (@(Compare-Object $globalBeforeNoOp (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0)
     Assert 'BLOCKED_UPDATES_DO_NOT_CHANGE_UV_TOOL' ((Get-UvToolVersion) -ceq $toolVersionAfterUpgrade)
     $requestsAfterFailures = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" | Where-Object { $_ })
-    Assert 'NETWORK_FAILURE_ONLY_ADDS_METADATA_REQUEST' (@($requestsAfterFailures | Where-Object { $_ -like 'metadata *' }).Count -eq 4)
+    Assert 'NETWORK_FAILURE_ONLY_ADDS_METADATA_REQUEST' (@($requestsAfterFailures | Where-Object { $_ -like 'metadata *' }).Count -eq 2)
     Assert 'NETWORK_FAILURE_DOES_NOT_FETCH_ASSETS' (
-        @($requestsAfterFailures | Where-Object { $_ -like 'installer *' }).Count -eq 3 -and
-        @($requestsAfterFailures | Where-Object { $_ -like 'archive *' }).Count -eq 3 -and
+        @($requestsAfterFailures | Where-Object { $_ -like 'installer *' }).Count -eq 1 -and
+        @($requestsAfterFailures | Where-Object { $_ -like 'archive *' }).Count -eq 1 -and
         $requestsAfterFailures.Count -eq ($requestCountBeforeBlocked + 1)
     )
 
@@ -600,9 +603,9 @@ print(json.dumps({
     Assert 'INSTALLER_FAILURE_DOES_NOT_CHANGE_UV_TOOL' ((Get-UvToolVersion) -ceq $toolVersionAfterUpgrade)
     $requestsAfterInstallerFailure = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" | Where-Object { $_ })
     Assert 'INSTALLER_FAILURE_IS_FIXTURED_WITHOUT_ARCHIVE' (
-        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'installer *' }).Count -eq 5 -and
-        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'version *' }).Count -eq 5 -and
-        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'archive *' }).Count -eq 3 -and
+        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'installer *' }).Count -eq 3 -and
+        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'version *' }).Count -eq 3 -and
+        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'archive *' }).Count -eq 1 -and
         $requestsAfterInstallerFailure.Count -eq ($requestCountBeforeInstallerFailure + 6)
     )
 
@@ -1093,6 +1096,8 @@ class _LatestFixtureOpener:
             raw = source.read(1024 * 1024 + 1)
         with open(os.environ["OLYMPUS_SMOKE_PYTHON_LATEST_LOG"], "a", encoding="ascii") as log:
             log.write("python-latest " + url + "\n")
+        if os.environ.get("OLYMPUS_SMOKE_METADATA_FAIL") == "1":
+            raise urllib.error.URLError("SMOKE_METADATA_UNAVAILABLE")
         return _FixtureResponse(url, raw)
 
 def _build_opener(*handlers):
@@ -1367,16 +1372,16 @@ finally:
     Assert 'MOCKED_RELEASE_ARCHIVE' ($requests -match ('(?m)^archive ' + [regex]::Escape($archiveUri) + '$'))
     $pythonLatestRequests = @([IO.File]::ReadAllLines($pythonLatestLog))
     Assert 'PYTHON_LATEST_ENDPOINT_MOCK_TAKEN' (
-        $pythonLatestRequests.Count -eq 3 -and
+        $pythonLatestRequests.Count -eq 11 -and
         @($pythonLatestRequests | Where-Object { $_ -cne "python-latest $apiUri" }).Count -eq 0
     ) ("count=$($pythonLatestRequests.Count); requests=$($pythonLatestRequests -join ',')")
     Assert 'ALL_RELEASE_REQUESTS_FIXTURED' (
-        $requestLines.Count -eq 28 -and
-        @($requestLines | Where-Object { $_ -like 'metadata *' }).Count -eq 8 -and
-        @($requestLines | Where-Object { $_ -like 'auth *' }).Count -eq 4 -and
-        @($requestLines | Where-Object { $_ -like 'installer *' }).Count -eq 6 -and
-        @($requestLines | Where-Object { $_ -like 'version *' }).Count -eq 6 -and
-        @($requestLines | Where-Object { $_ -like 'archive *' }).Count -eq 4
+        $requestLines.Count -eq 18 -and
+        @($requestLines | Where-Object { $_ -like 'metadata *' }).Count -eq 6 -and
+        @($requestLines | Where-Object { $_ -like 'auth *' }).Count -eq 2 -and
+        @($requestLines | Where-Object { $_ -like 'installer *' }).Count -eq 4 -and
+        @($requestLines | Where-Object { $_ -like 'version *' }).Count -eq 4 -and
+        @($requestLines | Where-Object { $_ -like 'archive *' }).Count -eq 2
     ) ("total=$($requestLines.Count); metadata=$(@($requestLines | Where-Object { $_ -like 'metadata *' }).Count); auth=$(@($requestLines | Where-Object { $_ -like 'auth *' }).Count); installer=$(@($requestLines | Where-Object { $_ -like 'installer *' }).Count); version=$(@($requestLines | Where-Object { $_ -like 'version *' }).Count); archive=$(@($requestLines | Where-Object { $_ -like 'archive *' }).Count)")
 
     Assert 'USER_OPENCODE_CONFIG_UNCHANGED' ([Convert]::ToBase64String($savedOpenCodeConfig) -ceq

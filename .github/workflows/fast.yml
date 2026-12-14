@@ -239,18 +239,21 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
+      - &fast_checkout_full_history
+        name: Checkout (read-only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
 
-      - name: Python 3.12
+      - &fast_python_312
+        name: Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
 
-      - name: Install uv on the ephemeral runner
+      - &fast_install_uv_windows
+        name: Install uv on the ephemeral runner
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -259,7 +262,8 @@ jobs:
           uv --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Prepare isolated Windows temp directory
+      - &fast_isolated_windows_temp
+        name: Prepare isolated Windows temp directory
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -275,7 +279,8 @@ jobs:
           pwsh -NoProfile -File ./tests/global-cli/smoke.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Confirm source checkout unchanged
+      - &fast_verify_windows_checkout
+        name: Confirm source checkout unchanged
         shell: pwsh
         run: |
           $changes = @(git status --porcelain)
@@ -290,23 +295,11 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
+      - *fast_checkout_full_history
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_isolated_windows_temp
 
       - name: Global CLI lifecycle tests (shard 1)
         shell: pwsh
@@ -325,38 +318,18 @@ jobs:
             throw 'Global CLI shard 1 did not run a nonempty, complete test group without skips.'
           }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   global-cli-shard-2:
     name: Global CLI lifecycle shard 2 / Windows
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
+      - *fast_checkout_full_history
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_isolated_windows_temp
 
       - name: Global CLI lifecycle tests (shard 2)
         shell: pwsh
@@ -375,38 +348,18 @@ jobs:
             throw 'Global CLI shard 2 did not run a nonempty, complete test group without skips.'
           }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   global-cli-shard-3:
     name: Global CLI lifecycle shard 3 / Windows
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
+      - *fast_checkout_full_history
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_isolated_windows_temp
 
       - name: Global CLI lifecycle tests (shard 3)
         shell: pwsh
@@ -425,47 +378,20 @@ jobs:
             throw 'Global CLI shard 3 did not run a nonempty, complete test group without skips.'
           }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   default-agent-windows:
     name: Default Agent and offline checks / Windows
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
+      - *fast_checkout_full_history
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Install uv on the ephemeral runner
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          python -m pip install --disable-pip-version-check uv
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          uv --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - *fast_install_uv_windows
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_isolated_windows_temp
 
       - name: Olympus FAST (offline only)
         shell: pwsh
@@ -514,38 +440,18 @@ jobs:
           pwsh -NoProfile -File ./tests/worktree-activation/qualify.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   default-agent-shard-1:
     name: Default Agent lifecycle shard 1 / Windows
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
+      - *fast_checkout_full_history
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_isolated_windows_temp
 
       - name: Default Agent lifecycle tests (shard 1)
         shell: pwsh
@@ -564,38 +470,18 @@ jobs:
             throw 'Default Agent shard 1 did not run its complete six-test group without skips.'
           }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   default-agent-shard-2:
     name: Default Agent lifecycle shard 2 / Windows
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
+      - *fast_checkout_full_history
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_isolated_windows_temp
 
       - name: Default Agent lifecycle tests (shard 2)
         shell: pwsh
@@ -614,38 +500,23 @@ jobs:
             throw 'Default Agent shard 2 did not run its complete five-test group without skips.'
           }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   permission-guard-windows:
     name: Global OpenCode permission guard / Windows
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
+      - &fast_checkout_full
+        name: Checkout (read-only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_isolated_windows_temp
 
       - name: Global OpenCode permission guard (isolated Windows fixtures)
         shell: pwsh
@@ -655,38 +526,18 @@ jobs:
           pwsh -NoProfile -File ./tests/global-installer/qualify.ps1 -Mode Main
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   permission-guard-preferences-windows:
     name: Global OpenCode permission guard preferences / Windows
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
+      - *fast_checkout_full
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_isolated_windows_temp
 
       - name: Global OpenCode permission guard preferences (isolated Windows fixtures)
         shell: pwsh
@@ -695,15 +546,7 @@ jobs:
           pwsh -NoProfile -File ./tests/global-installer/qualify.ps1 -Mode Preferences
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   slice-a-linux:
     name: Read-only and integrated CLI coverage / Linux

@@ -562,13 +562,7 @@ and accepted operation or irrelevant formatting. Retry only for a material
 acceptance failure with a reconciled original and a justified different bounded
 strategy.
 
-The performance contract is proportional orchestration effort, not a seconds
-SLA: trivial work should incur child/role/retry/verification decisions
-proportional to the task; runtime and model latency vary. The static deterministic
-qualification measures child count, role count, retries, and unnecessary
-verification stages (not wall-clock time):
-
-`pwsh -NoProfile -File ./tests/trivial-fast-path/qualify.ps1`
+Evaluate orchestration effort proportionally to the task. Assess useful work, correct outcomes and unnecessary coordination using representative observed tasks when behavior changes; a synthetic scheduler does not prove agent behavior or wall-clock improvement.
 
 ### Phase 3 — role purity and iterative evidence (shipped)
 
@@ -607,7 +601,7 @@ a second evidence round on call two, a third automatic consultation to conclude
 is **not** allowed. Stop for explicit user authorization before any third Thales
 consultation, and require a terminal/reconciled/validated second evidence round;
 do not count an unconsulted reasoner conclusion as complete.
-Static/synthetic qualification: `pwsh -NoProfile -File ./tests/role-purity/qualify.ps1`.
+The historical static/synthetic role-purity fixture is no longer a current qualification gate; review the actual outcome when changing agent behavior.
 Live qualification was executed by the user, not by this integration task.
 Issue #1's normal-child result reconciliation remains authoritative. Phase 3 user-executed
 live Case A (`ses_f21e09d97ffeiyjqAvmZuDRxa9`) confirmed Kael-mediated,
@@ -785,7 +779,7 @@ Use the following existing checks as starting points for development validation 
 | Release provenance and version/tag policy | `python -B -m unittest discover -s tests/release -p 'test_release_workflow.py' -v` |
 | Release-facing README, changelog, or documentation contracts | `pwsh -NoProfile -File ./tests/release/tag-transition-stability.ps1` |
 | Olympus Core, renderer, or OpenCode adapter contracts | `python3.11 -B ./scripts/render_harnesses.py check --harness opencode`<br>`python3.11 -B ./tests/harness-core/qualify.py` |
-| Completion-gate policy | `pwsh -NoProfile -File ./tests/completion-gates/qualify.ps1` |
+| Prompt-only behavior changes | Review the actual instructions and use representative outcome evaluation when needed; no synthetic prompt gate. |
 | Activity HUD presentation logic | `node --test ./tests/activity-hud/activity.test.mjs` |
 
 ### Unified contributor profiles (Issue #11)
@@ -802,15 +796,7 @@ The profile selections are defined in
 [`scripts/qualify.ps1`](../scripts/qualify.ps1); CI can add checks outside those
 profiles.
 
-**FAST** is offline-only: tag-transition documentation stability; the pre-push unittest suite; Harness Core's
-read-only checkout validation and disposable fixture renders; bootstrap,
-orchestration, and role-contract
-qualifiers; contextual-maintenance and structured-output checks; and
-external-work ownership static contracts. It never queries a real OpenCode
-runtime, does not run the external-work ownership disposable-process
-slice, and does not render generated outputs in the checkout. The historical
-handoff-fidelity suite and the nine installer/history selectors reserved for
-FULL are not included. Direct qualifier defaults remain unchanged.
+**FAST** is offline-only: tag-transition documentation stability, pre-push tests, Harness Core structural and renderer checks, detached renderer tests, bootstrap source validation, native configuration metadata checks, and the retained external-work ownership static checks. It does not establish model compliance, native runtime behavior, or concurrency. It does not render outputs in the source checkout.
 
 **FULL** runs the FAST checks once, with tag-transition stability covered only inside the nested release qualifier, then the offline global OpenCode API-query
 contract, the Windows global-installer fixture, the release qualifier with
@@ -985,39 +971,31 @@ python tests/harness-core/qualify.py
 pwsh -NoProfile -File ./tests/worktree-activation/qualify.ps1
 pwsh -NoProfile -File ./tests/worktree-activation/native-smoke.ps1
 pwsh -NoProfile -File ./tests/worktree-activation/native-subagent-location-smoke.ps1
-pwsh -NoProfile -File ./tests/trivial-fast-path/qualify.ps1
 pwsh -NoProfile -File ./tests/phase4c/qualify.ps1
 pwsh -NoProfile -File ./tests/authority/qualify.ps1
 pwsh -NoProfile -File ./tests/activity-hud/qualify.ps1
-pwsh -NoProfile -File ./tests/adaptive-concurrency/qualify.ps1
 pwsh -NoProfile -File ./tests/autonomy/qualify.ps1
 pwsh -NoProfile -File ./tests/release/qualify.ps1 -MockOpenCode
 pwsh -NoProfile -File ./tests/release/tag-transition-stability.ps1
 pwsh -NoProfile -File ./tests/release/installer-compatibility.ps1
 pwsh -NoProfile -File ./tests/release/dirty-worktree.ps1
-pwsh -NoProfile -File ./tests/preflight/qualify.ps1
-pwsh -NoProfile -File ./tests/routing-constraints/qualify.ps1
-pwsh -NoProfile -File ./tests/question-barrier/qualify.ps1
-pwsh -NoProfile -File ./tests/completion-gates/qualify.ps1
-pwsh -NoProfile -File ./tests/result-reconciliation/qualify.ps1
 python -B ./tests/maintenance-scope/qualify.py
-pwsh -NoProfile -File ./tests/structured-output/qualify.ps1
 ```
 
-`tests/maintenance-scope/qualify.py` checks the contextual-maintenance policy, target identity boundary, Kael's delegation-only work boundary, unchanged native tool metadata, opt-in `/goal`, current roster, and absence of retired product outputs. It is static and does not claim interactive model behavior. `tests/trivial-fast-path/qualify.ps1` checks the one-Kovan fast path and synthetic acceptance cases; `tests/completion-gates/qualify.ps1` checks static pending-work/completion wording plus synthetic gates. Neither claims live routing or model behavior. `tests/structured-output/qualify.ps1` checks exact requested terminal-field preservation as a general Kael contract, also without claiming live model behavior. `tests/authority/qualify.ps1` stages generated runtime resources in a disposable project, so its live effective-agent probe does not depend on this checkout's `.opencode` outputs. This isolates only the byte/runtime-sensitive gates and does not require serializing unrelated read-only qualifications.
+`tests/maintenance-scope/qualify.py` checks canonical and native permission configuration. `tests/authority/qualify.ps1` stages generated runtime resources in a disposable project. Neither static evidence nor generated metadata establishes an interactive agent's behavior.
 
 `check` is read-only. Harness-core qualification tests renderer idempotence,
 drift/missing-output detection, canonical role/model/policy sources, and the
 current OpenCode capability contract. Static checks do not establish live
 runtime behavior.
 
-Current code refuses unsupported older manifests and retired-resource conflicts without migration, adoption, or deletion. The Preflight harness checks policy ordering, target/ownership boundaries and a small cart/auth fixture **statically**; it does not execute agents or verify actual child count, discovery tool calls or latency. The Activity HUD harness tests presentation, installation, and plugin discovery, not interactive rendering. Ultra/performance command and adaptive-concurrency checks are static; the autonomy harness checks effective permissions and bootstrap, not interactive child execution. The release qualification's `-MockOpenCode` mode uses a task-local deterministic CLI fixture to exercise installer/bootstrap and verification behavior without contacting a live OpenCode runtime; it does not establish runtime agent/plugin discovery. The release, dirty-worktree, and installer compatibility harnesses use **local source**, not the remote tag, and do not test the interactive UI. The dirty-worktree harness checks unrelated bytes, Git status, index diffs, managed conflict/drift, reinstall and a local-source managed update. The compatibility harness launches the installer via both Windows PowerShell 5.1 (when present) and PowerShell 7 into separate disposable Git projects, and tests missing `pwsh` with a process-local PATH. Some harnesses retain disposable fixtures; check their output. The adaptive-concurrency harness's `DOC` check verifies that the README describes adaptive useful concurrency by default, Ultra as maximizing useful work only up to its configured ceiling, and all existing task dependencies and gates.
+Current code refuses unsupported older manifests and retired-resource conflicts without migration, adoption, or deletion. The Activity HUD harness tests presentation, installation, and plugin discovery, not interactive rendering. The autonomy harness checks effective permissions and bootstrap, not interactive child execution. The release qualification's `-MockOpenCode` mode uses a task-local deterministic CLI fixture to exercise installer/bootstrap and verification behavior without contacting a live OpenCode runtime; it does not establish runtime agent/plugin discovery. The release, dirty-worktree, and installer compatibility harnesses use **local source**, not the remote tag, and do not test the interactive UI. The dirty-worktree harness checks unrelated bytes, Git status, index diffs, managed conflict/drift, reinstall and a local-source managed update. The compatibility harness launches the installer via both Windows PowerShell 5.1 (when present) and PowerShell 7 into separate disposable Git projects, and tests missing `pwsh` with a process-local PATH. Some harnesses retain disposable fixtures; check their output.
 
 `tests/worktree-activation/qualify.ps1` is a Windows-only, disposable Git regression against the current local source. It bootstraps a main fixture using the local installer's version metadata, creates two linked worktrees (whose `.git` entries are files), confirms that neither initially discovers Kael, then provisions both through the manifest-owned helper. It checks per-checkout manifest hashes, user-file preservation, idempotence, conflicts, source drift, and invalid-manifest refusal without writes. Its OpenCode CLI is a deterministic stub; this does not verify live OpenCode runtime behavior.
 
 `tests/worktree-activation/native-smoke.ps1` uses the installed OpenCode CLI with all OpenCode data/config/cache/state redirected to a task-owned temporary directory. It installs into a disposable Git repository, saves `Project.Commands.start` through the OpenCode API, creates two native worktrees through `worktree.create`, and validates each copied manifest and effective `default_agent`. OpenCode V2's awaited startup hook is exercised; **no model prompt, effective agent roster, Kael delegation, or cancellation event is claimed**. Those require a separately observed prompt/session smoke and are not established by these fixtures.
 
-The Routing/Constraints, Authority Grants, and Question Barrier harnesses verify static contracts plus deterministic synthetic cases; they do not claim interactive runtime execution or real process termination. `tests/authority/qualify.ps1` also inspects OpenCode's effective agent rules, but approval/rejection delivery and exact runtime tool behavior require an interactive OpenCode session. Report interactive evidence separately from static qualification output. The Question Barrier live race remains separate and must be reported as `RUNTIME_QUESTION_RACE: NOT AUTOMATED` unless observed.
+The Authority Grants harness inspects configured and effective OpenCode rules; its static cases do not establish interactive execution or human permission delivery. Use actual native evidence when a change depends on permission delivery. Report interactive evidence separately from static qualification output. The Question Barrier live race remains separate and must be reported as `RUNTIME_QUESTION_RACE: NOT AUTOMATED` unless observed.
 
 Native ASK is a client-side permission event, not a requirement for literal `ASK`
 transcript text. Keep four facts separate in a child report: `TOOL_ATTEMPT`,
@@ -1041,7 +1019,7 @@ Question Barrier live-race status remains independent.
 
 ## Result correlation safety (Issue #1)
 
-A missing parent tool output is **not** evidence that delegated work failed or never started. In the two historical observations, the parent correlation error preceded the original Nox child's terminal result; both terminal results persisted. The exact OpenCode runtime trigger is unproven. Kael first reconciles an identifiable original child through native completion/results, retaining its assignment until it can consume and validate the original result once. Observable terminal session truth outranks an earlier parent correlation error. If the original cannot be recovered or execution cannot be disproved, report completion unconfirmed rather than blindly retry, including for read-only work and especially for side effects. Only positive native evidence of non-execution makes a bounded retry eligible. No poller, resolver or persistent dedupe state is added. Phase 3's Kael-mediated iterative evidence loops inherit this rule: never feed a reasoner fabricated failure or replacement evidence for an indeterminate worker; reconcile the original or stop unconfirmed. The focused deterministic fixture is `tests/result-reconciliation/qualify.ps1`; manual live instructions are in `tests/result-reconciliation/live-control.md`. Neither claims to reproduce the intermittent runtime race.
+A missing parent tool output is **not** evidence that delegated work failed or never started. In the two historical observations, the parent correlation error preceded the original Nox child's terminal result; both terminal results persisted. The exact OpenCode runtime trigger is unproven. Kael first reconciles an identifiable original child through native completion/results, retaining its assignment until it can consume and validate the original result once. Observable terminal session truth outranks an earlier parent correlation error. If the original cannot be recovered or execution cannot be disproved, report completion unconfirmed rather than blindly retry, including for read-only work and especially for side effects. Only positive native evidence of non-execution makes a bounded retry eligible. No poller, resolver or persistent dedupe state is added. Phase 3's Kael-mediated iterative evidence loops inherit this rule: never feed a reasoner fabricated failure or replacement evidence for an indeterminate worker; reconcile the original or stop unconfirmed. Manual live instructions remain in `tests/result-reconciliation/live-control.md`. Historical synthetic fixtures are not current behavior gates; the intermittent runtime race has not been established by them.
 
 ## Exact structured task output
 
@@ -1050,8 +1028,7 @@ When a user specifies required terminal fields (for example through
 verbatim in Kael's final result. A concise summary may accompany those fields but
 cannot replace, rename, paraphrase, or omit them. Missing, renamed, duplicated,
 or conflicting fields are `STRUCTURED_RESULT_INCOMPLETE`; do not infer missing
-values or retry an otherwise completed operation. The synthetic check is
-`tests/structured-output/qualify.ps1`; it does not claim live model behavior.
+values or retry an otherwise completed operation. Assess required result fields in actual task outcomes rather than running a separate parser implemented only in a test.
 Historical Issue #10 evidence remains in its issue and prior release records.
 
 ## Trusted-project execution
@@ -1108,9 +1085,7 @@ required terminal results to be collected, validated, and consumed once.
 Repeated reasoning, no-op calls, unrelated skill loads, sleeps, and polling are
 not waiting mechanisms.
 
-`tests/completion-gates/qualify.ps1` checks this prompt contract and synthetic
-completion/ownership gates; it does not establish live notification delivery or
-latency. For a focused live regression, use the persistent OpenCode service and
+Prompt instructions alone do not establish live notification delivery or latency. When a change merits a focused live regression, use the persistent OpenCode service and
 a new session loading the corrected Kael prompt, with a small explicitly
 requested batch of independent token-only children and no file writes:
 

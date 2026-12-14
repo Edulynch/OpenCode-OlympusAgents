@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## v0.16.5
+
+### Fixes
+
+- Avoid redundant immutable release acquisition and global installer dispatch when the installed uv CLI and verified global OpenCode resources already match the latest stable release (#321, #323). Report `Already up to date` without changing installed resources.
+- Preserve the existing update path for version skew, unavailable metadata, incomplete or unhealthy installations, explicit checkout sources, and `--force` repair. Local read-only verification still runs; uv package upgrades remain separate.
+- Qualify repeated healthy updates, unchanged managed files and uv tool state, and the existing failure and force-repair paths in the isolated Windows smoke and CLI regression suite.
+
+## Installation
+
+Install the v0.16.5 CLI package using the [installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.5/docs/INSTALLATION.md), then run `olympus update` and `olympus doctor --scope global`. No changes to models, prompts, permissions, public bootstrap behavior, or platform support.
+
 ## v0.16.4
 
 ### Highlights

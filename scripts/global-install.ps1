@@ -132,6 +132,12 @@ function Get-TextHash([string]$Text) {
     finally { $sha.Dispose() }
 }
 
+function Get-BytesHash([byte[]]$Bytes) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { ([BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+
 function Get-FileHashText([string]$Path) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($Path)))).Replace('-', '').ToLowerInvariant() }
@@ -959,11 +965,8 @@ function Write-GlobalAtomicFile([string]$Path, [byte[]]$Bytes, [switch]$CheckOld
             [IO.File]::Move($temporary, $full)
         }
         $resultSddl = Get-GlobalAccessSddl (Get-GlobalAccessControl $full)
-        $sha = [Security.Cryptography.SHA256]::Create()
-        try { $expectedHash = ([BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant() }
-        finally { $sha.Dispose() }
         if (($null -ne $expectedSddl -and $resultSddl -cne $expectedSddl) -or
-            (Get-FileHashText $full) -cne $expectedHash) {
+            (Get-FileHashText $full) -cne (Get-BytesHash $Bytes)) {
             Fail 'GLOBAL_FILE_RESULT_UNCONFIRMED' "Atomic file replacement did not preserve access rules or bytes: $full"
         }
     } finally {
@@ -983,7 +986,7 @@ function Write-OpenCodeConfigField([string]$Path, [string]$RawValue,
     $newBytes = [byte[]]::new($snapshot.Preamble.Length + $encoded.Length)
     if ($snapshot.Preamble.Length) { [Array]::Copy($snapshot.Preamble, 0, $newBytes, 0, $snapshot.Preamble.Length) }
     [Array]::Copy($encoded, 0, $newBytes, $snapshot.Preamble.Length, $encoded.Length)
-    Write-GlobalAtomicFile $Path $newBytes
+    Write-GlobalAtomicFile $Path $newBytes -CheckOldHash -OldHash (Get-BytesHash $snapshot.Bytes)
     return $true
 }
 

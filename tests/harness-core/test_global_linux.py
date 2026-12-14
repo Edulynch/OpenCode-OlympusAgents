@@ -75,9 +75,9 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
     @unittest.skipUnless(sys.platform.startswith("linux"), "Global reset ACL checks require Linux.")
     def test_global_reset_rejects_acl_bearing_managed_agent(self):
         source = self._reset_source()
-        self._reset_cli(source, "nox", "set-effort", "high", "--scope", "global")
+        self._reset_cli(source, "kovan", "set-effort", "high", "--scope", "global")
         self._require_acl_free_fixture(self.root)
-        agent = self.root / "agents/nox.md"
+        agent = self.root / "agents/kovan.md"
         try:
             os.setxattr(agent, "system.posix_acl_access", _extended_posix_acl_xattr())
         except OSError as error:
@@ -86,7 +86,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
             raise
         before = self._files()
         preferences = self.preferences.read_bytes()
-        self.assertIn("ACL-bearing", self._reset_cli(source, "nox", "reset-effort", "--scope", "global", expected=None))
+        self.assertIn("ACL-bearing", self._reset_cli(source, "kovan", "reset-effort", "--scope", "global", expected=None))
         self.assertEqual(before, self._files())
         self.assertEqual(preferences, self.preferences.read_bytes())
         self.assertIn("system.posix_acl_access", os.listxattr(agent))
@@ -172,16 +172,12 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         manifest_path = self.root / "olympus/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         paths = {item["path"] for item in manifest["managed_files"]}
-        self.assertEqual(15, len(paths))
+        self.assertEqual(9, len(paths))
         self.assertEqual(
-            {"atlas", "helios", "kael", "kovan", "nox", "talos", "thales", "vera", "veyra"},
+            {"atlas", "kael", "kovan", "talos", "vera", "veyra"},
             {path.removeprefix("agents/").removesuffix(".md") for path in paths if path.startswith("agents/")},
         )
-        self.assertEqual(
-            {"commands/olympus.ultra.md", "commands/olympus.performance.md",
-             "commands/olympus.performance-ultra.md"},
-            {path for path in paths if path.startswith("commands/")},
-        )
+        self.assertEqual(set(), {path for path in paths if path.startswith("commands/")})
         self.assertIn("opencode.jsonc", paths)
         self.assertEqual("committed", manifest["default_agent_receipt"]["state"])
         guard = (self.root / "opencode.jsonc").read_bytes()
@@ -313,7 +309,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         global_install.install(ROOT, version="local", commit="fixture-local")
         manifest_path = self.root / "olympus/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(15, len(manifest["managed_files"]))
+        self.assertEqual(9, len(manifest["managed_files"]))
         self.assertEqual(1, manifest["default_agent_receipt"]["version"])
         self.assertEqual("committed", manifest["default_agent_receipt"]["state"])
         manifest["installed_version"] = "v0.10.0"
@@ -369,7 +365,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         installed = (self.root / "opencode.jsonc").read_bytes()
         self.assertEqual(original.replace(b'"other"', b'"kael"', 1), installed)
         manifest = json.loads((self.root / "olympus/orchestrator-install.json").read_text(encoding="utf-8"))
-        self.assertEqual(14, len(manifest["managed_files"]))
+        self.assertEqual(8, len(manifest["managed_files"]))
         self.assertNotIn("opencode.jsonc", {item["path"] for item in manifest["managed_files"]})
         self.assertIn(b"keep this comment and all unrelated preferences", installed)
         self.assertIn(b'"user_setting": {"theme": "dark",}', installed)
@@ -952,11 +948,11 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
 
         with mock.patch("os.fsync", side_effect=fail_preferences_directory):
             with self.assertRaises(OSError):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "kovan", "effort", "high")
 
         self.assertTrue(failed_syncs, "the published preference parent must be synchronized before success")
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"nox": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"kovan": {"effort": "high"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
 
@@ -982,14 +978,14 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
 
         with mock.patch("os.fsync", side_effect=fail_preferences_directory):
             with self.assertRaises(user_config.UserConfigError):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "kovan", "effort", "high")
 
         self.assertTrue(failed_syncs, "the preference namespace barrier must be attempted after replacement")
         record_path = self.root / ".olympus-cli-config-apply/record.json"
         self.assertTrue(record_path.is_file())
         self.assertEqual("PREPARED", json.loads(record_path.read_bytes())["state"])
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"nox": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"kovan": {"effort": "high"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         self.assertEqual(
@@ -1020,13 +1016,13 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
 
         with mock.patch("os.fsync", side_effect=fail_committed_record_directory):
             with self.assertRaisesRegex(user_config.UserConfigError, "COMMITTED record.*preserve recovery evidence"):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "kovan", "effort", "high")
 
         self.assertTrue(failed_syncs, "COMMITTED must be directory-synchronized before success")
         record = json.loads((scratch / "record.json").read_bytes())
         self.assertEqual("COMMITTED", record["state"])
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"nox": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"kovan": {"effort": "high"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         self.assertEqual(
@@ -1062,14 +1058,14 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
             with self.assertRaisesRegex(
                     user_config.UserConfigError,
                     "final record-removal synchronization failed; recovery record was restored"):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "kovan", "effort", "high")
 
         self.assertTrue(observed_committed, "the COMMITTED journal must be observed before cleanup")
         self.assertEqual([scratch], failed_syncs, "only the post-COMMITTED record-removal barrier may fail")
         record = json.loads(record_path.read_bytes())
         self.assertEqual("COMMITTED", record["state"])
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"nox": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"kovan": {"effort": "high"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         self.assertEqual(
@@ -1082,12 +1078,12 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
     def test_global_user_settings_recovery_rolls_back_interrupted_setters(self):
         self.assertEqual("committed", global_install.install(ROOT, version="local", commit="fixture-local").result)
         settings = user_config.config_path()
-        nox = self.root / "agents/nox.md"
+        kovan = self.root / "agents/kovan.md"
         manifest = self.root / "olympus/orchestrator-install.json"
         publish = config_apply_transaction._settings_publish
 
         for change, stop_path, role_path, commit_point in (
-            ("override", "agents/nox.md", nox, False),
+            ("override", "agents/kovan.md", kovan, False),
             ("max_children", "@global-user-config", self.root / "agents/kael.md", True),
         ):
             with self.subTest(change=change):
@@ -1119,7 +1115,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
                 with attempt:
                     with self.assertRaises(KeyboardInterrupt):
                         if change == "override":
-                            user_config.set_override(ROOT, "nox", "effort", "high")
+                            user_config.set_override(ROOT, "kovan", "effort", "high")
                         else:
                             user_config.set_max_children(ROOT, 3)
 

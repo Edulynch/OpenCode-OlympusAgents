@@ -350,7 +350,7 @@ try {
             }
             $existingCapConsistent = $true
             $existingCapEvidence = @()
-            foreach ($role in @('kael', 'atlas')) {
+            foreach ($role in @('kael')) {
                 $agentPath = Join-Path $existingCapRoot "agents/$role.md"
                 $agentText = [IO.File]::ReadAllText($agentPath)
                 $observedCap = [regex]::Match($agentText, 'MAX_ACTIVE_CHILDREN = (?<cap>\d+)').Groups['cap'].Value
@@ -364,6 +364,9 @@ try {
                     $existingCapConsistent = $false
                 }
             }
+            $existingAtlasText = [IO.File]::ReadAllText((Join-Path $existingCapRoot 'agents/atlas.md'))
+            $existingCapConsistent = $existingCapConsistent -and
+                $existingAtlasText -notmatch 'MAX_ACTIVE_CHILDREN = \d+'
             $existingCapPreferencesUnchanged = [IO.File]::ReadAllText($existingCapConfig) -ceq $settingsText
             try {
                 Check "GLOBAL_EXISTING_MAX_PARALLEL_INITIAL_$value" (
@@ -392,7 +395,7 @@ try {
                 }
                 $updatedCapConsistent = $true
                 $updatedCapEvidence = @()
-                foreach ($role in @('kael', 'atlas')) {
+                foreach ($role in @('kael')) {
                     $agentPath = Join-Path $existingCapRoot "agents/$role.md"
                     $agentText = [IO.File]::ReadAllText($agentPath)
                     $observedCap = [regex]::Match($agentText, 'MAX_ACTIVE_CHILDREN = (?<cap>\d+)').Groups['cap'].Value
@@ -411,6 +414,9 @@ try {
                 $updatedCapConsistent = $updatedCapConsistent -and
                     [IO.File]::ReadAllText($veraPath).Contains('model: "openai/gpt-6.1-sol#high"') -and
                     $updatedCapEntries['agents/vera.md'] -ceq $veraHash
+                $updatedAtlasText = [IO.File]::ReadAllText((Join-Path $existingCapRoot 'agents/atlas.md'))
+                $updatedCapConsistent = $updatedCapConsistent -and
+                    $updatedAtlasText -notmatch 'MAX_ACTIVE_CHILDREN = \d+'
                 $updatePreferencesUnchanged = [IO.File]::ReadAllText($existingCapConfig) -ceq $updateSettingsText
                 try {
                     Check 'GLOBAL_EXISTING_MAX_PARALLEL_UPDATE_WITH_MODEL_OVERRIDE' (
@@ -441,9 +447,10 @@ try {
             $mismatchSeed = Global-Install $project 'opencode'
             $mismatchAtlasPath = Join-Path $mismatchRoot 'agents/atlas.md'
             $mismatchAtlasText = [IO.File]::ReadAllText($mismatchAtlasPath)
-            if (-not $mismatchAtlasText.Contains('MAX_ACTIVE_CHILDREN = 6')) {
-                throw 'GLOBAL_FIXTURE_INVALID: initial mismatch fixture did not render Atlas cap 6'
+            if ($mismatchAtlasText -match 'MAX_ACTIVE_CHILDREN = \d+') {
+                throw 'GLOBAL_FIXTURE_INVALID: current Atlas output unexpectedly contains a primary cap'
             }
+            $mismatchAtlasText += "`nHistorical fixture cap: ``MAX_ACTIVE_CHILDREN = 6```n"
             $mismatchAtlasText = $mismatchAtlasText.Replace('MAX_ACTIVE_CHILDREN = 6', 'MAX_ACTIVE_CHILDREN = 4')
             [IO.File]::WriteAllText($mismatchAtlasPath, $mismatchAtlasText, $utf8)
             Set-GlobalFixtureManifestState $mismatchRoot 'v0.12.9'
@@ -516,7 +523,8 @@ try {
             $agentPath = Join-Path $coherentUpdateRoot "agents/$role.md"
             $agentText = [IO.File]::ReadAllText($agentPath)
             $agentHash = (Get-FileHash -LiteralPath $agentPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            if (-not $agentText.Contains('MAX_ACTIVE_CHILDREN = 6') -or
+            if (($role -ceq 'kael' -and -not $agentText.Contains('MAX_ACTIVE_CHILDREN = 6')) -or
+                ($role -ceq 'atlas' -and $agentText -match 'MAX_ACTIVE_CHILDREN = \d+') -or
                 $agentText.Contains('Fixture previous-release prompt text.') -or
                 $coherentEntries["agents/$role.md"] -cne $agentHash) {
                 $coherentPromptsValid = $false
@@ -533,7 +541,7 @@ try {
             "primary_prompts_valid=$coherentPromptsValid override_valid=$coherentOverrideValid " +
             "preferences_unchanged=$coherentPreferencesUnchanged`n$($coherentUpdate.Text)"
         try {
-            Check 'GLOBAL_UPDATE_ACCEPTS_COHERENT_OLD_CAP_AFTER_PREFERENCE_OVERRIDE_CHANGE' (
+        Check 'GLOBAL_UPDATE_ACCEPTS_COHERENT_OLD_KAEL_CAP_AFTER_PREFERENCE_OVERRIDE_CHANGE' (
                 $candidateVersion -ne 'v0.12.9' -and
                 $coherentUpdate.Code -eq 0 -and
                 [string]$coherentManifest.installed_version -ceq $candidateVersion -and

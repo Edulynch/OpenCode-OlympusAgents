@@ -885,7 +885,7 @@ Write-Output '__CASE___DONE'
     Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue
     if ($LASTEXITCODE -ne 0) { Fail "Isolated global installation failed: $installText" }
     $manifest = Get-Content -LiteralPath (Join-Path $configRoot 'olympus/orchestrator-install.json') -Raw | ConvertFrom-Json
-    if (@($manifest.managed_files).Count -ne 15) { Fail 'Global-only manifest does not own 15 expected resources.' }
+    if (@($manifest.managed_files).Count -ne 9) { Fail 'Global-only manifest does not own 9 expected resources.' }
     if (@($manifest.managed_files | Where-Object { $_.path -ceq 'scripts/olympus-shell-deadline/index.ts' }).Count -ne 0 -or
         (Test-Path -LiteralPath (Join-Path $configRoot 'scripts/olympus-shell-deadline/index.ts'))) {
         Fail 'Project-only deadline artifact was installed in the global runtime.'

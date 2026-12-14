@@ -1358,7 +1358,7 @@ test ! -e "{sentinel}"
         self.assertEqual([], preview["data"]["changes"])
         self.assertTrue(all(not (self.target / relative).exists() for relative in command_paths))
 
-    def test_slice_c7_project_apply_uses_the_shared_ceiling_for_kael_and_atlas(self):
+    def test_slice_c7_project_apply_uses_the_kael_prompt_ceiling_only(self):
         self.create_managed_install()
         Path(self.env["OLYMPUS_CONFIG_FILE"]).write_text(json.dumps({
             "schema_version": 1,
@@ -1371,18 +1371,20 @@ test ! -e "{sentinel}"
         self.assertEqual("ok", preview["result"])
         changes = {item["path"]: item for item in preview["data"]["changes"]}
         rendered = self.renderer.outputs_for(self.source, "opencode", 2)
-        for role in ("kael", "atlas"):
-            relative = f".opencode/agents/{role}.md"
-            expected = rendered[self.source / relative].encode("utf-8")
-            self.assertIn("MAX_ACTIVE_CHILDREN = 2", expected.decode("utf-8"))
-            self.assertEqual(hashlib.sha256(expected).hexdigest(), changes[relative]["proposed_sha256"])
+        kael_relative = ".opencode/agents/kael.md"
+        expected_kael = rendered[self.source / kael_relative].encode("utf-8")
+        self.assertIn("MAX_ACTIVE_CHILDREN = 2", expected_kael.decode("utf-8"))
+        self.assertEqual(hashlib.sha256(expected_kael).hexdigest(),
+                         changes[kael_relative]["proposed_sha256"])
+        atlas_relative = ".opencode/agents/atlas.md"
+        expected_atlas = rendered[self.source / atlas_relative].encode("utf-8")
+        self.assertNotIn("MAX_ACTIVE_CHILDREN =", expected_atlas.decode("utf-8"))
+        self.assertNotIn(atlas_relative, changes)
 
         applied = self.invoke_cli(*arguments[:-1], "--execute")
         self.assertEqual(0, applied.returncode, applied.stdout + applied.stderr)
-        for role in ("kael", "atlas"):
-            relative = f".opencode/agents/{role}.md"
-            self.assertEqual(rendered[self.source / relative].encode("utf-8"),
-                             (self.target / relative).read_bytes())
+        self.assertEqual(expected_kael, (self.target / kael_relative).read_bytes())
+        self.assertEqual(expected_atlas, (self.target / atlas_relative).read_bytes())
 
     def test_slice_c7_project_apply_rejects_v010_manifest_before_writes(self):
         manifest_path = self.create_managed_install(version="v0.10.0")
@@ -5527,7 +5529,7 @@ raise SystemExit(main(sys.argv[1:]))
         self.assertEqual(1, preview["schema_version"])
         self.assertEqual("models set-family", preview["operation"])
         self.assertEqual("ok", preview["result"])
-        self.assertEqual(7, len(preview["data"]["write_set"]))
+        self.assertEqual(5, len(preview["data"]["write_set"]))
         self.assertEqual("openai/t018-sol", preview["data"]["request"]["models"]["opencode"])
 
         human = self._run("agents", "set-model", "veyra", "--effort", "high", "--dry-run")
@@ -5603,7 +5605,7 @@ raise SystemExit(main(sys.argv[1:]))
         self.assertEqual(0, applied.returncode, (applied.stdout, applied.stderr))
         self.assertIn("Execution preview (not yet applied):", applied.stdout)
         self.assertIn("execution: committed", applied.stdout)
-        self.assertEqual(7, len(changed))
+        self.assertEqual(5, len(changed))
         self._assert_renderer_coherent()
         self.assertTrue((self.source / ".olympus-cli-edit.lock").is_file())
         self.assertEqual(0, (self.source / ".olympus-cli-edit.lock").stat().st_size)
@@ -5863,8 +5865,8 @@ raise SystemExit(main(sys.argv[1:]))
 
     def test_slice_b_t019_public_preview_write_sets_match_fixture_mutations(self):
         cases = (
-            ("sol", ("models", "set-family", "sol", "--opencode", "openai/t019-sol"), 7),
-            ("luna", ("models", "set-family", "luna", "--opencode", "openai/t019-luna"), 5),
+            ("sol", ("models", "set-family", "sol", "--opencode", "openai/t019-sol"), 5),
+            ("luna", ("models", "set-family", "luna", "--opencode", "openai/t019-luna"), 4),
             ("specialist", ("agents", "set-model", "veyra", "--family", "sol", "--effort", "high"), 2),
             ("kael", ("agents", "set-model", "kael", "--family", "luna", "--effort", "max"), 3),
             ("no-op", ("models", "set-family", "sol", "--opencode", "openai/gpt-6.2-sol"), 0),

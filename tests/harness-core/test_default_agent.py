@@ -270,6 +270,16 @@ $OpenCodeConfigRelative = 'opencode.jsonc'
 $DefaultAgentReceiptProperty = 'default_agent_receipt'
 $OpenCodeGuardIntentRelative = 'olympus/opencode-guard-pending.json'
 $RosterMigrationRelative = 'olympus/roster-migration-pending.json'
+$RosterMigrationVersion = 'v0.16.5'
+$CurrentOpenCodeRoles = @('atlas', 'kael', 'kovan', 'talos', 'vera', 'veyra')
+$RetiredOpenCodeRosterPaths = @(
+    'agents/helios.md',
+    'agents/nox.md',
+    'agents/thales.md',
+    'commands/olympus.ultra.md',
+    'commands/olympus.performance.md',
+    'commands/olympus.performance-ultra.md'
+)
 $HistoricalVersion = 'v0.12.10'
 $GlobalApplyScratch = '.olympus-cli-config-apply'
 $SourceVersion = 'local'
@@ -292,16 +302,29 @@ $env:OPENCODE_CONFIG_DIR = $root
 [IO.Directory]::CreateDirectory($root) | Out-Null
 $config = Join-Path $root 'opencode.jsonc'
 $before = '{"permissions":[{"action":"external_directory","resource":"*","effect":"ask"}]}'
-if ($env:OLYMPUS_EDITOR_CASE -notin @('set-absent','restore-remove')) {
+if ($env:OLYMPUS_EDITOR_CASE -notin @('set-absent','restore-remove','set-snapshot')) {
     $before = $before.Insert(1, '"default_agent":"before",')
 }
 [IO.File]::WriteAllText($config, $before, $Utf8NoBom)
 $script:OriginalManifestWriter = (Get-Command Write-GlobalManifestObject).ScriptBlock
 $script:Interleaved = $false
 $script:ArmEditor = $true
+if ($env:OLYMPUS_EDITOR_CASE -eq 'set-snapshot') {
+    $script:OriginalAtomicWriter = (Get-Command Write-GlobalAtomicFile).ScriptBlock
+    function Write-GlobalAtomicFile([string]$Path, [byte[]]$Bytes, [switch]$CheckOldHash, [string]$OldHash) {
+        if (-not $script:Interleaved -and
+            [IO.Path]::GetFullPath($Path) -ceq [IO.Path]::GetFullPath($config)) {
+            $during = $before.Insert(1, '"default_agent":"user-during-install","editor_note":true,')
+            [IO.File]::WriteAllBytes($Path, $Utf8NoBom.GetBytes($during))
+            $script:Interleaved = $true
+        }
+        & $script:OriginalAtomicWriter $Path $Bytes -CheckOldHash:$CheckOldHash -OldHash $OldHash
+    }
+}
 function Write-GlobalManifestObject([string]$Path, [System.Collections.IDictionary]$Manifest) {
     & $script:OriginalManifestWriter $Path $Manifest
     if ($script:ArmEditor -and -not $script:Interleaved -and $env:OLYMPUS_EDITOR_CASE -like 'set-*' -and
+        $env:OLYMPUS_EDITOR_CASE -cne 'set-snapshot' -and
         $Manifest.default_agent_receipt.state -ceq 'pending_set') {
         $during = $before.Insert(1, '"editor_note":true,')
         if ($env:OLYMPUS_EDITOR_CASE -eq 'set-absent') {
@@ -336,6 +359,26 @@ if ($env:OLYMPUS_EDITOR_CASE -like 'restore-*') {
     if (([IO.File]::ReadAllText($config) | ConvertFrom-Json).default_agent -cne 'user-during-restore') {
         throw 'RESTORE_LOST_EDITOR_CHANGE'
     }
+} elseif ($env:OLYMPUS_EDITOR_CASE -eq 'set-snapshot') {
+    try { Invoke-OneHarness 'opencode'; throw 'EXPECTED_CONFLICT' }
+    catch {
+        if ($_.Exception.Message -notmatch 'GLOBAL_FILE_CHANGED_DURING_WRITE') { throw }
+    }
+    $during = $before.Insert(1, '"default_agent":"user-during-install","editor_note":true,')
+    $expected = [Convert]::ToBase64String($Utf8NoBom.GetBytes($during))
+    if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($config)) -cne $expected) {
+        throw 'STALE_SNAPSHOT_OVERWROTE_EDITOR_BYTES'
+    }
+    $receipt = ([IO.File]::ReadAllText((Join-Path $root $ManifestRelative)) | ConvertFrom-Json).default_agent_receipt
+    if (-not $script:Interleaved -or $receipt.state -cne 'pending_set' -or $receipt.previous_present) {
+        throw 'STALE_SNAPSHOT_COMMITTED_RECEIPT'
+    }
+    $Uninstall = $true
+    Invoke-OneHarness 'opencode'
+    if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($config)) -cne $expected -or
+        (Test-Path -LiteralPath (Join-Path $root $ManifestRelative))) {
+        throw 'STALE_SNAPSHOT_RECOVERY_OVERWROTE_EDITOR_BYTES'
+    }
 } elseif ($env:OLYMPUS_EDITOR_CASE -eq 'set-unrelated') {
     Invoke-OneHarness 'opencode'
     $text = [IO.File]::ReadAllText($config) | ConvertFrom-Json
@@ -359,7 +402,7 @@ if ($env:OLYMPUS_EDITOR_CASE -like 'restore-*') {
 if (-not $script:Interleaved) { throw 'EDITOR_HOOK_NOT_REACHED' }
 Write-Output 'EDITOR_INTERLEAVING_PASS'
 '''
-        for case in ("set-present", "set-absent", "set-unrelated", "restore-set", "restore-remove"):
+        for case in ("set-present", "set-absent", "set-unrelated", "set-snapshot", "restore-set", "restore-remove"):
             with self.subTest(case=case):
                 result = subprocess.run(
                     [self.pwsh, "-NoProfile", "-NonInteractive", "-Command", script],

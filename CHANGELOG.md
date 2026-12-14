@@ -4,15 +4,24 @@
 
 ## v0.16.5
 
-### Fixes
+### Highlights
 
 - Avoid redundant immutable release acquisition and global installer dispatch when the installed uv CLI and verified global OpenCode resources already match the latest stable release (#321, #323). Report `Already up to date` without changing installed resources.
-- Preserve the existing update path for version skew, unavailable metadata, incomplete or unhealthy installations, explicit checkout sources, and `--force` repair. Local read-only verification still runs; uv package upgrades remain separate.
+- Preserve the existing update path for version skew, unavailable metadata, incomplete or unhealthy installations, explicit checkout sources, and `--force` repair.
 - Qualify repeated healthy updates, unchanged managed files and uv tool state, and the existing failure and force-repair paths in the isolated Windows smoke and CLI regression suite.
+
+### Capability limits
+
+- Local read-only verification still runs; uv package upgrades remain separate. No measured latency improvement is claimed.
+- No changes to models, prompts, permissions, public bootstrap behavior, or platform support. macOS remains unqualified.
 
 ## Installation
 
-Install the v0.16.5 CLI package using the [installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.5/docs/INSTALLATION.md), then run `olympus update` and `olympus doctor --scope global`. No changes to models, prompts, permissions, public bootstrap behavior, or platform support.
+Install the v0.16.5 CLI package using the [installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.5/docs/INSTALLATION.md), then run `olympus update`.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.5/docs/INSTALLATION.md#release-selection-identity-and-executable-source). Confirm `olympus version` and `olympus doctor --scope global`, then repeat `olympus update` to verify the healthy no-op.
 
 ## v0.16.4
 

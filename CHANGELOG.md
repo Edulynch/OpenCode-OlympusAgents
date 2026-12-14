@@ -17,11 +17,11 @@
 
 ## Installation
 
-Install the v0.16.5 CLI package using the [installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.5/docs/INSTALLATION.md), then run `olympus update`.
+Use the [v0.16.5 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.5/docs/INSTALLATION.md) for uv-first CLI management, global resource operations, Fast Install and Fast Uninstall, and transition safeguards.
 
 ## Verify installation
 
-See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.5/docs/INSTALLATION.md#release-selection-identity-and-executable-source). Confirm `olympus version` and `olympus doctor --scope global`, then repeat `olympus update` to verify the healthy no-op.
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.5/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` and `olympus doctor --scope global`, then repeat `olympus update` to verify the healthy no-op.
 
 ## v0.16.4
 

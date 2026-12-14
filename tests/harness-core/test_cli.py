@@ -596,6 +596,64 @@ class SliceA(unittest.TestCase):
                                     self.source, verbose=verbose, force=force,
                                 )
 
+    def test_slice_a_installed_update_skips_only_verified_current_resources(self):
+        version = self.source_version
+        major, minor, patch = map(int, version[1:].split("."))
+        newer = f"v{major}.{minor}.{patch + 1}"
+
+        for latest, installed, state, result, check_code, force, explicit, skip in (
+            (version, version, "verified", "ok", 0, False, False, True),
+            (version, version, "verified", "ok", 0, True, False, False),
+            (version, version, "verified", "ok", 0, False, True, False),
+            (None, version, "verified", "ok", 0, False, False, False),
+            (newer, version, "verified", "ok", 0, False, False, False),
+            (version, newer, "version_mismatch", "blocked", 3, False, False, False),
+            (version, "local", "verified", "ok", 0, False, False, False),
+            (version, None, "absent", "absent", 0, False, False, False),
+            (version, version, "drift", "failed", 1, False, False, False),
+            (version, version, "recovery_pending", "blocked", 3, False, False, False),
+        ):
+            with self.subTest(latest=latest, installed=installed, state=state,
+                              force=force, explicit=explicit):
+                def inspect(source, args, response, **kwargs):
+                    self.assertEqual(self.source, source)
+                    self.assertEqual("opencode", args.harness)
+                    self.assertEqual("doctor", kwargs["operation"])
+                    response.update(result=result, issues=[],
+                                    data={"harnesses": {"opencode": {
+                                        "installed_version": installed, "state": state,
+                                    }}})
+                    return check_code
+
+                arguments = ["--source", str(self.source)] if explicit else []
+                arguments.append("update")
+                if force:
+                    arguments.append("--force")
+                stdout = io.StringIO()
+                with (
+                    mock.patch.object(cli_module, "source_root", return_value=self.source),
+                    mock.patch("olympus.package_resources.is_materialized_source", return_value=True),
+                    mock.patch.object(cli_module, "latest_published_version", return_value=latest) as lookup,
+                    mock.patch.object(global_readonly, "inspect", side_effect=inspect) as verify,
+                    mock.patch("olympus.system_cli.update", return_value=3) as update,
+                    redirect_stdout(stdout),
+                ):
+                    self.assertEqual(0 if skip else 3, cli_main(arguments))
+                if force or explicit:
+                    lookup.assert_not_called()
+                if force or explicit or latest != version:
+                    verify.assert_not_called()
+                else:
+                    verify.assert_called_once()
+                if skip:
+                    update.assert_not_called()
+                    self.assertEqual(
+                        f"Checking for updates...\nAlready up to date ({version}).\n",
+                        stdout.getvalue(),
+                    )
+                else:
+                    update.assert_called_once_with(self.source, verbose=False, force=force)
+
     def test_slice_a_completion_candidates_are_argparse_derived_and_source_free(self):
         cli = cli_parser()
         self.assertIn("upgrade", _completion_candidates(cli, [], "up"))

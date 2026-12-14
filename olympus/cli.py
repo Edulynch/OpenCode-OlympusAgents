@@ -752,6 +752,35 @@ def _version_result(source: Path | None, as_json: bool) -> int:
     return 0
 
 
+def _verified_current_global_version(source: Path) -> str | None:
+    """Skip release acquisition only for a verified, current bundled source.
+
+    Version equality alone cannot establish healthy resources. Reuse the
+    read-only global doctor path and leave uncertain cases to the updater.
+    """
+    from . import global_readonly
+
+    local = release_version(source)
+    latest = latest_published_version()
+    if latest != local:
+        return None
+    inspection: dict = {}
+    try:
+        code = global_readonly.inspect(
+            source, argparse.Namespace(harness="opencode", target=None), inspection,
+            source_query=source_query, load_renderer=load_renderer,
+            release_version=release_version, assignment_query=model_assignments,
+            operation="doctor",
+        )
+    except (CLIError, OSError, ValueError):
+        return None
+    item = inspection.get("data", {}).get("harnesses", {}).get("opencode", {})
+    if (code == 0 and inspection.get("result") == "ok" and not inspection.get("issues")
+            and item.get("state") == "verified" and item.get("installed_version") == latest):
+        return latest
+    return None
+
+
 def load_renderer(source: Path):
     path = source / "scripts" / "render_harnesses.py"
     if not path.resolve().is_relative_to(source):
@@ -1481,6 +1510,16 @@ def _main(argv: list[str] | None = None) -> int:
             return _version_result(source, bool(args.json))
         if args.command == "update":
             from . import system_cli
+
+            if (not args.force and args.source is None
+                    and _package_resources().is_materialized_source(source)):
+                current = _verified_current_global_version(source)
+                if current is not None:
+                    print("Checking for updates...")
+                    print(f"Already up to date ({current}).")
+                    if verbose:
+                        print("Global OpenCode resources verified; no update was started.")
+                    return 0
 
             resources_only_name = "OLYMPUS_UPDATE_RESOURCES_ONLY"
             previous_resources_only = os.environ.get(resources_only_name)

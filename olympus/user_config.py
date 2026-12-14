@@ -131,16 +131,19 @@ def select_scope(source: Path, scope: str | None = None, target: Path | None = N
 _unique_object = models_catalog._unique_object
 
 
-def _canonical_rows(source: Path) -> list[dict]:
+def _canonical_rows(source: Path, *, allow_historical_roster: bool = False) -> list[dict]:
     from .cli import load_renderer, model_assignments
 
     try:
-        return model_assignments(load_renderer(source), source)["roles"]
+        return model_assignments(
+            load_renderer(source), source, allow_historical_roster=allow_historical_roster,
+        )["roles"]
     except (OSError, KeyError, TypeError, ValueError, AttributeError) as error:
         raise UserConfigError(f"Canonical Olympus model configuration is invalid: {error}") from error
 
 
-def read_config(source: Path, scope: str = "global", target: Path | None = None) -> dict:
+def read_config(source: Path, scope: str = "global", target: Path | None = None, *,
+                allow_historical_roster: bool = False) -> dict:
     path = config_path(scope, target)
     try:
         if scope == "project":
@@ -155,17 +158,20 @@ def read_config(source: Path, scope: str = "global", target: Path | None = None)
         raise
     except (OSError, ValueError) as error:
         raise UserConfigError(f"Olympus configuration is not valid JSON: {path}: {error}") from error
-    return _decode_config(source, scope, path, raw)
+    return _decode_config(source, scope, path, raw, allow_historical_roster=allow_historical_roster)
 
 
-def _decode_config(source: Path, scope: str, path: Path, raw: bytes | None) -> dict:
+def _decode_config(source: Path, scope: str, path: Path, raw: bytes | None, *,
+                   allow_historical_roster: bool = False) -> dict:
     if raw is None:
         return {"schema_version": 1, "overrides": {}}
     try:
         value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
     except (UnicodeError, ValueError) as error:
         raise UserConfigError(f"Olympus configuration is not valid JSON: {path}: {error}") from error
-    return _validate_config_value(source, scope, path, value)
+    return _validate_config_value(
+        source, scope, path, value, allow_historical_roster=allow_historical_roster,
+    )
 
 
 _RETIRED_ROLE_DEFAULTS = {
@@ -177,8 +183,9 @@ _RETIRED_ROLE_DEFAULTS = {
 }
 
 
-def _validate_config_value(source: Path, scope: str, path: Path, value: dict) -> dict:
-    rows = _canonical_rows(source)
+def _validate_config_value(source: Path, scope: str, path: Path, value: dict, *,
+                           allow_historical_roster: bool = False) -> dict:
+    rows = _canonical_rows(source, allow_historical_roster=allow_historical_roster)
     roles = {row["role"] for row in rows}
     allowed = {"schema_version", "overrides"}
     if scope == "global":
@@ -212,9 +219,11 @@ def _validate_config_value(source: Path, scope: str, path: Path, value: dict) ->
     return value
 
 
-def max_children(source: Path) -> int:
+def max_children(source: Path, *, allow_historical_roster: bool = False) -> int:
     """Return the validated global Kael prompt ceiling, defaulting to Core's ten."""
-    orchestration = read_config(source, "global").get("orchestration", {})
+    orchestration = read_config(
+        source, "global", allow_historical_roster=allow_historical_roster,
+    ).get("orchestration", {})
     return orchestration.get("max_children", _DEFAULT_MAX_CHILDREN)
 
 
@@ -228,11 +237,17 @@ def _effective_assignment(source: Path, row: dict, override: dict, fallback: dic
     return model, effort
 
 
-def effective_roles(source: Path, scope: str = "global", target: Path | None = None) -> list[dict]:
-    rows = _canonical_rows(source)
-    config = read_config(source, scope, target)
+def effective_roles(source: Path, scope: str = "global", target: Path | None = None, *,
+                    allow_historical_roster: bool = False) -> list[dict]:
+    rows = _canonical_rows(source, allow_historical_roster=allow_historical_roster)
+    config = read_config(
+        source, scope, target, allow_historical_roster=allow_historical_roster,
+    )
     path = str(config_path(scope, target).resolve())
-    global_config = read_config(source, "global") if scope == "project" else {"overrides": {}}
+    global_config = (
+        read_config(source, "global", allow_historical_roster=allow_historical_roster)
+        if scope == "project" else {"overrides": {}}
+    )
     global_path = str(config_path().resolve())
     defaults = str((source / "olympus/core/models.toml").resolve())
     effective = []
@@ -1440,12 +1455,13 @@ def config_listing(source: Path, scope: str = "global", target: Path | None = No
 
 
 def diagnose(source: Path, scope: str = "global", target: Path | None = None) -> dict:
-    roles = effective_roles(source, scope, target)
+    roles = effective_roles(source, scope, target, allow_historical_roster=True)
     global_path = config_path().resolve()
     return {
         "state": "valid", "scope": scope, "config_path": str(config_path(scope, target).resolve()),
         "max_parallel": {
-            "max_children": max_children(source), "source": "GLOBAL", "path": str(global_path),
+            "max_children": max_children(source, allow_historical_roster=True),
+            "source": "GLOBAL", "path": str(global_path),
         },
         "catalog_path": str(models_catalog.catalog_path(source).resolve()),
         "models_checked": len(roles), "provider_access_checked": False,

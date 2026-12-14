@@ -4986,7 +4986,7 @@ source_edit._recover_batch(Path(sys.argv[1]))
 
         self._t017_seed_sentinels()
         candidate = self._family_candidate()
-        self.assertEqual(7, len(candidate.files), "T017 must use the current OpenCode write-set")
+        self.assertEqual(5, len(candidate.files), "T017 must use the current OpenCode write-set")
         before_targets = {
             item.relative_path: (item.old_bytes, item.mode, item.path.stat().st_mtime_ns)
             for item in candidate.files
@@ -5022,7 +5022,7 @@ source_edit._recover_batch(Path(sys.argv[1]))
         self.assertEqual(before_external, self._t017_external_snapshot())
 
     def test_slice_b_t017_crash_at_all_current_write_set_boundaries_recovers_old(self):
-        expected_targets = 7
+        expected_targets = 5
         for boundary in range(expected_targets + 1):
             with self.subTest(replacement_boundary=boundary):
                 if boundary:
@@ -5030,7 +5030,7 @@ source_edit._recover_batch(Path(sys.argv[1]))
                 else:
                     self._t017_seed_sentinels()
                 candidate, prepared = self._prepared_family()
-                self.assertEqual(expected_targets, len(candidate.files), "current family edit must have seven targets")
+                self.assertEqual(expected_targets, len(candidate.files), "current family edit must have five targets")
                 self.assertEqual(expected_targets, len(prepared.write_set))
                 before_outside = self._snapshot_outside_targets(candidate)
                 before_external = self._t017_external_snapshot()

@@ -792,10 +792,10 @@ def load_renderer(source: Path):
     return renderer
 
 
-def model_assignments(renderer, source: Path) -> dict:
+def model_assignments(renderer, source: Path, *, allow_historical_roster: bool = False) -> dict:
     # checked_sources uses tomllib and validates the single canonical registry.
     models, _, _, identities, roles = renderer.checked_sources(source)
-    if len(roles) != 6:
+    if not allow_historical_roster and len(roles) != 6:
         raise CLIError(f"Expected six canonical roles, found {len(roles)}")
     rows = []
     for role in sorted(roles):
@@ -812,10 +812,13 @@ def model_assignments(renderer, source: Path) -> dict:
     return {"roles": rows}
 
 
-def source_query(source: Path, operation: str, harness: str) -> tuple[dict, list[dict]]:
+def source_query(source: Path, operation: str, harness: str, *,
+                 allow_historical_roster: bool = False) -> tuple[dict, list[dict]]:
     renderer = load_renderer(source)
     try:
-        assignments = model_assignments(renderer, source)
+        assignments = model_assignments(
+            renderer, source, allow_historical_roster=allow_historical_roster,
+        )
         if operation == "models list":
             return assignments, []
         expected = renderer.outputs_for(source, harness)
@@ -833,6 +836,17 @@ def source_query(source: Path, operation: str, harness: str) -> tuple[dict, list
                 "model_availability": "unknown"}, issues
     except (renderer.RenderError, KeyError, TypeError, ValueError, AttributeError) as error:
         raise CLIError(f"Invalid canonical source or renderer input: {error}") from error
+
+
+def _doctor_source_query(source: Path, operation: str, harness: str) -> tuple[dict, list[dict]]:
+    from . import global_readonly
+
+    allow_historical_roster = (
+        release_version(source) == global_readonly._HISTORICAL_DOCTOR_VERSION
+    )
+    return source_query(
+        source, operation, harness, allow_historical_roster=allow_historical_roster,
+    )
 
 
 def installation_status(source: Path, args, response: dict) -> int:
@@ -1684,7 +1698,7 @@ def _main(argv: list[str] | None = None) -> int:
                 from . import global_readonly
 
                 code = global_readonly.inspect(
-                    source, args, response, source_query=source_query,
+                    source, args, response, source_query=_doctor_source_query,
                     load_renderer=load_renderer, release_version=release_version,
                     assignment_query=model_assignments, operation="doctor",
                 )
@@ -1694,7 +1708,7 @@ def _main(argv: list[str] | None = None) -> int:
                 return code
 
             code = doctor.diagnose(source, args, response, source_version=release_version(source),
-                                   source_query=source_query)
+                                   source_query=_doctor_source_query)
             if user_configuration is not None:
                 response["data"]["user_configuration"] = user_configuration
             output(response, as_json)

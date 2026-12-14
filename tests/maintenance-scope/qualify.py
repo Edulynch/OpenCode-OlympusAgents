@@ -59,7 +59,9 @@ def main() -> int:
     minimal_global_config = json.loads(global_source)
     generated_roles = {path.stem for path in (ROOT / ".opencode/agents").glob("*.md")}
 
-    check("CANONICAL_ROSTER_ALIGNED", len(roles) == 9 and roles == set(models["roles"]) == set(identities["roles"]))
+    check("CANONICAL_ROSTER_ALIGNED",
+          roles == {"kael", "atlas", "kovan", "veyra", "vera", "talos"}
+          == set(models["roles"]) == set(identities["roles"]))
     check("NO_RETIRED_PRODUCT_ROUTE", "aegis" not in roles and not (ROOT / "olympus/roles/aegis.md").exists()
           and not (ROOT / "olympus/policies/maintenance-plane.md").exists()
           and not (ROOT / "olympus/harnesses/opencode/maintain.md").exists()
@@ -76,10 +78,19 @@ def main() -> int:
                    for action in ("execute", "read", "glob", "grep", "list", "lsp", "webfetch", "websearch"))
            and not any(rule["action"] == "shell" and rule["effect"] == "allow" for rule in kael_rules)
            and not any(rule["action"].startswith("serena_") and rule["effect"] == "allow" for rule in kael_rules))
-    expected_children = ("veyra", "kovan", "nox", "vera", "talos", "helios", "thales")
+    protected_legacy_commands = (
+        ".opencode/commands/olympus.ultra.md",
+        ".opencode/commands/olympus.performance.md",
+        ".opencode/commands/olympus.performance-ultra.md",
+    )
+    check("KAEL_LEGACY_COMMAND_PATHS_REMAIN_DENIED", all(
+        {"action": "edit", "resource": path, "effect": "deny"} in kael_rules
+        for path in protected_legacy_commands
+    ))
+    expected_children = ("atlas", "veyra", "kovan", "vera", "talos")
     kael_children = tuple(rule["resource"] for rule in kael_rules
                           if rule["action"] == "subagent" and rule["effect"] == "allow")
-    check("KAEL_SPECIALIST_ALLOWLIST_UNCHANGED", kael_children == expected_children)
+    check("KAEL_DIRECT_CHILD_ALLOWLIST", kael_children == expected_children)
     check("ADAPTER_CAPABILITY_CONTRACT", set(capabilities) == {"opencode"}
           and capabilities["opencode"]["CONTEXTUAL_OLYMPUS_MAINTENANCE"] == "SUPPORTED"
           and "AEGIS" not in capabilities["opencode"])
@@ -154,7 +165,7 @@ def main() -> int:
                            ".opencode/commands/project-release.md"))
       and all(permission_effect(global_rules, kovan_generated, "edit", path) == "deny"
               for path in (".opencode/plugins/olympus-activity/activity.ts", ".opencode/agents/kovan.md",
-                           ".opencode/commands/olympus.ultra.md", ".opencode/scripts/worktree-setup.ps1"))
+                           ".opencode/scripts/worktree-setup.ps1"))
       and permission_effect(global_rules, kovan_generated, "edit", "opencode.jsonc") == "ask")
     check("KAEL_EXTERNAL_DIRECTORY_RULES_UNCHANGED",
           not any(rule["action"] == "external_directory" for rule in kael_rules)

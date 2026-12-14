@@ -49,25 +49,19 @@ permissions:
     resource: "*"
     effect: deny
   - action: subagent
+    resource: atlas
+    effect: allow
+  - action: subagent
     resource: veyra
     effect: allow
   - action: subagent
     resource: kovan
     effect: allow
   - action: subagent
-    resource: nox
-    effect: allow
-  - action: subagent
     resource: vera
     effect: allow
   - action: subagent
     resource: talos
-    effect: allow
-  - action: subagent
-    resource: helios
-    effect: allow
-  - action: subagent
-    resource: thales
     effect: allow
   - action: edit
     resource: ".opencode/agents/**"

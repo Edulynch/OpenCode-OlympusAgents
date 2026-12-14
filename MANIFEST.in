@@ -5,10 +5,8 @@ include scripts/render_harnesses.py scripts/olympus_cli.py scripts/olympus
 include scripts/launch-latest.ps1 scripts/launch-latest.py
 recursive-include olympus *.md *.toml *.json *.jsonc *.ts *.tsx *.ps1
 include opencode.jsonc
-include .opencode/agents/atlas.md .opencode/agents/helios.md .opencode/agents/kael.md
-include .opencode/agents/kovan.md .opencode/agents/nox.md .opencode/agents/talos.md
-include .opencode/agents/thales.md .opencode/agents/vera.md .opencode/agents/veyra.md
-include .opencode/commands/olympus.performance-ultra.md
-include .opencode/commands/olympus.performance.md .opencode/commands/olympus.ultra.md
+include .opencode/agents/atlas.md .opencode/agents/kael.md
+include .opencode/agents/kovan.md .opencode/agents/talos.md
+include .opencode/agents/vera.md .opencode/agents/veyra.md
 include .opencode/plugins/olympus-activity/activity.ts .opencode/plugins/olympus-activity/tui.tsx
 include .opencode/scripts/olympus-shell-deadline/index.ts .opencode/scripts/worktree-setup.ps1

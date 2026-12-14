@@ -25,7 +25,7 @@ _MANIFEST = "olympus/orchestrator-install.json"
 _PROJECT_CONFIG = ".opencode/olympus-config.json"
 _HASH = re.compile(r"[0-9a-fA-F]{64}\Z")
 _AGENT_MODEL = re.compile(r'(?m)^model:\s*(?:"([^"]+)"|([^\r\n]+))\s*$')
-_DEFAULT_MAX_CHILDREN = 4
+_DEFAULT_MAX_CHILDREN = 10
 _PREFERENCE_LOCK_NAME = ".olympus-user-config.lock"
 _FILE_ID_INFO_CLASS = 18
 _CONFIG_LIMIT = 2_000_000
@@ -170,7 +170,10 @@ def _decode_config(source: Path, scope: str, path: Path, raw: bytes | None) -> d
 
 _RETIRED_ROLE_DEFAULTS = {
     "argus": ("openai/gpt-6.2-sol", "high"),
+    "helios": ("openai/gpt-6.2-sol", "high"),
+    "nox": ("openai/gpt-6-luna", "max"),
     "orin": ("openai/gpt-6-luna", "max"),
+    "thales": ("openai/gpt-6.2-sol", "xhigh"),
 }
 
 
@@ -188,9 +191,9 @@ def _validate_config_value(source: Path, scope: str, path: Path, value: dict) ->
         orchestration = value["orchestration"]
         if (not isinstance(orchestration, dict) or set(orchestration) != {"max_children"}
                 or type(orchestration["max_children"]) is not int
-                or not 1 <= orchestration["max_children"] <= 8):
+                or not 1 <= orchestration["max_children"] <= 20):
             raise UserConfigError(
-                f"Olympus global orchestration must contain only integer max_children from 1 to 8: {path}"
+                f"Olympus global orchestration must contain only integer max_children from 1 to 20: {path}"
             )
     for role, override in value["overrides"].items():
         if (role not in roles and role not in _RETIRED_ROLE_DEFAULTS
@@ -210,7 +213,7 @@ def _validate_config_value(source: Path, scope: str, path: Path, value: dict) ->
 
 
 def max_children(source: Path) -> int:
-    """Return the validated global Kael prompt ceiling, defaulting to Core's four."""
+    """Return the validated global Kael prompt ceiling, defaulting to Core's ten."""
     orchestration = read_config(source, "global").get("orchestration", {})
     return orchestration.get("max_children", _DEFAULT_MAX_CHILDREN)
 
@@ -320,7 +323,7 @@ def _reset_preferences(source: Path, old: dict, mode: str, role: str | None) -> 
             removed.extend(f"{name} {field}" for field in sorted(fields))
     if mode == "all" and "orchestration" in new:
         del new["orchestration"]
-        affected.update(("kael", "atlas"))
+        affected.add("kael")
         removed.append("orchestration.max_children")
     for name, row in rows.items():
         _effective_assignment(source, row, new["overrides"].get(name, {}), {})
@@ -959,7 +962,7 @@ def _prepare_installed_update(source: Path, role: str, model: str, effort: str,
         raise UserConfigError("The installed OpenCode ownership manifest is invalid; no files were changed.") from error
 
     agent_updates = []
-    agent_roles = ("kael", "atlas") if max_children is not None else (role,)
+    agent_roles = ("kael",) if max_children is not None else (role,)
     if max_children is not None:
         _apply_config_to_expected(source, expected, read_config(source, scope, target))
     for agent_role in agent_roles:
@@ -1292,8 +1295,8 @@ def _locked_global_settings(source: Path, global_root: Path, path: Path):
 
 
 def set_max_children(source: Path, value: int) -> tuple[Path, bool]:
-    if type(value) is not int or not 1 <= value <= 8:
-        raise UserConfigError("max-parallel must be an integer from 1 to 8.")
+    if type(value) is not int or not 1 <= value <= 20:
+        raise UserConfigError("max-parallel must be an integer from 1 to 20.")
     global_root = _resolve_global_settings_root()
     _preflight_global_manifest(global_root)
     path = config_path()
@@ -1315,7 +1318,7 @@ def set_max_children(source: Path, value: int) -> tuple[Path, bool]:
         )
         _commit_override(
             path, encoded, "global", None, installed, root_check=root_check, source=source, lock=lock,
-            change={"kind": "max_children", "value": value},
+            change={"kind": "max_children", "value": value, "agent_roles": ["kael"]},
         )
     return path.resolve(), installed is not None
 

@@ -34,18 +34,12 @@ _GLOBAL_REINSTALL_GUIDANCE = (
     "do not manually delete files or use --force to adopt it."
 )
 _GLOBAL_COMMANDS = frozenset({
-    "commands/olympus.ultra.md",
-    "commands/olympus.performance.md",
-    "commands/olympus.performance-ultra.md",
 })
 _CURRENT_GLOBAL_BASE = frozenset({
     "agents/atlas.md",
-    "agents/helios.md",
     "agents/kael.md",
     "agents/kovan.md",
-    "agents/nox.md",
     "agents/talos.md",
-    "agents/thales.md",
     "agents/vera.md",
     "agents/veyra.md",
     "plugins/olympus-activity/activity.ts",
@@ -54,6 +48,15 @@ _CURRENT_GLOBAL_BASE = frozenset({
 # The v0.15.0 source predates the canonical .project-version file.
 _LEGACY_PROJECT_VERSION = "v0.15.0"
 _RETIRED_AGENTS = frozenset({"agents/argus.md", "agents/orin.md"})
+_ROSTER_MIGRATION_VERSION = "v0.16.5"
+_ROSTER_MIGRATION_RETIRED = frozenset({
+    "agents/helios.md",
+    "agents/nox.md",
+    "agents/thales.md",
+    "commands/olympus.ultra.md",
+    "commands/olympus.performance.md",
+    "commands/olympus.performance-ultra.md",
+})
 
 
 class GlobalFault(ValueError):
@@ -249,7 +252,7 @@ def _expected(source: Path, renderer, selected: tuple[str, ...], *, include_defa
     from . import user_config
 
     children = user_config.max_children(source) if max_children is None else max_children
-    rendered = (renderer.outputs_for(source, "opencode") if children == 4
+    rendered = (renderer.outputs_for(source, "opencode") if children == 10
                 else renderer.outputs_for(source, "opencode", children))
     outputs = {name: {} for name in selected}
     for file, content in rendered.items():
@@ -288,7 +291,7 @@ def _expected(source: Path, renderer, selected: tuple[str, ...], *, include_defa
     if frozenset(outputs["opencode"]) != _CURRENT_GLOBAL_BASE | {"opencode.jsonc"}:
         raise GlobalFault(
             "source_inventory_unsupported",
-            "Global renderer inventory differs from the current nine-role, three-command OpenCode inventory.",
+            "Global renderer inventory differs from the current six-role OpenCode inventory.",
         )
     return outputs
 
@@ -377,18 +380,25 @@ def _parse_manifest_bytes(raw: bytes, harness: str, expected: dict[str, bytes] |
                 "unsupported_global_inventory",
                 f"Global manifest contains an obsolete resource: {path}. {_GLOBAL_REINSTALL_GUIDANCE}",
             )
-        if expected is not None and path not in expected:
+        migration_paths = (
+            _ROSTER_MIGRATION_RETIRED
+            if data["installed_version"] == _ROSTER_MIGRATION_VERSION else frozenset()
+        )
+        allowed_paths = (set(expected) if expected is not None else
+                         set(_CURRENT_GLOBAL_BASE) | {"opencode.jsonc"}) | migration_paths
+        if path not in allowed_paths:
             raise GlobalFault(
                 "unsupported_global_inventory",
                 f"Global manifest owns a resource outside the current adapter inventory: {path}. "
                 + _GLOBAL_REINSTALL_GUIDANCE,
             )
         entries[path] = digest.lower()
-    if expected is None:
-        current_inventory = {_CURRENT_GLOBAL_BASE, _CURRENT_GLOBAL_BASE | {"opencode.jsonc"}}
-    else:
-        installed = frozenset(expected)
-        current_inventory = {installed, installed - {"opencode.jsonc"}}
+    current_base = (_CURRENT_GLOBAL_BASE if expected is None else
+                    frozenset(expected) - {"opencode.jsonc"})
+    current_inventory = {current_base, current_base | {"opencode.jsonc"}}
+    if data["installed_version"] == _ROSTER_MIGRATION_VERSION:
+        migrated_inventory = current_base | _ROSTER_MIGRATION_RETIRED
+        current_inventory.update((migrated_inventory, migrated_inventory | {"opencode.jsonc"}))
     if frozenset(entries) not in current_inventory:
         raise GlobalFault("unsupported_global_inventory",
                           "Global manifest inventory is not the current OpenCode inventory. "

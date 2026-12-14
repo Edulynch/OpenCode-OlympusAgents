@@ -30,8 +30,7 @@ class Parser(argparse.ArgumentParser):
         raise CLIError(f"{message}. See olympus --help.", 2)
 
 
-_ROLE_NAMES = ("kael", "veyra", "atlas", "kovan", "nox", "vera",
-               "talos", "thales", "helios")
+_ROLE_NAMES = ("kael", "veyra", "atlas", "kovan", "vera", "talos")
 _LATEST_RELEASE_URL = "https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest"
 _RELEASE_VERSION = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 _MAX_RELEASE_VERSION_LENGTH = 128
@@ -58,7 +57,7 @@ class RootParser(Parser):
             "  install, update, uninstall  Manage global OpenCode resources\n"
             "  agents, models, config      View or configure models and settings\n"
             "  status, completion, help    Read metadata, set up completion, or see help\n"
-            "  olympus nox set-effort high  Change an agent's reasoning effort\n"
+            "  olympus veyra set-effort high  Change an agent's reasoning effort\n"
             "  olympus config reset --scope global  Restore inherited preferences\n"
             "\n"
             "Options:\n"
@@ -130,7 +129,7 @@ def parser() -> Parser:
     _set_help(models, models.description, "olympus models list --json")
     model_commands = models.add_subparsers(dest="action", required=True, parser_class=Parser)
     listing = model_commands.add_parser(
-        "list", help="list all nine OpenCode role assignments", allow_abbrev=False,
+        "list", help="list all six OpenCode role assignments", allow_abbrev=False,
         description="Read the canonical OpenCode role assignments without writing files.",
     )
     listing.add_argument("--json", action="store_true")
@@ -230,14 +229,14 @@ def parser() -> Parser:
     config_list.add_argument("--target", type=Path, help="absolute managed project worktree root; project scope only")
     _set_help(config_list, config_list.description, "olympus config list --scope global")
     max_parallel = config_commands.add_parser(
-        "set-max-parallel", help="set the global Kael child ceiling (default: 4; prompt policy only)",
+        "set-max-parallel", help="set the global Kael child ceiling (default: 10; prompt policy only)",
         allow_abbrev=False,
         description=(
-            "Write the global prompt-level child ceiling (1-8); update the installed global Kael prompt when present. "
+            "Write the global prompt-level child ceiling (1-20); update the installed global Kael prompt when present. "
             "This does not change the native scheduler or existing project installations."
         ),
     )
-    max_parallel.add_argument("value", type=int, metavar="N", help="integer from 1 to 8")
+    max_parallel.add_argument("value", type=int, metavar="N", help="integer from 1 to 20")
     _set_help(max_parallel, max_parallel.description, "olympus config set-max-parallel 2")
     reset = config_commands.add_parser(
         "reset", help="restore inherited global preferences", allow_abbrev=False,
@@ -796,8 +795,8 @@ def load_renderer(source: Path):
 def model_assignments(renderer, source: Path) -> dict:
     # checked_sources uses tomllib and validates the single canonical registry.
     models, _, _, identities, roles = renderer.checked_sources(source)
-    if len(roles) != 9:
-        raise CLIError(f"Expected nine canonical roles, found {len(roles)}")
+    if len(roles) != 6:
+        raise CLIError(f"Expected six canonical roles, found {len(roles)}")
     rows = []
     for role in sorted(roles):
         resolved = {}
@@ -1549,8 +1548,8 @@ def _main(argv: list[str] | None = None) -> int:
             output(response, as_json)
             return 0
         if args.command == "config" and args.action == "set-max-parallel":
-            if not 1 <= args.value <= 8:
-                raise CLIError("max-parallel must be an integer from 1 to 8.", 2)
+            if not 1 <= args.value <= 20:
+                raise CLIError("max-parallel must be an integer from 1 to 20.", 2)
             from . import user_config
 
             path, applied = user_config.set_max_children(source, args.value)

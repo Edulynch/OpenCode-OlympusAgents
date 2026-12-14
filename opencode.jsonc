@@ -18,7 +18,7 @@
       "resource": "*",
       "effect": "deny"
     },
-    // Shell is globally denied; Kovan and Nox opt into trusted-project shell.
+    // Shell is globally denied; Kovan opts into trusted-project shell.
     {
       "action": "shell",
       "resource": "*",

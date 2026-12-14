@@ -18,7 +18,10 @@ $Utf8NoBom = [Text.UTF8Encoding]::new($false)
 # One notice per exact model ID per installer invocation; all validation still runs.
 $script:WarnedCatalogModels = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $OpenCodeManifestRel = '.opencode/orchestrator-install.json'
-$CurrentOpenCodeRoles = @('atlas', 'helios', 'kael', 'kovan', 'nox', 'talos', 'thales', 'vera', 'veyra')
+$CurrentOpenCodeRoles = @('atlas', 'kael', 'kovan', 'talos', 'vera', 'veyra')
+$ProjectRosterMigrationVersion = 'v0.16.5'
+$RetiredProjectAgentPaths = @('.opencode/agents/helios.md', '.opencode/agents/nox.md', '.opencode/agents/thales.md')
+$script:IsProjectRosterMigration = $false
 $ManifestRel = $null
 $CurrentManifestRel = $null
 $SelectedHarnesses = @()
@@ -45,6 +48,7 @@ if ($SourceVersion -cne 'local' -and $SourceVersion -notmatch '^v(?:0|[1-9][0-9]
 }
 $RetiredOpenCodeResources = @('.opencode/agents/sorin.md', '.opencode/agents/maintenance.md',
     '.opencode/agents/aegis.md', '.opencode/agents/orin.md', '.opencode/agents/argus.md',
+    '.opencode/agents/helios.md', '.opencode/agents/nox.md', '.opencode/agents/thales.md',
     '.opencode/commands/maintain.md')
 
 function Fail([string]$Code, [string]$Message) { throw "$Code`: $Message" }
@@ -200,7 +204,7 @@ function Get-GeneratedHarnessOutputs([string]$Name) {
         ForEach-Object { [regex]::Match($_, '^\.opencode/agents/(?<role>[a-z][a-z0-9_-]*)\.md$').Groups['role'].Value } |
         Sort-Object)
     if (($sourceRoles -join "`n") -cne (@($CurrentOpenCodeRoles | Sort-Object) -join "`n")) {
-        Fail 'SOURCE_AGENT_ROSTER_INVALID' 'Generated OpenCode role files do not match the current nine-role roster.'
+        Fail 'SOURCE_AGENT_ROSTER_INVALID' 'Generated OpenCode role files do not match the current six-role roster.'
     }
     $managedSourcePaths.AddRange([string[]]@(
         '.opencode/plugins/olympus-activity/activity.ts',
@@ -232,7 +236,7 @@ function Get-GeneratedHarnessOutputs([string]$Name) {
         Fail 'SOURCE_INVALID' ("Harness root file is not a generated Harness Core output: $rootOutput")
     }
     $outputs[$rootOutput] = $rootText
-    if ($outputs.Count -ne 14) { Fail 'SOURCE_INVALID' "Unexpected OpenCode project output inventory: $($outputs.Count)." }
+    if ($outputs.Count -ne 11) { Fail 'SOURCE_INVALID' "Unexpected OpenCode project output inventory: $($outputs.Count)." }
     return ,$outputs
 }
 
@@ -282,8 +286,8 @@ function Apply-OpenCodeProjectOverrides([string]$Repo, [System.Collections.IDict
             }
             $maxChildren = $orchestration['max_children']
             if (($maxChildren -isnot [int] -and $maxChildren -isnot [long]) -or
-                $maxChildren -lt 1 -or $maxChildren -gt 8) {
-                Fail 'USER_CONFIG_INVALID' 'Global max_children must be an integer from 1 to 8.'
+                $maxChildren -lt 1 -or $maxChildren -gt 20) {
+                Fail 'USER_CONFIG_INVALID' 'Global max_children must be an integer from 1 to 20.'
             }
             $globalMaxChildren = [int]$maxChildren
         }
@@ -339,7 +343,7 @@ function Apply-OpenCodeProjectOverrides([string]$Repo, [System.Collections.IDict
                 $override.Count -eq 0 -or @($override.Keys | Where-Object { $_ -cnotin @('model', 'effort') }).Count -gt 0) {
                 Fail 'USER_CONFIG_INVALID' "Olympus configuration has an unsupported override for '$role'."
             }
-            if ($role -cin @('argus','orin') -and ".opencode/agents/$role.md" -cnotin $Outputs.Keys) {
+            if ($role -cin @('argus','helios','nox','orin','thales') -and ".opencode/agents/$role.md" -cnotin $Outputs.Keys) {
                 . (Join-Path $PSScriptRoot 'retired-preferences.ps1')
                 Assert-OlympusRetiredPreference $role $override $catalog
                 continue
@@ -498,6 +502,7 @@ function Get-ManifestHarnesses($Manifest) {
 
 function Assert-Managed([string]$Repo, $Manifest) {
     $script:ModifiedManagedAgents = @()
+    $script:IsProjectRosterMigration = $false
     if ($null -eq $Manifest) { $script:ExistingHarnesses = @(); $script:ExistingEntries = @(); return @() }
     if ($Manifest.schema_version -ne 1 -or [string]$Manifest.scope -cne 'project' -or
         $Manifest.installed_version -isnot [string] -or [string]::IsNullOrWhiteSpace($Manifest.installed_version) -or
@@ -510,19 +515,36 @@ function Assert-Managed([string]$Repo, $Manifest) {
     }
     $script:ExistingHarnesses = @(Get-ManifestHarnesses $Manifest)
     $entries = @($Manifest.managed_files)
-    if ($entries.Count -ne $OpenCodeManaged.Count) {
-        Fail 'INSTALL_MANIFEST_INCOMPATIBLE' 'Managed file set is not the exact current OpenCode inventory.'
+    $trustedRosterMigration = $Manifest.installed_version -ceq $ProjectRosterMigrationVersion
+    $allowedPaths = @($OpenCodeManaged)
+    if ($trustedRosterMigration) { $allowedPaths += $RetiredProjectAgentPaths }
+    $legacyCount = $OpenCodeManaged.Count + $RetiredProjectAgentPaths.Count
+    if ($entries.Count -ne $OpenCodeManaged.Count -and
+        (-not $trustedRosterMigration -or $entries.Count -ne $legacyCount)) {
+        Fail 'INSTALL_MANIFEST_INCOMPATIBLE' 'Managed file set is not the exact current or trusted v0.16.5 OpenCode inventory.'
     }
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($e in $entries) {
-        $p = Rel ([string]$e.path)
-        if ($p -notin $OpenCodeManaged -or -not $seen.Add($p) -or
+        if ($e.path -isnot [string]) {
+            Fail 'INSTALL_MANIFEST_INCOMPATIBLE' 'Managed paths must be exact relative path strings.'
+        }
+        $rawPath = [string]$e.path
+        $p = Rel $rawPath
+        if ($p -notin $allowedPaths -or
+            ($trustedRosterMigration -and ($rawPath -cne $p -or $p -cnotin $allowedPaths)) -or
+            -not $seen.Add($p) -or
             ([string]$e.sha256) -notmatch '^(?i:[0-9a-f]{64})$') {
             Fail "INSTALL_MANIFEST_INCOMPATIBLE" "Unexpected or duplicate managed path: $p"
         }
         $full = Join-Path $Repo ($p -replace "/", [IO.Path]::DirectorySeparatorChar)
-        if (-not (Test-Path -LiteralPath $full)) { Fail "MANAGED_FILE_DRIFT" "Missing managed file: $p" }
+        $isRetiredMigrationPath = $trustedRosterMigration -and $p -cin $RetiredProjectAgentPaths
+        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+            Fail "MANAGED_FILE_DRIFT" "Missing managed file: $p"
+        }
         if ((Sha-File $full) -cne ([string]$e.sha256).ToLowerInvariant()) {
+            if ($isRetiredMigrationPath) {
+                Fail "MANAGED_FILE_DRIFT" "Retired managed file modified: $p"
+            }
             if ($Update -and $p -match '^\.opencode/agents/(?<role>[a-z][a-z0-9_-]*)\.md$') {
                 $script:ModifiedManagedAgents += $Matches.role
                 continue
@@ -530,8 +552,11 @@ function Assert-Managed([string]$Repo, $Manifest) {
             Fail "MANAGED_FILE_DRIFT" "Managed file modified: $p"
         }
     }
+    $script:IsProjectRosterMigration = $trustedRosterMigration -and $entries.Count -eq $legacyCount
     foreach ($old in $RetiredOpenCodeResources) {
-        if ($old -notin $OpenCodeManaged -and (Test-Path -LiteralPath (Join-Path $Repo ($old -replace '/', [IO.Path]::DirectorySeparatorChar)))) {
+        if ($old -cnotin $OpenCodeManaged -and
+            -not ($script:IsProjectRosterMigration -and $old -cin $RetiredProjectAgentPaths) -and
+            (Test-Path -LiteralPath (Join-Path $Repo ($old -replace '/', [IO.Path]::DirectorySeparatorChar)))) {
             Fail 'INSTALL_CONFLICT' "Unowned retired agent exists: $old"
         }
     }
@@ -762,6 +787,7 @@ function Manifest-Text($Detection, $Content, [string]$Version, $ExistingManifest
 function Plan([string]$Repo, $Content, [string]$ManifestText) {
     $create = [System.Collections.Generic.List[string]]::new()
     $update = [System.Collections.Generic.List[string]]::new()
+    $remove = [System.Collections.Generic.List[string]]::new()
     foreach ($p in @($Content.Keys | Sort-Object)) {
         $full = Join-Path $Repo ($p -replace "/", [IO.Path]::DirectorySeparatorChar)
         if (-not (Test-Path $full)) { $create.Add($p) }
@@ -770,7 +796,16 @@ function Plan([string]$Repo, $Content, [string]$ManifestText) {
     $mf = Join-Path $Repo ($ManifestRel -replace "/", [IO.Path]::DirectorySeparatorChar)
     if (-not (Test-Path $mf)) { $create.Add($ManifestRel) }
     elseif ((Sha-File $mf) -ne (Sha-Text $ManifestText)) { $update.Add($ManifestRel) }
-    [pscustomobject]@{ Creates=@($create); Updates=@($update); Removes=@() }
+    if ($script:IsProjectRosterMigration) {
+        foreach ($entry in $script:ExistingEntries) {
+            $relative = Rel ([string]$entry.path)
+            if ($relative -in $RetiredProjectAgentPaths -and
+                (Test-Path -LiteralPath (Join-Path $Repo ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)))) {
+                $remove.Add($relative)
+            }
+        }
+    }
+    [pscustomobject]@{ Creates=@($create); Updates=@($update); Removes=@($remove) }
 }
 
 function Report([string]$Repo, $Detection, $Plan, [string]$Status, [string]$Version, [string]$ModelCheck) {
@@ -800,9 +835,18 @@ function Get-Expected-Agents($Content) {
     foreach ($path in $files) {
         $text = [string]$Content[$path]
         $model = [regex]::Match($text, '(?m)^model:\s*["'']?(?<id>[A-Za-z0-9][A-Za-z0-9._:-]*/[A-Za-z0-9][A-Za-z0-9._:/-]*)#(?<effort>[A-Za-z][A-Za-z0-9_-]*)["'']?\s*$')
-        $mode = [regex]::Match($text, '(?m)^mode:\s*(?<mode>primary|subagent)\s*$')
+        $mode = [regex]::Match($text, '(?m)^mode:\s*(?<mode>primary|subagent|all)\s*$')
         if (-not $model.Success -or -not $mode.Success) {
             Fail 'SOURCE_AGENT_MODEL_INVALID' ("Generated role metadata is incomplete: " + [IO.Path]::GetFileName($path))
+        }
+        $role = [IO.Path]::GetFileNameWithoutExtension($path)
+        $expectedMode = switch ($role) {
+            'atlas' { 'all' }
+            'kael' { 'primary' }
+            default { 'subagent' }
+        }
+        if ($mode.Groups['mode'].Value -cne $expectedMode) {
+            Fail 'SOURCE_AGENT_MODEL_INVALID' "Generated role metadata has an invalid mode: $role."
         }
         $modelId = $model.Groups['id'].Value
         $effort = $model.Groups['effort'].Value
@@ -816,14 +860,14 @@ function Get-Expected-Agents($Content) {
                   $effort -notin @($modelInfo.efforts)) {
             Fail 'SOURCE_AGENT_MODEL_INVALID' "Models.dev does not declare tool, reasoning, and '$effort' support for '$modelId'."
         }
-        $expected[[IO.Path]::GetFileNameWithoutExtension($path)] = @($modelId, $effort, $mode.Groups['mode'].Value)
+        $expected[$role] = @($modelId, $effort, $expectedMode)
     }
     $managedRoles = @($OpenCodeManaged |
         Where-Object { $_ -match '^\.opencode/agents/[^/]+\.md$' } |
         ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) } | Sort-Object)
     if ((@($expected.Keys | Sort-Object) -join "`n") -cne ($managedRoles -join "`n") -or
         (@($expected.Keys | Sort-Object) -join "`n") -cne (@($CurrentOpenCodeRoles | Sort-Object) -join "`n")) {
-        Fail 'SOURCE_AGENT_ROSTER_INVALID' 'Generated OpenCode role files do not match the installer-managed roster.'
+        Fail 'SOURCE_AGENT_ROSTER_INVALID' 'Generated OpenCode role files do not match the installer-managed six-role roster.'
     }
     return $expected
 }
@@ -859,8 +903,11 @@ function Validate-Install([string]$Repo) {
                         break
                     }
                 }
+                $retiredAgentIds = @($RetiredOpenCodeResources |
+                    Where-Object { $_ -match '^\.opencode/agents/' } |
+                    ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) })
                 if ($null -eq $lastMismatch -and
-                    @($agents | Where-Object { $_.id -in @('sorin','maintenance','aegis','orin','argus') }).Count -gt 0) {
+                    @($agents | Where-Object { $_.id -in $retiredAgentIds }).Count -gt 0) {
                     $lastMismatch = 'A retired Olympus agent remains active.'
                 }
                 if ($null -eq $lastMismatch) { return }
@@ -965,6 +1012,7 @@ try {
     if ($null -ne $manifest) {
         foreach ($entry in $ExistingEntries) {
             $p = Rel ([string]$entry.path)
+            if ($script:IsProjectRosterMigration -and $p -in $RetiredProjectAgentPaths) { continue }
             $full = Join-Path $Repo ($p -replace '/', [IO.Path]::DirectorySeparatorChar)
             $AllContent[$p] = [IO.File]::ReadAllText($full)
         }
@@ -1011,10 +1059,14 @@ try {
     Confirm-ModifiedManagedAgents
     $revalidatedPlan = Plan $Repo $AllContent $manifestText
     if (($revalidatedPlan.Creates -join "`n") -cne ($plan.Creates -join "`n") -or
-        ($revalidatedPlan.Updates -join "`n") -cne ($plan.Updates -join "`n")) {
+        ($revalidatedPlan.Updates -join "`n") -cne ($plan.Updates -join "`n") -or
+        ($revalidatedPlan.Removes -join "`n") -cne ($plan.Removes -join "`n")) {
         Fail 'TARGET_CHANGED' 'Project destinations changed after preflight.'
     }
     if ($null -ne $writerLock) { Assert-OlympusTargetWriterLock $writerLock }
+    foreach ($p in $plan.Removes) {
+        [IO.File]::Delete((Join-Path $Repo ($p -replace '/', [IO.Path]::DirectorySeparatorChar)))
+    }
     foreach ($p in $Managed) {
         $full = Join-Path $Repo ($p -replace "/", [IO.Path]::DirectorySeparatorChar)
         Write-Text $full ([string]$ManagedContent[$p])

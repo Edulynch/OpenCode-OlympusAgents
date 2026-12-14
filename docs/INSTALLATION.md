@@ -4,7 +4,7 @@
 
 Quick guides: [English](../README.md) · [Español](../README.ES.md).
 
-The [Fast Install](../README.md#fast-install) uses uv to install the `olympus` CLI package and then `olympus install` to manage per-user, global OpenCode resources. It has no project/harness selectors or menus, and the current directory never selects the resource target. The installed global commands are exactly `/olympus.ultra`, `/olympus.performance`, and `/olympus.performance-ultra`; bare aliases are not provided.
+The [Fast Install](../README.md#fast-install) uses uv to install the `olympus` CLI package and then `olympus install` to manage per-user, global OpenCode resources. It has no project/harness selectors or menus, and the current directory never selects the resource target. Olympus installs no task slash commands; describe ordinary work to Kael in plain language. The native `/goal` surface, where available, is separate and user-selected.
 
 The uv-managed CLI distribution starts with the published immutable [v0.16.1 release](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/tag/v0.16.1). This guide describes that distribution; public latest-release URLs select the latest published immutable stable release. v0.15.5 is the preceding published pre-uv release; v0.16.0 was not published. The representative pre-uv transition is qualified on Linux only (see [transition guidance](#one-time-linux-cli-transition-from-v0155)); Windows package lifecycle is qualified, but an authentic historical Windows migration is not. Do not assume an automatic in-place migration or remove an existing working launcher without a verified replacement.
 
@@ -122,27 +122,27 @@ it.
 
 Current project manifests use `schema_version=1`, explicit `scope=project`,
 `installed_harnesses=["opencode"]`, nonempty `installed_version` and
-`installed_from_commit`, and the current 14-path managed inventory with hashes:
-nine agents, two Activity files, the worktree and shell-deadline scripts, and
+`installed_from_commit`, and the current 11-path managed inventory with hashes:
+six agents, two Activity files, the worktree and shell-deadline scripts, and
 `opencode.jsonc`.
 Global manifests use `schema_version=1`, `scope=global`, exactly OpenCode,
 `installed_version=local` or a release tag, a nonempty `installed_from_commit`,
 and a valid `default_agent_receipt`. When the existing global config is
-user-owned, 14 base resources (nine agents, three commands, and two Activity
-files) are managed and the config remains unowned; if
-Olympus creates the config, 15 resources are managed. Both are valid current
-formats. Global resources exclude the two generated scripts.
-All three namespaced command files are global-only and are not added to the
-14-path project inventory or project config apply.
+user-owned, eight base resources (six agents and two Activity files) are managed
+and the config remains unowned; if Olympus creates the config, nine resources
+are managed. Global resources exclude the two generated scripts. There are no
+current task-command files.
 
-Older role/command inventories, unsupported legacy manifests, and receipt-less
-global manifests are rejected rather than migrated or adopted. `--force` does
-not bypass those checks. `olympus doctor` is read-only and does not migrate or
-repair them. The v0.15.5 transition below changes CLI managers side by side; it
-does not migrate resource manifests and does not require v0.11.1 or any earlier
-CLI release. For an unsupported older installation, use the Olympus version
-that created it to uninstall, then install the current version; never manually
-delete files or receipts.
+Do not infer from the current inventory that an arbitrary older manifest can be
+migrated or adopted. The dedicated global role-migration fixtures were not run
+for this change, so that migration and its interruption recovery are not
+qualified. The source uses retry-based reconciliation rather than restoring
+retired files after interruption. Preserve manifests and resource state; do not
+manually restore, delete, or adopt files, and do not use `--force` to bypass
+ownership checks. Unsupported or incomplete manifests remain fail-closed.
+`olympus doctor` is read-only and does not migrate or repair them. The v0.15.5
+transition below changes CLI managers side by side; it does not migrate resource
+manifests and does not require v0.11.1 or any earlier CLI release.
 
 The project-only direct-shell deadline artifact is not registered by the
 installer and is not part of the public global runtime inventory. Versioned CLI
@@ -329,14 +329,14 @@ olympus version
 olympus update
 olympus update --help
 olympus agents list
-olympus nox set-model openai/gpt-6-luna
-olympus nox set-effort high
+olympus kovan set-model openai/gpt-6-luna
+olympus kovan set-effort high
 olympus config list
 olympus config set-max-parallel 2
 olympus config reset --scope global
 olympus config reset --models --scope global
-olympus nox reset-model --scope global
-olympus nox reset-effort --scope global
+olympus kovan reset-model --scope global
+olympus kovan reset-effort --scope global
 olympus doctor
 olympus install
 olympus uninstall
@@ -364,8 +364,8 @@ below do not inherit that rule.
 | `olympus update` (`upgrade`) | Fixed global OpenCode; CWD does not select a project | Updates global OpenCode resources only; the uv-managed CLI package is unchanged. `--force` (Windows/Linux only) repairs manifest-proven managed resources only. It does not back up, clean unknown files, adopt resources, or downgrade. There is no preview mode. |
 | `olympus install` | Fixed global OpenCode; no scope/harness/target/version selectors | Installs global OpenCode resources only; it does not install or replace the CLI package. `--dry-run` previews; otherwise the installer executes. |
 | `olympus uninstall` | Fixed global OpenCode | `--dry-run` previews; otherwise removes unchanged manifest-owned resources and reverses the still-owned default field. It does not remove the CLI package; use `uv tool uninstall olympusagents` separately. |
-| `olympus <role> set-model <id>` / `set-effort <value>` | Current role IDs: `kael`, `atlas`, `veyra`, `kovan`, `nox`, `vera`, `helios`, `talos`, and `thales`; auto-detects or accepts scope/target | Writes the user override immediately and updates a managed installed OpenCode agent when applicable. Global setters require a safely resolved root and honor the shared lock and pending-recovery controls above. This is not a canonical source edit and has no dry-run flag. |
-| `olympus config set-max-parallel N` | Global user configuration; `N` is an integer from 1 to 8 | Updates the shared prompt-level ceiling for Kael and Atlas and their managed global prompts when installed. Default is 4. It does not control the native scheduler, combine separate root sessions into one quota, cancel active children, or update existing project installations implicitly. |
+| `olympus <role> set-model <id>` / `set-effort <value>` | Current role IDs: `kael`, `atlas`, `veyra`, `kovan`, `vera`, and `talos`; auto-detects or accepts scope/target | Writes the user override immediately and updates a managed installed OpenCode agent when applicable. Global setters require a safely resolved root and honor the shared lock and pending-recovery controls above. This is not a canonical source edit and has no dry-run flag. |
+| `olympus config set-max-parallel N` | Global user configuration; `N` is an integer from 1 to 20 | Updates the prompt-level concurrency ceiling; default is 10. It does not control the native scheduler, combine separate root sessions into one quota, cancel active children, or update existing project installations implicitly. |
 | `olympus config reset --scope global` | Global OpenCode preferences | Removes all model and effort overrides and the explicit orchestration preference, restoring Core inheritance. |
 | `olympus config reset --models --scope global` | Global OpenCode preferences | Removes all model and effort overrides, including inactive historical entries. Preserves the orchestration preference. |
 | `olympus <role> reset-model --scope global` / `reset-effort --scope global` | One current role's global OpenCode preferences | Removes the selected field and validates the resulting model and effort together. An incompatible pair blocks the reset. |
@@ -391,7 +391,7 @@ managed installation, a reset only changes existing Olympus preferences. An
 already-inherited setting is a no-op. Ordinary update and force repair preserve
 explicit preferences.
 
-For a project copy, first preview `olympus config apply --scope project --target <absolute-worktree-root> --harness opencode --dry-run`, then execute only when the proposed change is intended. Project `config list` labels the concurrency ceiling as `GLOBAL`. Project apply uses the shared global prompt-ceiling preference when rendering Kael and Atlas; changing that preference alone does not rewrite existing project agents or sessions, so explicitly apply the intended project update. Project apply excludes the three global-only command files and does not duplicate them.
+For a project copy, first preview `olympus config apply --scope project --target <absolute-worktree-root> --harness opencode --dry-run`, then execute only when the proposed change is intended. Project `config list` labels the concurrency ceiling as `GLOBAL`. Project apply uses the shared global prompt-ceiling preference when rendering Kael; changing that preference alone does not rewrite existing project agents or sessions, so explicitly apply the intended project update. Project apply uses the current project inventory and installs no task slash commands.
 
 To enable completion only in the current shell:
 

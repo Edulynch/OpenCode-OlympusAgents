@@ -430,7 +430,7 @@ That returns Git to an inherited global/system path if one exists, or its defaul
 
 ## Architecture
 
-Olympus Core defines canonical role responsibilities, model intent, routing, authority, result lifecycle, and contextual maintenance semantics; see the [contextual maintenance policy](../olympus/policies/maintenance-context.md). OpenCode is the only currently supported runtime and the target for new capabilities. The nine Core roles include two OpenCode primaries: Kael is the sole execution orchestrator; Atlas plans and analyzes without writing. Maintenance uses Kael's normal workflow, selected from the identified target repository and task intent.
+Olympus Core defines canonical role responsibilities, model intent, routing, authority, result lifecycle, and contextual maintenance semantics; see the [contextual maintenance policy](../olympus/policies/maintenance-context.md). OpenCode is the only currently supported runtime and the target for new capabilities. The six current roles include two OpenCode primaries: Kael is the execution orchestrator; Atlas is a separate primary and direct read-only advisor. Kovan is the developer for scoped implementation. Maintenance uses Kael's normal workflow, selected from the identified target repository and task intent.
 
 ### Current support and adapter contract
 
@@ -504,7 +504,8 @@ For authorized self-development, prove the OlympusAgents target and absence of
 foreign work, then assign the exact `RENDER_GENERATED_OUTPUTS` effect to Kovan.
 Kovan changes canonical source, runs the official renderer and its read-only
 check, rerenders to verify zero writes/prunes, and inspects the diff. Kael
-accepts the evidence; Nox is needed only for distinct checks. Generated paths are
+accepts the evidence; any additional check must establish a distinct required
+criterion. Generated paths are
 not manual edit targets, and candidate production does not activate or install
 them. Shell is not a path sandbox and must not bypass scope, ASK or DENY. When
 reload can affect the executing session, establish an isolated executor or
@@ -539,9 +540,9 @@ architecture/uncertain-diagnosis/cross-subsystem or high-risk work and acceptanc
 can be checked cheaply from supplied evidence. Kovan may run focused checks as
 part of implementation. Kael evaluates that evidence for acceptance; it does
 not implement, explore, research, or execute technical validation. Veyra is not
-required to rediscover established ownership, Nox is not required unless
-distinct test/runtime evidence is needed, and Vera/Atlas/other roles are not
-invoked just because they exist. Explicit independent review remains required
+required to rediscover established ownership, and Vera/Atlas/other roles are not
+invoked just because they exist. Kovan runs focused checks assigned to the
+implementation; explicit independent review remains required
 when requested. An answer available from existing context uses no tools or
 children. This is an eligible-task policy, not an automatic route for every
 apparently small task.
@@ -565,6 +566,10 @@ strategy.
 Evaluate orchestration effort proportionally to the task. Assess useful work, correct outcomes and unnecessary coordination using representative observed tasks when behavior changes; a synthetic scheduler does not prove agent behavior or wall-clock improvement.
 
 ### Phase 3 — role purity and iterative evidence (shipped)
+
+This section preserves historical phase evidence and former role names; it is
+not current dispatch guidance. Use the six-role roster and routing guidance
+above for current work.
 
 **DO YOUR ROLE; DO NOT ABSORB ANOTHER ROLE TO SAVE A HANDOFF.** Kael owns Preflight,
 routing, dependencies, session families, reconciliation, retry decisions and final
@@ -650,16 +655,16 @@ An existing current-format project manifest at
 `.opencode/orchestrator-install.json` uses `schema_version=1`,
 `scope=project`, `installed_harnesses=["opencode"]`, an
 explicit nonempty `installed_version` and `installed_from_commit`, and the
-current 14-path managed inventory with SHA-256 hashes: nine agents, two
+current 11-path managed inventory with SHA-256 hashes: six agents, two
 Activity files, two generated scripts, and root `opencode.jsonc`. Optional opaque
 harness-provenance or detection metadata is not ownership. An existing current
 global manifest uses the same path and schema with `scope=global`, exactly
 OpenCode, `installed_version=local` or a release tag, a nonempty
 `installed_from_commit`, and a valid `default_agent_receipt`. With an existing
-user-owned global config, the 14 base resources (nine agents, three commands,
-and two Activity files) are managed and the config remains unowned; when
-Olympus creates the config, all 15 resources are managed. Global inventory
-excludes the two generated scripts.
+user-owned global config, the eight base resources (six agents and two Activity
+files) are managed and the config remains unowned; when Olympus creates the
+config, all nine resources are managed. Global inventory excludes the two
+generated scripts and has no task-command files.
 Both forms are current.
 
 The generated direct-shell deadline artifact is project-only and inert unless explicitly registered. Its native `execute.before` behavior is checked by the isolated C4 lane in the [native permission API workflow](../.github/workflows/native-permission-api.yml); local hook tests do not establish native OpenCode behavior. See the [harness guide](HARNESSES.md#optional-direct-native-shell-deadline) for option provenance, bounds, foreground semantics, and unsupported Code Mode/service use.
@@ -710,8 +715,8 @@ drift and unowned conflicts remain protected; no user files are silently
 overwritten.
 
 The global configuration may additionally contain
-`"orchestration":{"max_children":N}` for integer `N` from 1 to 8; absence means
-the Core default of 4. This is a Kael prompt ceiling for direct children per
+`"orchestration":{"max_children":N}` for integer `N` from 1 to 20; absence means
+the Core default of 10. This is a Kael prompt ceiling for direct children per
 root session, not scheduler enforcement or a shared cross-root quota. Model and
 effort setters preserve it. The renderer accepts an in-memory ceiling, while
 the ordinary render/check path retains the Core default bytes; global installer
@@ -727,11 +732,14 @@ candidate route; profiles are never modified automatically.
 
 Olympus does **not** require a globally clean target Git worktree. Unrelated modified, staged, untracked and tool-generated files (including unrelated content under `.opencode/`) are allowed and preserved. Safety is based on explicit managed destinations and ownership hashes, Git-root validation, and path containment; unsafe targets and unmanaged destination collisions still block. The installer never stashes, resets, cleans, stages, or normalizes user work.
 
-If drift occurs, inspect the reported path and manifest, back up any intentional edits, then restore the affected owned file from a known-good installation/revision before retrying. Do not delete the manifest or force an overwrite to bypass ownership checks. If the manifest itself is damaged or you cannot establish the installed baseline, stop and investigate before reinstalling; preserve unrelated work.
+For ordinary managed-file drift (not role-consolidation migration), inspect the reported path and manifest, back up any intentional edits, then restore the affected owned file from a known-good installation/revision before retrying. Do not restore retired files after an interrupted role migration, delete the manifest, or force an overwrite to bypass ownership checks. If the manifest itself is damaged or you cannot establish the installed baseline, stop and investigate before reinstalling; preserve unrelated work.
 
 ## Qualification
 
-`/olympus.ultra <prompt>` asks Kael to maximize useful independent parallelism within the configured ceiling and existing gates. `FAST` below names only OlympusAgents' offline qualification profile; it is not a user-facing execution mode or trigger.
+Olympus provides no task slash commands; ordinary work is described to Kael in
+plain language. Adaptive parallelism remains bounded by the configured prompt
+ceiling and existing gates. `FAST` below names only OlympusAgents' offline
+qualification profile, not a user-facing task mode or trigger.
 
 ### TFR in software built with Olympus
 
@@ -739,9 +747,10 @@ The canonical **TFR (risk-based focused testing)** decision rule lives in
 `olympus/policies/routing.md` and is delivered to Kael through the supported
 OpenCode adapter. For an unrelated user repository, Kael
 discovers that project's real testing commands and chooses proportionate
-checks; it does **not** assume Olympus's own FAST/FULL/RUNTIME qualifier
-profiles exist there. Nox and Vera are used only for distinct needed evidence,
-and passing static prompts is not a claim about live model decisions.
+  checks; it does **not** assume Olympus's own FAST/FULL/RUNTIME qualifier
+  profiles exist there. Kovan runs assigned focused checks; Vera is used only
+  when independent review is required, and passing static prompts is not a
+  claim about live model decisions.
 
 For example, [Issue #47](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/47)
 calls for verifying creation and cleanup of Olympus's temporary Python command
@@ -834,10 +843,10 @@ check names and internal `unittest -k` selectors stable; compare the selected
 cases if you change a selector or the test names it matches.
 
 **RUNTIME** does not include FULL or FAST. It runs external-work ownership
-disposable process cases and the
-existing effective-agent/plugin boundaries for Authority, Activity HUD,
-Atlas, Helios, Talos, Thales, Phase 4C, and Autonomy. Phase 4C's runtime
-selector includes P4C-2/11/12/14 and the contextual-maintenance roster check.
+disposable process cases and the effective-agent/plugin checks selected in
+[`scripts/qualify.ps1`](../scripts/qualify.ps1); consult that source for the
+current slice list. A profile run is not by itself an all-role or model-prompt
+qualification.
 Managed-file drift and fail-closed refusal/preservation checks for unsupported
 older manifests and retired-resource conflicts remain in FULL Offline and the
 direct Both qualifier, not RUNTIME; they do not assert migration, adoption, or
@@ -922,9 +931,10 @@ writes, or support for concurrent cross-location production writers. Run it
 directly; it is not part of the FAST/CI profiles. The existing native startup
 smoke remains separate evidence.
 
-Use the [Prompt Book](../tests/prompt-book/README.md) for an opt-in automated
-read-only smoke against real Kael and Nox sessions, and for separate manual
-scenarios covering role boundaries, write delegation, and blocked verification.
+The [Prompt Book](../tests/prompt-book/README.md) includes historical
+Nox-specific scenarios. They are not current-role execution instructions or
+qualification evidence for the six-role roster; adapt any smoke to stable IDs
+supported by the current candidate.
 
 The profile runner uses a locally available Python 3.11+ interpreter, PowerShell
 7, and Git; it does not download packages or choose an environment manager.
@@ -950,8 +960,8 @@ slices; they do not add suites, profiles to Olympus itself, or duplicate tests.
 
 `olympus/core/models.toml` is the sole conceptual role→family/effort map.
 Currently supported OpenCode identifiers are rendered from that file: Sol uses
-`openai/gpt-6.2-sol`; Luna remains GPT-6 Luna. Sol roles retain `high` except
-Thales (`xhigh`); Luna roles retain `max`. Change a family identifier in Core
+`openai/gpt-6.2-sol`; Luna remains GPT-6 Luna. Sol roles retain `high`; Luna
+roles retain `max`. Change a family identifier in Core
 and re-render—do not update agent files or installer model tables by hand.
 Qualify the model mapping and installer check with:
 
@@ -989,7 +999,27 @@ drift/missing-output detection, canonical role/model/policy sources, and the
 current OpenCode capability contract. Static checks do not establish live
 runtime behavior.
 
-Current code refuses unsupported older manifests and retired-resource conflicts without migration, adoption, or deletion. The Activity HUD harness tests presentation, installation, and plugin discovery, not interactive rendering. The autonomy harness checks effective permissions and bootstrap, not interactive child execution. The release qualification's `-MockOpenCode` mode uses a task-local deterministic CLI fixture to exercise installer/bootstrap and verification behavior without contacting a live OpenCode runtime; it does not establish runtime agent/plugin discovery. The release, dirty-worktree, and installer compatibility harnesses use **local source**, not the remote tag, and do not test the interactive UI. The dirty-worktree harness checks unrelated bytes, Git status, index diffs, managed conflict/drift, reinstall and a local-source managed update. The compatibility harness launches the installer via both Windows PowerShell 5.1 (when present) and PowerShell 7 into separate disposable Git projects, and tests missing `pwsh` with a process-local PATH. Some harnesses retain disposable fixtures; check their output.
+Only the exact supported v0.16.5 role inventory has an ownership-safe migration;
+other unsupported manifests and drifted retired resources remain fail-closed.
+Migration checks recorded ownership and hashes, preserves user configuration
+and unrelated resources, and reconciles retryably after interruption without
+restoring retired files. The global-installer and CLI fixtures cover exact
+inventory migration, preservation, drift refusal, and interrupted retry; they
+do not establish live OpenCode behavior. The Activity HUD harness tests
+presentation, installation, and plugin discovery, not interactive rendering.
+The autonomy harness checks effective permissions and bootstrap, not
+interactive child execution. The release qualification's `-MockOpenCode` mode
+uses a task-local deterministic CLI fixture to exercise installer/bootstrap
+and verification behavior without contacting a live OpenCode runtime; it does
+not establish runtime agent/plugin discovery. The release, dirty-worktree, and
+installer compatibility harnesses use **local source**, not the remote tag,
+and do not test the interactive UI. The dirty-worktree harness checks
+unrelated bytes, Git status, index diffs, managed conflict/drift, reinstall
+and a local-source managed update. The compatibility harness launches the
+installer via both Windows PowerShell 5.1 (when present) and PowerShell 7 into
+separate disposable Git projects, and tests missing `pwsh` with a
+process-local PATH. Some harnesses retain disposable fixtures; check their
+output.
 
 `tests/worktree-activation/qualify.ps1` is a Windows-only, disposable Git regression against the current local source. It bootstraps a main fixture using the local installer's version metadata, creates two linked worktrees (whose `.git` entries are files), confirms that neither initially discovers Kael, then provisions both through the manifest-owned helper. It checks per-checkout manifest hashes, user-file preservation, idempotence, conflicts, source drift, and invalid-manifest refusal without writes. Its OpenCode CLI is a deterministic stub; this does not verify live OpenCode runtime behavior.
 
@@ -1019,7 +1049,7 @@ Question Barrier live-race status remains independent.
 
 ## Result correlation safety (Issue #1)
 
-A missing parent tool output is **not** evidence that delegated work failed or never started. In the two historical observations, the parent correlation error preceded the original Nox child's terminal result; both terminal results persisted. The exact OpenCode runtime trigger is unproven. Kael first reconciles an identifiable original child through native completion/results, retaining its assignment until it can consume and validate the original result once. Observable terminal session truth outranks an earlier parent correlation error. If the original cannot be recovered or execution cannot be disproved, report completion unconfirmed rather than blindly retry, including for read-only work and especially for side effects. Only positive native evidence of non-execution makes a bounded retry eligible. No poller, resolver or persistent dedupe state is added. Phase 3's Kael-mediated iterative evidence loops inherit this rule: never feed a reasoner fabricated failure or replacement evidence for an indeterminate worker; reconcile the original or stop unconfirmed. Manual live instructions remain in `tests/result-reconciliation/live-control.md`. Historical synthetic fixtures are not current behavior gates; the intermittent runtime race has not been established by them.
+A missing parent tool output is **not** evidence that delegated work failed or never started. In the two historical observations, the parent correlation error preceded the original Nox child's terminal result; both terminal results persisted. The exact OpenCode runtime trigger is unproven. Kael first reconciles an identifiable original child through native completion/results, retaining its assignment until it can consume and validate the original result once. Observable terminal session truth outranks an earlier parent correlation error. If the original cannot be recovered or execution cannot be disproved, report completion unconfirmed rather than blindly retry, including for read-only work and especially for side effects. Only positive native evidence of non-execution makes a bounded retry eligible. No poller, resolver or persistent dedupe state is added. Phase 3's Kael-mediated iterative evidence loops inherit this rule: never feed a reasoner fabricated failure or replacement evidence for an indeterminate worker; reconcile the original or stop unconfirmed. The intermittent runtime trigger remains unproven; no current synthetic fixture or live reproduction is claimed.
 
 ## Exact structured task output
 
@@ -1033,7 +1063,7 @@ Historical Issue #10 evidence remains in its issue and prior release records.
 
 ## Trusted-project execution
 
-Explicitly bootstrapped projects are treated as trusted. Kovan can edit and use shell within its assigned task ownership; Nox can use shell for validation but does not edit source. `WRITE_SCOPE` is an orchestration ownership contract, **not an OS sandbox**: shell can access paths beyond it, so agent instructions still matter. Native `external_directory` ASK prevents a blanket path-taking-tool grant outside the runtime root. Bootstrap target safety (Git root, containment, conflict and drift checks) remains separate and stricter; agent trust never relaxes installation checks.
+Explicitly bootstrapped projects are treated as trusted. Kovan can edit and use shell within its assigned task ownership; `WRITE_SCOPE` is an orchestration ownership contract, **not an OS sandbox**: shell can access paths beyond it, so agent instructions still matter. Native `external_directory` ASK prevents a blanket path-taking-tool grant outside the runtime root. Bootstrap target safety (Git root, containment, conflict and drift checks) remains separate and stricter; agent trust never relaxes installation checks.
 
 ## Activity HUD
 
@@ -1100,8 +1130,7 @@ requested batch of independent token-only children and no file writes:
   separately; mark unavailable timestamps or active-execution totals unobserved.
   Overlapping child durations must not be summed as wall-clock latency.
 - Report the actual timings and failures; a static PASS or successful invocation
-  count is not proof of latency improvement. The historical v2.0.15
-  `tests/completion-gates/live-family.ps1` is not a current-runtime benchmark.
+  count is not proof of latency improvement.
 
 OpenCode v2.0.15 completion semantics: `POST /api/session/{sessionID}/command` executes a slash-command callback immediately; `POST /api/session/{sessionID}/prompt` durably admits input and schedules execution. A CLI `opencode run` exit or a root assistant response is not a session-family completion signal. `POST /api/experimental/session/{sessionID}/wait` waits for **one** agent loop to become idle (HTTP 204), not its descendants or a terminal result. `GET /api/session/active` lists only foreground drains owned by that server process: absence is not proof of terminal completion. Use `GET /api/session?parentID=<root>` (paginate), recursively discover descendants, `GET /api/session/{sessionID}` (outcome, time.idle), `GET /api/session/{sessionID}/inbox` and messages/export to verify terminal result and parent consumption. Recheck family membership before concluding. There is no documented family-wide wait in this version. Distinguish MESSAGE_COMPLETE, ROOT_IDLE and FAMILY_COMPLETE (the last is a validated workflow condition, not an OpenCode API status). If a child has no terminal outcome/result, classify it as unconfirmed even if the root has gone idle. Bounded waits must end with an honest PARTIAL/BLOCKED report rather than fabricate success.
 

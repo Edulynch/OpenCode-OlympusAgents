@@ -536,7 +536,7 @@ def _assert_shared_primary_caps_coherent(
         matches = list(_SHARED_PRIMARY_CAP.finditer(prompt))
         if (len(matches) != prompt.count(_SHARED_PRIMARY_CAP_MARKER)
                 or not matches
-                or any(not 1 <= int(match.group(1)) <= 8 for match in matches)
+                or any(not 1 <= int(match.group(1)) <= 20 for match in matches)
                 or len({int(match.group(1)) for match in matches}) != 1):
             raise GlobalInstallError(
                 "Installed primary cap mismatch: shared Kael/Atlas markers are malformed or inconsistent."
@@ -745,6 +745,20 @@ def _build_install(root: Path, candidate: _Candidate, *, update: bool,
             raise GlobalInstallError("An unowned opencode.json conflicts with the owned opencode.jsonc guard.")
     desired_entries = _inventory_for_receipt(candidate.expected, owns_guard)
     changes = []
+    retired = set(old_entries) - set(desired_entries)
+    if retired and (
+            old_version != global_readonly._ROSTER_MIGRATION_VERSION
+            or retired != global_readonly._ROSTER_MIGRATION_RETIRED):
+        raise GlobalInstallError("Global update cannot retire resources outside the exact v0.16.5 inventory.")
+    for relative in sorted(retired):
+        old, metadata = current[relative]
+        if old is None or metadata is None or _digest(old) != old_entries[relative]:
+            raise GlobalInstallError(
+                f"Retired manifest-owned global resource drifted and will not be removed: {relative}", 1,
+            )
+        change = _make_change(relative, old, metadata, None)
+        if change:
+            changes.append(change)
     for relative, desired in sorted(desired_entries.items()):
         old_pair = current.get(relative)
         if old_pair is None:

@@ -16,14 +16,25 @@ $OriginalOlympusConfig = [Environment]::GetEnvironmentVariable('OLYMPUS_CONFIG_F
 $MockBin = $null
 $ManagedPaths = @(
     'opencode.jsonc',
-    '.opencode/agents/kael.md', '.opencode/agents/veyra.md',
-    '.opencode/agents/kovan.md',
-    '.opencode/agents/nox.md', '.opencode/agents/vera.md',
-    '.opencode/agents/thales.md', '.opencode/agents/atlas.md', '.opencode/agents/talos.md', '.opencode/agents/helios.md',
+    '.opencode/agents/atlas.md', '.opencode/agents/kael.md',
+    '.opencode/agents/kovan.md', '.opencode/agents/talos.md',
+    '.opencode/agents/vera.md', '.opencode/agents/veyra.md',
     '.opencode/plugins/olympus-activity/activity.ts', '.opencode/plugins/olympus-activity/tui.tsx',
     '.opencode/scripts/worktree-setup.ps1',
+    '.opencode/scripts/olympus-shell-deadline/index.ts',
     '.opencode/orchestrator-install.json'
 )
+$HistoricalProjectPaths = @(
+    '.opencode/agents/atlas.md', '.opencode/agents/helios.md',
+    '.opencode/agents/kael.md', '.opencode/agents/kovan.md',
+    '.opencode/agents/nox.md', '.opencode/agents/talos.md',
+    '.opencode/agents/thales.md', '.opencode/agents/vera.md', '.opencode/agents/veyra.md',
+    '.opencode/plugins/olympus-activity/activity.ts', '.opencode/plugins/olympus-activity/tui.tsx',
+    '.opencode/scripts/worktree-setup.ps1', '.opencode/scripts/olympus-shell-deadline/index.ts',
+    'opencode.jsonc'
+)
+$CurrentProjectPaths = @($ManagedPaths | Where-Object { $_ -cne '.opencode/orchestrator-install.json' })
+$V0165Commit = '82055072169175996ace5d45bfbe7bc03f7e6ad3'
 
 $ReparseTagCache = @{}
 
@@ -154,16 +165,60 @@ function New-CleanRepo {
     return $repo
 }
 
+function New-V0165ProjectFixture {
+    param([string]$ScenarioHome, [string]$RepoName)
+    $files = [ordered]@{
+        'README.md' = 'trusted v0.16.5 migration fixture' + [Environment]::NewLine
+        '.opencode/agents/evo-spec.md' = 'unrelated user agent' + [Environment]::NewLine
+        '.opencode/commands/evo-spec.md' = 'unrelated EvoSpec command' + [Environment]::NewLine
+        '.opencode/settings.json' = '{"user_setting":true}' + [Environment]::NewLine
+        '.opencode/olympus-config.json' = '{"schema_version":1,"overrides":{"helios":{"effort":"high"},"nox":{"model":"openai/gpt-6-luna"},"thales":{"effort":"xhigh"},"vera":{"model":"openai/gpt-6.1-sol","effort":"high"}}}' + [Environment]::NewLine
+    }
+    $repo = New-CleanRepo $ScenarioHome $RepoName $files
+    $entries = foreach ($relative in $HistoricalProjectPaths) {
+        $path = Join-Path $repo ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
+        [IO.File]::WriteAllText($path, "v0.16.5 fixture: $relative`n", $Utf8)
+        [ordered]@{ path=$relative; sha256=(Get-Hash $path) }
+    }
+    $manifest = [ordered]@{
+        schema_version = 1
+        scope = 'project'
+        installed_version = 'v0.16.5'
+        installed_from_commit = $V0165Commit
+        installed_harnesses = @('opencode')
+        managed_files = @($entries)
+        detected_stacks = @()
+        package_manager = $null
+        validation_commands = @()
+    }
+    [IO.File]::WriteAllText(
+        (Join-Path $repo '.opencode/orchestrator-install.json'),
+        (($manifest | ConvertTo-Json -Depth 30) + "`n"), $Utf8
+    )
+    return $repo
+}
+
 function Invoke-Bootstrap {
-    param([string]$Target, [switch]$DryRun)
+    param([string]$Target, [switch]$DryRun, [switch]$Update)
     $pwsh = Get-Command pwsh -ErrorAction Stop
     $cliArgs = @('-NoLogo', '-NoProfile', '-File', $Bootstrap, '-Target', $Target)
     if ($DryRun) { $cliArgs += '-DryRun' }
+    if ($Update) { $cliArgs += '-Update' }
     Push-Location $RepoRoot
     try {
         $output = & $pwsh.Source @cliArgs 2>&1
         $code = $LASTEXITCODE
     } finally { Pop-Location }
+    [pscustomobject]@{ ExitCode = $code; Text = ($output | Out-String) }
+}
+
+function Invoke-ProjectUninstall([string]$Target) {
+    $pwsh = Get-Command pwsh -ErrorAction Stop
+    $cliArgs = @('-NoLogo', '-NoProfile', '-File', (Join-Path $RepoRoot 'scripts/project-uninstall.ps1'),
+        '-Target', $Target, '-Harness', 'opencode')
+    $output = & $pwsh.Source @cliArgs 2>&1
+    $code = $LASTEXITCODE
     [pscustomobject]@{ ExitCode = $code; Text = ($output | Out-String) }
 }
 
@@ -184,6 +239,18 @@ function Get-Hash([string]$Path) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { return ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($Path)))).Replace('-', '').ToLowerInvariant() }
     finally { $sha.Dispose() }
+}
+
+function Get-TreeSnapshot([string]$Root) {
+    $base = (Resolve-Path -LiteralPath $Root).Path.TrimEnd([char[]]@('\','/'))
+    $prefix = $base + [IO.Path]::DirectorySeparatorChar
+    @(
+        Get-ChildItem -LiteralPath $base -Force -Recurse | Sort-Object FullName | ForEach-Object {
+            $relative = $_.FullName.Substring($prefix.Length)
+            if ($_.PSIsContainer) { $relative + ':DIRECTORY' }
+            else { $relative + ':SHA256:' + (Get-Hash $_.FullName) }
+        }
+    ) -join "`n"
 }
 
 function Get-Agent($Agents, [string]$Id) {
@@ -221,15 +288,12 @@ function Get-OpenCodeDiagnostics([string]$Repo) {
 
 function Assert-ModelMapping($Agents) {
     $expected = [ordered]@{
-        'kael' = @('gpt-6.2-sol', 'high', 'primary')
-        'thales' = @('gpt-6.2-sol', 'xhigh', 'subagent')
-        'veyra' = @('gpt-6-luna', 'max', 'subagent')
         'atlas' = @('gpt-6.2-sol', 'high', 'primary')
-        'talos' = @('gpt-6.2-sol', 'high', 'subagent')
-        'helios' = @('gpt-6.2-sol', 'high', 'subagent')
+        'kael' = @('gpt-6.2-sol', 'high', 'primary')
         'kovan' = @('gpt-6-luna', 'max', 'subagent')
-        'nox' = @('gpt-6-luna', 'max', 'subagent')
+        'talos' = @('gpt-6.2-sol', 'high', 'subagent')
         'vera' = @('gpt-6-luna', 'max', 'subagent')
+        'veyra' = @('gpt-6-luna', 'max', 'subagent')
     }
     foreach ($id in $expected.Keys) {
         $agent = Get-Agent $Agents $id
@@ -330,8 +394,8 @@ try {
         $second = Invoke-Bootstrap $repo
         Assert-Condition ($second.ExitCode -eq 0 -and $second.Text -match '(?m)^NO_CHANGES\s*$') ('Second run was not NO_CHANGES: ' + $second.Text) 'BOOTSTRAP_BUG'
         foreach ($relative in $ManagedPaths) { Assert-Condition ($before[$relative] -eq (Get-Hash (Join-Path $repo ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)))) ('Idempotent run changed ' + $relative) 'BOOTSTRAP_BUG' }
-        $nox = [IO.File]::ReadAllText((Join-Path $repo '.opencode/agents/nox.md'))
-        Assert-Condition ($nox -eq [IO.File]::ReadAllText((Join-Path $RepoRoot '.opencode/agents/nox.md'))) 'Nox template was modified by bootstrap.' 'BOOTSTRAP_BUG'
+        $kovan = [IO.File]::ReadAllText((Join-Path $repo '.opencode/agents/kovan.md'))
+        Assert-Condition ($kovan -eq [IO.File]::ReadAllText((Join-Path $RepoRoot '.opencode/agents/kovan.md'))) 'Kovan template was modified by bootstrap.' 'BOOTSTRAP_BUG'
     }
 
     Run-Scenario 'P4C-4' {
@@ -446,14 +510,14 @@ try {
         Assert-Condition ($result.ExitCode -eq 0) ('Policy target install failed: ' + $result.Text) 'BOOTSTRAP_BUG'
         if ($QualificationSlice -ne 'Offline') {
         $diagnostics = Get-OpenCodeDiagnostics $repo
-        $nox = Get-Agent $diagnostics.Agents 'nox'
-        Assert-Condition (Has-Rule $nox 'shell' '*' 'allow' -and -not (Has-Rule $nox 'shell' '*' 'ask')) 'Trusted-project Tester shell allow missing or ASK present.' 'BOOTSTRAP_BUG'
+        $kovan = Get-Agent $diagnostics.Agents 'kovan'
+        Assert-Condition (Has-Rule $kovan 'shell' '*' 'allow' -and -not (Has-Rule $kovan 'shell' '*' 'ask')) 'Trusted-project implementer shell allow missing or ASK present.' 'BOOTSTRAP_BUG'
         }
         if ($QualificationSlice -ne 'Runtime') {
         $manifest = [IO.File]::ReadAllText((Join-Path $repo '.opencode/orchestrator-install.json')) | ConvertFrom-Json
         Assert-Condition (@($manifest.validation_commands | Where-Object { $_ -eq 'npm test' }).Count -eq 1) 'Relevant test suggestion missing.' 'BOOTSTRAP_BUG'
         Assert-Condition (@($manifest.validation_commands | Where-Object { $_ -eq 'npm run deploy' }).Count -eq 0) 'Default suggestions include unrelated script.' 'BOOTSTRAP_BUG'
-        Assert-Condition ([IO.File]::ReadAllText((Join-Path $repo '.opencode/agents/nox.md')) -eq [IO.File]::ReadAllText((Join-Path $RepoRoot '.opencode/agents/nox.md'))) 'Bootstrap generated a command ACL.' 'BOOTSTRAP_BUG'
+        Assert-Condition ([IO.File]::ReadAllText((Join-Path $repo '.opencode/agents/kovan.md')) -eq [IO.File]::ReadAllText((Join-Path $RepoRoot '.opencode/agents/kovan.md'))) 'Bootstrap generated a command ACL.' 'BOOTSTRAP_BUG'
         }
     }
 
@@ -485,7 +549,7 @@ try {
         $diagnostics = Assert-Installed $repo 'READY'
         if ($QualificationSlice -ne 'Offline') {
         $agents = $diagnostics.Agents
-        foreach ($id in @('kael', 'thales', 'talos', 'helios', 'veyra', 'vera')) {
+        foreach ($id in @('kael', 'talos', 'veyra', 'vera')) {
             $agent = Get-Agent $agents $id
             Assert-Condition (Has-Rule $agent 'edit' '*' 'deny') ($id + ' edit DENY missing.') 'BOOTSTRAP_BUG'
             Assert-Condition (Has-Rule $agent 'shell' '*' 'deny') ($id + ' shell DENY missing.') 'BOOTSTRAP_BUG'
@@ -493,20 +557,16 @@ try {
         }
         $kael = Get-Agent $agents 'kael'
         $allowedChildren = @($kael.permissions | Where-Object { $_.action -eq 'subagent' -and $_.effect -eq 'allow' } | ForEach-Object { $_.resource } | Select-Object -Unique)
-        $expectedChildren = @('veyra', 'kovan', 'nox', 'vera', 'thales', 'talos', 'helios')
+        $expectedChildren = @('atlas', 'veyra', 'kovan', 'vera', 'talos')
         Assert-Condition ($allowedChildren.Count -eq $expectedChildren.Count -and @($allowedChildren | Where-Object { $_ -notin $expectedChildren }).Count -eq 0 -and @($expectedChildren | Where-Object { $allowedChildren -notcontains $_ }).Count -eq 0) 'Kael delegation allowlist mismatch.' 'BOOTSTRAP_BUG'
         $atlas = Get-Agent $agents 'atlas'
         $atlasChildren = @($atlas.permissions | Where-Object { $_.action -eq 'subagent' -and $_.effect -eq 'allow' } | ForEach-Object resource | Sort-Object)
         Assert-Condition ((Has-Rule $atlas 'shell' '*' 'ask') -and (Has-Rule $atlas 'edit' '*' 'deny') -and
-            (Has-Rule $atlas 'subagent' '*' 'deny') -and ($atlasChildren -join ',') -ceq 'helios,talos,thales,veyra') 'Atlas analysis permission or allowlist mismatch.' 'BOOTSTRAP_BUG'
+            (Has-Rule $atlas 'subagent' '*' 'deny') -and $atlasChildren.Count -eq 0) 'Atlas analysis permission or allowlist mismatch.' 'BOOTSTRAP_BUG'
         }
         if ($QualificationSlice -ne 'Runtime') {
-        $thalesPrompt = [IO.File]::ReadAllText((Join-Path $repo '.opencode/agents/thales.md'))
-        Assert-Condition ($thalesPrompt -match 'invoked only through the Diagnostic Gate') 'Thales Diagnostic Gate requirement missing.' 'BOOTSTRAP_BUG'
         }
         if ($QualificationSlice -ne 'Offline') {
-        $thales = Get-Agent $agents 'thales'
-        Assert-Condition (Has-Rule $thales 'subagent' '*' 'deny') 'Thales subagent DENY missing.' 'BOOTSTRAP_BUG'
         $kovan = Get-Agent $agents 'kovan'
         Assert-Condition (Has-Rule $kovan 'edit' '*' 'allow') 'Kovan repository-local edit allow missing.' 'BOOTSTRAP_BUG'
         Assert-Condition (-not (Has-Rule $kovan 'edit' '*' 'deny')) 'Kovan blanket edit DENY blocks scoped native ASK rules.' 'BOOTSTRAP_BUG'
@@ -533,35 +593,102 @@ try {
             $nativeConfig -match '(?s)"action":\s*"external_directory"\s*,\s*"resource":\s*"\*"\s*,\s*"effect":\s*"ask"') 'Global native edit/external_directory ASK defaults missing.' 'BOOTSTRAP_BUG'
         }
         if ($QualificationSlice -ne 'Offline') {
-        $nox = Get-Agent $agents 'nox'
-        Assert-Condition (Has-Rule $nox 'edit' '*' 'deny') 'Nox edit DENY missing.' 'BOOTSTRAP_BUG'
-        Assert-Condition (Has-Rule $nox 'shell' '*' 'allow') 'Nox shell ALLOW missing.' 'BOOTSTRAP_BUG'
-        Assert-Condition (Has-Rule $nox 'subagent' '*' 'deny') 'Nox subagent DENY missing.' 'BOOTSTRAP_BUG'
-        Assert-Condition (@($nox.permissions | Where-Object { $_.action -eq 'external_directory' }).Count -eq 0) 'Nox must inherit project external-directory rules without overriding a specific DENY.' 'BOOTSTRAP_BUG'
-        $shellRules = @($nox.permissions | Where-Object { $_.action -eq 'shell' })
-        Assert-Condition (@($shellRules | Where-Object effect -eq 'ask').Count -eq 0) 'Effective Nox shell ASK exists.' 'BOOTSTRAP_BUG'
-        Assert-Condition (@($shellRules | Where-Object { $_.effect -eq 'allow' -and $_.resource -eq '*' }).Count -gt 0) 'Effective Nox broad shell allow missing.' 'BOOTSTRAP_BUG'
-        Assert-Condition (Has-Rule $nox 'read' '*' 'allow') 'Nox source-read permission missing.' 'BOOTSTRAP_BUG'
         }
+    }
+
+    Run-Scenario 'M-V0165-PROJECT-ROSTER-MIGRATION' {
+        $scenarioDir = New-ScenarioHome 'v0165-project-roster-migration'
+        $repo = New-V0165ProjectFixture $scenarioDir 'target'
+        $configPath = Join-Path $repo '.opencode/olympus-config.json'
+        $configBefore = [IO.File]::ReadAllBytes($configPath)
+        $evoAgent = Join-Path $repo '.opencode/agents/evo-spec.md'
+        $evoCommand = Join-Path $repo '.opencode/commands/evo-spec.md'
+        $settings = Join-Path $repo '.opencode/settings.json'
+        $evoAgentHash = Get-Hash $evoAgent
+        $evoCommandHash = Get-Hash $evoCommand
+        $settingsHash = Get-Hash $settings
+        $result = Invoke-Bootstrap $repo
+        Assert-Condition ($result.ExitCode -eq 0) ('Trusted v0.16.5 project migration failed: ' + $result.Text) 'BOOTSTRAP_BUG'
+        $manifest = [IO.File]::ReadAllText((Join-Path $repo '.opencode/orchestrator-install.json')) | ConvertFrom-Json -Depth 50
+        $actualPaths = @($manifest.managed_files | ForEach-Object { [string]$_.path } | Sort-Object)
+        Assert-Condition ($manifest.managed_files.Count -eq 11 -and
+            ($actualPaths -join "`n") -ceq (@($CurrentProjectPaths | Sort-Object) -join "`n") -and
+            @($manifest.managed_files | Where-Object { $_.path -like '.opencode/commands/olympus.*' }).Count -eq 0) `
+            'Project migration did not replace the exact v0.16.5 inventory with six agents and zero commands.' 'BOOTSTRAP_BUG'
+        foreach ($relative in @('.opencode/agents/helios.md','.opencode/agents/nox.md','.opencode/agents/thales.md')) {
+            Assert-Condition (-not (Test-Path -LiteralPath (Join-Path $repo $relative))) ('Retired manifest-owned agent remains: ' + $relative) 'BOOTSTRAP_BUG'
+        }
+        $expectedModels = [ordered]@{
+            atlas = 'openai/gpt-6.2-sol#high'
+            kael = 'openai/gpt-6.2-sol#high'
+            kovan = 'openai/gpt-6-luna#max'
+            talos = 'openai/gpt-6.2-sol#high'
+            vera = 'openai/gpt-6.1-sol#high'
+            veyra = 'openai/gpt-6-luna#max'
+        }
+        foreach ($role in $expectedModels.Keys) {
+            $agentPath = Join-Path $repo ".opencode/agents/$role.md"
+            $modelLine = [regex]::Match([IO.File]::ReadAllText($agentPath),
+                '(?m)^model:\s*(?:"(?<quoted>[^"]+)"|(?<plain>\S+))\s*$')
+            $model = if ($modelLine.Groups['quoted'].Success) {
+                $modelLine.Groups['quoted'].Value
+            } else { $modelLine.Groups['plain'].Value }
+            Assert-Condition ($model -ceq $expectedModels[$role]) ("Surviving model/effort changed for $role`: $model") 'BOOTSTRAP_BUG'
+        }
+        Assert-Condition ([IO.File]::ReadAllText((Join-Path $repo '.opencode/agents/kael.md')).Contains('MAX_ACTIVE_CHILDREN = 10')) `
+            'Default max_children was not preserved for Kael.' 'BOOTSTRAP_BUG'
+        Assert-Condition ([Convert]::ToBase64String($configBefore) -ceq
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) -and
+            (Get-Hash $evoAgent) -ceq $evoAgentHash -and (Get-Hash $evoCommand) -ceq $evoCommandHash -and
+            (Get-Hash $settings) -ceq $settingsHash) 'Migration changed explicit preferences or unrelated EvoSpec/settings files.' 'BOOTSTRAP_BUG'
+    }
+
+    Run-Scenario 'M-V0165-PROJECT-DRIFT-ROLLBACK' {
+        $scenarioDir = New-ScenarioHome 'v0165-project-drift-rollback'
+        $repo = New-V0165ProjectFixture $scenarioDir 'target'
+        $retiredPath = Join-Path $repo '.opencode/agents/thales.md'
+        [IO.File]::AppendAllText($retiredPath, 'modified retired bytes' + [Environment]::NewLine, $Utf8)
+        $before = Get-TreeSnapshot $repo
+        $result = Invoke-Bootstrap $repo -Update
+        Assert-BootstrapError $result 'MANAGED_FILE_DRIFT'
+        Assert-Condition ((Get-TreeSnapshot $repo) -ceq $before) 'Drift rejection partially applied the project roster migration.' 'BOOTSTRAP_BUG'
+    }
+
+    Run-Scenario 'M-V0165-PROJECT-UNINSTALL' {
+        $scenarioDir = New-ScenarioHome 'v0165-project-uninstall'
+        $repo = New-V0165ProjectFixture $scenarioDir 'target'
+        $unowned = @(
+            (Join-Path $repo '.opencode/agents/evo-spec.md'),
+            (Join-Path $repo '.opencode/commands/evo-spec.md'),
+            (Join-Path $repo '.opencode/settings.json'),
+            (Join-Path $repo '.opencode/olympus-config.json')
+        )
+        $unownedHashes = @($unowned | ForEach-Object { Get-Hash $_ })
+        $result = Invoke-ProjectUninstall $repo
+        Assert-Condition ($result.ExitCode -eq 0) ('Trusted v0.16.5 project uninstall failed: ' + $result.Text) 'BOOTSTRAP_BUG'
+        Assert-Condition (-not (Test-Path -LiteralPath (Join-Path $repo '.opencode/orchestrator-install.json')) -and
+            @($HistoricalProjectPaths | Where-Object {
+                Test-Path -LiteralPath (Join-Path $repo ($_ -replace '/', [IO.Path]::DirectorySeparatorChar))
+            }).Count -eq 0 -and
+            (@($unowned | ForEach-Object { Get-Hash $_ }) -join "`n") -ceq ($unownedHashes -join "`n")) `
+            'Legacy uninstall did not remove only the exact manifest-owned inventory.' 'BOOTSTRAP_BUG'
     }
 
     Run-Scenario 'M-CONTEXTUAL-MAINTENANCE' {
         $scenarioDir = New-ScenarioHome 'contextual-maintenance'
         $repo = New-CleanRepo $scenarioDir 'target' ([ordered]@{ 'README.md' = 'contextual maintenance fixture' + [Environment]::NewLine })
         $diagnostics = Assert-Installed $repo 'READY'
-        $policy = [IO.File]::ReadAllText((Join-Path $RepoRoot 'olympus/policies/maintenance-context.md')).Replace("`r`n", "`n")
-        $kaelPrompt = [IO.File]::ReadAllText((Join-Path $repo '.opencode/agents/kael.md')).Replace("`r`n", "`n")
         $manifest = [IO.File]::ReadAllText((Join-Path $repo '.opencode/orchestrator-install.json')) | ConvertFrom-Json -Depth 100
-        Assert-Condition ($policy -match 'Kael is the only root orchestrator' -and
-            $policy -match 'There is no separate maintenance role, command' -and
-            $policy -match 'A native `/goal` surface remains opt-in' -and
-            $kaelPrompt.Contains($policy.Trim())) 'Contextual maintenance policy is not delivered through Kael.' 'BOOTSTRAP_BUG'
         Assert-Condition (-not (Test-Path (Join-Path $repo '.opencode/agents/aegis.md')) -and
+            -not (Test-Path (Join-Path $repo '.opencode/agents/helios.md')) -and
+            -not (Test-Path (Join-Path $repo '.opencode/agents/nox.md')) -and
+            -not (Test-Path (Join-Path $repo '.opencode/agents/thales.md')) -and
             -not (Test-Path (Join-Path $repo '.opencode/commands/maintain.md')) -and
-            @($manifest.managed_files).Count -eq ($ManagedPaths.Count - 1)) 'Fresh project install retained a retired maintenance route or wrong manifest inventory.' 'BOOTSTRAP_BUG'
+            @((Get-ChildItem -LiteralPath (Join-Path $repo '.opencode/commands') -Filter 'olympus.*.md' -File -ErrorAction SilentlyContinue)).Count -eq 0 -and
+            @($manifest.managed_files).Count -eq $CurrentProjectPaths.Count) 'Fresh project install retained a retired role or maintenance route, or has the wrong manifest inventory.' 'BOOTSTRAP_BUG'
         if ($QualificationSlice -ne 'Offline') {
-            Assert-Condition (@($diagnostics.Agents | Where-Object id -in @('kael','atlas','veyra','kovan','nox','vera','thales','talos','helios')).Count -eq 9 -and
-                @($diagnostics.Agents | Where-Object id -in @('aegis','orin','argus')).Count -eq 0) 'Effective OpenCode roster is not the current nine-role roster.' 'BOOTSTRAP_BUG'
+            Assert-Condition (@($diagnostics.Agents | Where-Object id -in @('atlas','kael','kovan','talos','vera','veyra')).Count -eq 6 -and
+                @($diagnostics.Agents | Where-Object id -in @('aegis','argus','helios','nox','orin','thales')).Count -eq 0) 'Effective OpenCode roster is not the current six-role roster.' 'BOOTSTRAP_BUG'
         }
     }
 

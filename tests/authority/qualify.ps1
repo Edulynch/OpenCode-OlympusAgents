@@ -3,16 +3,16 @@ param([ValidateSet('Both','Offline','Runtime')][string]$QualificationSlice = 'Bo
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$exactManagedCommandPaths = @(
+$protectedLegacyCommandPaths = @(
     '.opencode/commands/olympus.ultra.md',
     '.opencode/commands/olympus.performance.md',
     '.opencode/commands/olympus.performance-ultra.md'
 )
-$expectedOlympusAgentIds = @('kael','veyra','atlas','kovan','nox','vera','talos','thales','helios')
-$retiredOlympusAgentIds = @('orin','argus')
+$expectedOlympusAgentIds = @('kael','veyra','atlas','kovan','vera','talos')
+$retiredOlympusAgentIds = @('nox','thales','helios','orin','argus')
 $automationActionsV240 = @('automation_create','automation_list','automation_pause','automation_resume','automation_delete')
 $protectedToolActionsV240 = @($automationActionsV240) + @('browser')
-$newToolDenyAgentIds = @('kael','atlas','kovan','nox','vera','veyra')
+$newToolDenyAgentIds = @('kael','atlas','kovan','vera','veyra')
 function Text([string]$path) { [IO.File]::ReadAllText((Join-Path $root $path)) }
 function Check([string]$id, [bool]$ok) {
     if (-not $ok) { throw "$id FAIL" }
@@ -245,11 +245,12 @@ function Inspect-EffectiveRules([object]$runtimeExit, [string]$runtimeJson,
         }
         try {
             $permissions = @($permissionsProperty.Value)
-            foreach ($path in $exactManagedCommandPaths) {
+            foreach ($path in $protectedLegacyCommandPaths) {
                 $decision = Native-Decision $permissions 'edit' $path
                 $commandDecisionEvidence.Add("${roleName}:$path=$decision")
-                if ($decision -ne 'DENY') {
-                    $failures.Add("${roleName}_managed_command_decision=${path}:$decision (expected DENY)")
+                $expectedDecision = if ($roleName -eq 'kael') { 'DENY' } else { 'ALLOW' }
+                if ($decision -ne $expectedDecision) {
+                    $failures.Add("${roleName}_legacy_command_decision=${path}:$decision (expected $expectedDecision)")
                 }
             }
             if ($roleName -eq 'kael') {
@@ -319,7 +320,7 @@ function Inspect-EffectiveRules([object]$runtimeExit, [string]$runtimeJson,
                     $failures.Add("kael_serena_effective_decision_mismatch=denied:$serenaDeniedCount/$($serenaNavigationActions.Count);source_deny:$($sourceSerenaDenyRules.Count);loaded_direct_deny:$($serenaDenyIndices.Count);base_allow_before_deny:$([int]$serenaBaselineBeforeDeny);deny_rules:$($serenaDenyRules.Count);allow_ask_rules:$($serenaOverrideRules.Count);non_deny:$($serenaDecisionFailures -join ',')")
                 }
 
-                $expectedSpecialists = @('veyra','kovan','nox','vera','talos','helios','thales')
+                $expectedDirectChildren = @('atlas','veyra','kovan','vera','talos')
                 $subagentDenyIndices = @(Get-ExactRuleIndices $permissions 'subagent' '*' 'deny')
                 $subagentBaselineBeforeDeny = $baselineAllowIndex -ge 0 -and
                     $subagentDenyIndices.Count -gt 0 -and $baselineAllowIndex -lt $subagentDenyIndices[-1]
@@ -333,27 +334,27 @@ function Inspect-EffectiveRules([object]$runtimeExit, [string]$runtimeJson,
                 }
                 $actualSpecialists = @($specialistAllowRules | ForEach-Object { [string]$_.resource })
                 $expandedSpecialistRules = @($specialistAllowRules | Where-Object {
-                    $_.action -cne 'subagent' -or $_.resource -notin $expectedSpecialists
+                    $_.action -cne 'subagent' -or $_.resource -notin $expectedDirectChildren
                 })
                 $duplicateSpecialists = $actualSpecialists.Count - @($actualSpecialists | Sort-Object -Unique).Count
                 $specialistDecisionFailures = [Collections.Generic.List[string]]::new()
-                foreach ($specialist in $expectedSpecialists) {
-                    $decision = Native-Decision $permissions 'subagent' $specialist
-                    if ($decision -ne 'ALLOW') { $specialistDecisionFailures.Add("${specialist}=$decision") }
+                foreach ($child in $expectedDirectChildren) {
+                    $decision = Native-Decision $permissions 'subagent' $child
+                    if ($decision -ne 'ALLOW') { $specialistDecisionFailures.Add("${child}=$decision") }
                 }
-                $nonChildRoleIds = @('atlas') + $retiredOlympusAgentIds
+                $nonChildRoleIds = $retiredOlympusAgentIds
                 $nonChildRoleDecisions = @($nonChildRoleIds | ForEach-Object {
                     [pscustomobject]@{ id=$_; decision=(Native-Decision $permissions 'subagent' $_) }
                 })
                 $nonChildRoleFailures = @($nonChildRoleDecisions | Where-Object { $_.decision -ne 'DENY' })
                 $nonChildRoleEvidence = ($nonChildRoleDecisions | ForEach-Object { "$($_.id):$($_.decision)" }) -join ','
                 $unlistedSpecialistDecision = Native-Decision $permissions 'subagent' '__authority_unlisted_specialist__'
-                $commandDecisionEvidence.Add("kael:subagent_allow_rules=$($specialistAllowRules.Count)/$($expectedSpecialists.Count);named_allow=$($expectedSpecialists.Count - $specialistDecisionFailures.Count)/$($expectedSpecialists.Count);expanded=$($expandedSpecialistRules.Count);duplicates=$duplicateSpecialists;base_allow_before_deny=$([int]$subagentBaselineBeforeDeny);unlisted=$unlistedSpecialistDecision;atlas_and_retired=$nonChildRoleEvidence")
-                if ($specialistAllowRules.Count -ne $expectedSpecialists.Count -or
+                $commandDecisionEvidence.Add("kael:subagent_allow_rules=$($specialistAllowRules.Count)/$($expectedDirectChildren.Count);named_allow=$($expectedDirectChildren.Count - $specialistDecisionFailures.Count)/$($expectedDirectChildren.Count);expanded=$($expandedSpecialistRules.Count);duplicates=$duplicateSpecialists;base_allow_before_deny=$([int]$subagentBaselineBeforeDeny);unlisted=$unlistedSpecialistDecision;retired=$nonChildRoleEvidence")
+                if ($specialistAllowRules.Count -ne $expectedDirectChildren.Count -or
                     $expandedSpecialistRules.Count -ne 0 -or $duplicateSpecialists -ne 0 -or
                     $specialistDecisionFailures.Count -ne 0 -or $unlistedSpecialistDecision -ne 'DENY' -or
                     $nonChildRoleFailures.Count -ne 0) {
-                    $failures.Add("kael_subagent_allowlist_mismatch=rules:$($specialistAllowRules.Count)/$($expectedSpecialists.Count);expanded:$($expandedSpecialistRules.Count);duplicates:$duplicateSpecialists;base_allow_before_deny:$([int]$subagentBaselineBeforeDeny);unlisted:$unlistedSpecialistDecision;non_child:$($nonChildRoleFailures.id -join ',');non_allow:$($specialistDecisionFailures -join ',')")
+                    $failures.Add("kael_subagent_allowlist_mismatch=rules:$($specialistAllowRules.Count)/$($expectedDirectChildren.Count);expanded:$($expandedSpecialistRules.Count);duplicates:$duplicateSpecialists;base_allow_before_deny:$([int]$subagentBaselineBeforeDeny);unlisted:$unlistedSpecialistDecision;non_child:$($nonChildRoleFailures.id -join ',');non_allow:$($specialistDecisionFailures -join ',')")
                 }
 
                 $sourceExternalRules = @($kaelSourceRules | Where-Object {
@@ -409,7 +410,7 @@ function Inspect-EffectiveRules([object]$runtimeExit, [string]$runtimeJson,
             $controls = @(
                 '.opencode/commands/project-owned.md',
                 '.opencode/commands/speckit.plan.md',
-                ($exactManagedCommandPaths[0] + '.backup')
+                ($protectedLegacyCommandPaths[0] + '.backup')
             )
             foreach ($path in $controls) {
                 $decision = Native-Decision $permissions 'edit' $path
@@ -1268,8 +1269,8 @@ try {
     $managedPaths = @('.opencode/orchestrator-install.json', '.opencode/olympus-config.json')
     $managedPaths += @($expectedOlympusAgentIds | ForEach-Object { ".opencode/agents/$_.md" })
     $managedPaths += @('.opencode/plugins/olympus-activity/activity.ts',
-        '.opencode/plugins/olympus-activity/tui.tsx', '.opencode/scripts/worktree-setup.ps1')
-    $managedPaths += $exactManagedCommandPaths
+        '.opencode/plugins/olympus-activity/tui.tsx', '.opencode/scripts/worktree-setup.ps1',
+        '.opencode/scripts/olympus-shell-deadline/index.ts')
     # Verify Windows paths really became repository-relative forward-slash
     # paths; a malformed path must never make the DENY assertion meaningless.
     Check 'AUTH9B_WINDOWS_MANAGED_PATH_NORMALIZED' (
@@ -1286,29 +1287,26 @@ try {
         (Native-Decision $nativeRules 'edit' $specKitProjectCommand) -eq 'ALLOW'
     )
     $commandRuleFailures = [Collections.Generic.List[string]]::new()
-    foreach ($path in $exactManagedCommandPaths) {
+    foreach ($path in $protectedLegacyCommandPaths) {
         $kaelExactDeny = @($kaelNativeRules | Where-Object {
             $_.action -eq 'edit' -and $_.resource -ceq $path -and $_.effect -eq 'deny'
         }).Count
-        $kovanExactDeny = @($nativeRules | Where-Object {
-            $_.action -eq 'edit' -and $_.resource -ceq $path -and $_.effect -eq 'deny'
-        }).Count
-        if ($kaelExactDeny -ne 1 -or $kovanExactDeny -ne 1 -or
+        if ($kaelExactDeny -ne 1 -or
             (Native-Decision $kaelNativeRules 'edit' $path) -ne 'DENY' -or
-            (Native-Decision $nativeRules 'edit' $path) -ne 'DENY') {
+            (Native-Decision $nativeRules 'edit' $path) -ne 'ALLOW') {
             $commandRuleFailures.Add($path)
         }
     }
     $projectOwnedCommand = '.opencode/commands/project-owned.md'
-    $commandPrefixNeighbor = $exactManagedCommandPaths[0] + '.backup'
+    $commandPrefixNeighbor = $protectedLegacyCommandPaths[0] + '.backup'
     $unrelatedCommandControls = @($projectOwnedCommand, $specKitProjectCommand, $commandPrefixNeighbor)
     $unrelatedCommandControlMismatch = @($unrelatedCommandControls | Where-Object {
         (Native-Decision $kaelNativeRules 'edit' $_) -ne 'DENY' -or
         (Native-Decision $nativeRules 'edit' $_) -ne 'ALLOW'
     })
-    Check 'AUTH9D_MANAGED_COMMANDS_EXACT_DENY_AND_UNRELATED_CONTROLS' (
+    Check 'AUTH9D_KAEL_LEGACY_COMMAND_DENIES_AND_UNRELATED_CONTROLS' (
         $commandRuleFailures.Count -eq 0 -and
-        @($exactManagedCommandPaths | Where-Object { $_ -notin $managedPaths }).Count -eq 0 -and
+        @($protectedLegacyCommandPaths | Where-Object { $_ -in $managedPaths }).Count -eq 0 -and
         $unrelatedCommandControlMismatch.Count -eq 0
     )
     $missingAgentDenyRule = @($nativeRules | Where-Object {
@@ -1375,7 +1373,7 @@ try {
         (Native-Decision $projectThenSpecificDeny 'external_directory' $prohibitedPath) -eq 'DENY'
     )
 
-    $specialists = @('veyra','kovan','nox','vera','helios','talos','thales')
+    $specialists = @('veyra','kovan','vera','talos')
     $atlas = Text '.opencode/agents/atlas.md'
     $workerTexts = @($specialists | ForEach-Object { Text ".opencode/agents/$_.md" })
     $directAskBlocked = @($workerTexts | Where-Object {
@@ -1395,8 +1393,8 @@ try {
     Check 'AUTH11_CHILD_SELF_ESCALATION_DENIED' ($childSelfRoutes -eq 0)
 
     foreach ($primary in @(
-        @{ Id='KAEL'; Text=$kael; Children=$specialists },
-        @{ Id='ATLAS'; Text=$atlas; Children=@('veyra','helios','talos','thales') }
+        @{ Id='KAEL'; Text=$kael; Children=@('atlas') + $specialists; Mode='primary' },
+        @{ Id='ATLAS'; Text=$atlas; Children=@(); Mode='all' }
     )) {
         $rules = Read-NativeRules $primary.Text $config.permissions
         $ownRoutes = @(Read-NativeRules $primary.Text @() | Where-Object { Matches-Glob $_.action 'subagent' })
@@ -1405,8 +1403,8 @@ try {
             $expected = if ($id -cin $primary.Children) { 'ALLOW' } else { 'DENY' }
             if ((Native-Decision $rules 'subagent' $id) -cne $expected) { $id }
         })
-        Check ("AUTH11_{0}_EXACT_PRIMARY_ROUTES" -f $primary.Id) (
-            $primary.Text -match '(?m)^mode: primary\r?$' -and
+        Check ("AUTH11_{0}_NO_UNEXPECTED_ROUTES" -f $primary.Id) (
+            $primary.Text -match ('(?m)^mode: {0}\r?$' -f [regex]::Escape($primary.Mode)) -and
             $ownRoutes.Count -eq (1 + $primary.Children.Count) -and
             $ownRoutes[0].resource -ceq '*' -and $ownRoutes[0].effect -ceq 'deny' -and
             $names.Count -eq $primary.Children.Count -and
@@ -1417,7 +1415,7 @@ try {
         Test-Path -LiteralPath (Join-Path $root ".opencode/agents/$_.md")
     }).Count -eq 0)
 
-    $runtimeCommandDenies = @($exactManagedCommandPaths | ForEach-Object {
+    $runtimeLegacyCommandDenies = @($protectedLegacyCommandPaths | ForEach-Object {
         [pscustomobject]@{ action='edit'; resource=$_; effect='deny' }
     })
     $runtimeAgentFixture = @(
@@ -1431,15 +1429,13 @@ try {
                         [pscustomobject]@{ action='serena_*'; resource='*'; effect='deny' }
                 [pscustomobject]@{ action='edit'; resource='*'; effect='deny' }
                 [pscustomobject]@{ action='subagent'; resource='*'; effect='deny' }
+                [pscustomobject]@{ action='subagent'; resource='atlas'; effect='allow' }
                 [pscustomobject]@{ action='subagent'; resource='veyra'; effect='allow' }
                 [pscustomobject]@{ action='subagent'; resource='kovan'; effect='allow' }
-                [pscustomobject]@{ action='subagent'; resource='nox'; effect='allow' }
                 [pscustomobject]@{ action='subagent'; resource='vera'; effect='allow' }
                 [pscustomobject]@{ action='subagent'; resource='talos'; effect='allow' }
-                [pscustomobject]@{ action='subagent'; resource='helios'; effect='allow' }
-                [pscustomobject]@{ action='subagent'; resource='thales'; effect='allow' }
                 [pscustomobject]@{ action='external_directory'; resource='*'; effect='ask' }
-            ) + $runtimeCommandDenies
+            ) + $runtimeLegacyCommandDenies
         }
         [pscustomobject]@{
             id='kovan'
@@ -1453,7 +1449,7 @@ try {
                 [pscustomobject]@{ action='edit'; resource='.opencode/commands/**'; effect='allow' }
                 [pscustomobject]@{ action='edit'; resource='.opencode/plugins/olympus-activity/**'; effect='deny' }
                 [pscustomobject]@{ action='edit'; resource='.opencode/scripts/olympus-shell-deadline/index.ts'; effect='deny' }
-            ) + $runtimeCommandDenies
+            )
         }
     )
     foreach ($roleName in @($expectedOlympusAgentIds | Where-Object { $_ -notin @('kael','kovan') })) {
@@ -1474,33 +1470,37 @@ try {
     $duplicateKovanProbe = Inspect-EffectiveRules 0 '[{"id":"kovan","permissions":[]},{"id":"kovan","permissions":[]}]'
     Check 'AUTH14_DUPLICATE_KOVAN_HAS_EVIDENCE' (-not $duplicateKovanProbe.passed -and
         $duplicateKovanProbe.evidence -match 'kovan=duplicated \(matches=2\)')
-    $missingNoxFixture = @($runtimeAgentFixture | Where-Object { $_.id -cne 'nox' })
-    $missingNoxProbe = Inspect-EffectiveRules 0 (ConvertTo-Json -InputObject $missingNoxFixture -Compress -Depth 10)
-    Check 'AUTH14_MISSING_EXPECTED_OLYMPUS_ID_REJECTED' (-not $missingNoxProbe.passed -and
-        $missingNoxProbe.evidence -match 'roster_nox=missing \(matches=0\)')
-    $duplicateNoxFixture = @($runtimeAgentFixture) + @($runtimeAgentFixture | Where-Object { $_.id -ceq 'nox' })
-    $duplicateNoxProbe = Inspect-EffectiveRules 0 (ConvertTo-Json -InputObject $duplicateNoxFixture -Compress -Depth 10)
-    Check 'AUTH14_DUPLICATE_EXPECTED_OLYMPUS_ID_REJECTED' (-not $duplicateNoxProbe.passed -and
-        $duplicateNoxProbe.evidence -match 'roster_nox=duplicated \(matches=2\)')
+    $missingAtlasFixture = @($runtimeAgentFixture | Where-Object { $_.id -cne 'atlas' })
+    $missingAtlasProbe = Inspect-EffectiveRules 0 (ConvertTo-Json -InputObject $missingAtlasFixture -Compress -Depth 10)
+    Check 'AUTH14_MISSING_EXPECTED_OLYMPUS_ID_REJECTED' (-not $missingAtlasProbe.passed -and
+        $missingAtlasProbe.evidence -match 'roster_atlas=missing \(matches=0\)')
+    $duplicateAtlasFixture = @($runtimeAgentFixture) + @($runtimeAgentFixture | Where-Object { $_.id -ceq 'atlas' })
+    $duplicateAtlasProbe = Inspect-EffectiveRules 0 (ConvertTo-Json -InputObject $duplicateAtlasFixture -Compress -Depth 10)
+    Check 'AUTH14_DUPLICATE_EXPECTED_OLYMPUS_ID_REJECTED' (-not $duplicateAtlasProbe.passed -and
+        $duplicateAtlasProbe.evidence -match 'roster_atlas=duplicated \(matches=2\)')
     $retiredRuntimeFixture = @($runtimeAgentFixture) + @(
-        [pscustomobject]@{ id='argus'; permissions=@() }
-        [pscustomobject]@{ id='orin'; permissions=@() }
+        $retiredOlympusAgentIds | ForEach-Object {
+            [pscustomobject]@{ id=$_; permissions=@() }
+        }
     )
     $retiredRuntimeProbe = Inspect-EffectiveRules 0 (ConvertTo-Json -InputObject $retiredRuntimeFixture -Compress -Depth 10)
+    $missingRetiredEvidence = @($retiredOlympusAgentIds | Where-Object {
+        $retiredRuntimeProbe.evidence -notmatch ('retired_agent_{0}=present' -f [regex]::Escape($_))
+    })
     Check 'AUTH14_RETIRED_OLYMPUS_IDS_REJECTED' (-not $retiredRuntimeProbe.passed -and
-        $retiredRuntimeProbe.evidence -match 'retired_agent_argus=present' -and
-        $retiredRuntimeProbe.evidence -match 'retired_agent_orin=present')
+        $missingRetiredEvidence.Count -eq 0)
     $singleKovanProbe = Inspect-EffectiveRules 0 $validRuntimeFixture
     Check 'AUTH14_SINGLE_KOVAN_EVALUATES_EFFECTIVE_RULES' ($singleKovanProbe.passed -and
-        $singleKovanProbe.evidence -match 'olympus_roster=kael=1,veyra=1,atlas=1,kovan=1,nox=1,vera=1,talos=1,thales=1,helios=1' -and
-        $singleKovanProbe.evidence -match 'tool_denies=54/54;tool_checks=54;additional_agent_ids=1' -and
+        $singleKovanProbe.evidence -match 'olympus_roster=kael=1,veyra=1,atlas=1,kovan=1,vera=1,talos=1' -and
+        $singleKovanProbe.evidence -match 'tool_denies=36/36;tool_checks=36;additional_agent_ids=1' -and
         $singleKovanProbe.evidence -match 'kael_matches=1' -and $singleKovanProbe.evidence -match 'kovan_matches=1' -and
         $singleKovanProbe.evidence -match 'task_edit=ALLOW/2 rules, project_plugin_edit=ALLOW, activity_edit=DENY' -and
         $singleKovanProbe.evidence -match 'edit_plugins_allow=1/1' -and
         $singleKovanProbe.evidence -match 'serena_nav_denied=6/6;source_deny=1;loaded_direct_deny=1;base_allow_before_deny=1;deny_rules=1;allow_ask_rules=0' -and
-        $singleKovanProbe.evidence -match 'subagent_allow_rules=7/7;named_allow=7/7;expanded=0;duplicates=0;base_allow_before_deny=1;unlisted=DENY;atlas_and_retired=atlas:DENY,orin:DENY,argus:DENY' -and
+        $singleKovanProbe.evidence -match 'subagent_allow_rules=5/5;named_allow=5/5;expanded=0;duplicates=0;base_allow_before_deny=1;unlisted=DENY;retired=nox:DENY,thales:DENY,helios:DENY,orin:DENY,argus:DENY' -and
         $singleKovanProbe.evidence -match 'external_directory=ASK;source_agent_rules=0;inherited_rules=1;loaded_category_rules=1;missing=0;unexpected=0;category_allow=0;base_allow_before_ask=1;read_question=NOT_ASSESSED' -and
         $singleKovanProbe.evidence -match 'kael:\.opencode/commands/olympus\.ultra\.md=DENY' -and
+        $singleKovanProbe.evidence -match 'kovan:\.opencode/commands/olympus\.ultra\.md=ALLOW' -and
         $singleKovanProbe.evidence -match 'kovan:\.opencode/commands/project-owned\.md=ALLOW')
     $lateOverridePermissions = @($runtimeAgentFixture[0].permissions | Where-Object {
         -not ($_.action -ceq '*' -and $_.resource -ceq '*' -and $_.effect -ceq 'allow')
@@ -1512,7 +1512,7 @@ try {
     $lateOverrideProbe = Inspect-EffectiveRules 0 (ConvertTo-Json -InputObject $lateOverrideRuntimeFixture -Compress -Depth 10)
     Check 'AUTH14_LATE_BASE_ALLOW_OVERRIDE_REJECTED' (-not $lateOverrideProbe.passed -and
         $lateOverrideProbe.evidence -match 'serena_nav_denied=0/6' -and
-        $lateOverrideProbe.evidence -match 'subagent_allow_rules=8/7' -and
+        $lateOverrideProbe.evidence -match 'subagent_allow_rules=6/5' -and
         $lateOverrideProbe.evidence -match 'unlisted=ALLOW' -and
         $lateOverrideProbe.evidence -match 'kael:shell:git rev-parse --show-toplevel=ALLOW' -and
         $lateOverrideProbe.evidence -match 'kael/automation_create=ALLOW' -and

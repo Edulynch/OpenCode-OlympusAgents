@@ -1,3 +1,4 @@
 # Shared orchestration invariants consumed by both harness adapters.
-# Default per-root prompt ceiling; user preference may set an effective ceiling from 1 to 8.
-max_children = 4
+# Canonical adaptive per-root prompt ceiling; supported configured range is 1 to 20.
+# This policy ceiling does not assert native scheduler enforcement or observed concurrency.
+max_children = 10

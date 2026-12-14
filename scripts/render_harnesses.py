@@ -39,10 +39,18 @@ CAPABILITY_DOC_PATH = Path("docs/HARNESS-CAPABILITIES.md")
 # The top-level config and capability document are fixed singleton outputs.
 OPENCODE_OUTPUT_NAMESPACES = {
     Path(".opencode/agents"): {".md"},
+    # Keep this namespace only to safely prune previously generated commands.
     Path(".opencode/commands"): {".md"},
     Path(".opencode/plugins/olympus-activity"): {".ts", ".tsx"},
     Path(".opencode/scripts"): {".ps1"},
     Path(".opencode/scripts/olympus-shell-deadline"): {".ts"},
+}
+CHILD_COUNT_WORDS = {
+    1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
+    6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten",
+    11: "eleven", 12: "twelve", 13: "thirteen", 14: "fourteen",
+    15: "fifteen", 16: "sixteen", 17: "seventeen", 18: "eighteen",
+    19: "nineteen", 20: "twenty",
 }
 
 
@@ -104,8 +112,8 @@ def checked_sources(root: Path) -> tuple[dict, dict, dict, dict[str, str], set[s
     for role, info in models["roles"].items():
         if info.get("family") not in models["families"] or not info.get("effort"):
             raise RenderError(f"incomplete canonical model intent for role {role!r}")
-    if not isinstance(policies.get("max_children"), int) or policies["max_children"] < 1:
-        raise RenderError("olympus/policies/orchestration.toml must define positive integer max_children")
+    if type(policies.get("max_children")) is not int or not 1 <= policies["max_children"] <= 20:
+        raise RenderError("olympus/policies/orchestration.toml max_children must be an integer from 1 to 20")
     if "codex" in capabilities:
         raise RenderError("Codex capability table is unsupported; declare only the OpenCode adapter")
     if set(capabilities) != {"opencode"}:
@@ -212,7 +220,7 @@ def prefix_yaml_description(text: str, identity: str, source: Path) -> str:
 
 
 def _parallel_guidance(children: int) -> str:
-    word = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}[children]
+    word = CHILD_COUNT_WORDS[children]
     if children == 1:
         return (
             "NORMAL is cost/context-aware: adapt from zero to one child, preferring the\n"
@@ -238,10 +246,7 @@ def _parallel_guidance(children: int) -> str:
             "check verbosely to the user."
     )
     if children > 4:
-        values = [
-            {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}[count]
-            for count in range(3, children + 1)
-        ]
+        values = [CHILD_COUNT_WORDS[count] for count in range(3, children + 1)]
         upper = ", ".join(values[:-1]) + ", or " + values[-1]
     else:
         upper = "three"
@@ -262,6 +267,11 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
     adapter = root / "olympus" / "harnesses" / "opencode"
     maintenance_policy_path = root / "olympus" / "policies" / "maintenance-context.md"
     maintenance_policy = read_text(maintenance_policy_path).strip()
+    # The shared maintenance source may lag the consolidated adapter roster.
+    maintenance_policy = maintenance_policy.replace(
+        "Nox contributes only distinct required evidence; Kael reconciles and accepts.",
+        "Kovan owns authorized focused technical validation and measurement; Kael reconciles and accepts.",
+    )
     tfr_policy = focused_testing_policy(root)
     coding_policy = coding_behavior_policy(root)
     kael_sections = {"maintenance_context_policy": maintenance_policy}
@@ -269,7 +279,9 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
     # renderer inputs in the already-packaged canonical routing policy.
     routing_path = maintenance_policy_path.with_name("routing.md")
     routing = read_text(routing_path)
-    ultra_policy = markdown_section(routing, "## Ultra admission and writer ownership", routing_path)
+    adaptive_dispatch_policy = markdown_section(
+        routing, "## Adaptive latency-first dispatch", routing_path,
+    )
     shared_prompt_sections = {
         "mission_readiness_policy": "## Mission Readiness",
         "initial_mission_authority_policy": "## Initial mission authority",
@@ -294,11 +306,9 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
         )
 
     children = policies["max_children"] if max_children is None else max_children
-    if type(children) is not int or not 1 <= children <= 8:
-        raise RenderError("effective max_children must be an integer from 1 to 8")
-    word = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}.get(children)
-    if word is None:
-        raise RenderError("max_children outside supported word mapping (1..8)")
+    if type(children) is not int or not 1 <= children <= 20:
+        raise RenderError("effective max_children must be an integer from 1 to 20")
+    word = CHILD_COUNT_WORDS[children]
     output: dict[Path, str] = {}
     config_path = adapter / "config.jsonc"
     config = replace_tokens(
@@ -310,7 +320,7 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
 
     display_names = "\n".join(f'  {role}: {json.dumps(identities[role], ensure_ascii=False)},' for role in sorted(roles))
     delegation_identities = "\n".join(
-        f"- `{role}` → {identities[role]}" for role in sorted(roles - {"kael", "atlas"})
+        f"- `{role}` → {identities[role]}" for role in sorted(roles - {"kael"})
     )
     for source_name, output_path, comment in (
         ("activity.ts", root / ".opencode" / "plugins" / "olympus-activity" / "activity.ts", f"// {GENERATED}\n"),
@@ -330,14 +340,6 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
     output[root / ".opencode" / "scripts" / "olympus-shell-deadline" / "index.ts"] = (
         f"// {GENERATED}\n" + read_text(deadline_source)
     )
-    commands_dir = adapter / "commands"
-    for command in ("olympus.ultra", "olympus.performance", "olympus.performance-ultra"):
-        source_path = commands_dir / f"{command}.md"
-        command_text = read_text(source_path)
-        if not command_text.startswith("---\n"):
-            raise RenderError(f"OpenCode command metadata must be a YAML frontmatter block: {source_path}")
-        output[root / ".opencode" / "commands" / f"{command}.md"] = add_markdown_comment(command_text, GENERATED)
-
     # Plan the entire inventory before rendering agents so Kovan's exact deny
     # rules include all built-ins, including Kovan itself.
     agent_paths = {role: root / ".opencode" / "agents" / f"{role}.md" for role in sorted(roles)}
@@ -360,8 +362,7 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
         prompt_sections = {}
         if role == "kael":
             prompt_sections = {**kael_sections, "tfr_policy": tfr_policy}
-        if role in {"kael", "atlas"}:
-            prompt_sections["ultra_policy"] = "##" + ultra_policy if role == "kael" else ultra_policy
+            prompt_sections["adaptive_dispatch_policy"] = adaptive_dispatch_policy
         if role in coding_roles:
             prompt_sections["coding_behavior_policy"] = coding_policy
         if role == "kovan":
@@ -623,7 +624,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--output-root", type=Path,
                         help="use an isolated candidate destination for render/check")
-    parser.add_argument("--max-children", type=int, choices=range(1, 9), help=argparse.SUPPRESS)
+    parser.add_argument("--max-children", type=int, choices=range(1, 21), help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     root = (args.root or Path(__file__).resolve().parents[1]).resolve()
     try:

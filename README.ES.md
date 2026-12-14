@@ -4,13 +4,13 @@
 
 <img src="docs/assets/olympus-cover.png" alt="El equipo de Olympus Agents en el monte Olimpo" width="100%">
 
-**Tu equipo de programación con IA. Una instrucción, nueve roles. Tú tienes el control.**
+**Tu equipo de programación con IA. Una instrucción, seis roles. Tú tienes el control.**
 
 🌐 **[English](README.md) · Español**
 
 [![Última versión](https://img.shields.io/github/v/release/Edulynch/OpenCode-OlympusAgents?style=flat-square)](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) [![Windows validado](https://img.shields.io/badge/Windows-validado-2563eb?style=flat-square)](docs/HARNESSES.md) [![Linux (WSL 2)](https://img.shields.io/badge/Linux-WSL%202-2563eb?style=flat-square)](docs/INSTALLATION.md#linux-sh-entrypoint) [![OpenCode v2.5.1](https://img.shields.io/badge/OpenCode-v2.5.1-2563eb?style=flat-square)](https://github.com/anomalyco/opencode/releases/tag/v2.5.1) [![Licencia MIT](https://img.shields.io/badge/Licencia-MIT-f59e0b?style=flat-square)](LICENSE)
 
-**[🎯 Pruébalo](#your-first-task) · [⚡ Instala](#fast-install) · [👥 Equipo](#the-team) · [🧭 Comandos](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guías](#guides)**
+**[🎯 Pruébalo](#your-first-task) · [⚡ Instala](#fast-install) · [👥 Equipo](#the-team) · [🧭 Flujos](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guías](#guides)**
 
 </div>
 
@@ -28,7 +28,7 @@ Después de [instalar Olympus](#fast-install), abre OpenCode en tu proyecto y di
 
 Kael conserva la evidencia de validación aplicable durante la implementación, los pull requests, CI y las etapas de publicación, así que no hace falta repetir pruebas solo porque cambió la etapa. Si queda un criterio de aceptación sin validar, solicita la comprobación mínima necesaria; las revisiones y los controles de publicación obligatorios siguen vigentes.
 
-¿Quieres trabajar en paralelo o evaluar el rendimiento? Consulta los [comandos de OpenCode](#task-parallelism).
+Para una tarea normal, describe el resultado a Kael; no necesitas un comando slash de Olympus ni forzar trabajo paralelo.
 
 <a id="fast-install"></a>
 
@@ -69,19 +69,16 @@ La referencia Git fija únicamente la versión del paquete CLI; `olympus install
 | 🧭 **Kael — The Orchestrator** | Decide y coordina la ejecución, reconcilia la evidencia, evalúa la aceptación y cierra la tarea. No inspecciona repositorios, investiga, ejecuta shell/Git/pruebas ni edita archivos. |
 | 🗺️ **Atlas — The Planner** | Primario independiente de análisis y planificación de solo lectura. Entrega un plan acotado a Kael; no ejecuta ni acepta el trabajo. |
 
-**Los siete especialistas de Kael**
+**Los cuatro especialistas de Kael**
 
 | Agente | Cuándo te ayuda |
 | --- | --- |
 | 🔎 **Veyra — The Explorer** | Encuentra código, documentación y evidencia relevante. |
-| 💻 **Kovan — The Coder** | Implementa cambios acotados y realiza el trabajo Git normal autorizado. |
-| 🧪 **Nox — The Tester** | Ejecuta pruebas y comprueba qué pasó realmente. |
+| 💻 **Kovan — The Developer** | Investiga, implementa cambios acotados y ejecuta comprobaciones enfocadas. |
 | ⚖️ **Vera — The Reviewer** | Revisa cambios de forma independiente para detectar errores y regresiones. |
 | 🛡️ **Talos — The Sentinel** | Diagnostica fallas de seguridad y evalúa su impacto. |
-| 🧠 **Thales — The Sage** | Ayuda a resolver fallas técnicas difíciles cuando la evidencia acotada no basta. |
-| 🚀 **Helios — The Optimizer** | Evalúa si una mejora de rendimiento justifica su costo y riesgo. |
 
-Atlas no es un agente hijo de Kael. Orin y Argus están retirados y no forman parte del equipo actual de nueve roles.
+Atlas es un primario independiente de solo lectura y nunca inicia agentes hijos. Los seis IDs estables son `kael`, `atlas`, `kovan`, `veyra`, `vera` y `talos`.
 
 ## 💬 Actualizaciones claras
 
@@ -93,28 +90,20 @@ obligatoria.
 | Caso | Antes | Mejor |
 | --- | --- | --- |
 | Directa | «Voy a revisarlo». | «La API rechaza solicitudes sin `X-Request-ID`; las válidas devuelven `200`.» |
-| En curso | «Sigo con ello». | «EN CURSO — Nox ejecuta la prueba enfocada de la API; resumiré el resultado cuando termine». |
-| Completada | «Listo». | «COMPLETADA — Nox superó la suite enfocada de la API (14/14 pruebas); no queda trabajo solicitado». |
-| Bloqueada | «No se pudo completar». | «BLOQUEADA — no hay una base de datos local, así que Nox no puede ejecutar la comprobación de migración. Iníciala y vuelve a ejecutar `pytest tests/test_migration.py`.» |
+| En curso | «Sigo con ello». | «EN CURSO — Kovan ejecuta la prueba enfocada de la API; resumiré el resultado cuando termine». |
+| Completada | «Listo». | «COMPLETADA — Kovan superó la suite enfocada de la API (14/14 pruebas); no queda trabajo solicitado». |
+| Bloqueada | «No se pudo completar». | «BLOQUEADA — no hay una base de datos local, así que Kovan no puede ejecutar la comprobación de migración. Iníciala y vuelve a ejecutar `pytest tests/test_migration.py`.» |
 | No ejecutada | «Todas las comprobaciones pasaron». | «NO EJECUTADA — omití la comprobación opcional en vivo porque no había un servicio disponible; las pruebas unitarias sí pasaron». |
 
 🧠 **Modelos predeterminados:** los roles Sol usan GPT‑6.2 Sol. Los roles Luna y los modelos que elegiste explícitamente no cambian. [Configuración de modelos (en inglés) →](docs/INSTALLATION.md#olympus-cli)
 
 <a id="task-parallelism"></a>
 
-## 🧭 Comandos de OpenCode
+## 🧭 Flujos de trabajo normales
 
-⚡ **`/olympus.ultra <prompt>`** — busca trabajo listo e independiente hasta el límite de instrucciones (de 1 a 8) de la sesión actual de Kael o Atlas. El límite no es una meta y no se añade ningún scheduler.
+Describe el resultado a Kael en lenguaje natural. Elige el flujo mínimo útil y adapta el trabajo paralelo a las tareas independientes que ya están listas; Atlas es de solo lectura y no inicia agentes hijos. Olympus no ofrece comandos slash para tareas.
 
-> `/olympus.ultra Revisa estos módulos independientes y resume las pruebas.`
-
-📈 **`/olympus.performance <prompt>`** — expresa una intención explícita de optimizar. Usa el método de Helios cuando aporte valor y requiere aprobación de una dirección concreta aún no resuelta antes de implementarla. La validación compara antes/después/delta/meta y comprueba la corrección.
-
-> `/olympus.performance Evalúa cómo reducir el tiempo de respuesta de este endpoint sin cambiar su comportamiento.`
-
-🚀 **`/olympus.performance-ultra <prompt>`** — combina una intención explícita de optimización con la admisión Ultra; no autoriza la implementación ni evita ninguna de las dos barreras.
-
-💬 **Los tres comandos se ejecutan desde un primario Kael o Atlas y necesitan una instrucción.** Con argumentos vacíos o solo espacios, muestran el uso; desde un primario no compatible, indican el primario permitido. Ninguno invoca herramientas ni agentes en esos casos. No hay alias simples. [Detalles de uso (en inglés) →](docs/WORKFLOWS.md#native-task-commands)
+El límite de instrucciones predeterminado de Kael es de 10 agentes hijos directos por sesión principal y puede configurarse entre 1 y 20. Es un límite, no una meta ni una garantía del scheduler nativo. Una solicitud explícita de optimización aún requiere aprobar cualquier dirección no resuelta y aportar evidencia medida de antes/después, delta, objetivo y corrección. [Detalles del flujo (en inglés) →](docs/WORKFLOWS.md#ordinary-workflows)
 
 <a id="portable-cli"></a>
 
@@ -125,7 +114,7 @@ obligatoria.
 | `olympus --help` | Consulta los comandos más usados y sus ejemplos. |
 | `olympus update` | Actualiza los recursos globales de OpenCode; el paquete CLI administrado por uv no cambia. |
 | `olympus agents list` | Consulta los modelos y el nivel de razonamiento de los agentes. |
-| `olympus config set-max-parallel 6` | Guarda el límite compartido de instrucciones (1–8) para los agentes hijos directos de Kael o Atlas en cada sesión principal. |
+| `olympus config set-max-parallel 10` | Configura el límite predeterminado de Kael; el rango es de 1–20 agentes hijos directos por sesión principal. |
 | `olympus doctor --scope global` | Revisa la instalación global sin modificarla. |
 
 🔍 **¿Necesitas más detalles?** Prueba `olympus update --help` para ver la ayuda del comando o agrega `--verbose` para ver qué se ejecutó. Para automatizar, usa `--json` en los comandos que lo admiten. [Todos los comandos y opciones avanzadas (en inglés) →](docs/INSTALLATION.md#olympus-cli)

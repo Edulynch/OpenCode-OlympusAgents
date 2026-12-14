@@ -169,14 +169,18 @@ function Get-DocumentationErrors([hashtable]$Docs, [string]$Version) {
         '`scope=project`',
         '`installed_harnesses=["opencode"]`',
         'nonempty `installed_version` and `installed_from_commit`',
-        'current 14-path managed inventory',
+        'current 11-path managed inventory',
         '`scope=global`, exactly OpenCode',
         '`installed_version=local` or a release tag',
         'nonempty `installed_from_commit`',
         '`default_agent_receipt`',
+        'There are no current task-command files.',
+        'Do not infer from the current inventory that an arbitrary older manifest can be migrated or adopted.',
         'New command destinations that already exist without current manifest ownership are collisions',
+        'do not use `--force` to bypass ownership checks.',
         'Unsupported or incomplete formats fail closed without conversion, adoption, or deletion',
-        'Use the matching release to remove an unsupported older installation'
+        'Use the matching release to remove an unsupported older installation',
+        'Role consolidation supports only the exact v0.16.5 inventory with recorded ownership and hashes'
     )) {
         if ($installationContract.IndexOf($phrase, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
             $issues.Add('DOC_INSTALLATION_FORMAT_CONTRACT_INCOMPLETE')
@@ -186,23 +190,25 @@ function Get-DocumentationErrors([hashtable]$Docs, [string]$Version) {
     # must not mask stale counts or an unsafe migration claim in the first.
     $formatContracts = @{
         'docs/INSTALLATION.md' = @(
-            'current 14-path managed inventory',
-            '14 base resources (nine agents, three commands, and two Activity files) are managed',
-            '15 resources are managed',
-            'Both are valid current formats.',
-            'All three namespaced command files are global-only',
-            'Older role/command inventories, unsupported legacy manifests, and receipt-less global manifests are rejected rather than migrated or adopted.',
-            '`--force` does not bypass those checks.',
-            'For an unsupported older installation, use the Olympus version that created it to uninstall, then install the current version; never manually delete files or receipts.'
+            'current 11-path managed inventory',
+            'six agents, two Activity files, the worktree and shell-deadline scripts, and `opencode.jsonc`',
+            'eight base resources (six agents and two Activity files) are managed',
+            'if Olympus creates the config, nine resources are managed',
+            'There are no current task-command files.',
+            'Do not infer from the current inventory that an arbitrary older manifest can be migrated or adopted.',
+            'do not use `--force` to bypass ownership checks.',
+            'Unsupported or incomplete manifests remain fail-closed.'
         )
         'docs/HARNESSES.md' = @(
-            'current 14-path managed inventory',
-            'the 14 base resources (nine agents, three commands, and two Activity files) are managed',
-            'manages 15 resources',
-            'Both counts are current formats.',
-            'All three command files are global-only and excluded from the 14-path project inventory',
-            'unsupported legacy manifests, and receipt-less global manifests are rejected rather than migrated or adopted.',
-            '`--force` does not bypass those checks.',
+            'current 11-path managed inventory',
+            'six agents, two Activity files, two generated scripts, and `opencode.jsonc`',
+            'the eight base resources (six agents and two Activity files) are managed',
+            'manages nine resources.',
+            'The global manifest excludes the generated worktree setup and shell-deadline scripts.',
+            'There are no current task-command files.',
+            'Do not infer from the current inventory that an arbitrary older manifest can be migrated or adopted.',
+            'Role consolidation supports only the exact v0.16.5 inventory with recorded ownership and hashes',
+            'do not use `--force` to bypass ownership checks.',
             'Unsupported or incomplete formats fail closed without conversion, adoption, or deletion.',
             'Use the matching release to remove an unsupported older installation.'
         )
@@ -358,24 +364,22 @@ Assert-Rejected $bad $version 'DOC_ASSET_PUBLICATION_PREREQUISITE_MISSING'
 $bad = $docs.Clone()
 $bad['README.md'] += "`nPrepared for a future release.`n"
 Assert-Rejected $bad $version 'DOC_STALE_PUBLICATION_WARNING'
-$bad = $docs.Clone()
-$bad['docs/INSTALLATION.md'] = $bad['docs/INSTALLATION.md'] -replace 'Both are valid current\s+formats\.', 'Both are legacy formats.'
-if ($bad['docs/INSTALLATION.md'] -ceq $docs['docs/INSTALLATION.md']) {
-    throw 'REGRESSION_MUTATION_NOT_APPLIED: installation format contract'
-}
-Assert-Rejected $bad $version 'DOC_INSTALLATION_FORMAT_CONTRACT_INCOMPLETE'
-# Reject stale roster counts, missing global-only commands and weakened
-# legacy-manifest handling in either document, not just in their combined text.
+# Reject stale current inventory claims and weakened historical-manifest
+# handling in either document, not just in their combined text.
 $formatMutations = @(
-    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'current 14-path managed inventory'; Replacement = 'current 15-path managed inventory' }
-    @{ Path = 'docs/INSTALLATION.md'; Pattern = '14 base resources'; Replacement = '15 base resources' }
-    @{ Path = 'docs/INSTALLATION.md'; Pattern = '15 resources are managed'; Replacement = '16 resources are managed' }
-    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'All three namespaced command files are global-only'; Replacement = 'The two namespaced command files are global-only' }
-    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'rejected rather than migrated or adopted'; Replacement = 'automatically migrated or adopted' }
-    @{ Path = 'docs/HARNESSES.md'; Pattern = 'current 14-path managed inventory'; Replacement = 'current 15-path managed inventory' }
-    @{ Path = 'docs/HARNESSES.md'; Pattern = 'the 14\s+base resources'; Replacement = 'the 15 base resources' }
-    @{ Path = 'docs/HARNESSES.md'; Pattern = 'manages 15 resources'; Replacement = 'manages 16 resources' }
-    @{ Path = 'docs/HARNESSES.md'; Pattern = 'All three command files\s+are global-only'; Replacement = 'The two command files are global-only' }
+    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'current 11-path managed inventory'; Replacement = 'current 10-path managed inventory' }
+    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'six agents, two Activity files, the worktree and shell-deadline scripts, and\s+`opencode\.jsonc`'; Replacement = 'five agents, two Activity files, the worktree and shell-deadline scripts, and `opencode.jsonc`' }
+    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'eight base resources \(six agents and two Activity files\) are managed'; Replacement = 'seven base resources (five agents and two Activity files) are managed' }
+    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'nine resources\s+are managed'; Replacement = 'eight resources are managed' }
+    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'There are no'; Replacement = 'There are some' }
+    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'Do not infer from the current inventory that an arbitrary older manifest can be\s+migrated or adopted\.'; Replacement = 'Older inventories are automatically adopted.' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'current 11-path managed inventory'; Replacement = 'current 10-path managed inventory' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'six\s+agents, two Activity files, two generated scripts, and `opencode\.jsonc`'; Replacement = 'five agents, two Activity files, two generated scripts, and `opencode.jsonc`' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'eight\s+base resources \(six agents and two Activity files\) are'; Replacement = 'seven base resources (five agents and two Activity files) are' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'manages nine resources'; Replacement = 'manages eight resources' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'There are no'; Replacement = 'There are some' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'Do not infer from the current inventory that an arbitrary older manifest can be\s+migrated or adopted\.'; Replacement = 'Older inventories are automatically adopted.' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'Role consolidation supports only the exact v0\.16\.5\s+inventory with recorded ownership and hashes'; Replacement = 'Role consolidation supports arbitrary older inventories with recorded ownership and hashes' }
     @{ Path = 'docs/HARNESSES.md'; Pattern = 'Unsupported or incomplete formats fail closed without\s+conversion, adoption, or deletion'; Replacement = 'Unsupported formats are automatically converted' }
 )
 foreach ($case in $formatMutations) {

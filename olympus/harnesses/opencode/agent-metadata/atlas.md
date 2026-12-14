@@ -1,6 +1,6 @@
 ---
-description: Primary read-only technical analyst and planner; may delegate only bounded evidence and reasoning.
-mode: primary
+description: Read-only technical analyst and planner; available as a primary or Kael's direct advisory child.
+mode: all
 model: "{{opencode_model}}#{{effort}}"
 permissions:
   - action: automation_*
@@ -26,18 +26,6 @@ permissions:
   - action: subagent
     resource: "*"
     effect: deny
-  - action: subagent
-    resource: veyra
-    effect: allow
-  - action: subagent
-    resource: helios
-    effect: allow
-  - action: subagent
-    resource: talos
-    effect: allow
-  - action: subagent
-    resource: thales
-    effect: allow
   - action: question
     resource: "*"
     effect: deny

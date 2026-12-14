@@ -796,14 +796,14 @@ The profile selections are defined in
 [`scripts/qualify.ps1`](../scripts/qualify.ps1); CI can add checks outside those
 profiles.
 
-**FAST** is offline-only: tag-transition documentation stability, pre-push tests, Harness Core structural and renderer checks, detached renderer tests, bootstrap source validation, native configuration metadata checks, and the retained external-work ownership static checks. It does not establish model compliance, native runtime behavior, or concurrency. It does not render outputs in the source checkout.
+**FAST** is offline-only: tag-transition documentation stability, pre-push tests, Harness Core structural and renderer checks, detached renderer tests, bootstrap source validation, and native configuration metadata checks. It does not establish model compliance, native runtime behavior, or concurrency. It does not render outputs in the source checkout.
 
 **FULL** runs the FAST checks once, with tag-transition stability covered only inside the nested release qualifier, then the offline global OpenCode API-query
 contract, the Windows global-installer fixture, the release qualifier with
 `-MockOpenCode`, installer compatibility, and dirty-worktree checks, followed by the Offline
 slices of Authority, Activity HUD, roster retirement, Atlas, Helios, Talos, Thales, Phase 4C,
 and Autonomy. Those nine slices execute their existing
-local installation, history, upgrade, drift, conflict, and synthetic checks;
+local installation, history, upgrade, drift, conflict, and native metadata checks;
 Activity also runs its local Node presentation tests. For bootstrap-driven
 offline fixtures only, they temporarily put the existing
 `tests/release/fixtures/opencode.ps1` qualification stub first on `PATH`, then

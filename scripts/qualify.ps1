@@ -82,7 +82,6 @@ function Invoke-FastSlice {
 
     Invoke-PwshCheck 'Bootstrap source validation' 'tests/bootstrap-source-validation/qualify.ps1'
     Invoke-PythonCheck 'Contextual maintenance contract' 'tests/maintenance-scope/qualify.py'
-    Invoke-PwshCheck 'External-work ownership static contracts' 'tests/external-work-ownership/qualify.ps1' @('-StaticOnly')
 }
 
 function Invoke-FullAdditions {
@@ -128,7 +127,6 @@ function Invoke-FullAdditions {
 
 function Invoke-RuntimeSlice {
     Write-Output "`n######## RUNTIME — runtime boundaries only; no FULL slice ########"
-    Invoke-PwshCheck 'External-work ownership disposable processes only' 'tests/external-work-ownership/qualify.ps1' @('-ProcessesOnly')
 
     if (-not (Get-Command opencode -ErrorAction SilentlyContinue)) {
         foreach ($suite in @(

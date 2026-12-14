@@ -32,7 +32,7 @@ uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.4
 olympus install
 ```
 
-Ensure the directory reported by `uv tool dir --bin` is on PATH and the intended launcher resolves before running Olympus commands. Run `olympus version` and `olympus doctor --scope global`. The Git tag selects only the CLI package; installed CLI resource operations select the latest immutable published stable release. Upgrade with `uv tool install` from a verified newer tag, then `olympus update`. `@latest` is a Git reference, not a GitHub release selector. Do not use an unverified mutable source.
+Ensure the directory reported by `uv tool dir --bin` is on PATH and the intended launcher resolves before running Olympus commands. Run `olympus version` and `olympus doctor --scope global`. The Git tag selects only the CLI package; installed CLI resource operations select the latest immutable published stable release. Upgrade with `uv tool install` from a verified newer tag, then `olympus update`. When the bundled CLI version matches the latest stable release and read-only global verification confirms that the installed resources are current and healthy, `olympus update` returns without downloading or dispatching the release installer. If verification is unavailable, versions differ, or recovery is needed, the normal update path remains in effect. Use `olympus update --force` for an explicit supported repair. `@latest` is a Git reference, not a GitHub release selector. Do not use an unverified mutable source.
 
 For a pre-uv installation, keep the existing working launcher and resources until the new CLI is verified. The Windows side-by-side guidance below is not a claim of qualified historical Windows migration.
 

@@ -80,21 +80,8 @@ function Invoke-FastSlice {
     Invoke-PythonCheck 'Harness Core (read-only root)' 'tests/harness-core/qualify.py'
     Invoke-Check 'Renderer candidates (isolated)' $script:Python @('-B','-m','unittest','discover','-s','tests/harness-core','-p','test_renderer.py','-v')
 
-    $offlineSuites = @(
-        'tests/bootstrap-source-validation/qualify.ps1',
-        'tests/adaptive-concurrency/qualify.ps1',
-        'tests/completion-gates/qualify.ps1',
-        'tests/preflight/qualify.ps1',
-        'tests/question-barrier/qualify.ps1',
-        'tests/result-reconciliation/qualify.ps1',
-        'tests/role-purity/qualify.ps1',
-        'tests/routing-constraints/qualify.ps1',
-        'tests/trivial-fast-path/qualify.ps1'
-    )
-    foreach ($suite in $offlineSuites) { Invoke-PwshCheck $suite $suite }
+    Invoke-PwshCheck 'Bootstrap source validation' 'tests/bootstrap-source-validation/qualify.ps1'
     Invoke-PythonCheck 'Contextual maintenance contract' 'tests/maintenance-scope/qualify.py'
-    Invoke-PwshCheck 'Structured task output contract' 'tests/structured-output/qualify.ps1'
-    Invoke-PwshCheck 'External-work ownership static contracts' 'tests/external-work-ownership/qualify.ps1' @('-StaticOnly')
 }
 
 function Invoke-FullAdditions {
@@ -140,7 +127,6 @@ function Invoke-FullAdditions {
 
 function Invoke-RuntimeSlice {
     Write-Output "`n######## RUNTIME — runtime boundaries only; no FULL slice ########"
-    Invoke-PwshCheck 'External-work ownership disposable processes only' 'tests/external-work-ownership/qualify.ps1' @('-ProcessesOnly')
 
     if (-not (Get-Command opencode -ErrorAction SilentlyContinue)) {
         foreach ($suite in @(

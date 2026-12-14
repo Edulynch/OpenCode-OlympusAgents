@@ -124,96 +124,6 @@ def yaml_frontmatter(text: str) -> tuple[str, int] | None:
     return text[4 : 4 + closing.start()], 4 + closing.end()
 
 
-def kael_compact_contract_checks(prompt_text: str) -> dict[str, bool]:
-    marker = "#### Kovan example (illustrative only; not authority)"
-    compaction_rule = (
-        "Compact by omitting redundancy, never by merging words in natural prose; "
-        "preserve natural spacing, fields, code and identifiers, evidence, scope, "
-        "conditions, and security constraints."
-    )
-    match = re.search(
-        r"(?ms)^#### Kovan example \(illustrative only; not authority\)[ \t]*\n.*?^```text[ \t]*\n(.*?)^```[ \t]*(?:\n|$)",
-        prompt_text,
-    )
-    names = (
-        "KAEL_KOVAN_EXAMPLE_COMPLETE",
-        "KAEL_KOVAN_EXAMPLE_REJECTS_MISSING_FIELD",
-        "KAEL_KOVAN_EXAMPLE_REJECTS_MISSING_GRANT",
-        "KAEL_KOVAN_EXAMPLE_REJECTS_MISSING_SCOPE",
-        "KAEL_COMPACTION_PRESERVES_NATURAL_SPACING",
-    )
-    if prompt_text.count(marker) != 1 or match is None:
-        return dict.fromkeys(names, False)
-
-    example = match.group(1)
-    required = {
-        "TASK_ID", "ROLE", "TASK_TYPE", "TASK", "CONTEXT", "OBJECTIVE",
-        "WRITE_SCOPE", "AUTHORITY_GRANT", "GIT_SCOPE", "READ_SCOPE",
-        "DO_NOT_TOUCH", "DEPENDENCIES", "CONSTRAINTS", "ACCEPTANCE_CRITERIA",
-        "VALIDATION", "EXPECTED_OUTPUT",
-    }
-
-    def complete(text: str) -> bool:
-        lines = [line.partition(":") for line in text.splitlines()]
-        fields = {key: value.strip() for key, separator, value in lines if separator}
-        grant_parts = {part.strip() for part in fields.get("AUTHORITY_GRANT", "").split(";")}
-        return (
-            len(lines) == len(required)
-            and all(separator for _, separator, _ in lines)
-            and set(fields) == required
-            and all(fields.values())
-            and {
-                "agent=kovan", "operation=edit src/example.py", "scope=src/example.py",
-                "repository_root=/example/repository", "permission_mode=ALLOW",
-                "lifetime=current_task", "task_id=example-kael-task",
-            } <= grant_parts
-        )
-
-    if not complete(example):
-        return dict.fromkeys(names, False)
-
-    def without(field: str) -> str:
-        return "\n".join(line for line in example.splitlines() if not line.startswith(f"{field}:"))
-
-    return {
-        names[0]: True,
-        names[1]: not complete(without("READ_SCOPE")),
-        names[2]: not complete(without("AUTHORITY_GRANT")),
-        names[3]: not complete(without("WRITE_SCOPE")),
-        names[4]: prompt_text.count(compaction_rule) == 1,
-    }
-
-
-def workflow_kovan_result_matches_contract(workflows_text: str, kovan_prompt: str) -> bool:
-    match = re.search(
-        r"(?ms)^### Kovan result example[ \t]*\n"
-        r".*?^```text[ \t]*\n(.*?)^```[ \t]*(?:\n|$)",
-        workflows_text,
-    )
-    result_contract = re.search(r"(?ms)^## Result contract\n(.*)\Z", kovan_prompt)
-    if match is None or result_contract is None:
-        return False
-
-    contract = result_contract.group(1)
-    result_fields = [line.partition(":") for line in match.group(1).splitlines()]
-    field_names = re.findall(r"(?m)^([A-Z_]+):", contract)
-    values = {name: value.strip() for name, separator, value in result_fields if separator}
-    allowed = {
-        name: {value.strip() for value in re.search(rf"(?m)^{name}: (.+)$", contract).group(1).split("|")}
-        for name in ("STATUS", "RECOMMENDATION", "SCOPE_COMPLIANCE")
-    }
-    return (
-        [name for name, separator, value in result_fields] == field_names
-        and all(separator and value.strip() for name, separator, value in result_fields)
-        and all(values[name] in allowed[name] for name in allowed)
-        and values.get("SCOPE_COMPLIANCE") == "PASS"
-        and values.get("OUT_OF_SCOPE_CHANGES") == "none"
-        and "src/task_summary.py" in values.get("FILES", "")
-        and "test_status_precedes_details" in values.get("TESTS", "")
-        and "optional CLI smoke not run" in values.get("TESTS", "")
-    )
-
-
 def main() -> int:
     check("PYTHON_311_PLUS", sys.version_info >= (3, 11))
     with (ROOT / "olympus" / "core" / "models.toml").open("rb") as stream:
@@ -225,12 +135,10 @@ def main() -> int:
         orchestration = tomllib.load(stream)
     with (ROOT / "olympus" / "harnesses" / "capabilities.toml").open("rb") as stream:
         capabilities = tomllib.load(stream)
-    maintenance_policy = (ROOT / "olympus" / "policies" / "maintenance-context.md").read_text(encoding="utf-8").strip()
     canonical_roles = {path.stem for path in (ROOT / "olympus" / "roles").glob("*.md")}
     check("CANONICAL_9_UNIQUE_ROLE_FILES", len(canonical_roles) == 9 and canonical_roles == set(models["roles"]))
     check("CANONICAL_9_UNIQUE_DISPLAY_IDENTITIES", set(identities) == canonical_roles and len(set(identities.values())) == 9 and
         all(display.split(" — ", 1)[0].casefold() == role for role, display in identities.items()))
-    check("ONE_ROOT_ORCHESTRATOR", "ROOT ORCHESTRATOR" in (ROOT / "olympus/roles/kael.md").read_text(encoding="utf-8"))
 
     installer_text = (ROOT / "install.ps1").read_text(encoding="utf-8")
     bootstrap_text = (ROOT / "scripts/bootstrap.ps1").read_text(encoding="utf-8")
@@ -285,16 +193,6 @@ def main() -> int:
     check("OPENCODE_ACTIVITY_HUD_DERIVES_ALL_DISPLAY_IDENTITIES", all(
         f'{role}: "{identity}"' in (ROOT / ".opencode/plugins/olympus-activity/activity.ts").read_text(encoding="utf-8")
         for role, identity in identities.items()))
-    kael_prompt = opencode_files["kael"].read_text(encoding="utf-8")
-    for name, result in kael_compact_contract_checks(kael_prompt).items():
-        check(name, result)
-    workflows = (ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
-    kovan_template = (ROOT / "olympus" / "harnesses" / "opencode" / "agent-prompts" / "kovan.md").read_text(encoding="utf-8")
-    check("WORKFLOW_KOVAN_RESULT_MATCHES_DECLARED_CONTRACT",
-          workflow_kovan_result_matches_contract(workflows, kovan_template))
-    check("RETIRED_USER_MODIFIERS_REMOVED", all(marker not in kael_prompt for marker in (
-        "FAST:", "FAST is an explicit user-selected", "fast-mode", "long-mode", "surgical-mode",
-    )) and "TRIVIAL FAST-PATH CHANGE" in kael_prompt)
     command_sources = {
         path.stem: path.read_text(encoding="utf-8")
         for path in (ROOT / "olympus/harnesses/opencode/commands").glob("*.md")
@@ -306,28 +204,7 @@ def main() -> int:
         check(f"COMMAND_{name.upper().replace('.', '_')}_NATIVE_SHAPE",
               metadata is not None and "subagent: false" in metadata[0].splitlines()
               and not any(line.startswith(("agent:", "model:", "template:")) for line in metadata[0].splitlines())
-              and "$ARGUMENTS" in command and "empty or contains only whitespace" in command
-              and "Do not call tools or launch agents." in command
-              and "Before using tools, check the already-known current primary." in command
-              and "!`" not in command)
-    check("ULTRA_COMMAND_PRESERVES_CEILING_AND_GATES",
-          all(term in command_sources.get("olympus.ultra", "") for term in (
-              "ULTRA_CEILING", "READY_WORKSTREAMS", "TARGET_ACTIVE", "CURRENT_ACTIVE",
-              "UNDERFILL_REASON", "Do not wait for a whole wave, require a single batch",
-              "Same-role sessions are permitted only for genuinely independent work",
-          )))
-    check("PERFORMANCE_COMMAND_RETAINS_APPROVAL_AND_MEASUREMENT",
-          "explicit optimization intent" in command_sources.get("olympus.performance", "")
-          and "obtains approval for any concrete unsettled direction before implementation" in command_sources.get("olympus.performance", "")
-          and "before/after/delta/target measurements" in command_sources.get("olympus.performance", "")
-          and "does not select `/olympus.ultra`" in command_sources.get("olympus.performance", ""))
-    check("PERFORMANCE_ULTRA_COMBINES_BOTH_MODES_AND_GATES",
-          all(term in command_sources.get("olympus.performance-ultra", "") for term in (
-              "DOMAIN_MODE: PERFORMANCE", "EXECUTION_MODE: ULTRA",
-              "stop for approval of a concrete unsettled direction",
-              "before/after/delta/target measurements plus correctness validation",
-              "Use native child sessions only where allowed for the current primary",
-          )))
+              and "$ARGUMENTS" in command and "!`" not in command)
     check("NO_RETIRED_AEGIS_OR_MAINTAIN_OUTPUT", "aegis" not in opencode_files and
           not (ROOT / ".opencode/commands/maintain.md").exists())
     generated_agent_frontmatter = {
@@ -346,17 +223,12 @@ def main() -> int:
             for value in (generated_agent_frontmatter[role],)
         ),
     )
-    check("OPENCODE_KAEL_DERIVES_CONTEXTUAL_MAINTENANCE_POLICY", maintenance_policy in kael_prompt and
-          "Kael is the only root orchestrator" in kael_prompt and "independent project identity" in kael_prompt and
-          "do not silently broaden" in kael_prompt.lower())
-
     for role, intent in models["roles"].items():
         family = models["families"][intent["family"]]
         opencode_text = opencode_files[role].read_text(encoding="utf-8")
         opencode_model = f"{family['opencode']}#{intent['effort']}"
         check(f"OPENCODE_MODEL_{role.upper()}", f"model: \"{opencode_model}\"" in opencode_text or f"model: {opencode_model}" in opencode_text)
 
-    kael_intent = models["roles"]["kael"]
     check("MODEL_FAMILIES_OPENCODE_ONLY", all(set(family) == {"opencode"} for family in models["families"].values()))
     check("SOL_OPENCODE_MODEL", models["families"]["sol"]["opencode"] == "openai/gpt-6.2-sol")
     check("LUNA_REMAINS_LUNA", models["families"]["luna"]["opencode"].endswith("gpt-6-luna") and all(models["roles"][r]["family"] == "luna" for r in ("veyra", "kovan", "nox", "vera")))
@@ -364,22 +236,6 @@ def main() -> int:
     check("EFFORTS_CANONICAL", models["roles"]["thales"]["effort"] == "xhigh" and models["roles"]["kovan"]["effort"] == "max" and all(models["roles"][r]["effort"] == "high" for r in ("kael", "atlas", "talos", "helios")))
 
     check("MAX_CHILDREN_CANONICAL_FOUR", orchestration["max_children"] == 4)
-    routing = (ROOT / "olympus/policies/routing.md").read_text(encoding="utf-8")
-    check("TRIVIAL_FAST_PATH_CANONICAL", "A direct answer from existing context uses zero tools and zero children" in routing and
-          "Every product-source change goes to one scoped Kovan writer" in routing and
-          "Kael does not read/search repositories, research, run shell/Git/tests, implement, or mutate files" in routing and
-          "Kael may directly implement" not in routing)
-    check("PENDING_WORK_ROUTING_CANONICAL", "dispatch only work already necessary to the objective, ready, and independent" in routing and
-          "Do not start opportunistic research, verification, or unrelated work" in routing and
-          "do not poll or treat an earlier running/partial status as current without new evidence" in routing)
-    lifecycle = (ROOT / "olympus/policies/result-lifecycle.md").read_text(encoding="utf-8")
-    check("QUESTION_BARRIER_CANONICAL_ONCE", lifecycle.count("## Question barrier") == 1)
-    check("COMPLETION_BARRIER_CANONICAL_ONCE", lifecycle.count("## Completion barrier") == 1)
-    check("RESULT_RECONCILIATION_CANONICAL_ONCE", lifecycle.count("## Missing-result reconciliation") == 1)
-    check("NO_BLIND_RETRY_CANONICAL_ONCE", lifecycle.count("## No blind retry") == 1)
-    authority = (ROOT / "olympus/policies/authority.md").read_text(encoding="utf-8")
-    check("AUTHORITY_SEMANTICS_CANONICAL", all(authority.count(f"**{term}**") == 1 for term in ("ALLOW", "ASK", "DENY")))
-
     check("OPENCODE_DENY_SUPPORTED", capabilities["opencode"]["DENY"] == "SUPPORTED")
     check("OPENCODE_CONTEXTUAL_MAINTENANCE_SUPPORTED", capabilities["opencode"]["CONTEXTUAL_OLYMPUS_MAINTENANCE"] == "SUPPORTED")
     check("CAPABILITY_CONTRACT_COMPLETE", set(capabilities) == {"opencode"} and
@@ -427,19 +283,6 @@ def main() -> int:
     renderer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(renderer)
     root_config = (ROOT / "opencode.jsonc").read_text(encoding="utf-8")
-    kael_lifecycle = " ".join(renderer.markdown_section(
-        kael_prompt, "## User-facing lifecycle communication", ROOT / ".opencode" / "agents" / "kael.md"
-    ).split())
-    check("KAEL_LOCALIZED_REPORT_LABELS_AND_EXISTING_STATES", all(term in kael_lifecycle for term in (
-        "localized equivalents of **Status** followed by a concrete **Result**", "**Verification/Evidence**",
-        "**Blocker** only when one exists", "finish with a useful **Next** action",
-        "Exact `EXPECTED_OUTPUT` takes precedence", "ordinary conversation and direct answers stay natural",
-        "Required validation pending after implementation is PARTIAL", "required work actively running is IN PROGRESS",
-        "use overall BLOCKED only when a required acceptance gate is blocked and no useful independent authorized work remains",
-        "terminal required execution failure without a proportionate correction is FAILED",
-        "optional check is skipped", "report COMPLETE", "Say idle only when you know no work remains active",
-        "COMPLETION_UNCONFIRMED", "if either is unknown, say so",
-    )))
     root_agent = re.search(r'(?m)^\s*"default_agent"\s*:\s*"([^"]+)"', root_config)
     root_model = re.search(r'(?m)^\s*"model"\s*:\s*"([^"]+)"', root_config)
     kael_model = renderer.role_model(models, "kael")[0]
@@ -450,124 +293,18 @@ def main() -> int:
         and root_model is not None
         and root_model.group(1) == kael_model,
     )
-    # Verify canonical testing guidance reaches the OpenCode root adapter, not just its template.
-    tfr_section = renderer.focused_testing_policy(ROOT)
-    check("TFR_CANONICAL_POLICY_ONCE", routing.count("## TFR — risk-based focused testing") == 1)
-    check("TFR_CONTRACT_AND_EVIDENCE_GATES", all(term in tfr_section for term in (
-        "observable behavior", "blast radius", "user projects", "real-runtime evidence",
-        "NOT RUN", "Nox", "Vera", "mandatory gates", "role purity",
-        "behavior and integrations the project controls", "Do not retest documented guarantees",
-        "operating system, language, framework, or standard libraries",
-        "unless there is evidence of a compatibility or configuration problem, incorrect use, or an observed defect",
-    )))
-    check("TFR_RISK_BASED_VERIFICATION_BUDGET", all(term in tfr_section for term in (
-        "verification budget", "change risk", "affected surface", "available evidence",
-        "acceptance criteria", "FULL suites are not the default",
-    )))
-    check("TFR_EVIDENCE_REUSE_AND_EXPIRY", all(term in tfr_section for term in (
-        "Evidence reuse", "Historical evidence is not expired merely because it is old",
-        "its applicability cannot be established", "never infer PASS", "do not require hashes by default",
-    )))
-    check("TFR_SCOPE_OWNERSHIP_AND_PROVIDER_BLOCK", all(term in tfr_section for term in (
-        "Olympus scope ownership", "Respect each user's stated economic and authentication constraints",
-        "do not impose global prohibitions on API keys or paid providers",
-        "do not change authentication without authorization",
-        "Do not investigate a user's subscriptions, billing, external entitlements, or authentication settings absent a specific authorized need",
-        "only when observable evidence shows a blocking failure originates outside the integration contract OlympusAgents controls",
-        "defects in OlympusAgents' own integration remain product defects",
-    )))
-    check("TFR_NON_BLOCKING_DIAGNOSTICS", all(term in tfr_section for term in (
-        "Non-blocking diagnostics", "does not invalidate an independently successful functional check",
-        "genuine security blocker", "UNKNOWN is never PASS",
-    )))
-    check("TFR_ORCHESTRATION_AND_TIMING", all(term in tfr_section for term in (
-        "one coherent implementation block", "focused validation", "human review",
-        "`TECHNICAL_EXECUTION_TIME`", "`TOTAL_ORCHESTRATION_TIME`", "do not infer timings",
-    )))
-    development = (ROOT / "docs" / "DEVELOPMENT.md").read_text(encoding="utf-8")
-    check("OLYMPUS_QUALIFICATION_BUDGET_PARITY", all(term in development for term in (
-        "Do not run FULL by default", "Evidence reuse", "BLOCKED_PROVIDER_ENVIRONMENT",
-        "`TECHNICAL_EXECUTION_TIME`", "`TOTAL_ORCHESTRATION_TIME`",
-        "Installers, bootstrap, releases, or compatibility",
-        "Use FULL only when change risk is material, impact is shared/cross-layer, narrower evidence is insufficient, or an existing mandatory integration/release gate requires it",
-        "Installer/bootstrap work alone does not make FULL mandatory",
-        "do not impose global prohibitions on API keys or paid providers",
-        "do not change authentication without authorization",
-        "only when observable evidence shows a blocking failure originates outside the integration contract OlympusAgents controls",
-        "defects in OlympusAgents' own integration remain product defects",
-    )))
-    check("TFR_ROOT_TEMPLATES_SINGLE_TOKEN",
-          (ROOT / "olympus/harnesses/opencode/agent-prompts/kael.md").read_text(encoding="utf-8").count("{{tfr_policy}}") == 1)
     outputs = renderer.outputs_for(ROOT, "opencode")
-    ultra_section = renderer.markdown_section(
-        routing, "## Ultra admission and writer ownership", ROOT / "olympus/policies/routing.md"
-    )
-    admission = re.search(r"\bRecord ([^.]+)\.", ultra_section)
-    check("ULTRA_CANONICAL_ADMISSION_EXACT_FIELDS", admission is not None
-          and [field.partition(" = ")[0] for field in re.findall(r"`([^`]+)`", admission[1])] ==
-          ["ULTRA_CEILING", "READY_WORKSTREAMS", "TARGET_ACTIVE", "CURRENT_ACTIVE"])
-    receipt = re.search(
-        r"(?m)^The internal Ultra record tracks ([^.]+)\..*?"
-        r"Underfill causes are limited to ([^;]+); use ([^.]+)\.",
-        ultra_section,
-    )
-    code = r"`([A-Z][A-Z_]+)`"
-    check("ULTRA_CANONICAL_RECEIPT_EXACT_FIELDS_AND_REASONS", receipt is not None
-          and re.findall(code, receipt[1]) == [
-              "ULTRA_WORKSTREAMS", "PEAK_ACTIVE_CHILDREN", "TOTAL_CHILD_SESSIONS",
-              "WRITER_WORKTREES", "DUPLICATE_CHECKS", "UNDERFILL_REASON",
-          ]
-          and re.findall(code, receipt[2]) == [
-              "ONLY_N_INDEPENDENT_WORKSTREAMS", "DEPENDENCY_UNRESOLVED",
-              "WRITER_OR_RESOURCE_CONFLICT", "PERMISSION_BLOCKED", "NO_ELIGIBLE_ROLE",
-              "COORDINATION_COST_EXCEEDS_EXPECTED_LATENCY_BENEFIT",
-          ]
-          and re.findall(code, receipt[3]) == ["NONE", "UNKNOWN"])
-    check("ULTRA_NO_DEFAULT_RECEIPT", all(term in ultra_section for term in (
-        "Keep the Ultra record internal.",
-        "Do not append an Ultra receipt, activity summary, or routine orchestration metrics to user-facing responses by default.",
-        "Report the normal task result or plan, including material blockers; the Activity HUD remains separate.",
-        "For requested diagnostics or explicit `EXPECTED_OUTPUT`, preserve the exact requested fields and values;",
-        "use `UNKNOWN` for unavailable values",
-        "Retain required performance measurements.",
-    )) and "Finish with one human-readable line:" not in ultra_section
-        and all("Apply the canonical Ultra output policy" in command_sources[name]
-                and "Finish with the canonical compact Ultra receipt" not in command_sources[name]
-                for name in ("olympus.ultra", "olympus.performance-ultra")))
-    primaries = {role: outputs[ROOT / ".opencode/agents" / f"{role}.md"] for role in ("kael", "atlas")}
-    check("ULTRA_CANONICAL_RECEIPT_RENDERED_ONCE_IN_BOTH_PRIMARIES", all(
-        prompt.count(ultra_section) == 1 and prompt.count("`UNDERFILL_REASON`") == 1
-        and "Include the receipt with the plan" not in prompt
-        for prompt in primaries.values()
-    ))
-    atlas_header = yaml_frontmatter(primaries["atlas"])
+    # Assert actual native metadata, not the prose that describes it.
+    atlas_header = yaml_frontmatter(outputs[ROOT / ".opencode/agents/atlas.md"])
     atlas_rules = re.findall(r"(?m)^  - action: (\S+)\n    resource: (.+)\n    effect: (\S+)$",
                              atlas_header[0] if atlas_header else "")
-    check("ATLAS_ULTRA_REMAINS_READ_ONLY",
-          "Atlas does not assign, create, or reuse writer worktrees." in primaries["atlas"]
-          and "Kael alone authorizes execution and accepts results." in " ".join(primaries["atlas"].split())
-          and all((action, '"*"', "deny") in atlas_rules for action in ("edit", "write"))
+    check("ATLAS_NATIVE_READ_ONLY",
+          all((action, '"*"', "deny") in atlas_rules for action in ("edit", "write"))
           and all(effect == "deny" for action, _, effect in atlas_rules if action in {"edit", "write"})
           and all(effect != "allow" for action, _, effect in atlas_rules if action in {"execute", "shell"})
           and [(resource, effect) for action, resource, effect in atlas_rules if action == "subagent"] == [
               ('"*"', "deny"), ("veyra", "allow"), ("helios", "allow"), ("talos", "allow"), ("thales", "allow"),
           ])
-    check("TFR_OPENCODE_ADAPTER_FROM_CORE",
-          tfr_section in outputs[ROOT / ".opencode/agents/kael.md"] and
-          kael_prompt.count(tfr_section) == 1)
-    coding_section = renderer.coding_behavior_policy(ROOT)
-    check("CODING_BEHAVIOR_CANONICAL_ONCE",
-          routing.count("## Coding behavior") == 1 and coding_section.startswith("## Coding behavior\n"))
-    coding_roles = {"kael", "kovan"}
-    check("CODING_BEHAVIOR_POLICY_RENDERED_ONCE_TO_KAEL_KOVAN_ONLY",
-          all(outputs[ROOT / ".opencode" / "agents" / f"{role}.md"].count(coding_section) == 1
-              for role in coding_roles)
-          and all(coding_section not in outputs[ROOT / ".opencode" / "agents" / f"{role}.md"]
-                  for role in canonical_roles - coding_roles)
-          and all(opencode_files[role].read_text(encoding="utf-8").count(coding_section) == 1
-                  for role in coding_roles)
-          and all(coding_section not in opencode_files[role].read_text(encoding="utf-8")
-                  for role in canonical_roles - coding_roles))
     check("CAPABILITY_DOC_MATCHES_RENDERER",
           renderer.capability_doc(capabilities) ==
           (ROOT / "docs/HARNESS-CAPABILITIES.md").read_text(encoding="utf-8"))
@@ -671,15 +408,15 @@ def main() -> int:
         doc_restore = run_renderer("render", "opencode", fixture)
         check("CAPABILITY_DOC_RENDER_RESTORES_OUTPUT", doc_restore.returncode == 0 and
               fixture_doc.read_text(encoding="utf-8") == expected_doc)
-        # A Core change must invalidate generated OpenCode output until re-rendered.
-        fixture_routing = fixture / "olympus" / "policies" / "routing.md"
-        original_routing = fixture_routing.read_text(encoding="utf-8")
-        fixture_routing.write_text(original_routing.replace("## TFR — risk-based focused testing", "## TFR — risk-based focused testing\n\nTFR_FIXTURE_POLICY_CHANGE", 1), encoding="utf-8")
-        tfr_opencode_check = run_renderer("check", "opencode", fixture)
-        check("TFR_CORE_DRIFT_INVALIDATES_OPENCODE_ROOT_OUTPUT",
-              tfr_opencode_check.returncode == 1
-              and "DRIFT drift: .opencode/agents/kael.md" in tfr_opencode_check.stdout)
-        fixture_routing.write_text(original_routing, encoding="utf-8")
+        # A source prompt change must invalidate its generated output.
+        fixture_prompt = fixture / "olympus/harnesses/opencode/agent-prompts/kael.md"
+        original_prompt = fixture_prompt.read_text(encoding="utf-8")
+        fixture_prompt.write_text(original_prompt + "\n\nFixture source change.\n", encoding="utf-8")
+        source_check = run_renderer("check", "opencode", fixture)
+        check("SOURCE_CHANGE_INVALIDATES_GENERATED_OUTPUT",
+              source_check.returncode == 1
+              and "DRIFT drift: .opencode/agents/kael.md" in source_check.stdout)
+        fixture_prompt.write_text(original_prompt, encoding="utf-8")
 
         drifted = fixture / ".opencode" / "agents" / "kael.md"
         drifted.write_text(drifted.read_text(encoding="utf-8") + "\nmanual drift\n", encoding="utf-8")

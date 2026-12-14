@@ -3970,6 +3970,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             "path": release.FAST_WORKFLOW_PATH,
         }
         self.fast_workflow_metadata_unavailable = False
+        self.native_proof_run_forbidden = False
         self.public_calls = []
         self.public_http_failures = []
         self.runtime_metadata_calls = []
@@ -4125,6 +4126,10 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             elif parsed.path.endswith("/actions/runs/54321"):
                 payload = fast_run
             elif parsed.path.endswith("/actions/runs/12345"):
+                if self.native_proof_run_forbidden:
+                    raise urllib.error.HTTPError(
+                        request.full_url, 403, "Forbidden", None, None
+                    )
                 payload = proof_run_details
             elif parsed.path.endswith("/actions/runs/12345/attempts/2/jobs"):
                 self.assertEqual(
@@ -4431,6 +4436,27 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
                 )
                 if name == "publish":
                     self.assertTrue(api.release["draft"])
+
+    def test_tag_and_draft_metadata_failures_have_source_specific_guidance(self):
+        for native, reason, guidance, suffix in (
+            (True, "NATIVE_PROOF_RUN_HTTP_403", "Native V2 proof", "/actions/runs/12345"),
+            (False, "FAST_WORKFLOW_METADATA_HTTP_503", "FAST proof", "/actions/workflows/fast.yml"),
+        ):
+            for name, script, api, env in self.retry_writer_cases()[:2]:
+                with self.subTest(writer=name, reason=reason):
+                    self.native_proof_run_forbidden = native
+                    self.fast_workflow_metadata_unavailable = not native
+                    with self.assertRaisesRegex(
+                        SystemExit,
+                        reason + ": verify " + guidance + " metadata in this repository's GitHub Actions API",
+                    ) as raised:
+                        self.run_retry_writer(script, api, env)
+                    self.assertNotIn("npm metadata", str(raised.exception))
+                    self.assert_no_release_writes(api)
+                    self.assertEqual(
+                        self.public_calls.count(f"/repos/{release.REPOSITORY}" + suffix), 1,
+                    )
+                    self.assertNotIn("PUBLIC_METADATA_RETRY:", self.script_output)
 
     def test_unavailable_fast_workflow_metadata_blocks_publication_before_patch(self):
         assets = [

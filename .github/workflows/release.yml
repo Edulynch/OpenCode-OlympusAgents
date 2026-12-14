@@ -238,10 +238,16 @@ jobs:
         run: |
           umask 077
           cat > "$RUNNER_TEMP/olympus-release-writer/tag-draft.py" <<'PY'
-          def runtime_error(reason):
-              raise SystemExit(
-                  f"{reason}: verify current stable OpenCode V2 npm metadata, then retry"
-              )
+          def metadata_error(reason):
+              if reason.startswith("OPENCODE_NPM_"):
+                  guidance = "verify current stable OpenCode V2 npm metadata, then retry"
+              elif reason.startswith("NATIVE_PROOF_"):
+                  guidance = "verify Native V2 proof metadata in this repository's GitHub Actions API, then retry"
+              elif reason.startswith("FAST_"):
+                  guidance = "verify FAST proof metadata in this repository's GitHub Actions API, then retry"
+              else:
+                  guidance = "inspect the failed metadata request before retrying"
+              raise SystemExit(f"{reason}: {guidance}")
 
           def public_json(url, host, path, query, purpose, headers=None):
               request = urllib.request.Request(
@@ -310,7 +316,7 @@ jobs:
                       previous_handler is None
                       or signal.getitimer(signal.ITIMER_REAL) != (0.0, 0.0)
                   ):
-                      runtime_error(f"{purpose}_UNAVAILABLE")
+                      metadata_error(f"{purpose}_UNAVAILABLE")
               try:
                   if runtime_metadata:
                       handler_installed = True
@@ -318,24 +324,24 @@ jobs:
                       remaining = deadline - time.monotonic()
                       if remaining <= 0:
                           print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
-                          runtime_error(f"{purpose}_UNAVAILABLE")
+                          metadata_error(f"{purpose}_UNAVAILABLE")
                       signal.setitimer(signal.ITIMER_REAL, remaining)
                   for attempt in range(1, 7 if runtime_metadata else 2):
                       remaining = deadline - time.monotonic() if deadline is not None else 30.0
                       if deadline is not None and remaining <= 0:
                           print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
-                          runtime_error(f"{purpose}_UNAVAILABLE")
+                          metadata_error(f"{purpose}_UNAVAILABLE")
                       try:
                           with urllib.request.urlopen(request, timeout=min(30.0, remaining)) as response:
                               if deadline is not None and time.monotonic() >= deadline:
                                   print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
-                                  runtime_error(f"{purpose}_UNAVAILABLE")
+                                  metadata_error(f"{purpose}_UNAVAILABLE")
                               raw = response.read(8 * 1024 * 1024 + 1)
                               if deadline is not None and time.monotonic() >= deadline:
                                   print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
-                                  runtime_error(f"{purpose}_UNAVAILABLE")
+                                  metadata_error(f"{purpose}_UNAVAILABLE")
                               if len(raw) > 8 * 1024 * 1024:
-                                  runtime_error(f"{purpose}_RESPONSE_TOO_LARGE")
+                                  metadata_error(f"{purpose}_RESPONSE_TOO_LARGE")
                               result = json.loads(raw, object_pairs_hook=unique_json_object)
                               final = urllib.parse.urlparse(response.geturl())
                               path_matches = final.path == path
@@ -348,7 +354,7 @@ jobs:
                                   or urllib.parse.parse_qs(final.query, strict_parsing=True)
                                   != {key: [value] for key, value in query.items()}
                               ):
-                                  runtime_error(f"{purpose}_ROUTE_INVALID")
+                                  metadata_error(f"{purpose}_ROUTE_INVALID")
                               return result, response.headers.get("Link")
                       except urllib.error.HTTPError as error:
                           response_headers = error.headers or {}
@@ -367,18 +373,18 @@ jobs:
                               retry_delay(response_headers, attempt - 1), attempt, f"HTTP_{error.code}"
                           ):
                               continue
-                          runtime_error(f"{purpose}_HTTP_{error.code}")
+                          metadata_error(f"{purpose}_HTTP_{error.code}")
                       except (urllib.error.URLError, TimeoutError, OSError):
                           if runtime_metadata and retry(
                               retry_delay(None, attempt - 1), attempt, "NETWORK"
                           ):
                               continue
-                          runtime_error(f"{purpose}_UNAVAILABLE")
+                          metadata_error(f"{purpose}_UNAVAILABLE")
                       except (json.JSONDecodeError, ValueError):
-                          runtime_error(f"{purpose}_UNAVAILABLE")
+                          metadata_error(f"{purpose}_UNAVAILABLE")
               except PublicMetadataDeadlineExceeded:
                   print(f"PUBLIC_METADATA_RETRY_LIMIT: {purpose} deadline")
-                  runtime_error(f"{purpose}_UNAVAILABLE")
+                  metadata_error(f"{purpose}_UNAVAILABLE")
               finally:
                   if runtime_metadata:
                       try:
@@ -402,7 +408,7 @@ jobs:
                   or npm.get("name") != "@opencode/cli"
                   or npm.get("_id") != f"@opencode/cli@{target}"
               ):
-                  runtime_error("OPENCODE_NPM_MISMATCH")
+                  metadata_error("OPENCODE_NPM_MISMATCH")
               dist = npm.get("dist") or {}
               integrity = dist.get("integrity") if isinstance(dist, dict) else None
               tarball = dist.get("tarball") if isinstance(dist, dict) else None
@@ -420,7 +426,7 @@ jobs:
                   or urllib.parse.unquote(parsed_tarball.path) != f"/@opencode/cli/-/cli-{target}.tgz"
                   or parsed_tarball.query or parsed_tarball.fragment
               ):
-                  runtime_error("OPENCODE_NPM_MANIFEST_INVALID")
+                  metadata_error("OPENCODE_NPM_MANIFEST_INVALID")
               return {"version": target, "tag": f"v{target}", "npm_integrity": integrity}
 
           def assert_current_runtime():

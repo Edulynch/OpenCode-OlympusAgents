@@ -239,6 +239,9 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
     adaptive_dispatch_policy = markdown_section(
         routing, "## Adaptive latency-first dispatch", routing_path,
     )
+    kovan_task_contract = markdown_section(
+        routing, "## Kovan delegation contract", routing_path,
+    )
     shared_prompt_sections = {
         "mission_readiness_policy": "## Mission Readiness",
         "initial_mission_authority_policy": "## Initial mission authority",
@@ -322,6 +325,7 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
             prompt_sections["adaptive_dispatch_policy"] = adaptive_dispatch_policy
         if role in coding_roles:
             prompt_sections["coding_behavior_policy"] = coding_policy
+            prompt_sections["kovan_task_contract"] = kovan_task_contract
         if role == "kovan":
             prompt_sections["ownership_and_render_policy"] = ownership_and_render
         for token in prompt_sections:

@@ -4,10 +4,10 @@ import { test } from "node:test"
 import {
   activitySnapshot,
   activeChildren,
+  createActivityObserver,
   emptyInboxBoundaryState,
   isRootSession,
   markActivityViewLocal,
-  mountActivityView,
   observeInboxEvent,
   subscribeActivityBoundary,
 } from "../../olympus/harnesses/opencode/activity.ts"
@@ -120,13 +120,16 @@ test("H7 generic and unknown titles are safe; repeated identity prefixes are rem
 
 test("H8 slot is passive and only reads native state", () => {
   const view = readFileSync(new URL("../../olympus/harnesses/opencode/tui.tsx", import.meta.url), "utf8")
+  const observer = readFileSync(new URL("../../olympus/harnesses/opencode/activity.ts", import.meta.url), "utf8")
   assert.match(view, /append: "session\.composer\.top"/)
-  assert.match(view, /context\.data\.session\.list\(\)/)
-  assert.match(view, /context\.data\.session\.status\(id\)/)
-  assert.match(view, /job\?\.list\(sessionID\)/)
-  assert.match(view, /subscribeActivityBoundary\(/)
-  assert.match(view, /context\.data as unknown as ActivityEventSource/)
-  assert.match(view, /onCleanup\(unsubscribe\)/)
+  assert.match(observer, /source\.session\.list\(\)/)
+  assert.match(observer, /source\.session\.status\(id\)/)
+  assert.match(observer, /job\?\.list\(sessionID\)/)
+  assert.match(view, /createActivityObserver\(/)
+  assert.match(view, /context\.data as unknown as ActivityObservationSource/)
+  assert.match(view, /onCleanup\(observer\.dispose\)/)
+  assert.match(view, /createEffect\(\(\) => \{ currentView\(\)\?\.activity\(\) \}\)/)
+  assert.doesNotMatch(view.split('append: "session.composer.top"')[1], /createActivityObserver\(|subscribeActivityBoundary\(|onCleanup\(/)
   assert.match(view, /boundaryRevision\(\)/)
   assert.doesNotMatch(view, /job\.(?:sync|invalidate)\(/)
   assert.doesNotMatch(view, /context\.data\.session\.root\(/)
@@ -642,29 +645,46 @@ test("OA268 skipped events across missing root data cannot complete a prior inpu
   unsubscribe()
 })
 
-test("OA268 reattaching the same route preserves observations but not trusted attribution", () => {
-  const sessions = [root, child("a", "kovan"), child("b", "vera")]
-  const view = { sessionID: "root" }
-  const before = mountActivityView("root", view)
-  const active = activitySnapshot("root", sessions, status(["a"]), [], before.getState(), true)
-  before.setState(active.state)
-  const second = activitySnapshot("root", sessions, status(["b"]), [], before.getState())
-  before.setState(second.state)
-  assert.deepEqual([second.active, second.observed, second.peak], [1, 2, 1])
-  assert.equal(second.state.attribution, "trusted")
-
-  const remounted = mountActivityView("root", view)
-  const complete = activitySnapshot("root", sessions, status([]), [], remounted.getState())
-  assert.deepEqual([complete.active, complete.observed, complete.peak], [0, 2, 1])
-  assert.equal(complete.state.attribution, "view-local")
-
-  const unrelated = mountActivityView("different-root", view)
-  assert.equal(unrelated.getState().peakActive, 0)
-  assert.deepEqual([...unrelated.getState().observedChildren], [])
-  const newView = mountActivityView("root", { sessionID: "root" })
-  const reopened = activitySnapshot("root", sessions, status([]), [], newView.getState())
-  assert.deepEqual([reopened.active, reopened.observed, reopened.peak], [0, 2, 0])
-  assert.equal(reopened.state.attribution, "initial")
+test("OA268 route observer retains two-child peak and input attribution across composer absence", () => {
+  let sessions = [root]
+  let running = []
+  let listener
+  let unsubscribed = 0
+  const source = {
+    session: { list: () => sessions, status: (id) => status(running)(id) },
+    listen(callback) { listener = callback; return () => { unsubscribed++ } },
+  }
+  const observer = createActivityObserver("root", source, () => {})
+  const read = () => observer.snapshot() // route-level reactive reads, independent of any slot
+  const emit = (details) => listener({ details })
+  const counts = (snapshot) => [snapshot.active, snapshot.observed, snapshot.peak]
+  emit(inboxEvent("session.inbox.enqueued", "root", "first", 1, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "first", 2))
+  sessions = [root, child("atlas", "atlas"), child("veyra", "veyra")]
+  running = ["atlas", "veyra"]
+  assert.deepEqual(counts(read()), [2, 2, 2])
+  // Parent yields; composer is absent. The current route keeps observing.
+  emit({ type: "session.execution.succeeded", data: { sessionID: "root" }, durable: { aggregateID: "root", seq: 3 } })
+  running = ["veyra"]
+  assert.deepEqual(counts(read()), [1, 2, 2])
+  emit(inboxEvent("session.inbox.enqueued", "root", "child-notification", 4, "synthetic"))
+  emit(inboxEvent("session.inbox.delivered", "root", "child-notification", 5))
+  running = []
+  // Slot reattaches: it reads the route's snapshot, not a new observer.
+  const complete = read()
+  assert.deepEqual(counts(complete), [0, 2, 2])
+  assert.equal(complete.state.attribution, "trusted")
+  emit(inboxEvent("session.inbox.enqueued", "root", "next-user", 6, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "next-user", 7))
+  assert.deepEqual(counts(read()), [0, 0, 0])
+  observer.dispose()
+  assert.equal(unsubscribed, 1)
+  // Navigation creates a fresh window, not a history cache.
+  const reopened = createActivityObserver("root", source, () => {})
+  assert.deepEqual(counts(reopened.snapshot()), [0, 2, 0])
+  assert.equal(reopened.snapshot().state.attribution, "initial")
+  reopened.dispose()
+  assert.equal(unsubscribed, 2)
 })
 
 test("OA268 roots and child views remain isolated and require positive loaded root evidence", () => {

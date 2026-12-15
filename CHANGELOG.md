@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## v0.17.3
+
+### Highlights
+
+- Preserve observed Activity HUD turn and peak metrics while the composer slot is temporarily unavailable, without polling, persistent state, or new dependencies. Dispose the observer on a genuine route change (#268, #342).
+- Identify independent ready assignments before the first non-trivial delegation and reassess demand after relevant results or decisions. Dispatch eligible work without forced fan-out or unsafe overlapping writers (#268, #342).
+- Render the exact Kovan delegation contract from one canonical source for Kael and Kovan. Clarify applicable effect scopes, excluded targets, role-specific result reconciliation, writer isolation, and truthful scope reporting (#268, #342).
+
+### Capability limits
+
+- A live OpenCode 2.5.1 bounded read-only probe of the HUD and adaptive dispatch change observed two specialist sessions overlapping for about 27.5 seconds and a final `Active 0 · Turn 2 · Peak 2`. This does not establish arbitrary-mission decomposition, rolling refill, or a guaranteed concurrency level. The final contract clarifications are renderer-verified; the earlier probe did not execute those clarifications. #268 remains open for real-workload acceptance.
+
+## Installation
+
+Use the [v0.17.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.3/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.17.3 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.17.3 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+
 ## v0.17.2
 
 ### Highlights

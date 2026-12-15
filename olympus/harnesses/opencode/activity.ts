@@ -8,7 +8,6 @@ export type ActivityState = {
   peakActive: number
   attribution: "initial" | "trusted" | "view-local"
 }
-export type ActivityView = { sessionID: string; state?: ActivityState }
 export type ActivitySnapshot = {
   observed: number
   active: number
@@ -32,6 +31,10 @@ export type InboxBoundaryState = {
 export type ActivityEventSource = {
   listen?: unknown
   session: { list: () => readonly Session[] }
+}
+export type ActivityObservationSource = ActivityEventSource & {
+  session: { status: (id: string) => string }
+  job?: { list: (id: string) => readonly Job[] }
 }
 type PendingInboxObservation = {
   sequence: number
@@ -205,18 +208,25 @@ function emptyActivityState(): ActivityState {
   return { observedChildren: new Set(), peakActive: 0, attribution: "initial" }
 }
 
-// Reattaching a slot in the same native route can retain observed counts, but
-// its listener may have missed an input boundary while it was unmounted.
-export function mountActivityView(sessionID: string, view?: ActivityView) {
-  const retained = view?.sessionID === sessionID ? view : undefined
-  let state = retained?.state ? markActivityViewLocal(retained.state) : emptyActivityState()
-  return {
-    getState: () => state,
-    setState: (next: ActivityState) => {
-      state = next
-      if (retained) retained.state = next
-    },
+// The observer belongs to the current native route, not to a composer slot.
+// A presentation remount must neither reset observations nor miss input events.
+export function createActivityObserver(
+  sessionID: string,
+  source: ActivityObservationSource,
+  onChange: () => void,
+) {
+  let state = emptyActivityState()
+  const readSnapshot = (sessions = source.session.list(), deliveredUserInput = false) =>
+    activitySnapshot(sessionID, sessions, (id) => source.session.status(id),
+      source.job?.list(sessionID) ?? [], state, deliveredUserInput)
+  const dispose = subscribeActivityBoundary(sessionID, source, () => state, readSnapshot,
+    (next) => { state = next }, onChange)
+  const snapshot = () => {
+    const next = readSnapshot()
+    state = next.state
+    return next
   }
+  return { snapshot, dispose }
 }
 
 function label(agent: string | undefined, displayNames: DisplayNames): string {

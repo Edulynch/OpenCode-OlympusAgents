@@ -120,7 +120,7 @@ function Copy-InvalidModelSource([string]$destination) {
     foreach ($directory in @('scripts','.opencode','.opencode/plugins','.opencode/scripts','olympus/core')) {
         [IO.Directory]::CreateDirectory((Join-Path $destination $directory)) | Out-Null
     }
-    foreach ($relative in @('scripts/bootstrap.ps1','scripts/target-writer-lock.ps1','opencode.jsonc','olympus/core/models-dev.json')) {
+    foreach ($relative in @('scripts/bootstrap.ps1','scripts/model-catalog.ps1','scripts/target-writer-lock.ps1','opencode.jsonc','olympus/core/models-dev.json')) {
         $target = Join-Path $destination ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)
         Copy-Item -LiteralPath (Join-Path $source ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)) -Destination $target
     }

@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## v0.17.2
+
+### Highlights
+
+- Remove the remaining NORMAL child-count heuristics from Kael's default adaptive, latency-first delegation policy. Preserve the configurable direct-child ceiling and safe independent-work, writer, authority, and result-reconciliation boundaries. Reuse reconciled worker sessions without needlessly serializing independent ready work (#268, #341).
+- Keep observed Activity HUD peaks through temporary root-data gaps and same-route slot reattachment, without carrying trusted turn attribution across an unobserved gap. Correct the display of `Turn` versus `View`; reset turn-local metrics only on verified new user input (#268, #341).
+
+### Capability limits
+
+- The child ceiling is a policy limit, not a guaranteed native concurrency level or a target to fill. The HUD reports observed activity, not durable session telemetry or total delegation attempts. Focused regressions cover the corrected reducer and presentation paths; live interactive peak retention and rolling native parallelism remain subject to real-use acceptance under #268.
+
+## Installation
+
+Use the [v0.17.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.2/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.17.2 tag with uv, then run `olympus install` to refresh global resources. Preserve user configuration; preview and explicitly apply intended managed project changes separately.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.17.2 and run `olympus doctor --scope global`. Verify the configured dispatch ceiling and observe real work in a fresh OpenCode session. The Models.dev cache remains independently refreshable using `olympus model refresh`.
+
 ## v0.17.1
 
 ### Highlights

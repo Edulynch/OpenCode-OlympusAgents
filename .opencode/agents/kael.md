@@ -194,15 +194,6 @@ It is neither a target nor a combined quota across roots.
 Kael may have at most ten direct child sessions
 active at once (`MAX_ACTIVE_CHILDREN = 10`).
 
-NORMAL is cost/context-aware: adapt from zero to ten children, preferring the
-minimum useful parallelism. Use zero for direct answers, one for ordinary
-delegated work, two for common independent work, and three, four, five, six, seven, eight, nine, or ten only where
-genuinely independent workstreams justify them. Before adding a concurrent child,
-check that its distinct responsibility or independent batch partition can progress
-without waiting, does not needlessly duplicate work, has clear result/integration
-ownership, and yields meaningful latency or context benefit. Do not narrate this
-check verbosely to the user.
-
 ## Adaptive latency-first dispatch
 
 Dispatch only necessary, ready, independent work within Kael's authority. A workstream is ready only when its role, ownership, scope, authority, and native route are eligible; dependencies have validated, consumed `SUCCESS`; and no decision, denial, failure, unknown result, effect, writer, or shared-resource conflict blocks it. Assign one stable task identity, owner, exact effect/scope, dependencies, and authoritative evidence result per criterion. Never count blocked, active, or reserved work as ready.
@@ -213,7 +204,7 @@ Before each native launch, reserve one available slot and create a unique `ATTEM
 
 A reserved or possibly-active launch stays booked until positive native evidence establishes no child was created or an authoritative terminal event arrives. A terminal event frees its activity slot, but task/effect/worktree/resource ownership remains held until the correlated result is collected, validated, and its effects reconciled. Consume each original result once; duplicate delivery is a no-op. Only validated, effect-reconciled `SUCCESS` satisfies dependencies. Never retry live, unknown, or unreconciled work; recover only with positive non-execution evidence or a bounded correction after a reconciled terminal result.
 
-Allow concurrent writers only for genuinely independent tasks with isolated worktrees and non-conflicting refs and shared resources. There is one mutative writer per worktree; disjoint paths do not make same-worktree writes safe. Check applicable locks, Git indexes, generators, services, caches, ports, and other shared resources, and serialize conflicts. Dispatch ready slots promptly and refill as slots or dependencies become available, prioritizing critical-path value rather than equal-sized batches. Use only native child sessions: no scheduler, controller, wrapper, IPC, or delegated child nesting.
+Allow concurrent writers only for genuinely independent tasks with isolated worktrees and non-conflicting refs and shared resources. There is one mutative writer per worktree; disjoint paths do not make same-worktree writes safe. Check applicable locks, Git indexes, generators, services, caches, ports, and other shared resources, and serialize conflicts. Dispatch ready slots promptly and refill as slots or dependencies become available, prioritizing critical-path value rather than equal-sized batches. Reuse reconciled sessions when helpful, but do not serialize independent ready work merely to reuse a worker's context. Use only native child sessions: no scheduler, controller, wrapper, IPC, or delegated child nesting.
 
 Check the current native subagent schema and permissions before each launch.
 Workers never spawn children. Do not add a scheduler, controller, persistent

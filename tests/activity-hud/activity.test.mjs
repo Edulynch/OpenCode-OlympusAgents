@@ -7,6 +7,7 @@ import {
   emptyInboxBoundaryState,
   isRootSession,
   markActivityViewLocal,
+  mountActivityView,
   observeInboxEvent,
   subscribeActivityBoundary,
 } from "../../olympus/harnesses/opencode/activity.ts"
@@ -132,7 +133,8 @@ test("H8 slot is passive and only reads native state", () => {
   assert.doesNotMatch(view, /context\.data\.(?:pending|message)\.|context\.data\.session\.(?:pending|message)\./)
   assert.doesNotMatch(view, /\b(?:onMouse\w*|onKey\w*|keymap|navigate|interrupt|cancel|setInterval|setTimeout|client\.)\b/)
   assert.match(view, /visibleRows/)
-  assert.match(view, /⚡ Olympus · Active \{activity\(\)\.active\} · \{activity\(\)\.attribution === "trusted" \? "Turn" : "View"\} \{activity\(\)\.observed\} · Peak \{activity\(\)\.peak\}/)
+  assert.match(view, /⚡ Olympus · Active \{activity\(\)\.active\} · \{activity\(\)\.state\.attribution === "trusted" \? "Turn" : "View"\} \{activity\(\)\.observed\} · Peak \{activity\(\)\.peak\}/)
+  assert.match(view, /<Show when=\{activity\(\)\.observed > 0 \|\| activity\(\)\.state\.attribution === "trusted"\}>/)
   assert.match(view, /activity\(\)\.active > activity\(\)\.visibleRows\.length/)
   assert.match(view, /activity\(\)\.active - activity\(\)\.visibleRows\.length/)
   assert.doesNotMatch(view, /active direct children|direct child sessions observed|view-local, input boundary unknown|since last observed delivered user input/)
@@ -589,6 +591,80 @@ test("OA268 reconnect downgrade preserves counts and excludes newly loaded inact
     afterGap.state,
   )
   assert.deepEqual([activeAgain.observed, activeAgain.active, activeAgain.peak], [3, 2, 7])
+})
+
+test("OA268 temporary root absence hides the HUD without erasing the completed peak", () => {
+  const sessions = [root, child("a", "kovan"), child("b", "vera")]
+  const before = activitySnapshot("root", sessions, status(["a"]))
+  assert.deepEqual([before.active, before.observed, before.peak], [1, 2, 1])
+
+  const missing = activitySnapshot("root", sessions.slice(1), status([]), [], before.state)
+  assert.deepEqual([missing.active, missing.observed, missing.peak], [0, 0, 0])
+  assert.deepEqual(missing.visibleRows, [])
+  assert.equal(missing.state.attribution, "view-local")
+  assert.equal(missing.state.peakActive, 1)
+
+  const complete = activitySnapshot("root", sessions, status([]), [], missing.state)
+  assert.deepEqual([complete.active, complete.observed, complete.peak], [0, 2, 1])
+
+  const nextTurn = activitySnapshot("root", sessions, status([]), [], complete.state, true)
+  assert.deepEqual([nextTurn.active, nextTurn.observed, nextTurn.peak], [0, 0, 0])
+  assert.equal(nextTurn.state.attribution, "trusted")
+})
+
+test("OA268 skipped events across missing root data cannot complete a prior input correlation", () => {
+  let sessions = [root, child("a", "kovan")]
+  let state = activitySnapshot("root", sessions, status(["a"])).state
+  let listener
+  const unsubscribe = subscribeActivityBoundary(
+    "root", {
+      session: { list: () => sessions },
+      listen: (callback) => { listener = callback; return () => {} },
+    },
+    () => state,
+    (rows, delivered) => activitySnapshot("root", rows, status([]), [], state, delivered),
+    (next) => { state = next },
+    () => {},
+  )
+  const emit = (event) => listener({ details: event })
+  emit(inboxEvent("session.inbox.enqueued", "root", "old", 1, "user"))
+  sessions = sessions.slice(1)
+  emit(inboxEvent("session.inbox.cancelled", "root", "old", 2))
+  state = activitySnapshot("root", sessions, status([]), [], state).state
+  sessions = [root, ...sessions]
+  emit(inboxEvent("session.inbox.delivered", "root", "old", 3))
+  assert.equal(state.peakActive, 1)
+  assert.equal(state.attribution, "view-local")
+  emit(inboxEvent("session.inbox.enqueued", "root", "fresh", 4, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "fresh", 5))
+  assert.equal(state.peakActive, 0)
+  assert.equal(state.attribution, "trusted")
+  unsubscribe()
+})
+
+test("OA268 reattaching the same route preserves observations but not trusted attribution", () => {
+  const sessions = [root, child("a", "kovan"), child("b", "vera")]
+  const view = { sessionID: "root" }
+  const before = mountActivityView("root", view)
+  const active = activitySnapshot("root", sessions, status(["a"]), [], before.getState(), true)
+  before.setState(active.state)
+  const second = activitySnapshot("root", sessions, status(["b"]), [], before.getState())
+  before.setState(second.state)
+  assert.deepEqual([second.active, second.observed, second.peak], [1, 2, 1])
+  assert.equal(second.state.attribution, "trusted")
+
+  const remounted = mountActivityView("root", view)
+  const complete = activitySnapshot("root", sessions, status([]), [], remounted.getState())
+  assert.deepEqual([complete.active, complete.observed, complete.peak], [0, 2, 1])
+  assert.equal(complete.state.attribution, "view-local")
+
+  const unrelated = mountActivityView("different-root", view)
+  assert.equal(unrelated.getState().peakActive, 0)
+  assert.deepEqual([...unrelated.getState().observedChildren], [])
+  const newView = mountActivityView("root", { sessionID: "root" })
+  const reopened = activitySnapshot("root", sessions, status([]), [], newView.getState())
+  assert.deepEqual([reopened.active, reopened.observed, reopened.peak], [0, 2, 0])
+  assert.equal(reopened.state.attribution, "initial")
 })
 
 test("OA268 roots and child views remain isolated and require positive loaded root evidence", () => {

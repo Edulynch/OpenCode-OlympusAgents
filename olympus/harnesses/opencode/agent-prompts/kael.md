@@ -30,8 +30,6 @@ It is neither a target nor a combined quota across roots.
 Kael may have at most {{max_children_word}} direct child session{{max_children_s}}
 active at once (`MAX_ACTIVE_CHILDREN = {{max_children}}`).
 
-{{normal_parallelism_guidance}}
-
 {{adaptive_dispatch_policy}}
 
 Check the current native subagent schema and permissions before each launch.

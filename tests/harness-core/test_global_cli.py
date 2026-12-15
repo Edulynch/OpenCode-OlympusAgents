@@ -1930,8 +1930,7 @@ print("DONE", flush=True)
             self.assertEqual({"model": kael["model"], "effort": kael["effort"]}, settings["overrides"]["kael"])
             self.assertEqual({"max_children": 2}, settings["orchestration"])
             rendered = self._agent("kael").read_text(encoding="utf-8")
-            self.assertIn("MAX_ACTIVE_CHILDREN = 2", rendered)
-            self.assertIn("adapt from zero to two children", rendered)
+            self.assertEqual({"2"}, set(re.findall(r"MAX_ACTIVE_CHILDREN = (\d+)", rendered)))
             self.assertIn(f'model: "{kael["model"]}#{kael["effort"]}"', rendered)
             self.assertNotIn("MAX_ACTIVE_CHILDREN", self._agent("atlas").read_text(encoding="utf-8"))
 
@@ -1966,8 +1965,7 @@ print("DONE", flush=True)
         project_entries = {item["path"]: item["sha256"] for item in project_manifest["managed_files"]}
         project_kael = project / ".opencode/agents/kael.md"
         rendered = project_kael.read_text(encoding="utf-8")
-        self.assertIn("MAX_ACTIVE_CHILDREN = 2", rendered)
-        self.assertIn("adapt from zero to two children", rendered)
+        self.assertEqual({"2"}, set(re.findall(r"MAX_ACTIVE_CHILDREN = (\d+)", rendered)))
         self.assertEqual(
             hashlib.sha256(project_kael.read_bytes()).hexdigest(), project_entries[".opencode/agents/kael.md"],
         )

@@ -56,9 +56,9 @@ const names: Record<string, string> = {
 
 type DisplayNames = Readonly<Record<string, string>>
 
-export function isRootSession(currentID: string, sessions: readonly Session[]): boolean {
+export function isOlympusRootSession(currentID: string, sessions: readonly Session[]): boolean {
   const current = sessions.find((session) => session.id === currentID)
-  return current !== undefined && current.parentID == null
+  return current !== undefined && current.parentID == null && current.agent === "kael"
 }
 
 export function emptyInboxBoundaryState(): InboxBoundaryState {
@@ -180,12 +180,12 @@ export function subscribeActivityBoundary(
         const result = observeInboxEvent(boundaryState, sessionID, event)
         boundaryState = result.state
         if (!result.connectionGap) return
-        const previous = isRootSession(sessionID, sessions) ? snapshot(sessions).state : getState()
+        const previous = isOlympusRootSession(sessionID, sessions) ? snapshot(sessions).state : getState()
         setState(markActivityViewLocal(previous))
         onChange()
         return
       }
-      if (!isRootSession(sessionID, sessions)) {
+      if (!isOlympusRootSession(sessionID, sessions)) {
         // Events skipped while the root is unavailable cannot safely complete
         // an input correlation that started before that gap.
         const skipped = observeInboxEvent(boundaryState, sessionID, event)
@@ -247,12 +247,15 @@ function taskTitle(session: Session, displayNames: DisplayNames): string {
   if (isGeneric(value)) return "Subagent task"
   const identity = displayNames[session.agent?.trim().toLowerCase() ?? ""]
   if (identity) {
-    // Remove only this child's presentation prefix, not another agent's task text.
-    const prefix = `${identity} ·`
-    while (value.startsWith(`${prefix} `)) {
-      value = value.slice(prefix.length).trim()
+    // OpenCode titles use either a middle dot or a colon after the identity.
+    // Strip only this child's exact leading presentation prefix, before truncation.
+    while (value.startsWith(identity)) {
+      const suffix = value.slice(identity.length)
+      const delimiter = /^\s*[:·]\s*/.exec(suffix)
+      if (!delimiter) break
+      value = suffix.slice(delimiter[0].length).trim()
     }
-    if (value === identity || value === prefix) return "Subagent task"
+    if (value === identity) return "Subagent task"
   }
   if (isGeneric(value)) return "Subagent task"
   return value.length > 64 ? value.slice(0, 61) + "…" : value
@@ -278,7 +281,7 @@ export function activeChildren(
   displayNames: DisplayNames = names,
 ): Row[] {
   const current = sessions.find((session) => session.id === currentID)
-  if (!current || current.parentID != null) return []
+  if (!current || current.parentID != null || current.agent !== "kael") return []
   const children = new Set(sessions.filter((session) => session.parentID === currentID).map((session) => session.id))
   const sessionByID = new Map(sessions.map((session) => [session.id, session] as const))
   const jobOwners = new Set(jobs.map((job) => jobOwner(job, children, sessionByID))
@@ -311,6 +314,12 @@ export function activitySnapshot(
   }
   if (current.parentID != null) {
     const state = emptyActivityState()
+    return { observed: 0, active: 0, peak: 0, visibleRows: [], state }
+  }
+  if (current.agent !== "kael") {
+    // A native Plan/Build/Atlas root is not an Olympus orchestration view.
+    // Discard attribution so switching agents cannot show a previous Kael peak.
+    const state = markActivityViewLocal(emptyActivityState())
     return { observed: 0, active: 0, peak: 0, visibleRows: [], state }
   }
   const activeRows = activeChildren(currentID, sessions, status, jobs)

@@ -16,11 +16,11 @@
 
 ## Installation
 
-Use the [v0.17.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.3/docs/INSTALLATION.md). For an existing uv installation, install the verified v0.17.3 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+Use the [v0.17.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.3/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.17.3 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
 
 ## Verify installation
 
-See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source). Confirm `olympus version` reports v0.17.3 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.17.3 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
 
 ## v0.17.2
 

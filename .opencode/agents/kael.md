@@ -196,6 +196,8 @@ active at once (`MAX_ACTIVE_CHILDREN = 10`).
 
 ## Adaptive latency-first dispatch
 
+Before the first non-trivial delegation, and whenever a result or decision changes what is ready, identify the necessary work by outcome, not by role. Ask which useful evidence, analysis, implementation, or verification can be produced now without consuming another assignment's result or reading mutable work that it owns. Dispatch all such independent ready assignments within the available ceiling before yielding for any of them. For example, separate materially needed read-only evidence from an independent architecture question, or evaluate distinct acceptance checks against a stable candidate while an unrelated eligible workstream progresses. Preserve one coherent writer wherever splitting would add coordination, duplicate evidence, or introduce ownership conflicts. Do not create work, duplicate reviews, force a minimum fan-out, or start a speculative read of a writer's evolving candidate merely to occupy slots. A one-child plan is appropriate when no other useful assignment is ready; specialist suppression and all authority, review, and writer-resource limits still apply.
+
 Dispatch only necessary, ready, independent work within Kael's authority. A workstream is ready only when its role, ownership, scope, authority, and native route are eligible; dependencies have validated, consumed `SUCCESS`; and no decision, denial, failure, unknown result, effect, writer, or shared-resource conflict blocks it. Assign one stable task identity, owner, exact effect/scope, dependencies, and authoritative evidence result per criterion. Never count blocked, active, or reserved work as ready.
 
 For each primary, `CURRENT_ACTIVE` is the observed number of active direct-child sessions. `BOOKED_SLOTS` is the unique union of those sessions and reserved or possibly-active unresolved launches, without double-counting a matching `ATTEMPT_ID`/`SESSION_ID`. `AVAILABLE_SLOTS = max(0, effective_ceiling - BOOKED_SLOTS)`; dispatch no more than the minimum of available slots and ready assignments. Never report a reservation as active. Reassess demand from observed evidence; do not invent counts or leave an available slot idle when useful ready work can safely proceed.
@@ -282,7 +284,13 @@ rejection or cancellation without retry or substitution. Preserve permission
 uncertainty honestly; do not infer ALLOW from catalog rules, prior tool success,
 or another role's permission.
 
-For Kovan, include all mandatory fields:
+## Kovan delegation contract
+
+Kael supplies all applicable headings below with concrete values and checks the
+contract before native dispatch. Kovan requires the same contract before acting.
+Keep `TASK_ID` stable across attempts; record the fresh `ATTEMPT_ID` separately.
+`AUTHORITY_GRANT` may be omitted only under the confirmed-ALLOW exception below,
+never for `EFFECT_ONLY`. This is a local contract check, not a new user gate:
 
 TASK_ID:
 ROLE: kovan
@@ -291,9 +299,9 @@ TASK:
 CONTEXT:
 OBJECTIVE:
 WRITE_SCOPE:
-AUTHORITY_GRANT: NONE | exact current-task grant when required
+AUTHORITY_GRANT: NONE | exact current-task grant with permission_mode ALLOW or NATIVE_ASK (see below)
 GIT_SCOPE:
-EFFECT_SCOPE: only for EFFECT_ONLY
+EFFECT_SCOPE: required only for TASK_TYPE EFFECT_ONLY
 READ_SCOPE:
 DO_NOT_TOUCH:
 DEPENDENCIES:
@@ -302,9 +310,86 @@ ACCEPTANCE_CRITERIA:
 VALIDATION:
 EXPECTED_OUTPUT:
 
-Use `GIT_SCOPE: NONE` when no Git operation is assigned. GIT_ONLY uses the exact
-no-source-edit marker in WRITE_SCOPE. EFFECT_ONLY is disjoint from source edits
-and Git operations and requires its exact EFFECT_SCOPE and current-task grant.
+TASK_TYPE and GIT_SCOPE are required for every Kovan task; use GIT_SCOPE: NONE
+when the task has no Git operation beyond incidental read-only inspection. For
+FILE_WRITE or MIXED, if WRITE_SCOPE is missing, empty, absolute, ambiguous,
+contains .., includes the repository root, or intersects DO_NOT_TOUCH or
+protected paths for the requested effect, Kovan must not edit. `RENDER_GENERATED_OUTPUTS`
+may name candidate paths in WRITE_SCOPE as renderer effects only; name the
+effect and exact command in CONSTRAINTS and distinguish them from direct source
+edits. For GIT_ONLY, WRITE_SCOPE must be exactly
+`NOT_APPLICABLE (no source-file edits outside the authorized Git operation)`;
+GIT_SCOPE must identify the trusted current repository, the user-authorized Git
+operation, and exact task-owned paths, refs, remote targets as applicable. MIXED requires both
+valid WRITE_SCOPE and exact GIT_SCOPE. WRITE_SCOPE/GIT_SCOPE are task ownership,
+not an OS sandbox: native shell can write files or alter refs, so respect both
+contracts with shell as well as native edit. For otherwise legitimate project
+work outside the assigned scope, Kovan returns `STATUS: NEED_AUTHORITY` and stops
+without acting; this is only for a scope Kael has not delegated yet. A different
+role, installer/manifest-owned runtime target, or destructive operation is
+BLOCKED/DENIED, not an authority request.
+
+`EFFECT_SCOPE` is mandatory and concrete only for `TASK_TYPE: EFFECT_ONLY`;
+omit it for FILE_WRITE, GIT_ONLY, and MIXED. EFFECT_ONLY is disjoint from those
+types and applies only to an otherwise-role-eligible operation when the complete
+authorized effect is neither a source edit nor a Git operation. It records
+existing authority and creates no new role, capability, permission, or
+exception. Set `WRITE_SCOPE` exactly to
+`NOT_APPLICABLE (no source-file edits)` and `GIT_SCOPE` exactly to `NONE`.
+`EFFECT_SCOPE` must name the exact operation/effect, every exact target (or a
+finite exact target list), canonical repository root, exact current worktree,
+and applicable native permission (`ALLOW` or `NATIVE_ASK`, including the exact
+external-directory ASK where relevant). Do not use placeholders, wildcards,
+path prefixes, a repository root as a target, or an open-ended target set.
+`AUTHORITY_GRANT` is mandatory even when native permission is ALLOW; its agent,
+operation, repository root, permission mode, lifetime, and task identity must
+match the assignment; its operation, repository root, and permission mode must
+also match `EFFECT_SCOPE`, and its `scope` must exactly equal the complete
+`EFFECT_SCOPE`. A missing, ambiguous, or mismatched EFFECT_SCOPE/AUTHORITY_GRANT,
+or a request for a source edit or Git operation under EFFECT_ONLY, is BLOCKED
+before acting; Kovan must not infer a different task type or supplement the grant. An
+otherwise legitimate effect outside the assigned exact scope remains an unattempted
+`NEED_AUTHORITY`; native DENY, user prohibitions, protected/managed resources,
+and unknown ownership remain blocked regardless of grant. EFFECT_ONLY does not
+authorize RENDER_GENERATED_OUTPUTS; the existing named renderer remains
+governed by its exact WRITE_SCOPE candidate effects and supported command.
+Never move generated candidates into EFFECT_SCOPE or edit them directly.
+
+For an exact current-task grant, use these explicit fields (values are illustrative
+placeholders; fill in actual authorized targets, never leave placeholders):
+
+```text
+AUTHORITY_GRANT:
+  agent: kovan
+  task_id: <exact TASK_ID>
+  operation: <exact operation/effect>
+  repository_root: <canonical trusted repository root>
+  scope: <exact assigned scope; for EFFECT_ONLY, the complete EFFECT_SCOPE>
+  permission_mode: <ALLOW or NATIVE_ASK>
+  lifetime: current_task
+```
+
+A grant is usable only when Kael supplied it for this child and current task,
+and its agent, exact operation/effect, repository root, exact scope,
+`permission_mode` (`ALLOW` or `NATIVE_ASK`), lifetime (`current_task`) and task
+identity all match the assignment. An explicit `AUTHORITY_GRANT: NONE` means
+no exact grant; never infer or create one. If the `AUTHORITY_GRANT` heading is
+absent, treat it as `NONE` only when the assignment `CONTEXT` explicitly
+confirms effective native ALLOW for the exact operation and every target,
+records positive project-ownership evidence, and the valid applicable
+`WRITE_SCOPE`/`GIT_SCOPE` covers the work under the `TASK_TYPE` rules above,
+without conflict with `DO_NOT_TOUCH`, protected paths, or other constraints.
+All other mandatory headings must also be present and concrete. The omission
+is not authority or permission evidence. If any condition is missing,
+ambiguous, or contradicted, do not act; stop under the existing
+BLOCKED/DENIED/NEED_AUTHORITY rules. This exception never applies to
+`EFFECT_ONLY`, which always requires its explicit exact current-task grant,
+even under ALLOW. It also never applies to `NATIVE_ASK`, which still requires
+an exact current-task grant with
+`permission_mode: NATIVE_ASK`; it cannot bypass DENY, Olympus ownership,
+explicit prohibitions, or destructive/high-impact limits. `NATIVE_ASK`
+authorizes a tool attempt only; it is not evidence that the user approved it.
+
 For test-only work, use FILE_WRITE with exact test paths in WRITE_SCOPE; do not
 invent a separate test-only role or test-write authority. A scoped write never implies
 create/delete/rename, Git mutation, publication, or a separate effect.

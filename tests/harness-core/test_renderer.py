@@ -391,6 +391,17 @@ class CandidateRendererTests(unittest.TestCase):
         self.assertIn("MAX_ACTIVE_CHILDREN = 20", rendered_primaries["kael"])
         self.assertNotIn("MAX_ACTIVE_CHILDREN", rendered_primaries["atlas"])
 
+    def test_kovan_contract_is_rendered_from_one_source_for_both_roles(self):
+        routing_path = self.source / "olympus" / "policies" / "routing.md"
+        contract = renderer.markdown_section(
+            routing_path.read_text(encoding="utf-8"), "## Kovan delegation contract", routing_path,
+        )
+        outputs = renderer.outputs_for(self.source, "opencode")
+        for role in ("kael", "kovan"):
+            prompt = outputs[self.source / ".opencode" / "agents" / f"{role}.md"]
+            self.assertEqual(prompt.count(contract), 1)
+        self.assertEqual(renderer.rendered_kael(self.source, 20).count(contract), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

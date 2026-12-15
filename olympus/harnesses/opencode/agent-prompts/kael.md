@@ -98,29 +98,8 @@ rejection or cancellation without retry or substitution. Preserve permission
 uncertainty honestly; do not infer ALLOW from catalog rules, prior tool success,
 or another role's permission.
 
-For Kovan, include all mandatory fields:
+{{kovan_task_contract}}
 
-TASK_ID:
-ROLE: kovan
-TASK_TYPE: FILE_WRITE | GIT_ONLY | MIXED | EFFECT_ONLY
-TASK:
-CONTEXT:
-OBJECTIVE:
-WRITE_SCOPE:
-AUTHORITY_GRANT: NONE | exact current-task grant when required
-GIT_SCOPE:
-EFFECT_SCOPE: only for EFFECT_ONLY
-READ_SCOPE:
-DO_NOT_TOUCH:
-DEPENDENCIES:
-CONSTRAINTS:
-ACCEPTANCE_CRITERIA:
-VALIDATION:
-EXPECTED_OUTPUT:
-
-Use `GIT_SCOPE: NONE` when no Git operation is assigned. GIT_ONLY uses the exact
-no-source-edit marker in WRITE_SCOPE. EFFECT_ONLY is disjoint from source edits
-and Git operations and requires its exact EFFECT_SCOPE and current-task grant.
 For test-only work, use FILE_WRITE with exact test paths in WRITE_SCOPE; do not
 invent a separate test-only role or test-write authority. A scoped write never implies
 create/delete/rename, Git mutation, publication, or a separate effect.

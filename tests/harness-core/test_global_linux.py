@@ -275,6 +275,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         source.mkdir()
         with tarfile.open(fileobj=io.BytesIO(archive.stdout), mode="r:") as historical_archive:
             historical_archive.extractall(source, filter="data")
+        self.assertFalse((source / ".git").exists())
         self.assertEqual(
             HISTORICAL_DOCTOR_VERSION,
             (source / ".project-version").read_text(encoding="ascii").strip(),
@@ -360,6 +361,25 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
                     ])
             return code, json.loads(output.getvalue())
 
+        def run_historical_list():
+            output = io.StringIO()
+
+            def python_verify(source_arg, root_arg, version, expected=None, **kwargs):
+                return global_readonly._python_verify(
+                    source_arg, root_arg, version, expected, **kwargs,
+                )
+
+            verifier = (
+                mock.patch("olympus.global_readonly._native_verify", side_effect=python_verify)
+                if not sys.platform.startswith("linux") else contextlib.nullcontext()
+            )
+            with verifier:
+                with contextlib.redirect_stdout(output):
+                    code = main([
+                        "--source", str(source), "--json", "config", "list", "--scope", "global",
+                    ])
+            return code, json.loads(output.getvalue())
+
         before = self._tree_snapshot()
         code, diagnosis = run_doctor()
         self.assertEqual(0, code, diagnosis)
@@ -372,6 +392,78 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
             diagnosis["data"]["harnesses"]["opencode"]["installed_from_commit"],
         )
         self.assertEqual(before, self._tree_snapshot())
+
+        listing_code, listing = run_historical_list()
+        self.assertEqual(0, listing_code, listing)
+        self.assertEqual(
+            {"atlas", "helios", "kael", "kovan", "nox", "talos", "thales", "vera", "veyra"},
+            {row["role"] for row in listing["data"]["roles"]},
+        )
+        self.assertEqual(
+            user_config.effective_roles(source, "global", allow_historical_roster=True),
+            listing["data"]["roles"],
+        )
+        self.assertEqual(before, self._tree_snapshot())
+        self.assertFalse(self.preferences.exists())
+
+        authentic_manifest = manifest_path.read_bytes()
+        for mutation, expected_message in (
+            (lambda: manifest_path.unlink(), "No Olympus global OpenCode manifest exists."),
+            (lambda: manifest_path.write_text(
+                json.dumps({
+                    **manifest,
+                    "installed_from_commit": "0" * 40,
+                }, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            ), "Historical doctor requires the exact pinned v0.15.5 manifest identity"),
+        ):
+            with self.subTest(expected_message=expected_message):
+                mutation()
+                denied_before = self._tree_snapshot()
+                denied_code, denied_listing = run_historical_list()
+                self.assertNotEqual(0, denied_code, denied_listing)
+                self.assertEqual("blocked", denied_listing["result"])
+                self.assertIn(expected_message, denied_listing["issues"][0]["message"])
+                self.assertEqual(denied_before, self._tree_snapshot())
+                self.assertFalse(self.preferences.exists())
+                manifest_path.write_bytes(authentic_manifest)
+        before = self._tree_snapshot()
+
+        mutation_output = io.StringIO()
+        with contextlib.redirect_stdout(mutation_output):
+            mutation_code = main([
+                "--source", str(source), "--json", "config", "set-max-parallel", "5",
+            ])
+        self.assertNotEqual(0, mutation_code, mutation_output.getvalue())
+        self.assertEqual(before, self._tree_snapshot())
+        self.assertFalse(self.preferences.exists())
+
+        changed_source = self.sandbox / "v0.15.5-changed-roster"
+        shutil.copytree(
+            source, changed_source,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
+        )
+        models_path = changed_source / "olympus/core/models.toml"
+        models_text = models_path.read_text(encoding="utf-8")
+        pinned_thales = '[roles.thales]\nfamily = "sol"\neffort = "xhigh"'
+        self.assertIn(pinned_thales, models_text)
+        models_path.write_text(
+            models_text.replace(pinned_thales, pinned_thales.replace('"xhigh"', '"high"'), 1),
+            encoding="utf-8",
+        )
+        changed_output = io.StringIO()
+        with contextlib.redirect_stdout(changed_output):
+            changed_code = main([
+                "--source", str(changed_source), "--json", "config", "list", "--scope", "global",
+            ])
+        changed_listing = json.loads(changed_output.getvalue())
+        self.assertNotEqual(0, changed_code, changed_listing)
+        self.assertIn(
+            "Expected six canonical roles",
+            changed_listing["issues"][0]["message"],
+        )
+        self.assertEqual(before, self._tree_snapshot())
+
         with self.assertRaises(global_readonly.GlobalFault):
             global_readonly._manifest(self.root, "opencode", None)
 

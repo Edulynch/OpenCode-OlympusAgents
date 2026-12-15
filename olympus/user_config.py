@@ -1415,7 +1415,11 @@ def reset_global(source: Path, mode: str, role: str | None) -> list[str]:
 
 
 def config_listing(source: Path, scope: str = "global", target: Path | None = None) -> dict:
-    roles = effective_roles(source, scope, target)
+    # Only global listing exposes the pinned historical inventory, and remains read-only.
+    historical_roster = scope == "global"
+    roles = effective_roles(
+        source, scope, target, allow_historical_roster=historical_roster,
+    )
     path = config_path(scope, target).resolve()
     models_path = (source / "olympus/core/models.toml").resolve()
     try:
@@ -1436,7 +1440,7 @@ def config_listing(source: Path, scope: str = "global", target: Path | None = No
         sources.append({"layer": "project override", "path": str(path), "exists": path.is_file()})
     global_path = config_path().resolve()
     parallel = {
-        "max_children": max_children(source),
+        "max_children": max_children(source, allow_historical_roster=historical_roster),
         "source": "GLOBAL",
         "path": str(global_path),
     }

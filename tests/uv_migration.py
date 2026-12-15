@@ -336,6 +336,21 @@ class UvSideBySideMigration(unittest.TestCase):
         self._require_success(settings, "read historical user's Olympus settings through uv CLI")
         listing = json.loads(settings.stdout)
         self.assertEqual(4, listing["data"]["max_parallel"]["max_children"])
+        self.assertEqual(
+            {"atlas", "helios", "kael", "kovan", "nox", "talos", "thales", "vera", "veyra"},
+            {row["role"] for row in listing["data"]["roles"]},
+        )
+
+        mutation = self._run([
+            "olympus", "--json", "--source", str(self.base_source),
+            "config", "set-max-parallel", "5",
+        ])
+        self.assertNotEqual(0, mutation.returncode, mutation.stdout)
+        self.assertEqual(
+            legacy_snapshot,
+            _snapshot(self.old_data, self.old_bin, self.global_root, self.xdg_config),
+            "The current CLI accepted a mutating config command for the historical source.",
+        )
 
         old_doctor = self._run([str(old_launcher), "doctor"])
         self._require_success(old_doctor, "historical CLI doctor beside uv installation")

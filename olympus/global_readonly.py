@@ -331,6 +331,39 @@ def _expected(source: Path, renderer, selected: tuple[str, ...], *, include_defa
     return outputs
 
 
+def _historical_doctor_expected(source: Path, renderer) -> dict[str, dict[str, bytes]]:
+    expected = _expected(
+        source, renderer, ("opencode",), include_default_agent=True,
+        allow_historical_doctor=True,
+    )
+    from . import user_config
+
+    config = user_config.read_config(source, "global", allow_historical_roster=True)
+    rows = {
+        row["role"]: row
+        for row in user_config._canonical_rows(source, allow_historical_roster=True)
+    }
+    from . import models_catalog
+
+    for role, override in config["overrides"].items():
+        row = rows.get(role)
+        if row is None:
+            continue
+        model = override.get("model", row["models"]["opencode"])
+        effort = override.get("effort", row["effort"])
+        models_catalog.validate_assignment(model, effort, source)
+        relative = f"agents/{role}.md"
+        if relative not in expected["opencode"]:
+            raise GlobalFault(
+                "source_inventory_unsupported",
+                f"Historical renderer does not manage expected agent {role}.",
+            )
+        expected["opencode"][relative] = user_config._replace_agent_model(
+            expected["opencode"][relative], model, effort, role,
+        )
+    return expected
+
+
 def _canonicalize_expected(expected: dict[str, bytes], *,
                            current: dict[str, bytes] | None = None,
                            entries: dict[str, str] | None = None) -> dict[str, bytes]:
@@ -886,41 +919,14 @@ def inspect(source: Path, args, response: dict, *, source_query: Callable, load_
                 operation == "doctor"
                 and release_version(source) == _HISTORICAL_DOCTOR_VERSION
             )
-            expected = _expected(
-                source, renderer, selected, include_default_agent=operation == "doctor",
-                allow_historical_doctor=historical_doctor,
-            )
             from . import user_config
 
             if historical_doctor:
-                config = user_config.read_config(
-                    source, "global", allow_historical_roster=True,
-                )
-                rows = {
-                    row["role"]: row
-                    for row in user_config._canonical_rows(
-                        source, allow_historical_roster=True,
-                    )
-                }
-                from . import models_catalog
-
-                for role, override in config["overrides"].items():
-                    row = rows.get(role)
-                    if row is None:
-                        continue
-                    model = override.get("model", row["models"]["opencode"])
-                    effort = override.get("effort", row["effort"])
-                    models_catalog.validate_assignment(model, effort, source)
-                    relative = f"agents/{role}.md"
-                    if relative not in expected["opencode"]:
-                        raise GlobalFault(
-                            "source_inventory_unsupported",
-                            f"Historical renderer does not manage expected agent {role}.",
-                        )
-                    expected["opencode"][relative] = user_config._replace_agent_model(
-                        expected["opencode"][relative], model, effort, role,
-                    )
+                expected = _historical_doctor_expected(source, renderer)
             else:
+                expected = _expected(
+                    source, renderer, selected, include_default_agent=operation == "doctor",
+                )
                 user_config.apply_to_expected(source, expected["opencode"])
         current_by_harness: dict[str, dict[str, bytes]] = {}
         apply_candidates: dict[str, dict] = {}

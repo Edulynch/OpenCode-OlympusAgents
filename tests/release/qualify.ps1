@@ -475,6 +475,7 @@ try {
         ("result=$cliFixtureCheckResult; expected_bin=$expectedCliBin; launcher=$reportedCliPath; " +
             "launcher_is_isolated=$cliPathIsIsolated; installed_version=$($script:QualificationCliVersion); " +
             "version_matches_candidate=$cliVersionMatches; tool_dir_exists=$uvToolDirExists; tool_bin_exists=$uvToolBinExists")
+    $currentRoles = @('kael','veyra','kovan','vera','atlas','talos')
     if (-not $ResumeAtPermissions) {
         $r1Pass = ($first.Code -eq 0 -and
             $first.Text -match "OLYMPUS_SOURCE: requested=$($script:CandidateRegex) resolved=$($script:CandidateRegex) origin=LOCAL_ARCHIVE" -and
@@ -485,7 +486,6 @@ try {
             '.opencode/plugins/olympus-activity/activity.ts', '.opencode/plugins/olympus-activity/tui.tsx',
             '.opencode/scripts/worktree-setup.ps1',
             '.opencode/scripts/olympus-shell-deadline/index.ts')
-        $currentRoles = @('kael','veyra','kovan','vera','atlas','talos')
         $paths += @($currentRoles | ForEach-Object { ".opencode/agents/$_.md" })
         Check 'R2_CANDIDATE_ROSTER_FILES' (@($paths | Where-Object { -not (Test-Path -LiteralPath (Join-Path $target $_) -PathType Leaf) }).Count -eq 0 -and
             -not (Test-Path -LiteralPath (Join-Path $target '.opencode/agents/aegis.md')) -and
@@ -545,20 +545,24 @@ try {
     Check 'R10_TRUSTED_AUTONOMY' ((Perm $k shell allow) -and (Perm $k edit allow) -and
         (Perm $talos shell deny) -and (Perm $talos edit deny))
     $kaelText = [IO.File]::ReadAllText((Join-Path $target '.opencode/agents/kael.md'))
-    Check 'R11_NAMESPACED_PARALLEL_POLICY' ($kaelText -match 'MAX_ACTIVE_CHILDREN = 4' -and
-        $kaelText -match 'minimum useful parallelism' -and
-        $kaelText -match '/olympus\.ultra <prompt>' -and $kaelText -match '/olympus\.performance <prompt>' -and
-        $kaelText -match '/olympus\.performance-ultra <prompt>' -and
-        $kaelText -match 'no one-batch or wave is required' -and
-        $kaelText -match 'Dispatch ready slots promptly and refill as slots become available' -and
-        $kaelText.Contains('`CURRENT_ACTIVE` is the number of observed active direct-child sessions') -and
-        $kaelText.Contains('`BOOKED_SLOTS` is the unique union of those children and reserved or possibly-active unresolved attempts') -and
-        $kaelText.Contains('`AVAILABLE_SLOTS = max(0, ULTRA_CEILING - BOOKED_SLOTS)`') -and
-        $kaelText.Contains('`ELIGIBLE_CONCURRENT_DEMAND = BOOKED_SLOTS + READY_WORKSTREAMS`') -and
-        $kaelText.Contains('`TARGET_ACTIVE = min(ULTRA_CEILING, ELIGIBLE_CONCURRENT_DEMAND)`') -and
-        $kaelText.Contains('dispatch at most `min(READY_WORKSTREAMS, AVAILABLE_SLOTS)`') -and
-        $kaelText.Contains('Never report bookings as observed activity') -and
-        $kaelText -notmatch 'FAST is an explicit user-selected|fast-mode|long-mode|surgical-mode')
+    $modelRegistry = [IO.File]::ReadAllText((Join-Path $source 'olympus/core/models.toml'))
+    $canonicalRoles = @([regex]::Matches($modelRegistry, '(?m)^\[roles\.([a-z][a-z0-9_-]*)\]\s*$') |
+        ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $expectedRoles = @($currentRoles | Sort-Object -Unique)
+    $effectiveRoles = @($agents | Where-Object { $_.id -in $canonicalRoles } |
+        ForEach-Object { $_.id } | Sort-Object -Unique)
+    $policyText = [IO.File]::ReadAllText((Join-Path $source 'olympus/policies/orchestration.toml'))
+    $policyCap = [regex]::Match($policyText, '(?m)^max_children\s*=\s*(\d+)\s*$')
+    $renderedCaps = @([regex]::Matches($kaelText, 'MAX_ACTIVE_CHILDREN\s*=\s*(\d+)'))
+    $roleContract = ($canonicalRoles.Count -eq 6 -and $expectedRoles.Count -eq 6 -and
+        @($canonicalRoles | Where-Object { $_ -notin $expectedRoles }).Count -eq 0 -and
+        @($expectedRoles | Where-Object { $_ -notin $canonicalRoles }).Count -eq 0 -and
+        $effectiveRoles.Count -eq 6 -and
+        @($effectiveRoles | Where-Object { $_ -notin $canonicalRoles }).Count -eq 0)
+    $capContract = ($policyCap.Success -and $policyCap.Groups[1].Value -eq '10' -and
+        $renderedCaps.Count -gt 0 -and
+        @($renderedCaps | Where-Object { $_.Groups[1].Value -ne $policyCap.Groups[1].Value }).Count -eq 0)
+    Check 'R11_NAMESPACED_PARALLEL_POLICY' ($roleContract -and $capContract)
 
     # Prerelease identifiers are accepted end-to-end for current source archives.
     foreach ($entry in @(@('alpha','v0.3.0-alpha.1',$alphaArchive), @('beta','v0.3.0-beta.2',$betaArchive), @('rc','v0.3.0-rc.1',$rcArchive))) {

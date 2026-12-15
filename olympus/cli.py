@@ -795,7 +795,9 @@ def load_renderer(source: Path):
 def model_assignments(renderer, source: Path, *, allow_historical_roster: bool = False) -> dict:
     # checked_sources uses tomllib and validates the single canonical registry.
     models, _, _, identities, roles = renderer.checked_sources(source)
-    if not allow_historical_roster and len(roles) != 6:
+    if (len(roles) != 6 and
+            (not allow_historical_roster
+             or not _is_pinned_historical_roster(renderer, source, models, identities, roles))):
         raise CLIError(f"Expected six canonical roles, found {len(roles)}")
     rows = []
     for role in sorted(roles):
@@ -810,6 +812,40 @@ def model_assignments(renderer, source: Path, *, allow_historical_roster: bool =
                      "models": {"opencode": model},
                      "representation": {"opencode": "agent"}})
     return {"roles": rows}
+
+
+# Exact settings identity of the pinned v0.15.5 roster, not a general legacy allowance.
+_PINNED_HISTORICAL_ROSTER = {
+    "atlas": ("Atlas — The Planner", "sol", "openai/gpt-6.2-sol", "high"),
+    "helios": ("Helios — The Optimizer", "sol", "openai/gpt-6.2-sol", "high"),
+    "kael": ("Kael — The Orchestrator", "sol", "openai/gpt-6.2-sol", "high"),
+    "kovan": ("Kovan — The Coder", "luna", "openai/gpt-6-luna", "max"),
+    "nox": ("Nox — The Tester", "luna", "openai/gpt-6-luna", "max"),
+    "talos": ("Talos — The Sentinel", "sol", "openai/gpt-6.2-sol", "high"),
+    "thales": ("Thales — The Sage", "sol", "openai/gpt-6.2-sol", "xhigh"),
+    "vera": ("Vera — The Reviewer", "luna", "openai/gpt-6-luna", "max"),
+    "veyra": ("Veyra — The Explorer", "luna", "openai/gpt-6-luna", "max"),
+}
+
+
+def _is_pinned_historical_roster(renderer, source: Path, models: dict,
+                                identities: dict[str, str], roles: set[str]) -> bool:
+    from . import global_readonly
+
+    if (release_version(source) != global_readonly._HISTORICAL_DOCTOR_VERSION
+            or roles != set(_PINNED_HISTORICAL_ROSTER)):
+        return False
+    try:
+        assignments = {
+            role: (
+                identities[role], models["roles"][role]["family"],
+                *renderer.role_model(models, role),
+            )
+            for role in roles
+        }
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+    return assignments == _PINNED_HISTORICAL_ROSTER
 
 
 def source_query(source: Path, operation: str, harness: str, *,
@@ -847,6 +883,28 @@ def _doctor_source_query(source: Path, operation: str, harness: str) -> tuple[di
     return source_query(
         source, operation, harness, allow_historical_roster=allow_historical_roster,
     )
+
+
+def _verify_historical_list_installation(source: Path) -> Path | None:
+    from . import global_readonly
+
+    if release_version(source) != global_readonly._HISTORICAL_DOCTOR_VERSION:
+        return None
+    root = global_readonly.resolve_roots(("opencode",))["opencode"]
+    renderer = load_renderer(source)
+    # Validate the compatibility roster before consulting the installed receipt.
+    model_assignments(renderer, source, allow_historical_roster=True)
+    expected = global_readonly._historical_doctor_expected(source, renderer)["opencode"]
+    state, detail, _, exit_code = global_readonly._native_verify(
+        source, root, global_readonly._HISTORICAL_DOCTOR_VERSION,
+        expected=expected, allow_historical_doctor=True,
+    )
+    if state != "verified":
+        raise CLIError(
+            f"Historical global listing requires a verified pinned installation: {detail}",
+            exit_code or 3,
+        )
+    return root
 
 
 def installation_status(source: Path, args, response: dict) -> int:
@@ -1557,7 +1615,22 @@ def _main(argv: list[str] | None = None) -> int:
             from . import user_config
 
             scope, target = user_config.select_scope(source, args.scope, args.target)
-            response["data"] = user_config.config_listing(source, scope, target)
+            historical_root = (
+                _verify_historical_list_installation(source) if scope == "global" else None
+            )
+            listing = user_config.config_listing(source, scope, target)
+            if historical_root is not None:
+                expected_paths = {
+                    row["role"]: str(
+                        (historical_root / "agents" / f"{row['role']}.md").resolve()
+                    )
+                    for row in listing["roles"]
+                }
+                if listing["managed_agent_paths"] != expected_paths:
+                    raise CLIError(
+                        "Global installation root changed during historical list verification.", 3,
+                    )
+            response["data"] = listing
             response["result"] = "ok"
             output(response, as_json)
             return 0

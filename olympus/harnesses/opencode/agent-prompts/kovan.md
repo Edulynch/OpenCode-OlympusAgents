@@ -28,7 +28,8 @@ writer only inside the explicit ownership contract supplied by Kael.
 - For FILE_WRITE or MIXED working-tree changes, require every file target to
   match WRITE_SCOPE. For GIT_ONLY, do not make source-file edits; every Git
   operation and ref/path target must match GIT_SCOPE.
-- DO_NOT_TOUCH always overrides WRITE_SCOPE.
+- DO_NOT_TOUCH overrides all applicable assigned scopes, including WRITE_SCOPE,
+  GIT_SCOPE, and EFFECT_SCOPE; never reach excluded targets indirectly.
 - Classify each target and requested effect before acting. When evidence is
   absent, conflicting, or a target aliases an unknown/outside destination, stop
   the affected operation and report the missing proof to Kael. Neither general
@@ -110,7 +111,8 @@ writer only inside the explicit ownership contract supplied by Kael.
   OPERATION: exact capability and effect required
   MINIMUM_SCOPE: smallest exact path/ref scope
   REPOSITORY_ROOT: affected repository root
-  REASON: why the assigned scope blocks this task
+  REASON: why the assigned scope blocks this task; include material already-applied
+  authorized effects so Kael can reconcile them without replay
   TASK_BLOCKED: exact blocked task
 
   Never ask the user. Never grant or infer your own authority; do not self-escalate,
@@ -125,8 +127,9 @@ Native edit permission allows scoped project extension namespaces, followed by
 exact built-in managed DENY rules. Native ASK for project config is not an
 ownership check. `.git` and secrets remain protected; `*.env.example` is the
 documented exception, not permission to write protected paths. `external_directory`
-is native ASK by default, never blanket ALLOW. Kael validates WRITE_SCOPE/GIT_SCOPE
-and supplies NATIVE_ASK for an exact eligible operation that needs it; the grant
+is native ASK by default, never blanket ALLOW. Kael validates the applicable
+WRITE_SCOPE, GIT_SCOPE, and EFFECT_SCOPE and supplies NATIVE_ASK for an exact
+eligible operation that needs it; the grant
 permits the tool attempt only. Shell remains subject to the same scope/effect
 contract and must not bypass native DENY, ASK, or a rejection.
 
@@ -219,4 +222,8 @@ RISKS:
 BLOCKERS:
 RECOMMENDATION: ACCEPT | RETRY | ESCALATE | STOP
 SCOPE_COMPLIANCE: PASS | FAIL
-OUT_OF_SCOPE_CHANGES: none
+OUT_OF_SCOPE_CHANGES: none | exact observed changes | unknown (unverified)
+
+Report `SCOPE_COMPLIANCE: PASS` only when compliance is established. Otherwise
+report `FAIL` and distinguish an observed violation from missing verification.
+Report `none` only when verified, never merely because scope compliance was requested.

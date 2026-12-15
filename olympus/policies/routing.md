@@ -18,9 +18,9 @@ For each primary, `CURRENT_ACTIVE` is the observed number of active direct-child
 
 Before each native launch, reserve one available slot and create a unique `ATTEMPT_ID` for the task/effect. Bind the nonempty original `SESSION_ID` to exactly one unresolved attempt; reject empty, unknown, conflicting, or aliased bindings. Preserve attempt history and reuse a session only after its prior attempt is reconciled. Use fresh authoritative lifecycle evidence correlated to the exact attempt and session; later observed activity outranks stale metadata, while stale, mismatched, ambiguous, or conflicting evidence fails closed.
 
-A reserved or possibly-active launch stays booked until positive native evidence establishes no child was created or an authoritative terminal event arrives. A terminal event frees its activity slot, but task/effect/worktree/resource ownership remains held until the correlated result is collected, validated, and its effects reconciled. Consume each original result once; duplicate delivery is a no-op. Only validated, effect-reconciled `SUCCESS` satisfies dependencies. Never retry live, unknown, or unreconciled work; recover only with positive non-execution evidence or a bounded correction after a reconciled terminal result.
+A reserved or possibly-active launch stays booked until positive native evidence establishes no child was created or an authoritative terminal event arrives. A terminal event frees its activity slot, but task/effect/worktree/resource ownership remains held until the correlated result is collected, validated, and its effects reconciled. Consume each original result once; duplicate delivery is a no-op. Only Kael's validated, effect-reconciled task `SUCCESS` satisfies dependencies; derive it from the role-specific result and acceptance evidence, not the literal worker status. Never retry live, unknown, or unreconciled work; recover only with positive non-execution evidence or a bounded correction after a reconciled terminal result.
 
-Allow concurrent writers only for genuinely independent tasks with isolated worktrees and non-conflicting refs and shared resources. There is one mutative writer per worktree; disjoint paths do not make same-worktree writes safe. Check applicable locks, Git indexes, generators, services, caches, ports, and other shared resources, and serialize conflicts. Dispatch ready slots promptly and refill as slots or dependencies become available, prioritizing critical-path value rather than equal-sized batches. Reuse reconciled sessions when helpful, but do not serialize independent ready work merely to reuse a worker's context. Use only native child sessions: no scheduler, controller, wrapper, IPC, or delegated child nesting.
+Allow concurrent writers only for genuinely independent tasks with isolated worktrees, disjoint file scopes, and non-conflicting refs and shared resources. There is one mutative writer per worktree; disjoint paths do not make same-worktree writes safe. Check applicable locks, Git indexes, generators, services, caches, ports, and other shared resources, and serialize conflicts. Dispatch ready slots promptly and refill as slots or dependencies become available, prioritizing critical-path value rather than equal-sized batches. Reuse reconciled sessions when helpful, but do not serialize independent ready work merely to reuse a worker's context. Use only native child sessions: no scheduler, controller, wrapper, IPC, or delegated child nesting.
 
 ## Kovan delegation contract
 
@@ -61,8 +61,10 @@ GIT_SCOPE must identify the trusted current repository, the user-authorized Git
 operation, and exact task-owned paths, refs, remote targets as applicable. MIXED requires both
 valid WRITE_SCOPE and exact GIT_SCOPE. WRITE_SCOPE/GIT_SCOPE are task ownership,
 not an OS sandbox: native shell can write files or alter refs, so respect both
-contracts with shell as well as native edit. For otherwise legitimate project
-work outside the assigned scope, Kovan returns `STATUS: NEED_AUTHORITY` and stops
+contracts with shell as well as native edit. `DO_NOT_TOUCH` overrides all applicable
+assigned scopes, including Git and non-source effects; do not reach excluded
+targets indirectly through shell, Git, scripts, or other operations. For
+otherwise legitimate project work outside the assigned scope, Kovan returns `STATUS: NEED_AUTHORITY` and stops
 without acting; this is only for a scope Kael has not delegated yet. A different
 role, installer/manifest-owned runtime target, or destructive operation is
 BLOCKED/DENIED, not an authority request.

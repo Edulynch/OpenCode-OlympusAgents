@@ -64,7 +64,7 @@ The Git reference pins the CLI package only; `olympus install` and `olympus upda
 
 | Primary | Responsibility |
 | --- | --- |
-| 🧭 **Kael — The Orchestrator** | Owns task decisions, execution routing, evidence reconciliation, acceptance, and completion. It does not inspect repositories, research, run shell/Git/tests, or edit files. |
+| 🧭 **Kael — The Orchestrator** | Owns task decisions, execution routing, evidence reconciliation, acceptance, and completion. Reads and searches scoped project files directly when permitted. Delegates edits, shell, Git and tests to Kovan. |
 | 🗺️ **Atlas — The Planner** | The separate read-only analysis and planning primary. It returns a scoped handoff to Kael; it does not execute or accept work. |
 
 **Kael's four specialists**

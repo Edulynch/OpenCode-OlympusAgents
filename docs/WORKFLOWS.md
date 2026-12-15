@@ -86,17 +86,17 @@ and Kael has four specialists. [Olympus Core](../olympus/README.md) defines the
 role boundaries.
 
 - **Kael** owns user decisions, execution routing, dependencies, evidence
-  reconciliation, acceptance, and task completion. Kael does not directly read
-  or search repositories, research, run shell/Git/tests, or edit files. It
-  routes implementation and normal authorized Git work to Kovan, and uses
-  available specialists only when their distinct evidence is needed.
+  reconciliation, acceptance, and task completion. It handles routine lookups
+  with scoped project reads, searches and permitted native consultations.
+  It delegates edits, shell, Git and tests to Kovan. When Veyra is useful,
+  ask for a finding with its source and any gap, usually without full files.
 - **Atlas** is a separate read-only primary and advisor for bounded repository
   analysis, architecture, trade-offs, defect hypotheses, and plans. It can
   inspect permitted repository context directly, but it cannot mutate files or
   Git, run tests, delegate children, review a final candidate, or accept work.
 - **Kael's four specialists:** Veyra (evidence and discovery), Kovan
   (implementation and normal project Git), Vera (independent review), and Talos
-  (security-boundary diagnosis). Atlas is not a Kael child.
+  (security-boundary diagnosis). Kael can also consult Atlas directly.
 
 The stable role IDs are `kael`, `atlas`, `veyra`, `kovan`, `vera`, and `talos`.
 The exact captions shown by OpenCode's native agent selector have not been

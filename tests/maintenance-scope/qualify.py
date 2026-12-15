@@ -75,7 +75,7 @@ def main() -> int:
            and {"action": "edit", "resource": "*", "effect": "deny"} in kael_rules
            and {"action": "serena_*", "resource": "*", "effect": "deny"} in kael_rules
            and all({"action": action, "resource": "*", "effect": "deny"} in kael_rules
-                   for action in ("execute", "read", "glob", "grep", "list", "lsp", "webfetch", "websearch"))
+                   for action in ("execute", "write", "lsp", "webfetch", "websearch"))
            and not any(rule["action"] == "shell" and rule["effect"] == "allow" for rule in kael_rules)
            and not any(rule["action"].startswith("serena_") and rule["effect"] == "allow" for rule in kael_rules))
     protected_legacy_commands = (
@@ -108,6 +108,15 @@ def main() -> int:
     # The global denial precedes all explicit read-only Serena allowances.
     global_rules = opencode_config["permissions"]
     minimal_global_rules = minimal_global_config["permissions"]
+    # Agent-level wildcard grants would override more specific user restrictions.
+    for action in ("read", "glob", "grep", "list"):
+        for scope, rules in (("PROJECT", global_rules), ("GLOBAL", minimal_global_rules)):
+            restricted = [*rules, {"action": action, "resource": "private/*", "effect": "deny"},
+                          {"action": action, "resource": "review/*", "effect": "ask"}]
+            check(f"KAEL_INHERITS_{action.upper()}_{scope}",
+                  permission_effect(restricted, kael_metadata, action, "README.md") == "allow"
+                  and permission_effect(restricted, kael_metadata, action, "private/data") == "deny"
+                  and permission_effect(restricted, kael_metadata, action, "review/data") == "ask")
     check("SERENA_DENY_BY_DEFAULT", any(
         rule == {"action": "serena_*", "resource": "*", "effect": "deny"}
         for rule in global_rules

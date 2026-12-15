@@ -338,11 +338,13 @@ no model-backed prompt is implied.
 
 ### Kael and Atlas native permission boundaries
 
-Kael's metadata denies direct repository reads/searches, shell/Git, tests,
-research, and edits; Kael owns decisions, routing, reconciliation, and
-completion, not direct technical execution. Its four specialists are Veyra,
-Kovan, Vera, and Talos. Atlas is a separate read-only primary and advisor:
-its metadata permits scoped repository reads, while its role does not authorize
+Kael inherits native `read`, `glob`, `grep` and `list` permissions. An
+agent-level wildcard grant could override more specific project or user
+restrictions. The external-directory ASK stays in the shared configuration.
+Use the tools the host exposes, including Read for directories where available.
+Kael still denies shell, execute, edit, write, LSP, web search and web fetch.
+Atlas is a separate read-only primary and advisor. Its metadata permits scoped
+repository reads. Its role does not authorize
 mutation, Git writes, tests, delegation, or acceptance. Exact native selector
 captions have not been verified; use the stable role IDs. Atlas does not spawn
 children.

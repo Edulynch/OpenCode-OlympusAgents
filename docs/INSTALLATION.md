@@ -25,16 +25,16 @@ OpenCode is the only currently supported Olympus runtime. See the [OpenCode capa
 
 ## Install with uv (recommended)
 
-Choose the intended tag from the [published immutable stable releases](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest), for example v0.16.5. Install the CLI package first, then use its resource command:
+Choose the intended tag from the [published immutable stable releases](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest), for example v0.17.0. Confirm the tag is published before installing the CLI package, then use its resource command:
 
 ```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.5
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.17.0
 olympus install
 ```
 
 Ensure the directory reported by `uv tool dir --bin` is on PATH and the intended launcher resolves before running Olympus commands. Run `olympus version` (local and offline) and `olympus doctor --scope global`. With the new CLI lifecycle, `olympus update` checks the official latest immutable stable release and prints an exact, pinned `uv tool install` command only when a newer release is available. Execute that command yourself, then run `olympus install` to install or refresh the global resources from the newly installed package. Neither Olympus command replaces the uv package; `install` does not download a release. Use `olympus install --force` only for explicit manifest-owned repair. `@latest` is a Git reference, not a GitHub release selector. Do not use an unverified mutable source.
 
-The new command contract describes this source tree, not historical package versions such as v0.16.5. Earlier CLI packages may still select the latest resources independently; use the matching historical bootstrap when pinning those releases.
+This command contract applies from v0.17.0, not to historical package versions such as v0.16.5. Earlier CLI packages may still select the latest resources independently; use the matching historical bootstrap when pinning those releases.
 
 For a pre-uv installation, keep the existing working launcher and resources until the new CLI is verified. The Windows side-by-side guidance below is not a claim of qualified historical Windows migration.
 
@@ -136,10 +136,12 @@ are managed. Global resources exclude the two generated scripts. There are no
 current task-command files.
 
 Do not infer from the current inventory that an arbitrary older manifest can be
-migrated or adopted. The dedicated global role-migration fixtures were not run
-for this change, so that migration and its interruption recovery are not
-qualified. The source uses retry-based reconciliation rather than restoring
-retired files after interruption. Preserve manifests and resource state; do not
+migrated or adopted. Role consolidation supports only the exact v0.16.5
+inventory with recorded ownership and hashes. Isolated project and global
+installer fixtures exercise that migration, preservation, drift refusal and
+interrupted retry; they do not establish live OpenCode behavior. The source
+uses retry-based reconciliation rather than restoring retired files after
+interruption. Preserve manifests and resource state; do not
 manually restore, delete, or adopt files, and do not use `--force` to bypass
 ownership checks. Unsupported or incomplete manifests remain fail-closed.
 `olympus doctor` is read-only and does not migrate or repair them. The v0.15.5

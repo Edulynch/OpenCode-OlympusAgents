@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## v0.17.0
+
+### Highlights
+
+- Consolidate Olympus into six stable roles: Kael, Atlas, Kovan, Veyra, Vera and Talos. Kael remains the default orchestrator; Atlas is also available as a read-only primary or direct adviser. Retire Helios, Nox, Thales and the three Olympus task slash commands. Ordinary tasks use plain language and adaptive delegation with a default ceiling of 10 direct children, configurable from 1 to 20. Align Activity HUD agent identities with the new roster and preserve the current roles' model defaults (#327).
+- Let Kael use native project-scoped Read, Glob, Grep and List when permitted, before delegating discovery. Keep shell, execution and edits delegated; use concise evidence handoffs rather than transcribing whole documents (#331).
+- Simplify the uv-managed lifecycle: `olympus version` is local/offline; `olympus update` checks the official immutable stable release and prints the exact pinned uv install command instead of writing resources. Run that command separately, then use `olympus install` to install or refresh bundled global OpenCode resources. The `upgrade` alias is retired; explicit resource repair uses `olympus install --force` (#333).
+- Support ownership-safe migration of the exact v0.16.5 project and global resource inventories. Retain preferences for current agents, preserve unrelated user resources, refuse drift and reconcile interrupted migrations without restoring retired files (#327).
+- Focus FAST qualification on executable behavior, packaging, native permissions, security, ownership and recovery; retire simulated prompt-policy checks. Improve release metadata failure guidance without weakening publication or provenance gates (#325, #328, #329).
+
+### Capability limits
+
+- The direct-child ceiling is prompt guidance, not native scheduler enforcement. Interactive selector captions, model-provider task outcomes and performance improvements are not qualified by deterministic tests or native permission checks.
+- Migration coverage is limited to the exact owned v0.16.5 inventory and isolated fixtures. Unsupported or incomplete historical manifests fail closed. Authentic pre-uv migration remains qualified on Linux only; macOS remains unqualified.
+- The public bootstrap remains a separate lifecycle. Updating or removing the uv package alone does not install or remove global resources. Native permission coverage does not prove every OpenCode/runtime or model combination.
+
+## Installation
+
+Use the [v0.17.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.0/docs/INSTALLATION.md) for the uv-managed CLI and explicit resource lifecycle. For an existing uv installation, install the verified v0.17.0 tag with uv, then run `olympus install` to refresh resources. Earlier CLI versions, including v0.16.5, retain their original command semantics.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source). Confirm that the intended uv-managed `olympus` resolves on PATH, `olympus version` reports v0.17.0 and `olympus doctor --scope global` passes after applying resources. Use `olympus update` for a read-only stable-release check.
+
 ## v0.16.5
 
 ### Highlights

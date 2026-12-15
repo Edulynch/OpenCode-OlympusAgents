@@ -140,8 +140,12 @@ release candidate tree. A missing proof leaves the candidate waiting; a failed,
 stale, ambiguous, or mismatched proof fails closed. Before a tag or publication
 write, the workflow rechecks the current `master` SHA, version ordering, both
 proofs, workflow content, runtime target, and immutable-release state. The
-`tag`, `draft`, and `publish` jobs isolate their write permissions; the tagged
-archive is qualified on Windows before the matching draft is prepared.
+`tag`, `draft`, and `publish` jobs isolate their write permissions and grant
+`actions: read` solely to recheck exact same-repository GitHub Actions proof
+metadata using their job token. The same repository-bound read route covers
+source and workflow identity metadata; credentials are not forwarded on
+redirects or sent to npm. All proof and write-boundary checks remain fail-closed.
+The tagged archive is qualified on Windows before the matching draft is prepared.
 
 If GitHub's immutable-release setting endpoint is readable, it must report
 enabled. If an administrator read is unavailable (401/403), the explicit

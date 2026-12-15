@@ -10,7 +10,7 @@ The uv-managed CLI distribution starts with the published immutable [v0.16.1 rel
 
 Choose the latest published stable release below or [install a specific version](#install-a-specific-version). Do not execute installers from a mutable `master` URL.
 
-For the uv-managed CLI, installed `olympus install`, `olympus update`, and `olympus uninstall` commands manage global OpenCode resources only. Upgrade the CLI package separately with `uv tool install <verified newer source>`; remove it with `uv tool uninstall olympusagents`. These uv operations affect the CLI package only, not OpenCode resources. The public bootstrap entrypoints are a distinct lifecycle; use the matching bootstrap for combined CLI/resource installation or removal.
+For the uv-managed CLI, installed `olympus install` and `olympus uninstall` commands manage global OpenCode resources only. `olympus update` checks for a newer immutable stable CLI release without making changes. Upgrade the CLI package separately with `uv tool install <verified newer source>`; remove it with `uv tool uninstall olympusagents`. These uv operations affect the CLI package only, not OpenCode resources. The public bootstrap entrypoints are a distinct lifecycle; use the matching bootstrap for combined CLI/resource installation or removal.
 
 The public entrypoints are executable code. They select an immutable stable release and validate the tag/installer identity before use; GitHub's immutability assertion is not independent cryptographic signature verification.
 
@@ -32,7 +32,9 @@ uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.5
 olympus install
 ```
 
-Ensure the directory reported by `uv tool dir --bin` is on PATH and the intended launcher resolves before running Olympus commands. Run `olympus version` and `olympus doctor --scope global`. The Git tag selects only the CLI package; installed CLI resource operations select the latest immutable published stable release. Upgrade with `uv tool install` from a verified newer tag, then `olympus update`. When the bundled CLI version matches the latest stable release and read-only global verification confirms that the installed resources are current and healthy, `olympus update` returns without downloading or dispatching the release installer. If verification is unavailable, versions differ, or recovery is needed, the normal update path remains in effect. Use `olympus update --force` for an explicit supported repair. `@latest` is a Git reference, not a GitHub release selector. Do not use an unverified mutable source.
+Ensure the directory reported by `uv tool dir --bin` is on PATH and the intended launcher resolves before running Olympus commands. Run `olympus version` (local and offline) and `olympus doctor --scope global`. With the new CLI lifecycle, `olympus update` checks the official latest immutable stable release and prints an exact, pinned `uv tool install` command only when a newer release is available. Execute that command yourself, then run `olympus install` to install or refresh the global resources from the newly installed package. Neither Olympus command replaces the uv package; `install` does not download a release. Use `olympus install --force` only for explicit manifest-owned repair. `@latest` is a Git reference, not a GitHub release selector. Do not use an unverified mutable source.
+
+The new command contract describes this source tree, not historical package versions such as v0.16.5. Earlier CLI packages may still select the latest resources independently; use the matching historical bootstrap when pinning those releases.
 
 For a pre-uv installation, keep the existing working launcher and resources until the new CLI is verified. The Windows side-by-side guidance below is not a claim of qualified historical Windows migration.
 
@@ -95,7 +97,7 @@ Pass the exact tag of a published stable, immutable release that supports instal
 curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.sh | sh -s -- vX.Y.Z
 ```
 
-Replace `vX.Y.Z` with the release tag. Add `--dry-run` after the tag to preview. The bootstrap stops if the tag is unavailable, the selected launcher does not support installation by tag, or a different installation is already present. It never falls back to another release or replaces an existing installation with an older one. With the uv-managed CLI, `olympus update` updates global resources only; upgrade the CLI package separately from a verified newer source.
+Replace `vX.Y.Z` with the release tag. Add `--dry-run` after the tag to preview. The bootstrap stops if the tag is unavailable, the selected launcher does not support installation by tag, or a different installation is already present. It never falls back to another release or replaces an existing installation with an older one. With the new uv-managed CLI, `olympus install` uses the resources of the selected package version. Upgrade the CLI package separately from a verified newer source.
 
 ### Supported route and selector validation
 
@@ -107,7 +109,7 @@ An existing `opencode.json` or `opencode.jsonc` remains user-owned. Olympus chan
 
 Uninstall restores another prior value only while the field is still `kael`. It removes a previously absent or already-`kael` field rather than restoring a reference to the deleted agent. Later user choices and deleted configs are preserved. A new minimal config may be wholly manifest-owned; the permissions template itself is unchanged.
 
-The receipt states `pending_set`, `committed`, and `pending_uninstall` are reconciled under the existing writer lock. Resume an interrupted set through install/update or an interrupted uninstall through uninstall; third-value conflicts fail closed. `VerifyOnly` never writes or approves a pending state. These guarantees cover this field lifecycle, not an all-resource transaction. Global defaults do not override project preferences or replace the agent already stored in an existing OpenCode session.
+The receipt states `pending_set`, `committed`, and `pending_uninstall` are reconciled under the existing writer lock. Resume an interrupted set through install or an interrupted uninstall through uninstall; third-value conflicts fail closed. `VerifyOnly` never writes or approves a pending state. These guarantees cover this field lifecycle, not an all-resource transaction. Global defaults do not override project preferences or replace the agent already stored in an existing OpenCode session.
 
 ### Current installation formats and project-scoped configuration
 
@@ -115,7 +117,7 @@ The product release version has one canonical source, `.project-version`. The
 CLI package uses it, and release-managed resource manifests record the selected
 source version; local-source manifests may record `local`. The CLI package and
 resources are installed and updated independently. `olympus version` reports
-the CLI source version and latest published release; it does not verify
+the local CLI source version; `olympus update` checks the latest stable release. Neither verifies
 installed resources. `olympus doctor` checks resources against the selected
 source and can report a version or managed-resource mismatch without repairing
 it.
@@ -360,9 +362,9 @@ below do not inherit that rule.
 
 | Command | Scope and target | Effect |
 |---|---|---|
-| `olympus version` (`--version`) | The CLI source selected by the package, or by `--source` if supplied | Prints the CLI version and checks the latest published release. Does not verify the OpenCode installation. |
-| `olympus update` (`upgrade`) | Fixed global OpenCode; CWD does not select a project | Updates global OpenCode resources only; the uv-managed CLI package is unchanged. `--force` (Windows/Linux only) repairs manifest-proven managed resources only. It does not back up, clean unknown files, adopt resources, or downgrade. There is no preview mode. |
-| `olympus install` | Fixed global OpenCode; no scope/harness/target/version selectors | Installs global OpenCode resources only; it does not install or replace the CLI package. `--dry-run` previews; otherwise the installer executes. |
+| `olympus version` (`--version`) | The CLI source selected by the package, or by `--source` if supplied | Prints the local CLI version offline. Does not verify the OpenCode installation. |
+| `olympus update` | CLI source, no installation target | Read-only check for a newer immutable stable release; prints a copyable pinned uv command if newer. An unavailable check returns nonzero. |
+| `olympus install` | Fixed global OpenCode; no scope/harness/target/version selectors | Installs or refreshes the selected local source resources, without release acquisition or replacing the CLI. `--dry-run` previews; `--force` repairs only manifest-owned resources and cannot be combined with preview. No downgrade. |
 | `olympus uninstall` | Fixed global OpenCode | `--dry-run` previews; otherwise removes unchanged manifest-owned resources and reverses the still-owned default field. It does not remove the CLI package; use `uv tool uninstall olympusagents` separately. |
 | `olympus <role> set-model <id>` / `set-effort <value>` | Current role IDs: `kael`, `atlas`, `veyra`, `kovan`, `vera`, and `talos`; auto-detects or accepts scope/target | Writes the user override immediately and updates a managed installed OpenCode agent when applicable. Global setters require a safely resolved root and honor the shared lock and pending-recovery controls above. This is not a canonical source edit and has no dry-run flag. |
 | `olympus config set-max-parallel N` | Global user configuration; `N` is an integer from 1 to 20 | Updates the prompt-level concurrency ceiling; default is 10. It does not control the native scheduler, combine separate root sessions into one quota, cancel active children, or update existing project installations implicitly. |
@@ -406,21 +408,20 @@ eval "$(olympus completion bash)"
 PowerShell registration is for Windows PowerShell 7; Bash registration is for Linux Bash. To persist it, review and copy the emitted registration into a user-owned profile yourself (for example `$PROFILE` or `~/.bashrc`). Olympus never creates or edits shell profiles automatically.
 
 The installed CLI and global OpenCode resources can have different applied
-versions. `olympus version` checks the CLI source against the latest published
-release; it is not an integrity check. `olympus doctor --scope global` compares
+versions. `olympus version` reports the local CLI version; `olympus update` checks the latest published release. Neither is an integrity check. `olympus doctor --scope global` compares
 the selected source with the resource manifest and files, reports version or
-managed-resource mismatches, and makes no repairs. `olympus update` is the
-resource-only update route and refuses a downgrade.
+managed-resource mismatches, and makes no repairs. `olympus install` is the
+resource-only install and refresh route and refuses a downgrade.
 
-On Windows and Linux, `olympus update --force` explicitly requests a full
-reinstall of the manifest-proven managed files. It may replace drifted content
+On Windows and Linux, `olympus install --force` explicitly requests a repair of the manifest-proven managed files. It may replace drifted content
 only on paths whose ownership is verified; it does not adopt or overwrite
 unowned files, remove unknown files, create backups, or authorize a downgrade.
 User-owned/custom configuration, authentication, and permissions remain outside
-the force scope.
+the force scope. Linux same-version force repair also requires the exact manifest
+commit identity and matching owned inventory; an unverifiable identity is blocked.
 macOS is not supported.
 
-An older installed CLI may not recognize `--force`, or its CLI/global version
+An older installed CLI may not recognize `install --force`, or its CLI/global version
 preflight may block an update. For a current-format global manifest, the
 official latest-release bootstrap can bypass the installed CLI parser:
 
@@ -551,7 +552,7 @@ declaration with an inferred default.
 
 `olympus config list` shows effective model/effort values, precedence (**project override > global override > canonical defaults**), and absolute paths to each source. Scope-aware commands such as `agents list`, `config list`, and `doctor` select the managed OpenCode project at the current directory when one exists; otherwise they use global scope. Use `--scope project --target <absolute-worktree-root>` or `--scope global` to select explicitly. For example, `olympus doctor --scope project --target 'C:\Users\Ada Lovelace\source\Sample Project'` checks that project. Doctor is read-only: it validates JSON and declared model/effort values and checks managed installation state, but never applies edits or checks provider access. For managed configuration changes, review `olympus config apply ... --dry-run` first, then use `--execute` only for the intended target; global execution is OpenCode-only. `olympus config recover` may change files and is only for reconciling the matching pending operation. See the [command scopes and effects](#command-scopes-and-effects) table before applying or recovering.
 
-Public installation, update, and uninstall remain global/OpenCode-only. This does not remove project-scoped configuration: model overrides, `config list`/`check`/`apply`, matching `config recover`, `status`, and read-only `doctor` remain separate CLI operations for OpenCode. They do not install missing resources or turn project configuration into project installation. Existing local overrides are not automatically cleaned.
+Public resource installation, refresh, and uninstall remain global/OpenCode-only. This does not remove project-scoped configuration: model overrides, `config list`/`check`/`apply`, matching `config recover`, `status`, and read-only `doctor` remain separate CLI operations for OpenCode. They do not install missing resources or turn project configuration into project installation. Existing local overrides are not automatically cleaned.
 
 `--dry-run` may use temporary acquisition/cache locations but does not write global resources. The official engine resolves the global root; the current project is not the installation target.
 
@@ -566,7 +567,7 @@ Public installation, update, and uninstall remain global/OpenCode-only. This doe
 ## Troubleshooting
 
 - **`OLYMPUS_REQUIRES_POWERSHELL_7`** — install PowerShell 7 and make `pwsh` available on `PATH`.
-- **Unknown selector / `PUBLIC_INSTALL_ROUTE_UNSUPPORTED`** — remove legacy selectors from install/update/uninstall and use the global OpenCode route.
+- **Unknown selector / `PUBLIC_INSTALL_ROUTE_UNSUPPORTED`** — remove legacy selectors from install/uninstall and use the global OpenCode route.
 - **`LATEST_RELEASE_MUTABLE`, `LATEST_RELEASE_NOT_PUBLISHED`, or `LATEST_RELEASE_METADATA_*`** — stop. Do not switch to a branch URL or retry through a different installer.
 - **`LATEST_RELEASE_IDENTITY_MISMATCH` / `LAUNCHER_BOOTSTRAP_CONTRACT_MISSING`** — stop; downloaded tag contents did not satisfy the expected release contract.
 - **Managed-file drift errors** — review user changes. Do not delete or overwrite files to force installation.

@@ -1680,13 +1680,13 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
 
 
 def _operate(source: Path, version: str, commit: str, operation: str, *,
-             force: bool = False) -> LifecycleOutcome:
+             force: bool = False, refresh: bool = False) -> LifecycleOutcome:
     candidate = _candidate(source, version, commit)
     if version == "v0.10.0":
         raise GlobalInstallError(
             f"Staged global source version '{version}' is historically unsupported; use the current source.",
         )
-    root, root_identity = _resolve_root(create=operation == "install")
+    root, root_identity = _resolve_root(create=operation == "install" and not force)
     _check_roots(candidate.source, root)
     lock = _existing_lock(root, root_identity)
     try:
@@ -1716,6 +1716,10 @@ def _operate(source: Path, version: str, commit: str, operation: str, *,
                         "A global lifecycle/apply or source-edit journal is pending; recover it first."
                     )
 
+        if refresh:
+            manifest_raw, _ = _read(root, _MANIFEST)
+            if manifest_raw is not None or force:
+                operation = "update"
         if operation == "uninstall":
             changes = _build_uninstall(root, candidate)
         else:
@@ -1788,6 +1792,12 @@ def _preflight_force_update(source: Path, *, version: str, commit: str) -> None:
 def install(source: Path, *, version: str = "local", commit: str = "unknown") -> LifecycleOutcome:
     """Install one staged source, refusing collisions or an unrequested transition."""
     return _operate(source, version, commit, "install")
+
+
+def refresh(source: Path, *, version: str, commit: str = "unknown",
+            force: bool = False) -> LifecycleOutcome:
+    """Install or update one local source through the existing ownership transaction."""
+    return _operate(source, version, commit, "install", force=force, refresh=True)
 
 
 def update(source: Path, *, version: str = "local", commit: str = "unknown",

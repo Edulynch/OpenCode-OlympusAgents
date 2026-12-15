@@ -1372,7 +1372,7 @@ function Confirm-ModifiedManagedAgents {
     $mockedPrompt = $null -ne $readHost -and $readHost.CommandType -eq 'Function'
     $nonInteractiveHost = @([Environment]::GetCommandLineArgs() | Where-Object { $_ -match '^(?i:-NonInteractive|-noni)$' }).Count -gt 0
     if ((-not [Environment]::UserInteractive -or [Console]::IsInputRedirected -or $nonInteractiveHost) -and -not $mockedPrompt) {
-        Fail 'MODIFIED_AGENT_CONFIRMATION_REQUIRED' 'Managed agents changed; rerun olympus update in an interactive PowerShell 7 terminal to confirm.'
+        Fail 'MODIFIED_AGENT_CONFIRMATION_REQUIRED' 'Managed agents changed; review the managed changes before explicitly repairing with olympus install --force.'
     }
     $answer = Read-Host 'Overwrite them with the new version? [y/N]'
     if ($answer -notmatch '^(?i:y|yes)$') {
@@ -1547,7 +1547,7 @@ function Invoke-OneHarness([string]$SelectedHarness, [switch]$LockHeld, [string]
     if ($LockHeld -and $null -ne $manifest) {
         Assert-GlobalPrimaryCapCoherent $root
     }
-    if ($Force -and $null -ne $manifest -and
+    if (($Force -or ($Update -and $SourceVersion -ne 'local')) -and $null -ne $manifest -and
         (Compare-ReleaseTag $SourceVersion ([string]$manifest.installed_version)) -lt 0) {
         Fail 'GLOBAL_NO_DOWNGRADE' "Refusing to select $SourceVersion below the installed global version $($manifest.installed_version)."
     }

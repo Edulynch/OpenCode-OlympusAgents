@@ -45,7 +45,7 @@ olympus install
 
 Comprueba que el directorio indicado por `uv tool dir --bin` esté en PATH y que se seleccione el ejecutable de uv antes de gestionar los recursos. Verifica con `olympus version` y `olympus doctor --scope global`.
 
-🛡️ **Alcance:** la instalación es **global para tu usuario y solo para OpenCode**. Las operaciones sobre recursos seleccionan una versión estable, publicada e inmutable, y configuran a Kael como agente global predeterminado. El paquete CLI y los recursos se administran por separado.
+🛡️ **Alcance:** la instalación es **global para tu usuario y solo para OpenCode**. Las operaciones sobre recursos usan los archivos incluidos en el paquete CLI, y configuran a Kael como agente global predeterminado. El paquete CLI y los recursos se administran por separado.
 
 **¿Actualizas desde v0.15.5 o anterior?** Conserva el CLI operativo hasta verificar el ejecutable de uv. La transición real desde la distribución anterior solo se ha cualificado en Linux. Consulta la [guía de transición](docs/INSTALLATION.md#one-time-linux-cli-transition-from-v0155) y las [indicaciones para el ejecutable en Windows](docs/INSTALLATION.md#advanced-install-from-a-local-source-checkout).
 
@@ -55,10 +55,10 @@ Elige un tag inmutable más reciente y verificado y sustituye `vX.Y.Z`. Para act
 
 ```sh
 uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@vX.Y.Z
-olympus update
+olympus install
 ```
 
-La referencia Git fija únicamente la versión del paquete CLI; `olympus install` y `olympus update` seleccionan los recursos de la última versión estable e inmutable publicada. Para recursos históricos de una versión específica, consulta la [guía avanzada](docs/INSTALLATION.md#install-a-specific-version). `@latest` no es un selector de releases de GitHub. Un tag fijo no selecciona automáticamente versiones posteriores.
+Con el nuevo ciclo de vida, el tag fija el CLI y sus recursos incluidos. Ejecuta `olympus update` para consultar una versión estable posterior y obtener el comando de uv. Las versiones anteriores conservan sus comandos originales; consulta la [guía avanzada](docs/INSTALLATION.md#install-a-specific-version). `@latest` no es un selector de releases de GitHub. Un tag fijo no selecciona automáticamente versiones posteriores.
 
 <a id="the-team"></a>
 
@@ -112,7 +112,8 @@ El límite de instrucciones predeterminado de Kael es de 10 agentes hijos direct
 | Comando | Para qué sirve |
 | --- | --- |
 | `olympus --help` | Consulta los comandos más usados y sus ejemplos. |
-| `olympus update` | Actualiza los recursos globales de OpenCode; el paquete CLI administrado por uv no cambia. |
+| `olympus update` | Consulta una versión posterior e imprime el comando de uv con tag fijo, sin cambios. |
+| `olympus install` | Instala o actualiza los recursos globales desde el paquete CLI actual. |
 | `olympus agents list` | Consulta los modelos y el nivel de razonamiento de los agentes. |
 | `olympus config set-max-parallel 10` | Configura el límite predeterminado de Kael; el rango es de 1–20 agentes hijos directos por sesión principal. |
 | `olympus doctor --scope global` | Revisa la instalación global sin modificarla. |

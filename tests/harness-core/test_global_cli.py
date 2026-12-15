@@ -3378,7 +3378,8 @@ else:
         result = self._engine(update=True, noninteractive=True)
         output = result.stdout + result.stderr
         self.assertNotEqual(0, result.returncode, output)
-        self.assertIn("interactive PowerShell 7", output)
+        self.assertIn("MODIFIED_AGENT_CONFIRMATION_REQUIRED", output)
+        self.assertIn("olympus install --force", output)
         self.assertEqual(before_manifest, self.manifest_path.read_bytes())
         for role, content in before_agents.items():
             self.assertEqual(content, self._agent(role).read_bytes())

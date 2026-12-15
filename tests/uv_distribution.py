@@ -396,8 +396,12 @@ class UvDistributionQualification(unittest.TestCase):
                 "        for command in (['version'], ['--version']):\n"
                 "            with redirect_stdout(StringIO()) as output:\n"
                 "                assert cli.main(command) == 0, command\n"
-                "            assert output.getvalue() == 'olympus " + self.current_version + " (Update check unavailable)\\n', output.getvalue()\n"
-                "        assert lookup.call_count == 2\n"
+                "            assert output.getvalue() == 'olympus " + self.current_version + "\\n', output.getvalue()\n"
+                "        lookup.assert_not_called()\n"
+                "        with redirect_stdout(StringIO()):\n"
+                "            assert cli.main(['version', '--json']) == 0\n"
+                "            assert cli.main(['update']) == 1\n"
+                "        lookup.assert_called_once_with()\n"
                 "    stage.assert_not_called()\n"
                 "assert package_resources._materialized_root is None\n"
                 "bundled_atlas = files('olympus.source').joinpath('.opencode').joinpath('agents').joinpath('atlas.md').read_bytes()\n"
@@ -503,24 +507,39 @@ class UvDistributionQualification(unittest.TestCase):
 
         user_note = self.global_root / "user-owned-note.txt"
         user_note.write_bytes(b"preserve global user data\n")
-        with patch.dict(os.environ, self.env, clear=True), patch(
-            "olympus.global_install.Path.cwd", return_value=self.outside,
-        ):
-            updated = global_install.update(
-                self.newer_source,
-                version=self.newer_version,
-                commit=SYNTHETIC_NEWER_COMMIT,
-            )
-        self.assertEqual(("update", self.newer_version), (updated.operation, updated.version))
-        with patch.dict(os.environ, self.env, clear=True), patch(
-            "olympus.global_install.Path.cwd", return_value=self.outside,
-        ):
-            verified_newer = global_install.verify(
-                self.newer_source,
-                version=self.newer_version,
-                commit=SYNTHETIC_NEWER_COMMIT,
-            )
-        self.assertEqual("verified", verified_newer.result)
+        if sys.platform.startswith("linux"):
+            before = _tree_snapshot(self.global_root)
+            preview = self._cli("install", "--dry-run", "--json")
+            self._require_success(preview, "packaged resource refresh preview")
+            self.assertEqual(before, _tree_snapshot(self.global_root))
+            updated = self._cli("install", "--json")
+            self._require_success(updated, "packaged resource refresh")
+            result = json.loads(updated.stdout)
+            self.assertEqual(self.newer_version, result["data"]["release_version"])
+            self.assertEqual("committed", result["data"]["lifecycle_result"])
+            before = _tree_snapshot(self.global_root)
+            self._require_success(self._cli("install"), "same-version resource refresh")
+            self.assertEqual(before, _tree_snapshot(self.global_root))
+            self._require_success(self._cli("doctor", "--scope", "global"), "verify normalized packaged resources")
+        else:
+            with patch.dict(os.environ, self.env, clear=True), patch(
+                "olympus.global_install.Path.cwd", return_value=self.outside,
+            ):
+                updated = global_install.update(
+                    self.newer_source,
+                    version=self.newer_version,
+                    commit=SYNTHETIC_NEWER_COMMIT,
+                )
+            self.assertEqual(("update", self.newer_version), (updated.operation, updated.version))
+            with patch.dict(os.environ, self.env, clear=True), patch(
+                "olympus.global_install.Path.cwd", return_value=self.outside,
+            ):
+                verified_newer = global_install.verify(
+                    self.newer_source,
+                    version=self.newer_version,
+                    commit=SYNTHETIC_NEWER_COMMIT,
+                )
+            self.assertEqual("verified", verified_newer.result)
 
         project_agent = self.project / ".opencode" / "agents" / "kael.md"
         manifest_path = self.project / ".opencode" / "orchestrator-install.json"

@@ -321,7 +321,7 @@ class SliceA(unittest.TestCase):
                      "models set-family", "agents set-model", "olympus <command> --help"):
             self.assertIn(text, help_result.stdout)
         self.assertLessEqual(len(help_result.stdout.splitlines()), 25)
-        self.assertIn("install, update, uninstall", help_result.stdout)
+        self.assertIn("install, uninstall", help_result.stdout)
         self.assertIn("Manage global OpenCode resources", help_result.stdout)
         self.assertIn("status, completion, help", help_result.stdout)
         short_help = self.query("-h")
@@ -363,14 +363,14 @@ class SliceA(unittest.TestCase):
         self.assertNotIn("--scope", install_help.stdout)
         self.assertIn("Preview may leave temporary/cache effects", install_help_text)
         self.assertIn("without installing or replacing the uv-managed CLI", install_help_text)
-        self.assertIn("uv tool install <verified_newer_source>", install_help_text)
-        self.assertIn("pinned sources do not float", install_help_text)
+        self.assertIn("No release is downloaded", install_help_text)
+        self.assertIn("--force", install_help.stdout)
         self.assertNotIn("uv tool upgrade", install_help_text)
         update_help = self.query("update", "--help")
         update_help_text = " ".join(update_help.stdout.split())
-        self.assertIn("--force", update_help.stdout)
-        self.assertIn("uv tool install <verified_newer_source>", update_help_text)
-        self.assertIn("pinned sources do not float", update_help_text)
+        self.assertNotIn("--force", update_help.stdout)
+        self.assertIn("pinned uv install command", update_help_text)
+        self.assertIn("No files are changed", update_help_text)
         self.assertNotIn("uv tool upgrade", update_help_text)
         uninstall_help = self.query("uninstall", "--help")
         self.assertIn("--execute", uninstall_help.stdout)
@@ -378,56 +378,50 @@ class SliceA(unittest.TestCase):
         with mock.patch.object(cli_module, "latest_published_version", return_value=None):
             code, version, _ = self.call_main("--version")
             self.assertEqual(0, code)
-            self.assertEqual([f"olympus {self.source_version} (Update check unavailable)"], version.splitlines())
+            self.assertEqual([f"olympus {self.source_version}"], version.splitlines())
             self.assertNotIn(str(self.source), version)
             code, alias, _ = self.call_main("version")
             self.assertEqual(0, code)
             self.assertEqual(version, alias)
         self.assertEqual(0, self.query("help").returncode)
 
-    def test_slice_a_version_notifier_alias_output_and_local_version_gate(self):
-        cases = (
-            ("v0.15.0", "v0.16.0", "update_available",
-             "olympus v0.15.0 (Update available: v0.16.0)\nRun `uv tool install <verified_newer_source>` to upgrade the CLI; the source must be newer and pinned sources do not float.\n"),
-            ("v0.16.0", "v0.16.0", "up_to_date", "olympus v0.16.0 (Up to date)\n"),
-            ("v0.16.0", "v0.15.9", "local_newer",
-             "olympus v0.16.0 (Newer than published release: v0.15.9)\n"),
-            ("v0.9.0", "v0.10.0", "update_available",
-             "olympus v0.9.0 (Update available: v0.10.0)\nRun `uv tool install <verified_newer_source>` to upgrade the CLI; the source must be newer and pinned sources do not float.\n"),
-        )
-        for local, latest, state, expected_text in cases:
+    def test_slice_a_version_is_local_and_update_checks_only_metadata(self):
+        for local, latest, state, code in (
+            ("v0.15.0", "v0.16.0", "update_available", 0),
+            ("v0.16.0", "v0.16.0", "up_to_date", 0),
+            ("v0.16.0", "v0.15.9", "local_newer", 0),
+            ("v0.9.0", "v0.10.0", "update_available", 0),
+            ("v0.16.0", None, "unavailable", 1),
+        ):
             with self.subTest(local=local, latest=latest):
                 (self.source / ".project-version").write_text(local, encoding="ascii")
-                with mock.patch.object(cli_module, "latest_published_version", return_value=latest) as lookup:
-                    code, text, error = self.call_main("--version")
-                    self.assertEqual(0, code, error)
-                    self.assertEqual(expected_text, text)
+                before = self.snapshot()
+                with (
+                    mock.patch.object(cli_module, "latest_published_version", return_value=latest) as lookup,
+                    mock.patch("olympus.install_routing.run", side_effect=AssertionError("update must not install")),
+                    mock.patch("olympus.install_routing.subprocess.run", side_effect=AssertionError("update must not spawn")),
+                ):
+                    self.assertEqual((0, f"olympus {local}\n", ""), self.call_main("version"))
+                    version_code, version_json, _ = self.call_main("--json", "--version")
+                    self.assertEqual(0, version_code)
+                    self.assertEqual({"local_version": local}, json.loads(version_json)["data"])
+                    lookup.assert_not_called()
+                    update_code, output, _ = self.call_main("update", "--json")
+                    self.assertEqual(code, update_code)
                     lookup.assert_called_once_with()
-                with mock.patch.object(cli_module, "latest_published_version", return_value=latest):
-                    code, text, _ = self.call_main("version")
-                    self.assertEqual(0, code)
-                    self.assertEqual(expected_text, text)
-                with mock.patch.object(cli_module, "latest_published_version", return_value=latest):
-                    code, text, _ = self.call_main("--json", "--version")
-                response = json.loads(text)
-                self.assertEqual(0, code)
-                self.assertEqual(state, response["data"]["update_check"])
-                self.assertEqual(local, response["data"]["local_version"])
-                self.assertEqual(latest, response["data"]["latest_published_version"])
-                self.assertNotIn("\033[", text)
-                with mock.patch.object(cli_module, "latest_published_version", return_value=latest):
-                    code, text, _ = self.call_main("version", "--json")
-                self.assertEqual(response, json.loads(text))
-
-        original = (self.source / ".project-version").read_bytes()
-        try:
-            (self.source / ".project-version").write_bytes(b"v00.15.0\n")
-            with mock.patch.object(cli_module, "latest_published_version") as lookup:
-                code, _, _ = self.call_main("--version")
-            self.assertNotEqual(0, code)
-            lookup.assert_not_called()
-        finally:
-            (self.source / ".project-version").write_bytes(original)
+                    data = json.loads(output)["data"]
+                    self.assertEqual((local, latest, state),
+                                     (data["local_version"], data["latest_published_version"], data["update_check"]))
+                    command = f"uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents.git@{latest}"
+                    self.assertEqual(command if state == "update_available" else None, data["install_command"])
+                    update_code, output, _ = self.call_main("update")
+                    self.assertEqual(code, update_code)
+                    if state == "update_available":
+                        self.assertIn(command + "\n", output)
+                        self.assertIn("olympus install", output)
+                    else:
+                        self.assertNotIn("uv tool install", output)
+                self.assertEqual(before, self.snapshot())
 
     def test_slice_a_latest_release_transport_is_single_fixed_bounded_get(self):
         endpoint = cli_module._LATEST_RELEASE_URL
@@ -549,110 +543,17 @@ class SliceA(unittest.TestCase):
         finally:
             (self.source / ".project-version").write_bytes(original)
 
-    def test_slice_a_version_notifier_keeps_terminal_status_colors(self):
-        class Terminal(io.StringIO):
-            def isatty(self):
-                return True
-
-        local = self.source_version
-        major, minor, patch = map(int, local[1:].split("."))
-        newer = f"v{major}.{minor}.{patch + 1}"
-        with mock.patch.dict(os.environ):
-            os.environ.pop("NO_COLOR", None)
-            for latest, color, label in (
-                (newer, "\033[33m", f"Update available: {newer}"),
-                (local, "\033[32m", "Up to date"),
-            ):
-                with self.subTest(latest=latest):
-                    terminal = Terminal()
-                    with (
-                        mock.patch.object(cli_module, "latest_published_version", return_value=latest),
-                        mock.patch.object(cli_module.sys, "stdout", terminal),
-                    ):
-                        self.assertEqual(0, cli_module._version_result(self.source, False))
-                    self.assertIn(f"{color}olympus {local} ({label})\033[0m", terminal.getvalue())
-
-    def test_slice_a_update_and_upgrade_share_update_handler(self):
-        for command in ("update", "upgrade"):
-            for force in (False, True):
-                for code in (0, 3):
-                    for verbose in (False, True):
-                        arguments = [command]
-                        if force:
-                            arguments.append("--force")
-                        if verbose:
-                            arguments.append("--verbose")
-                        with self.subTest(command=command, code=code, verbose=verbose, force=force):
-                            parsed = cli_parser().parse_args(arguments)
-                            self.assertEqual("update", parsed.command)
-                            self.assertEqual(force, parsed.force)
-                            with mock.patch("olympus.system_cli.update", return_value=code) as update:
-                                self.assertEqual((code, "", ""), self.call_main(*arguments))
-                                update.assert_called_once_with(
-                                    self.source, verbose=verbose, force=force,
-                                )
-
-    def test_slice_a_installed_update_skips_only_verified_current_resources(self):
-        version = self.source_version
-        major, minor, patch = map(int, version[1:].split("."))
-        newer = f"v{major}.{minor}.{patch + 1}"
-
-        for latest, installed, state, result, check_code, force, explicit, skip in (
-            (version, version, "verified", "ok", 0, False, False, True),
-            (version, version, "verified", "ok", 0, True, False, False),
-            (version, version, "verified", "ok", 0, False, True, False),
-            (None, version, "verified", "ok", 0, False, False, False),
-            (newer, version, "verified", "ok", 0, False, False, False),
-            (version, newer, "version_mismatch", "blocked", 3, False, False, False),
-            (version, "local", "verified", "ok", 0, False, False, False),
-            (version, None, "absent", "absent", 0, False, False, False),
-            (version, version, "drift", "failed", 1, False, False, False),
-            (version, version, "recovery_pending", "blocked", 3, False, False, False),
-        ):
-            with self.subTest(latest=latest, installed=installed, state=state,
-                              force=force, explicit=explicit):
-                def inspect(source, args, response, **kwargs):
-                    self.assertEqual(self.source, source)
-                    self.assertEqual("opencode", args.harness)
-                    self.assertEqual("doctor", kwargs["operation"])
-                    response.update(result=result, issues=[],
-                                    data={"harnesses": {"opencode": {
-                                        "installed_version": installed, "state": state,
-                                    }}})
-                    return check_code
-
-                arguments = ["--source", str(self.source)] if explicit else []
-                arguments.append("update")
-                if force:
-                    arguments.append("--force")
-                stdout = io.StringIO()
-                with (
-                    mock.patch.object(cli_module, "source_root", return_value=self.source),
-                    mock.patch("olympus.package_resources.is_materialized_source", return_value=True),
-                    mock.patch.object(cli_module, "latest_published_version", return_value=latest) as lookup,
-                    mock.patch.object(global_readonly, "inspect", side_effect=inspect) as verify,
-                    mock.patch("olympus.system_cli.update", return_value=3) as update,
-                    redirect_stdout(stdout),
-                ):
-                    self.assertEqual(0 if skip else 3, cli_main(arguments))
-                if force or explicit:
-                    lookup.assert_not_called()
-                if force or explicit or latest != version:
-                    verify.assert_not_called()
-                else:
-                    verify.assert_called_once()
-                if skip:
-                    update.assert_not_called()
-                    self.assertEqual(
-                        f"Checking for updates...\nAlready up to date ({version}).\n",
-                        stdout.getvalue(),
-                    )
-                else:
-                    update.assert_called_once_with(self.source, verbose=False, force=force)
+    def test_slice_a_retired_update_routes_rejected_without_lookup(self):
+        with mock.patch.object(cli_module, "latest_published_version") as lookup:
+            for command in (("upgrade",), ("update", "--force")):
+                with self.subTest(command=command):
+                    code, _, _ = self.call_main(*command)
+                    self.assertEqual(2, code)
+            lookup.assert_not_called()
 
     def test_slice_a_completion_candidates_are_argparse_derived_and_source_free(self):
         cli = cli_parser()
-        self.assertIn("upgrade", _completion_candidates(cli, [], "up"))
+        self.assertEqual(["update"], _completion_candidates(cli, [], "up"))
         self.assertTrue(CURRENT_ROLE_IDS <= set(_completion_candidates(cli, [], "")))
         self.assertIn("set-effort", _completion_candidates(cli, ["veyra"], ""))
         self.assertIn("reset-model", _completion_candidates(cli, ["veyra"], ""))
@@ -2203,70 +2104,67 @@ test ! -e "{sentinel}"
         self.assertEqual("unconfirmed", emitted[0]["result"])
         self.assertEqual("cleanup is pending", emitted[0]["data"]["native_stderr"])
 
-    def test_slice_c5_linux_update_routes_through_release_coordinator(self):
-        from olympus import system_cli
+    def test_slice_c5_force_install_uses_local_linux_engine(self):
+        # Resolve the real host path before mocking the platform. On Windows,
+        # changing os.name while constructing a Path selects the wrong flavor.
+        source = self.source.resolve()
+        native = {"schema_version": 1, "operation": "install", "result": "ok",
+                  "context": {}, "data": {}, "issues": []}
+        emitted = []
+        with (
+            mock.patch("olympus.install_routing.sys.platform", "linux"),
+            mock.patch("olympus.install_routing.os.name", "posix"),
+            mock.patch("olympus.install_routing.subprocess.run",
+                       return_value=subprocess.CompletedProcess([], 0, json.dumps(native), "")) as run_process,
+            mock.patch("olympus.install_routing.shutil.which") as find_pwsh,
+        ):
+            code = install_routing.run(
+                source, argparse.Namespace(command="install", dry_run=False, force=True), {},
+                emit=lambda response, as_json: emitted.append(response), as_json=True,
+            )
+        self.assertEqual(0, code)
+        self.assertEqual("ok", emitted[0]["result"])
+        command = run_process.call_args.args[0]
+        self.assertEqual(
+            [sys.executable, "-I", "-S", "-B", str(source / "scripts/launch-latest.py"),
+             "install", "--_response", "--_resources-only", "--force"],
+            command,
+        )
+        run_process.assert_called_once()
+        find_pwsh.assert_not_called()
 
-        native = {
-            "schema_version": 1, "operation": "update", "result": "ok",
-            "context": {"kind": "native_install_routing"},
-            "data": {
-                "engine": "scripts/launch-latest.py", "native_stdout": "",
-                "native_stderr": "", "effects": "native_engine_confirmed_success",
-            },
-            "issues": [],
-        }
-        for force in (False, True):
-            stdout, stderr = io.StringIO(), io.StringIO()
-            with mock.patch("olympus.system_cli.sys.platform", "linux"), \
-                 mock.patch("olympus.system_cli.os.name", "posix"), \
-                 mock.patch(
-                     "olympus.install_routing.subprocess.run",
-                     return_value=subprocess.CompletedProcess([], 0, json.dumps(native), ""),
-                 ) as run_process, \
-                 mock.patch("olympus.install_routing.shutil.which") as find_pwsh, \
-                 redirect_stdout(stdout), redirect_stderr(stderr):
-                if force:
-                    code = system_cli.update(self.source, force=True)
-                else:
-                    code = system_cli.update(self.source)
-            command = run_process.call_args.args[0]
-            expected = [
-                sys.executable, "-I", "-S", "-B",
-                str(self.source / "scripts/launch-latest.py"), "update", "--_response",
-                "--_resources-only",
-            ]
-            if force:
-                expected.append("--force")
-            self.assertEqual(0, code)
-            self.assertIn("olympus update: ok", stdout.getvalue())
-            self.assertEqual("", stderr.getvalue())
-            self.assertEqual(expected, command)
-            find_pwsh.assert_not_called()
+    def test_slice_c5_force_install_uses_local_windows_engine(self):
+        source = self.source.resolve()
+        with (
+            mock.patch("olympus.install_routing.sys.platform", "win32"),
+            mock.patch("olympus.install_routing.shutil.which", return_value="pwsh"),
+            mock.patch("olympus.install_routing._powershell_version",
+                       return_value=(True, "PowerShell 7.5.0", "")),
+            mock.patch("olympus.install_routing.subprocess.run",
+                       return_value=subprocess.CompletedProcess([], 0, "ready", "")) as run_process,
+        ):
+            code, stdout, _ = self.call_main("install", "--force", "--json")
+        self.assertEqual(0, code)
+        self.assertEqual("ok", json.loads(stdout)["result"])
+        command = run_process.call_args.args[0]
+        self.assertEqual(str(source / "scripts/global-install.ps1"), command[4])
+        self.assertIn("-Force", command)
+        self.assertIn("-Update", command)
+        self.assertEqual(self.source_version, command[command.index("-SourceVersion") + 1])
+        run_process.assert_called_once()
 
-    def test_slice_c5_windows_force_update_reaches_release_launcher(self):
-        from olympus import system_cli
-
-        for force in (False, True):
-            with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-                 mock.patch("olympus.system_cli.shutil.which", return_value="pwsh.exe"), \
-                 mock.patch("olympus.system_cli.install_routing._powershell_version",
-                            return_value=(True, "PowerShell 7.5.0", "")), \
-                 mock.patch(
-                     "olympus.system_cli.subprocess.run",
-                     return_value=subprocess.CompletedProcess([], 0),
-                 ) as run_process:
-                if force:
-                    code = system_cli.update(self.source, force=True)
-                else:
-                    code = system_cli.update(self.source)
-            expected = [
-                "pwsh.exe", "-NoProfile", "-File", str(self.source / "scripts/launch-latest.ps1"),
-                "-Action", "install", "-Update",
-            ]
-            if force:
-                expected.append("-Force")
-            self.assertEqual(0, code)
-            self.assertEqual(expected, run_process.call_args.args[0])
+    def test_slice_c5_force_preview_cannot_reach_native_writer(self):
+        before = self.snapshot()
+        with (
+            mock.patch("olympus.install_routing.run") as route,
+            mock.patch("olympus.install_routing.subprocess.run") as run_process,
+        ):
+            code, stdout, _ = self.call_main("install", "--force", "--dry-run", "--json")
+        self.assertEqual(2, code)
+        self.assertEqual("failed", json.loads(stdout)["result"])
+        route.assert_not_called()
+        run_process.assert_not_called()
+        self.assertEqual(before, self.snapshot())
 
     def test_slice_c5_powershell_probe_is_bounded_and_requires_v7(self):
         with mock.patch("olympus.install_routing.subprocess.run",
@@ -2311,10 +2209,10 @@ test ! -e "{sentinel}"
         self.assertEqual(300, run_process.call_args.kwargs["timeout"])
         self.assertIn("-NonInteractive", command)
         self.assertIn("-DryRun", command)
-        self.assertEqual("install", command[command.index("-Action") + 1])
+        self.assertIn("-Update", command)
         self.assertNotIn("-Target", command)
         self.assertNotIn("-Scope", command)
-        self.assertNotIn("-Harness", command)
+        self.assertEqual("opencode", command[command.index("-Harness") + 1])
         self.assertEqual("global", response["context"]["scope"])
         self.assertEqual("opencode", response["context"]["harness"])
         self.assertEqual(before, self.snapshot())
@@ -2404,12 +2302,13 @@ test ! -e "{sentinel}"
         command = run_process.call_args.args[0]
         self.assertEqual(0, code)
         self.assertEqual("preview", response["result"])
-        self.assertEqual("scripts/launch-latest.ps1", response["data"]["engine"])
-        self.assertEqual("install", command[command.index("-Action") + 1])
+        self.assertEqual("scripts/global-install.ps1", response["data"]["engine"])
+        self.assertIn("-Update", command)
+        self.assertEqual(self.source_version, command[command.index("-SourceVersion") + 1])
         self.assertIn("-DryRun", command)
         self.assertNotIn("-Target", command)
         self.assertNotIn("-Scope", command)
-        self.assertNotIn("-Harness", command)
+        self.assertEqual("opencode", command[command.index("-Harness") + 1])
 
     def test_slice_c5_installed_install_routes_resources_only(self):
         native = {
@@ -2450,7 +2349,7 @@ test ! -e "{sentinel}"
             )
         self.assertEqual(0, code)
         self.assertEqual(("preview", True), (emitted[0][0]["result"], emitted[0][1]))
-        self.assertIn("-ResourcesOnly", run_process.call_args.args[0])
+        self.assertIn("-Update", run_process.call_args.args[0])
 
     @unittest.skipUnless(os.name == "nt", "Native project bootstrap is Windows-qualified only")
     def test_slice_c5_windows_bootstrap_rejects_v010_before_lock_without_writes(self):
@@ -2536,93 +2435,26 @@ test ! -e "{sentinel}"
         self.assertNotEqual(0, diagnosed.returncode, diagnosed.stdout + diagnosed.stderr)
         self.assertEqual(before, target_snapshot())
 
-    def test_slice_c5_update_ignores_managed_project_cwd(self):
+    def test_slice_c5_install_ignores_managed_project_cwd(self):
         self.create_managed_install()
         previous = Path.cwd()
         try:
             os.chdir(self.target)
-            with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-                 mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-                 mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-                 mock.patch("olympus.user_config.select_scope", side_effect=AssertionError("CWD must not select update target")), \
-                 mock.patch("olympus.system_cli.subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as native:
-                code, _, _ = self.call_main("update")
+            with (
+                mock.patch("olympus.install_routing.sys.platform", "win32"),
+                mock.patch("olympus.install_routing.shutil.which", return_value="pwsh"),
+                mock.patch("olympus.install_routing._powershell_version",
+                           return_value=(True, "PowerShell 7.5", "")),
+                mock.patch("olympus.user_config.select_scope", side_effect=AssertionError("CWD must not select install target")),
+                mock.patch("olympus.install_routing.subprocess.run",
+                           return_value=subprocess.CompletedProcess([], 0, "ready", "")) as native,
+            ):
+                code, _, _ = self.call_main("install")
             self.assertEqual(0, code)
-            command = native.call_args.args[0]
-            self.assertIn("-Update", command)
-            for selector in ("-Target", "-Scope", "-Harness"):
-                self.assertNotIn(selector, command)
+            self.assertIn("-Update", native.call_args.args[0])
+            self.assertNotIn("-Target", native.call_args.args[0])
         finally:
             os.chdir(previous)
-
-    def test_slice_c5_update_keeps_native_streams_and_reports_timeout_unconfirmed(self):
-        with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-             mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-             mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-             mock.patch("olympus.system_cli.subprocess.run",
-                        return_value=subprocess.CompletedProcess([], 0)) as native:
-            code, stdout, stderr = self.call_main("update")
-        self.assertEqual(0, code)
-        self.assertIn("Checking for updates...", stdout)
-        self.assertEqual("", stderr)
-        kwargs = native.call_args.kwargs
-        self.assertNotIn("capture_output", kwargs)
-        self.assertNotIn("stdout", kwargs)
-        self.assertNotIn("stderr", kwargs)
-        self.assertNotIn("-NonInteractive", native.call_args.args[0])
-        self.assertEqual("1", kwargs["env"]["OLYMPUS_UPDATE_COMPACT"])
-
-        with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-             mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-             mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-             mock.patch("olympus.system_cli.subprocess.run",
-                        return_value=subprocess.CompletedProcess([], 23)):
-            code, stdout, stderr = self.call_main("update")
-        self.assertEqual(23, code)
-        self.assertIn("native exit 23", stderr)
-        self.assertIn("No automatic retry", stderr)
-        self.assertNotIn("succeeded", stdout)
-
-        with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-             mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-             mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-             mock.patch("olympus.system_cli.subprocess.run",
-                        return_value=subprocess.CompletedProcess([], 3)):
-            code, stdout, stderr = self.call_main("update")
-        self.assertEqual(3, code)
-        self.assertIn("native exit 3", stderr)
-        self.assertNotIn("no installation changes were made", stdout.lower() + stderr.lower())
-
-        with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-             mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-             mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-             mock.patch("olympus.system_cli.subprocess.run",
-                        return_value=subprocess.CompletedProcess([], 0)) as native_verbose:
-            code, stdout, stderr = self.call_main("update", "--verbose")
-        self.assertEqual(0, code)
-        self.assertIn("-Verbose", native_verbose.call_args.args[0])
-        self.assertNotIn("OLYMPUS_UPDATE_COMPACT", native_verbose.call_args.kwargs["env"])
-        self.assertEqual("", stderr)
-
-        with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-             mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-             mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-             mock.patch("olympus.system_cli.subprocess.run",
-                        side_effect=subprocess.TimeoutExpired(["pwsh"], 1200)):
-            code, stdout, stderr = self.call_main("update")
-        self.assertEqual(4, code)
-        self.assertIn("effects are unconfirmed", stderr)
-        self.assertIn("inspect olympus doctor before retrying", stderr.lower())
-        self.assertNotIn("finished", stdout)
-
-        with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-             mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-             mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-             mock.patch("olympus.system_cli.subprocess.run", side_effect=KeyboardInterrupt):
-            code, stdout, stderr = self.call_main("update")
-        self.assertEqual(4, code)
-        self.assertIn("Update interrupted; effects are unconfirmed", stderr)
-        self.assertNotIn("Operation interrupted", stdout)
 
     @unittest.skipUnless(os.name == "nt", "Native project uninstall is Windows-qualified only")
     def test_slice_c5_windows_project_uninstall_preserves_unmanaged_and_blocks_drift(self):

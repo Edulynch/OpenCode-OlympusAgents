@@ -91,8 +91,14 @@ def _run_linux_launcher(source: Path, operation: str, *, dry_run: bool, force: b
     command = [
         sys.executable, "-I", "-S", "-B", str(launcher), operation, "--_response",
     ]
-    if operation in ("install", "update"):
+    if operation == "install":
+        from . import package_resources
+
         command.append("--_resources-only")
+        if package_resources.is_materialized_source(source):
+            commit = package_resources.installed_commit()
+            if commit != "unknown":
+                command.extend(["--_source-commit", commit])
     if dry_run:
         command.append("--dry-run")
     if force:
@@ -256,16 +262,15 @@ def run(source: Path, args, response: dict, *, emit, as_json: bool) -> int:
     }
     response["issues"] = []
     response["data"]["cwd_role"] = "ignored_for_global_target_resolution"
+    from .cli import release_version
+
     if operation == "install":
-        response["data"]["release_version"] = "latest stable"
+        response["data"]["release_version"] = release_version(source)
 
     linux = sys.platform.startswith("linux") and os.name == "posix"
     if linux:
         script = source / "scripts" / "launch-latest.py"
         engine = "scripts/launch-latest.py"
-    elif operation == "install":
-        script = source / "scripts" / "launch-latest.ps1"
-        engine = "scripts/launch-latest.ps1"
     else:
         script = source / "scripts" / "global-install.ps1"
         engine = "scripts/global-install.ps1"
@@ -275,7 +280,7 @@ def run(source: Path, args, response: dict, *, emit, as_json: bool) -> int:
 
     if linux:
         try:
-            routed, code = _run_linux_launcher(source, operation, dry_run=dry_run)
+            routed, code = _run_linux_launcher(source, operation, dry_run=dry_run, force=getattr(args, "force", False))
         except Exception as error:
             return _finish(response, emit, as_json, 3, "blocked", "linux_launcher_blocked", str(error))
         emit(routed, as_json)
@@ -283,7 +288,7 @@ def run(source: Path, args, response: dict, *, emit, as_json: bool) -> int:
 
     if sys.platform != "win32":
         return _finish(response, emit, as_json, 3, "blocked", "platform_unqualified",
-                       "Install/uninstall routing is qualified only on Windows; no native operation was started.")
+                       "Install/uninstall routing is qualified only on Windows and Linux; no native operation was started.")
     executable = shutil.which("pwsh")
     if executable is None:
         return _finish(response, emit, as_json, 3, "blocked", "powershell_unavailable",
@@ -298,8 +303,9 @@ def run(source: Path, args, response: dict, *, emit, as_json: bool) -> int:
 
     command = [executable, "-NoProfile", "-NonInteractive", "-File", str(script)]
     if operation == "install":
-        command.extend(["-Action", "install"])
-        command.append("-ResourcesOnly")
+        command.extend(["-Harness", "opencode", "-SourceVersion", release_version(source), "-Update"])
+        if getattr(args, "force", False):
+            command.append("-Force")
         if dry_run:
             command.append("-DryRun")
     else:
@@ -350,7 +356,7 @@ def run(source: Path, args, response: dict, *, emit, as_json: bool) -> int:
                 "state": "preview",
                 "effects": "target_read_only_preview; temporary/cache effects may remain",
             })
-            response["data"]["installation_state"] = "not_installed" if operation == "install" else "not_removed"
+            response["data"]["installation_state"] = "unchanged" if operation == "install" else "not_removed"
             return _finish(response, emit, as_json, 0, "preview")
         response["data"].update({"state": "ok", "effects": "native_engine_confirmed_success"})
         return _finish(response, emit, as_json, 0, "ok")

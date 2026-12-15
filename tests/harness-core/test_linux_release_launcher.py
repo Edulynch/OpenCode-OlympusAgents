@@ -854,50 +854,28 @@ class LinuxReleaseLauncher(unittest.TestCase):
         )
         self.assertIn(LAUNCHER._archive_root_name(self.commit)[1], transport.urls)
 
-    def test_installed_cli_install_only_manages_resources(self):
+    def test_installed_cli_install_only_manages_local_resources(self):
         transport, bootstrap = self._bootstrap_transport(include_tree=True, archive=True)
         outcome = SimpleNamespace(
-            operation="install", result="committed", version=self.version, commit=self.commit,
+            operation="update", result="committed", version=self.version,
             changed_paths=("agents/kael.md",), detail="installed", root="/fixture/global",
         )
-        global_install = SimpleNamespace(install=mock.Mock(return_value=outcome))
-
-        with tempfile.TemporaryDirectory() as temporary:
-            with (
-                mock.patch.object(
-                    LAUNCHER, "_load_lifecycle", return_value=(global_install, None, None),
-                ),
-                mock.patch.object(LAUNCHER, "_validate_source"),
-                mock.patch.object(
-                    LAUNCHER, "_uv_executable",
-                    side_effect=AssertionError("installed CLI install must not invoke uv"),
-                ) as uv_executable,
-                mock.patch.object(LAUNCHER, "_uv_tool_version") as uv_version,
-                mock.patch.object(LAUNCHER, "_install_uv_tool") as install_cli,
-            ):
-                response, code = LAUNCHER.run_action(
-                    "install", resources_only=True, source_root=ROOT,
-                    transport=transport, temp_parent=Path(temporary),
-                )
-
+        global_install = SimpleNamespace(refresh=mock.Mock(return_value=outcome))
+        cli = SimpleNamespace(release_version=mock.Mock(return_value=self.version))
+        with (
+            mock.patch.object(LAUNCHER, "_load_lifecycle", return_value=(global_install, None, cli)),
+            mock.patch.object(LAUNCHER, "_uv_executable", side_effect=AssertionError("must not invoke uv")),
+        ):
+            response, code = LAUNCHER.run_action(
+                "install", resources_only=True, source_root=ROOT, transport=transport,
+            )
         self.assertEqual((0, "ok"), (code, response["result"]))
         self.assertNotIn("cli_tool", response["data"])
-        self.assertEqual(
-            {"result": "committed", "changed_paths": ["agents/kael.md"]},
-            response["data"]["resource_lifecycle"],
-        )
-        self.assertIn("package unchanged", response["data"]["native_stdout"])
-        global_install.install.assert_called_once()
-        uv_executable.assert_not_called()
-        uv_version.assert_not_called()
-        install_cli.assert_not_called()
-        self.assertIn(f"{LAUNCHER._API}/git/trees/{self.tree_sha}?recursive=1", transport.urls)
-        self.assertIn(LAUNCHER._archive_root_name(self.commit)[1], transport.urls)
-
+        self.assertEqual(self.version, response["data"]["release_version"])
+        global_install.refresh.assert_called_once_with(ROOT, version=self.version, commit="unknown", force=False)
+        self.assertEqual([], transport.urls)
         with self.assertRaisesRegex(LAUNCHER.ReleaseError, "only for installed CLI"):
-            LAUNCHER.run_action(
-                "install", resources_only=True, bootstrap=bootstrap, transport=transport,
-            )
+            LAUNCHER.run_action("install", resources_only=True, bootstrap=bootstrap, transport=transport)
 
     def test_force_update_repairs_resources_without_changing_uv_manager_policy(self):
         from olympus import global_install as resource_install

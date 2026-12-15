@@ -1453,7 +1453,7 @@ def config_listing(source: Path, scope: str = "global", target: Path | None = No
         "sources": sources,
         "opencode_root_state": root_state, "managed_agent_paths": agent_paths,
         "roles": roles,
-        "manual_edit_apply": "Apply manual edits with 'olympus install' (global) or 'olympus update' (project); doctor is read-only.",
+        "manual_edit_apply": "Apply manual edits with 'olympus install' (global) or 'olympus config apply --scope project --target <absolute-worktree-root> --harness opencode --execute' (project); doctor is read-only.",
         "manual_edit_reminder": "Run 'olympus doctor' after manual edits.",
     }
 

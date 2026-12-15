@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## v0.17.1
+
+### Highlights
+
+- Refresh the Models.dev catalog independently of Olympus releases using a shared per-user cache. Doctor, install, and role model/effort setters attempt a refresh on a missing or 24-hour-old cache or an unrecognized model; `olympus model refresh` forces a manual refresh. Keep the last valid cache or bundled snapshot if the service is unavailable, and show manual refresh guidance in human-readable doctor only if an unrecognized model remains (#337, #338).
+- Preserve Unicode in project primary-agent rendering on Windows consoles using legacy code pages. Resolve the discrepancy between direct installation verification and project doctor when applying a configured concurrency ceiling; retain exact managed-content and manifest integrity checks (#295, #339).
+
+### Capability limits
+
+- Refresh is command-driven, not a scheduled background job. Catalog validation is not a provider-access check; the bundled catalog remains an offline fallback. Explicit historical source diagnostics retain their own snapshot.
+- Doctor does not rewrite managed project files. Previously affected projects need an explicit managed resource update; verify ownership and review the intended changes before applying. The Windows encoding regression and controlled refresh/fallback behavior were qualified; live Models.dev download from the local development environment was not verified.
+
+## Installation
+
+Use the [v0.17.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.1/docs/INSTALLATION.md) for the uv-managed CLI and explicit global resource lifecycle. For an existing uv installation, install the verified v0.17.1 tag with uv, then run `olympus install` to refresh global resources. Preview and explicitly apply intended managed project changes separately.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source). Confirm `olympus version` reports v0.17.1, run `olympus doctor --scope global`, and check affected managed projects with project doctor. Run `olympus model refresh` if the catalog needs an immediate refresh; successful refresh requires access to Models.dev.
+
 ## v0.17.0
 
 ### Highlights

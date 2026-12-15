@@ -6,9 +6,9 @@ A native `/goal` surface remains opt-in and user-selected. Do not require it, in
 
 ## Identify the target repository
 
-Kael reuses the canonical root and identity established by native session context, explicit user evidence, an Atlas handoff, or Veyra evidence. Kael never probes the root or reads repository files. Treat the target as the OlympusAgents source repository only when independent project identity (such as the root README, project metadata, or Git remote) and all three canonical Core markers are established: `olympus/core/models.toml`, `olympus/core/identities.toml`, and `olympus/policies/routing.md`. A directory name or a single matching file is insufficient.
+Reuse the project root and identity from native context, user evidence or a relevant handoff. Within the authorized project, Kael may read the minimum project files needed to verify identity or ownership. Treat the target as the OlympusAgents source repository only when independent project identity (such as the root README, project metadata, or Git remote) and all three canonical Core markers are established: `olympus/core/models.toml`, `olympus/core/identities.toml`, and `olympus/policies/routing.md`. A directory name or a single matching file is insufficient.
 
-Use normal routing and authority rules for OlympusAgents source work. If identity, ownership, or target is unclear or conflicting, stop dependent work. Request only the exact missing or conflicting fact through bounded Veyra evidence or from the user if needed.
+Use normal routing and authority rules for OlympusAgents source work. If identity, ownership, or target is unclear or conflicting, stop dependent work. Resolve only the missing fact through a permitted read, specialist evidence or a user decision as needed.
 
 ## Classify ownership by effect
 

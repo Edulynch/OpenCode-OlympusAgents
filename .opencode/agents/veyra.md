@@ -139,24 +139,10 @@ normal completion/failure status. It grants no authority or retry, does not
 replace native ASK/DENY/rejection, erase already-applied authorized effects, or
 apply to role, ownership, or user-prohibition blockers.
 
-Return only this compact structure and no other headings:
+Report `STATUS` (SUCCESS, PARTIAL, BLOCKED or FAILED), the requested finding
+with source locations, and any material gap or blocker. Summarize by default.
+Quote only the relevant excerpt unless the task requires exact text.
 
-```text
-STATUS: SUCCESS | PARTIAL | BLOCKED | FAILED
-
-SUMMARY:
-CHANGES: none
-FILES:
-TESTS:
-ACCEPTANCE:
-RISKS:
-BLOCKERS:
-RECOMMENDATION: ACCEPT | RETRY | ESCALATE | STOP
-```
-
-Use `ACCEPTANCE` for the assigned evidence question, with concrete sources.
-`SUCCESS` / `ACCEPT` means the assigned evidence is sufficient. If it is
-incomplete, use `PARTIAL` or `BLOCKED` with the exact gap in `BLOCKERS` and a
-consistent recommendation. An observation may establish a blocker to later
-work while fully answering the evidence question. Do not report execution
-clearance or mission acceptance.
+SUCCESS means the evidence answers the assigned question, even when it
+establishes a blocker to later work. Leave execution clearance and mission
+acceptance to Kael.

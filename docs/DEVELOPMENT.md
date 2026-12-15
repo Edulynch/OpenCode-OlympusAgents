@@ -442,7 +442,7 @@ The OpenCode capability contract and its evidence are documented in the [harness
 
 Kael checks feasibility, repository identity, and task scope using minimal preflight. For execution, Mission Readiness adds the acceptance path, roles and tool capabilities, Git/external effects, predictable native ASK/DENY, decisions, independent work and stop conditions before expensive work. `READY` proceeds without artificial questions; `NEEDS_UPFRONT_DECISION` groups material choices and missing authorities in one initial request, naming what each answer unlocks; `IMPOSSIBLE` stops doomed work early with the exact cause. Host ASK still requires a real native decision. Authorization for investigation, edits, tests, corrections, commit, push and PR is reused across phases when it was granted initially; merge and release still require separate explicit authority.
 
-The same Kael workflow handles OlympusAgents development and ordinary project work; there is no separate maintenance command, role, or authorization plane. Kael does not explore repositories, conduct technical research, implement, or execute technical validation; responsible roles gather evidence and perform those tasks, while Kael reconciles their results and owns acceptance. A direct answer from existing context uses no tools or children. The native `/goal` surface remains opt-in and user-selected where available. Feasible work uses only materially needed task-scoped discovery (none, targeted, or bounded subsystem), widening only for an unresolved target/boundary, evidence of wider impact, or a genuinely repository-wide request.
+The same Kael workflow handles OlympusAgents development and ordinary project work; there is no separate maintenance command, role, or authorization plane. Kael reuses available evidence and handles routine project reads, targeted searches and native read-only consultations directly where authorized. It delegates implementation and technical validation to Kovan and retains acceptance. The native `/goal` surface remains opt-in and user-selected where available. Feasible work uses only materially needed task-scoped discovery (none, targeted, or bounded subsystem), widening only for an unresolved target/boundary, evidence of wider impact, or a genuinely repository-wide request.
 
 Continue independent authorized work while another workstream is blocked. Preserve evidence, reconcile children, and group any late material questions when useful progress is exhausted; never replay an indeterminate effect. `BLOCKED` means a required acceptance criterion cannot be met, not that an optional check, release-only gate, or independent gap is unrun. See the [execution blocker dispositions](../olympus/policies/routing.md#execution-blockers).
 
@@ -539,7 +539,7 @@ one scoped Kovan writer is sufficient when there is no
 architecture/uncertain-diagnosis/cross-subsystem or high-risk work and acceptance
 can be checked cheaply from supplied evidence. Kovan may run focused checks as
 part of implementation. Kael evaluates that evidence for acceptance; it does
-not implement, explore, research, or execute technical validation. Veyra is not
+not implement or execute technical validation. Veyra is not
 required to rediscover established ownership, and Vera/Atlas/other roles are not
 invoked just because they exist. Kovan runs focused checks assigned to the
 implementation; explicit independent review remains required

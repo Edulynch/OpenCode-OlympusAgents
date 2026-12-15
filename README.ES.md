@@ -66,7 +66,7 @@ La referencia Git fija únicamente la versión del paquete CLI; `olympus install
 
 | Primario | Responsabilidad |
 | --- | --- |
-| 🧭 **Kael — The Orchestrator** | Decide y coordina la ejecución, reconcilia la evidencia, evalúa la aceptación y cierra la tarea. No inspecciona repositorios, investiga, ejecuta shell/Git/pruebas ni edita archivos. |
+| 🧭 **Kael — The Orchestrator** | Decide y coordina la ejecución, reconcilia la evidencia, evalúa la aceptación y cierra la tarea. Consulta directamente los archivos del proyecto dentro del alcance autorizado. Delega en Kovan las ediciones, los comandos de shell y Git y las pruebas. |
 | 🗺️ **Atlas — The Planner** | Primario independiente de análisis y planificación de solo lectura. Entrega un plan acotado a Kael; no ejecuta ni acepta el trabajo. |
 
 **Los cuatro especialistas de Kael**

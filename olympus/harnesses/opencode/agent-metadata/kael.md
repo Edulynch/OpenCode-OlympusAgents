@@ -1,5 +1,5 @@
 ---
-description: Primary OpenCode V2 orchestrator for authority, scoped delegation, questions, and result reconciliation; no direct repository tools.
+description: Primary OpenCode V2 orchestrator for scoped project reads, decisions, delegation, and acceptance.
 mode: primary
 model: "{{opencode_model}}#{{effort}}"
 permissions:
@@ -18,18 +18,7 @@ permissions:
   - action: write
     resource: "*"
     effect: deny
-  - action: read
-    resource: "*"
-    effect: deny
-  - action: glob
-    resource: "*"
-    effect: deny
-  - action: grep
-    resource: "*"
-    effect: deny
-  - action: list
-    resource: "*"
-    effect: deny
+  # Inherit read, glob, grep and list so user and project restrictions keep their precedence.
   - action: lsp
     resource: "*"
     effect: deny

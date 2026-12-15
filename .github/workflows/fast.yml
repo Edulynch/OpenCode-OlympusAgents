@@ -780,7 +780,7 @@ jobs:
           $testOutput | Out-Host
           if ($testExitCode -ne 0) { exit $testExitCode }
           $transcript = $testOutput -join "`n"
-          if ($transcript -notmatch '(?m)^Ran 4 tests in ' -or
+          if ($transcript -notmatch '(?m)^Ran 5 tests in ' -or
               $transcript -notmatch '(?m)^OK$') {
             throw 'Windows project doctor checks did not all pass.'
           }

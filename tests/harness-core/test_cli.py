@@ -1794,6 +1794,73 @@ test ! -e "{sentinel}"
         for key, value in response["data"].items():
             self.assertIn(f"{key}: {json.dumps(value, ensure_ascii=False)}", human.stdout)
 
+    @unittest.skipUnless(os.name == "nt", "Native project bootstrap is Windows-qualified only")
+    def test_slice_c4_doctor_verifies_project_bootstrapped_with_legacy_console_encoding(self):
+        if shutil.which("pwsh") is None:
+            self.skipTest("PowerShell 7 is unavailable")
+
+        # Isolate renderer transport from Git's own legacy-console path decoding.
+        ascii_target = self.sandbox / "bootstrap project"
+        self.target.rename(ascii_target)
+        self.target = ascii_target
+
+        Path(self.env["OLYMPUS_CONFIG_FILE"]).write_text(json.dumps({
+            "schema_version": 1, "overrides": {}, "orchestration": {"max_children": 8},
+        }), encoding="utf-8")
+        fake_bin = self.sandbox / "fake-bin"
+        fake_bin.mkdir()
+        (fake_bin / "opencode.cmd").write_bytes(
+            b'@echo off\r\nif "%1"=="--version" (echo opencode fixture&exit /b 0)\r\nexit /b 2\r\n'
+        )
+        environment = self.env.copy()
+        environment["PATH"] = str(fake_bin) + os.pathsep + environment.get("PATH", "")
+
+        def bootstrap():
+            # Force the historic OEM code page independently of CI console defaults.
+            script = (
+                "[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(850); "
+                f"& {doctor._powershell_literal(str(self.source / 'scripts/bootstrap.ps1'))} "
+                f"-Target {doctor._powershell_literal(str(self.target))} "
+                f"-SourceVersion {doctor._powershell_literal(self.source_version)}"
+            )
+            return subprocess.run(
+                ["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
+                cwd=self.source, env=environment, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", check=False, timeout=45,
+            )
+
+        installed = bootstrap()
+        self.assertEqual(0, installed.returncode, installed.stdout + installed.stderr)
+        arguments = ("doctor", "--scope", "project", "--target", str(self.target), "--harness", "opencode")
+        def snapshot_managed_inputs():
+            paths = (self.source, *self.source.rglob("*"), self.target, *self.target.rglob("*"),
+                     Path(self.env["OLYMPUS_CONFIG_FILE"]))
+            return {path: (path.stat().st_mtime_ns, path.read_bytes() if path.is_file() else None)
+                    for path in paths}
+
+        def diagnose(expected_code):
+            before = snapshot_managed_inputs()
+            result = self.invoke_cli(*arguments, "--json")
+            self.assertEqual(before, snapshot_managed_inputs(), "Doctor modified source, target, or configuration")
+            self.assertEqual(expected_code, result.returncode, result.stdout + result.stderr)
+            return json.loads(result.stdout)
+
+        diagnosed = diagnose(0)
+        self.assertEqual("verified", diagnosed["data"]["integrity"])
+        manifest = json.loads((self.target / ".opencode/orchestrator-install.json").read_bytes())
+        hashes = {entry["path"]: entry["sha256"] for entry in manifest["managed_files"]}
+        for role, prompt in self.renderer.rendered_primaries(self.source, 8).items():
+            relative = f".opencode/agents/{role}.md"
+            actual = (self.target / relative).read_bytes()
+            self.assertEqual(prompt.encode("utf-8"), actual)
+            self.assertEqual(hashlib.sha256(actual).hexdigest(), hashes[relative])
+
+        atlas = self.target / ".opencode/agents/atlas.md"
+        atlas.write_bytes(atlas.read_bytes() + b"\nreal drift\n")
+        drift = diagnose(1)
+        self.assertEqual("drift", drift["data"]["integrity"])
+        self.assertEqual("managed_file_drift", drift["issues"][0]["code"])
+
     def test_slice_c3_explicit_apply_updates_selected_harness_and_is_idempotent(self):
         manifest_path = self.create_managed_install()
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))

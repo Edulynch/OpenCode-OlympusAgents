@@ -34,10 +34,10 @@ For ordinary work, describe the outcome to Kael; no Olympus slash command or for
 
 **Requirements:** OpenCode V2, Python 3.11+, Git, and [uv](https://docs.astral.sh/uv/getting-started/installation/). On Windows, resource operations also require PowerShell 7 (`pwsh`). The same commands work on Windows and Linux.
 
-Choose a tag from the [published, immutable stable releases](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest). For example, install the v0.16.5 CLI package, then install global resources:
+Choose a tag from the [published, immutable stable releases](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest). For v0.17.0 or later, install the selected CLI package, then install global resources. The example uses v0.17.0; confirm the tag is published before running it:
 
 ```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.5
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.17.0
 olympus install
 ```
 

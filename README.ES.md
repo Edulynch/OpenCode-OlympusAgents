@@ -36,10 +36,10 @@ Para una tarea normal, describe el resultado a Kael; no necesitas un comando sla
 
 **Requisitos:** OpenCode V2, Python 3.11+, Git y [uv](https://docs.astral.sh/uv/getting-started/installation/). En Windows, las operaciones sobre recursos también requieren PowerShell 7 (`pwsh`). Los mismos comandos funcionan en Windows y Linux.
 
-Elige un tag de las [versiones estables publicadas](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest). Por ejemplo, instala el paquete CLI v0.16.5 y después los recursos globales:
+Elige un tag de las [versiones estables publicadas](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest). Desde v0.17.0, instala el paquete CLI seleccionado y después los recursos globales. El ejemplo usa v0.17.0; comprueba que el tag esté publicado antes de ejecutarlo:
 
 ```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.5
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.17.0
 olympus install
 ```
 

@@ -19,7 +19,7 @@ For an existing uv installation, install the verified v0.17.2 tag with uv, then 
 
 ## Verify installation
 
-Confirm `olympus version` reports v0.17.2 and run `olympus doctor --scope global`. Verify the configured dispatch ceiling and observe real work in a fresh OpenCode session. The Models.dev cache remains independently refreshable using `olympus model refresh`.
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.17.2 and run `olympus doctor --scope global`. Verify the configured dispatch ceiling and observe real work in a fresh OpenCode session. The Models.dev cache remains independently refreshable using `olympus model refresh`.
 
 ## v0.17.1
 

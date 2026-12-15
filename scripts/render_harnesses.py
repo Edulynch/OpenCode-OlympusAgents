@@ -219,49 +219,6 @@ def prefix_yaml_description(text: str, identity: str, source: Path) -> str:
     return text[: match.start()] + rendered + text[match.end() :]
 
 
-def _parallel_guidance(children: int) -> str:
-    word = CHILD_COUNT_WORDS[children]
-    if children == 1:
-        return (
-            "NORMAL is cost/context-aware: adapt from zero to one child, preferring the\n"
-            "minimum useful parallelism. Use zero for direct answers and one for\n"
-            "ordinary delegated work; keep child work sequential rather than splitting\n"
-            "independent work across concurrently active children."
-        )
-    if children == 2:
-        return (
-            "NORMAL is cost/context-aware: adapt from zero to two children, preferring the\n"
-            "minimum useful parallelism. Use zero for direct answers, one for ordinary\n"
-            "delegated work, and two for common independent work only where both are useful."
-        )
-    if children == 4:
-        return (
-            "NORMAL is cost/context-aware: adapt from zero to four children, preferring the\n"
-            "minimum useful parallelism. Use zero for direct answers, one for ordinary\n"
-            "delegated work, two for common independent work, and three or four only where\n"
-            "genuinely independent workstreams justify them. Before adding a concurrent child,\n"
-            "check that its distinct responsibility or independent batch partition can progress\n"
-            "without waiting, does not needlessly duplicate work, has clear result/integration\n"
-            "ownership, and yields meaningful latency or context benefit. Do not narrate this\n"
-            "check verbosely to the user."
-    )
-    if children > 4:
-        values = [CHILD_COUNT_WORDS[count] for count in range(3, children + 1)]
-        upper = ", ".join(values[:-1]) + ", or " + values[-1]
-    else:
-        upper = "three"
-    return (
-        f"NORMAL is cost/context-aware: adapt from zero to {word} children, preferring the\n"
-        "minimum useful parallelism. Use zero for direct answers, one for ordinary\n"
-        f"delegated work, two for common independent work, and {upper} only where\n"
-        "genuinely independent workstreams justify them. Before adding a concurrent child,\n"
-        "check that its distinct responsibility or independent batch partition can progress\n"
-        "without waiting, does not needlessly duplicate work, has clear result/integration\n"
-        "ownership, and yields meaningful latency or context benefit. Do not narrate this\n"
-        "check verbosely to the user."
-    )
-
-
 def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[str, str],
                      roles: set[str], max_children: int | None = None) -> dict[Path, str]:
     adapter = root / "olympus" / "harnesses" / "opencode"
@@ -378,7 +335,6 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
                 "max_children_plural": "" if children == 1 else "ren",
                 "max_children_s": "" if children == 1 else "s",
                 "max_children_title": word.title(),
-                "normal_parallelism_guidance": _parallel_guidance(children),
                 "display_identity": display,
                 "delegation_identities": delegation_identities,
                 **prompt_sections,

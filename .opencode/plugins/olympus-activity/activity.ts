@@ -9,6 +9,7 @@ export type ActivityState = {
   peakActive: number
   attribution: "initial" | "trusted" | "view-local"
 }
+export type ActivityView = { sessionID: string; state?: ActivityState }
 export type ActivitySnapshot = {
   observed: number
   active: number
@@ -181,7 +182,13 @@ export function subscribeActivityBoundary(
         onChange()
         return
       }
-      if (!isRootSession(sessionID, sessions)) return
+      if (!isRootSession(sessionID, sessions)) {
+        // Events skipped while the root is unavailable cannot safely complete
+        // an input correlation that started before that gap.
+        const skipped = observeInboxEvent(boundaryState, sessionID, event)
+        boundaryState = { ...skipped.state, pendingInbox: new Map() }
+        return
+      }
       const result = observeInboxEvent(boundaryState, sessionID, event)
       boundaryState = result.state
       if (!result.deliveredUserInput) return
@@ -198,6 +205,24 @@ export function subscribeActivityBoundary(
 
 export function markActivityViewLocal(previous: ActivityState): ActivityState {
   return { ...previous, attribution: "view-local" }
+}
+
+function emptyActivityState(): ActivityState {
+  return { observedChildren: new Set(), peakActive: 0, attribution: "initial" }
+}
+
+// Reattaching a slot in the same native route can retain observed counts, but
+// its listener may have missed an input boundary while it was unmounted.
+export function mountActivityView(sessionID: string, view?: ActivityView) {
+  const retained = view?.sessionID === sessionID ? view : undefined
+  let state = retained?.state ? markActivityViewLocal(retained.state) : emptyActivityState()
+  return {
+    getState: () => state,
+    setState: (next: ActivityState) => {
+      state = next
+      if (retained) retained.state = next
+    },
+  }
 }
 
 function label(agent: string | undefined, displayNames: DisplayNames): string {
@@ -262,12 +287,20 @@ export function activitySnapshot(
   sessions: readonly Session[],
   status: (id: string) => string,
   jobs: readonly Job[] = [],
-  previous: ActivityState = { observedChildren: new Set(), peakActive: 0, attribution: "initial" },
+  previous: ActivityState = emptyActivityState(),
   deliveredUserInput = false,
 ): ActivitySnapshot {
   const current = sessions.find((session) => session.id === currentID)
-  if (!current || current.parentID != null) {
-    const state = { observedChildren: new Set<string>(), peakActive: 0, attribution: "initial" as const }
+  if (!current) {
+    // Incomplete native data is not a new view or a delivered user input.
+    // Hide the HUD until root evidence returns; retain its observed history,
+    // but no longer claim trusted turn attribution across the gap.
+    const state = previous.attribution === "initial" && previous.observedChildren.size === 0
+      ? previous : markActivityViewLocal(previous)
+    return { observed: 0, active: 0, peak: 0, visibleRows: [], state }
+  }
+  if (current.parentID != null) {
+    const state = emptyActivityState()
     return { observed: 0, active: 0, peak: 0, visibleRows: [], state }
   }
   const activeRows = activeChildren(currentID, sessions, status, jobs)

@@ -208,6 +208,7 @@ class UvDistributionQualification(unittest.TestCase):
             "UV_PYTHON": str(self.python),
             "OPENCODE_CONFIG_DIR": str(self.global_root),
             "OLYMPUS_CONFIG_FILE": str(self.preferences),
+            "OLYMPUS_DISABLE_MODELS_FETCH": "1",
             "GIT_CONFIG_GLOBAL": str(self.git_config),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_TERMINAL_PROMPT": "0",
@@ -248,7 +249,7 @@ class UvDistributionQualification(unittest.TestCase):
             ".project-version", "README.md", "LICENSE", "MANIFEST.in",
             "pyproject.toml", "install.ps1",
             "scripts/bootstrap.ps1", "scripts/global-install.ps1",
-            "scripts/retired-preferences.ps1", "scripts/target-writer-lock.ps1",
+            "scripts/retired-preferences.ps1", "scripts/target-writer-lock.ps1", "scripts/model-catalog.ps1",
             "scripts/render_harnesses.py", "scripts/olympus_cli.py",
             "scripts/olympus", "scripts/launch-latest.ps1", "scripts/launch-latest.py",
             *GENERATED_OUTPUTS,
@@ -409,7 +410,7 @@ class UvDistributionQualification(unittest.TestCase):
                 "source = source_root()\n"
                 "required = ('.project-version', 'install.ps1', "
                 "'scripts/bootstrap.ps1', 'scripts/global-install.ps1', "
-                "'scripts/retired-preferences.ps1', 'scripts/target-writer-lock.ps1', "
+                "'scripts/retired-preferences.ps1', 'scripts/target-writer-lock.ps1', 'scripts/model-catalog.ps1', "
                 "'scripts/launch-latest.ps1', 'scripts/launch-latest.py')\n"
                 "missing = [item for item in required if not (source / item).is_file()]\n"
                 "atlas = (source / '.opencode/agents/atlas.md').read_bytes()\n"

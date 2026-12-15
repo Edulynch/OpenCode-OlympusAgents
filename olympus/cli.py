@@ -66,7 +66,7 @@ class RootParser(Parser):
             "  --verbose          show technical response details\n"
             "  -h, --help         show help for this command\n"
             "\n"
-            "Advanced: config check, config apply, config recover, models set-family, agents set-model.\n"
+            "Advanced: config check, config apply, config recover, models set-family, agents set-model, model refresh.\n"
             "Run 'olympus <command> --help' for scope, mode, and an example.\n"
         )
 
@@ -116,6 +116,18 @@ def parser() -> Parser:
                                      description="Print optional shell completion code; no profile or config is changed.")
     completion.add_argument("shell", choices=("powershell", "bash"))
     _set_help(completion, completion.description, "olympus completion powershell")
+    model_catalog = commands.add_parser(
+        "model", help="manage the local Models.dev catalog", allow_abbrev=False,
+        description="Refresh model capability data independently of the Olympus release.",
+    )
+    _set_help(model_catalog, model_catalog.description, "olympus model refresh")
+    catalog_commands = model_catalog.add_subparsers(dest="action", required=True, parser_class=Parser)
+    refresh = catalog_commands.add_parser(
+        "refresh", help="refresh the model catalog from Models.dev", allow_abbrev=False,
+        description="Fetch and validate the official Models.dev catalog; update only the local cache.",
+    )
+    refresh.add_argument("--json", action="store_true")
+    _set_help(refresh, refresh.description, "olympus model refresh")
     models = commands.add_parser(
         "models", help="query or explicitly edit canonical model assignments", allow_abbrev=False,
         description="Inspect canonical model assignments or explicitly edit source model intent.",
@@ -291,11 +303,11 @@ def parser() -> Parser:
     uninstall.add_argument("--json", action="store_true", help="emit one JSON result with captured native output")
     _set_help(uninstall, uninstall.description, "olympus uninstall --dry-run")
     doctor = commands.add_parser(
-        "doctor", help="read-only managed installation diagnostic", allow_abbrev=False,
+        "doctor", help="check managed installation and refresh stale model data", allow_abbrev=False,
         description=(
-            "Read-only configuration and managed-installation diagnostics. Scope defaults to effective config; "
+            "Check configuration and managed installation without changing managed files. Scope defaults to effective config; "
             "project scope needs --target. "
-            "doctor does not repair files or verify model-provider access."
+            "Refresh stale local model data when needed. Doctor does not repair files or verify model-provider access."
         ),
     )
     doctor.add_argument("--scope", choices=("project", "global"), help="select scope (default: effective scope)")
@@ -1086,6 +1098,10 @@ def _emit_human_summary(response: dict) -> None:
         _emit_issues(response)
         return
     print(f"{operation}: {result}")
+    if operation == "model refresh" and result == "ok":
+        print(f"Updated {data['model_count']} models from Models.dev.")
+        print(f"Catalog: {data['catalog_path']}")
+        return
     scope = context.get("scope", data.get("scope"))
     if scope:
         print(f"Scope: {scope}")
@@ -1509,6 +1525,11 @@ def _main(argv: list[str] | None = None) -> int:
 
     def output(payload: dict, json_output: bool) -> None:
         emit(payload, json_output, verbose=verbose)
+        if payload.get("operation") == "doctor" and not json_output:
+            from .models_catalog import unknown_models
+
+            if unknown_models():
+                print("\nRefresh the model catalog manually from Models.dev:\n  olympus model refresh")
 
     try:
         cli_parser = parser()
@@ -1539,6 +1560,22 @@ def _main(argv: list[str] | None = None) -> int:
             selected = source_root(args.source) if args.source is not None else None
             query = _version_result if operation == "version" else _update_result
             return query(selected, bool(args.json))
+        from . import models_catalog
+
+        if operation == "model refresh":
+            try:
+                path, catalog, captured = models_catalog.refresh_catalog()
+            except models_catalog.CatalogError as error:
+                response["result"] = "failed"
+                response["issues"] = [{"code": "model_refresh_failed", "message": str(error)}]
+                output(response, as_json)
+                return 1
+            response["data"] = {"catalog_path": str(path), "model_count": catalog["model_count"],
+                                "captured_utc": captured.isoformat()}
+            output(response, as_json)
+            return 0
+        if operation in ("doctor", "install") or getattr(args, "role_action", None) in ("set-model", "set-effort"):
+            models_catalog.enable_lazy_refresh()
         if args.command == "install" and args.force and args.dry_run:
             raise CLIError("--force cannot be combined with --dry-run", 2)
         source = recovery_source_root(args.source) if operation == "config recover" else source_root(args.source)
@@ -1738,6 +1775,20 @@ def _main(argv: list[str] | None = None) -> int:
         if response["operation"] in ("install", "uninstall"):
             from . import install_routing
 
+            if response["operation"] == "install":
+                # Refresh before the offline native engine reads the same user cache.
+                models_catalog.select_catalog(source)
+                from . import user_config
+
+                try:
+                    config = user_config.read_config(source)
+                except (user_config.UserConfigError, models_catalog.CatalogError):
+                    # The installer remains authoritative for invalid preferences.
+                    pass
+                else:
+                    for override in config["overrides"].values():
+                        if "model" in override:
+                            models_catalog.select_catalog(source, override["model"])
             return install_routing.run(source, args, response, emit=output, as_json=as_json)
         code = installation_status(source, args, response)
         output(response, as_json)

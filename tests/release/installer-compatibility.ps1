@@ -164,7 +164,7 @@ try {
 
     $expectedPackageGenerated = @($expectedOpenCodeAssets + 'docs/HARNESS-CAPABILITIES.md') | Sort-Object
     $sourceGeneratedSnapshot = Get-SelectedFileSnapshot $source $expectedPackageGenerated
-    $supportPaths = @('scripts/bootstrap.ps1','scripts/target-writer-lock.ps1','olympus/core/models-dev.json')
+    $supportPaths = @('scripts/bootstrap.ps1','scripts/model-catalog.ps1','scripts/target-writer-lock.ps1','olympus/core/models-dev.json')
     foreach ($relative in $supportPaths) {
         $destination = Join-Path $packageRoot ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)
         [IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
@@ -178,7 +178,7 @@ try {
                 (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash
         }
     )
-    Check 'STAGED_PACKAGE_SUPPORT_FILES' ($packageSupportMatches.Count -eq 3 -and
+    Check 'STAGED_PACKAGE_SUPPORT_FILES' ($packageSupportMatches.Count -eq 4 -and
         @($packageSupportMatches | Where-Object { -not $_ }).Count -eq 0)
 
     $expectedPackagePaths = @($expectedPackageGenerated + $supportPaths) | Sort-Object
@@ -186,7 +186,7 @@ try {
     $packagePaths = @($packageInventory | ForEach-Object Path)
     $packageEvidence = @($packageInventory | ForEach-Object { "$($_.Path) SHA256=$($_.Sha256)" }) -join "`n"
     Check 'STAGED_PACKAGE_INVENTORY' ($expectedPackageGenerated.Count -eq 12 -and
-        $expectedPackagePaths.Count -eq 15 -and $packageInventory.Count -eq 15 -and
+        $expectedPackagePaths.Count -eq 16 -and $packageInventory.Count -eq 16 -and
         [string]::Join("`n", [string[]]$packagePaths) -ceq
             [string]::Join("`n", [string[]]$expectedPackagePaths) -and
         @($packageInventory | Where-Object { $_.Sha256 -notmatch '^(?i:[0-9a-f]{64})$' }).Count -eq 0)

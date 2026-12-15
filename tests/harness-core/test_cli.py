@@ -68,7 +68,7 @@ class SliceA(unittest.TestCase):
         (self.source / "scripts").mkdir()
         for name in ("render_harnesses.py", "olympus_cli.py", "olympus", "olympus.cmd", "bootstrap.ps1",
                      "launch-latest.ps1", "launch-latest.py", "project-uninstall.ps1", "global-install.ps1",
-                     "target-writer-lock.ps1"):
+                     "target-writer-lock.ps1", "model-catalog.ps1"):
             shutil.copy2(ROOT / "scripts" / name, self.source / "scripts" / name)
         launcher = self.source / "scripts" / "olympus"
         launcher.write_bytes(launcher.read_bytes().replace(b"\r\n", b"\n"))
@@ -93,6 +93,7 @@ class SliceA(unittest.TestCase):
         self.env["PYTHONUTF8"] = "1"
         self.env["OLYMPUS_PYTHON"] = sys.executable
         self.env["OLYMPUS_CONFIG_FILE"] = str(self.sandbox / "user-config.json")
+        self.env["OLYMPUS_DISABLE_MODELS_FETCH"] = "1"
         # In-process plans and subprocesses must use the same isolated preferences.
         environment = mock.patch.dict(os.environ, self.env, clear=True)
         environment.start()
@@ -751,7 +752,7 @@ test ! -e "{sentinel}"
             self.assertEqual(1, count)
             self.update_global_managed_bytes("opencode", relative, raw)
         expected = {
-            f"WARNING: {model} is not in bundled Models.dev; model and effort compatibility are unverified."
+            f"WARNING: {model} is not in the local Models.dev catalog; model and effort compatibility are unverified."
             for model in ("fixture/warning-shared", "fixture/warning-distinct")
         }
         before = self.snapshot()
@@ -764,7 +765,7 @@ test ! -e "{sentinel}"
             with self.subTest(args=args):
                 code, stdout, stderr = self.call_main(*args)
                 self.assertEqual(0, code, stdout + stderr)
-                warnings = [line for line in stderr.splitlines() if "not in bundled Models.dev" in line]
+                warnings = [line for line in stderr.splitlines() if "not in the local Models.dev catalog" in line]
                 self.assertCountEqual(expected, warnings)
                 if "--json" in args:
                     self.assertEqual("ok", json.loads(stdout)["result"])
@@ -781,7 +782,7 @@ test ! -e "{sentinel}"
         self.assertNotEqual(0, code)
         self.assertEqual("failed", json.loads(stdout)["result"])
         self.assertIn("does not declare reasoning effort", stdout)
-        self.assertNotIn("WARNING: openai/gpt-6-luna is not in bundled", stderr)
+        self.assertNotIn("WARNING: openai/gpt-6-luna is not in the local", stderr)
 
     def test_slice_a_max_parallel_default_and_range(self):
         with mock.patch.object(user_config, "_canonical_rows", return_value=[]):

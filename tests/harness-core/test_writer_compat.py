@@ -79,6 +79,7 @@ try {
         self.environment["PYTHONDONTWRITEBYTECODE"] = "1"
         self.environment["PYTHONUTF8"] = "1"
         self.environment["OLYMPUS_CONFIG_FILE"] = str(self.sandbox / "fixture-preferences.json")
+        self.environment["OLYMPUS_DISABLE_MODELS_FETCH"] = "1"
         self.pwsh = os.environ.get("OLYMPUS_TEST_POWERSHELL") or shutil.which("pwsh")
         self.helper = ROOT / "scripts/target-writer-lock.ps1"
         self.ps_lock_script = self.sandbox / "lock fixture.ps1"

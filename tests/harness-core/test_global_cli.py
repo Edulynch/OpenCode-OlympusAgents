@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import hashlib
 import io
 import json
@@ -12,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -74,6 +76,159 @@ def _render_project_source(source: Path) -> None:
     for path, content in load_renderer(source).outputs_for(source, "opencode").items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content.encode("utf-8"))
+
+
+class RuntimeCatalogRefresh(unittest.TestCase):
+    """Deterministic refresh coverage; no account access or real user configuration."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="olympus-model-catalog-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        environment = mock.patch.dict(os.environ, {
+            "OLYMPUS_CONFIG_FILE": str(self.root / "config.json"),
+            "OLYMPUS_DISABLE_MODELS_FETCH": "",
+        })
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.now = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=1)
+
+    def raw(self, *ids):
+        return json.dumps({"fixture": {"models": {
+            model: {"id": model, "tool_call": True, "reasoning": True,
+                    "reasoning_options": [{"type": "effort", "values": ["high"]}]}
+            for model in ids
+        }}}).encode("utf-8")
+
+    def capture(self, *ids, age=dt.timedelta(0)):
+        with mock.patch.object(models_catalog, "_download", return_value=self.raw(*ids)), \
+                mock.patch.object(models_catalog, "_now", return_value=self.now - age):
+            return models_catalog.refresh_catalog()[0]
+
+    def test_missing_cache_refresh_and_exact_ttl(self):
+        for age, expected in [(None, 1), (dt.timedelta(hours=23, minutes=59), 0), (dt.timedelta(hours=24), 1)]:
+            with self.subTest(age=age):
+                models_catalog.cache_path().unlink(missing_ok=True)
+                if age is not None:
+                    self.capture("known", age=age)
+                with mock.patch.object(models_catalog, "_now", return_value=self.now), \
+                        mock.patch.object(models_catalog, "_download", return_value=self.raw("known")) as fetch, \
+                        models_catalog.warning_scope():
+                    models_catalog.enable_lazy_refresh()
+                    for _ in range(2):
+                        self.assertTrue(models_catalog.validate_assignment("fixture/known", "high", SOURCE_ROOT)["reasoning"])
+                    self.assertEqual(expected, fetch.call_count)
+
+    def test_fresh_cache_unknown_triggers_one_refresh_and_new_model_is_recognized(self):
+        self.capture("known")
+        with mock.patch.object(models_catalog, "_download", return_value=self.raw("known", "new")) as fetch, \
+                models_catalog.warning_scope():
+            models_catalog.enable_lazy_refresh()
+            self.assertTrue(models_catalog.validate_assignment("fixture/new", "high", SOURCE_ROOT)["tool_call"])
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual("unverified", models_catalog.validate_assignment("fixture/unknown", "high", SOURCE_ROOT)["catalog_status"])
+            self.assertEqual(1, fetch.call_count)
+        self.assertTrue(models_catalog.validate_assignment("fixture/new", "high", SOURCE_ROOT)["tool_call"])
+
+    def test_failed_refresh_preserves_previous_data_and_no_cache_uses_bundle(self):
+        path = self.capture("known")
+        raw = path.read_bytes()
+        for failure in (OSError("offline"), b'{"fixture":{} }', b'{"x":{},"x":{}}'):
+            with self.subTest(failure=failure):
+                kwargs = {"side_effect": failure} if isinstance(failure, Exception) else {"return_value": failure}
+                with mock.patch.object(models_catalog, "_download", **kwargs), self.assertRaises(models_catalog.CatalogError):
+                    models_catalog.refresh_catalog()
+                self.assertEqual(raw, path.read_bytes())
+        path.unlink()
+        with mock.patch.object(models_catalog, "_download", side_effect=OSError("offline")) as fetch, models_catalog.warning_scope():
+            models_catalog.enable_lazy_refresh()
+            self.assertTrue(models_catalog.validate_assignment("openai/gpt-6-luna", "max", SOURCE_ROOT)["reasoning"])
+            self.assertEqual(1, fetch.call_count)
+        self.assertFalse(path.exists())
+
+    def test_historical_source_uses_its_bundle_without_network_or_cache_change(self):
+        old = self.root / "historical-source"
+        bundle = models_catalog.bundled_catalog_path(old)
+        bundle.parent.mkdir(parents=True)
+        shutil.copy2(models_catalog.bundled_catalog_path(SOURCE_ROOT), bundle)
+        cache = self.capture("new")
+        before = cache.read_bytes()
+        with mock.patch.object(models_catalog, "_download") as fetch, models_catalog.warning_scope():
+            models_catalog.enable_lazy_refresh()
+            path, data = models_catalog.select_catalog(old, "fixture/new")
+            self.assertEqual(bundle, path)
+            self.assertNotIn("fixture/new", data["models"])
+            fetch.assert_not_called()
+        self.assertEqual(before, cache.read_bytes())
+
+    def test_manual_refresh_forces_fetch_without_source_or_version_change(self):
+        path = self.capture("known")
+        before = read_project_version(SOURCE_ROOT)
+        stdout = io.StringIO()
+        with mock.patch.object(models_catalog, "_download", return_value=self.raw("new")) as fetch, contextlib.redirect_stdout(stdout):
+            self.assertEqual(0, main(["model", "refresh", "--json"]))
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual("model refresh", payload["operation"])
+        self.assertEqual(str(path), payload["data"]["catalog_path"])
+        self.assertEqual(1, fetch.call_count)
+        self.assertEqual(before, read_project_version(SOURCE_ROOT))
+        self.assertTrue(models_catalog.validate_assignment("fixture/new", "high", SOURCE_ROOT)["tool_call"])
+
+    def test_install_prepares_fresh_cache_missing_the_configured_model(self):
+        self.capture("known")
+        preference = self.root / "config.json"
+        preference.write_text(json.dumps({
+            "schema_version": 1, "overrides": {"kael": {"model": "fixture/new", "effort": "high"}},
+        }), encoding="utf-8")
+
+        def run(source, *_args, **_kwargs):
+            self.assertIn("fixture/new", models_catalog.select_catalog(source)[1]["models"])
+            return 0
+
+        from olympus import install_routing
+
+        with mock.patch.object(models_catalog, "_download", return_value=self.raw("known", "new")) as fetch, \
+                mock.patch.object(install_routing, "run", side_effect=run):
+            self.assertEqual(0, main(["--source", str(SOURCE_ROOT), "install", "--dry-run"]))
+        self.assertEqual(1, fetch.call_count)
+
+    def test_doctor_suggests_manual_only_for_remaining_unknown_and_keeps_json_clean(self):
+        self.capture("known")
+        for model_id, as_json, expected in (("fixture/known", False, False), ("fixture/new", False, True), ("fixture/new", True, False)):
+            with self.subTest(model_id=model_id, as_json=as_json):
+                def diagnose(source, *_):
+                    models_catalog.validate_assignment(model_id, "high", source)
+                    return {"state": "valid"}
+
+                stdout, stderr = io.StringIO(), io.StringIO()
+                args = ["--source", str(SOURCE_ROOT), "doctor", "--scope", "global"] + (["--json"] if as_json else [])
+                with mock.patch.object(user_config, "diagnose", side_effect=diagnose), \
+                        mock.patch.object(global_readonly, "inspect", return_value=0), \
+                        mock.patch.object(models_catalog, "_download", side_effect=OSError("offline")), \
+                        contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    self.assertEqual(0, main(args))
+                self.assertEqual(expected, "olympus model refresh" in stdout.getvalue())
+                if as_json:
+                    self.assertEqual("doctor", json.loads(stdout.getvalue())["operation"])
+                elif expected:
+                    self.assertTrue(stdout.getvalue().rstrip().endswith("olympus model refresh"))
+
+    def test_powershell_reads_the_shared_cache_offline(self):
+        path = self.capture("new")
+        pwsh = shutil.which("pwsh")
+        if not pwsh:
+            self.skipTest("PowerShell is required for native cache selection")
+        script_path = str(SOURCE_ROOT / "scripts/model-catalog.ps1").replace("'", "''")
+        root_path = str(SOURCE_ROOT).replace("'", "''")
+        command = f". '{script_path}'; function Fail($code,$message) {{ throw $message }}; (Get-OlympusModelsCatalog '{root_path}').models.Contains('fixture/new')"
+        def read():
+            result = subprocess.run([pwsh, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
+                                    capture_output=True, text=True, timeout=20, check=True)
+            return result.stdout.strip().lower()
+        self.assertEqual("true", read())
+        path.write_text('{"models":{}}', encoding="utf-8")
+        self.assertEqual("false", read())
+        self.assertEqual(models_catalog.bundled_catalog_path(SOURCE_ROOT), models_catalog.catalog_path(SOURCE_ROOT))
 
 
 class GlobalPreferenceResetChecks:
@@ -394,6 +549,7 @@ class GlobalCli(GlobalPreferenceResetChecks, unittest.TestCase):
             self.env.update({
                 "OPENCODE_CONFIG_DIR": str(self.root), "APPDATA": str(self.appdata),
                 "LOCALAPPDATA": str(self.localappdata), "USERPROFILE": str(self.profile),
+                "OLYMPUS_DISABLE_MODELS_FETCH": "1",
                 "PYTHONDONTWRITEBYTECODE": "1", "OLYMPUS_TEST_ROOT": str(self.test_root),
                 "HOME": str(self.profile), "XDG_CONFIG_HOME": str(self.sandbox / "xdg"),
                 "OLYMPUS_CONFIG_FILE": str(self.appdata / "Olympus" / "config.json"),

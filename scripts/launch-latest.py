@@ -94,6 +94,7 @@ _STATIC_FILES = (
     "scripts/bootstrap.ps1",
     "scripts/global-install.ps1",
     "scripts/retired-preferences.ps1",
+    "scripts/model-catalog.ps1",
     "scripts/target-writer-lock.ps1",
     "scripts/launch-latest.ps1",
     "scripts/launch-latest.py",

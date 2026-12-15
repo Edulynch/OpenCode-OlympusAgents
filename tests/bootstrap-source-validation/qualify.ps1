@@ -57,6 +57,7 @@ function New-SourceFixture([string]$Name) {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/bootstrap.ps1') -Destination $scripts
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/target-writer-lock.ps1') -Destination $scripts
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/retired-preferences.ps1') -Destination $scripts
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/model-catalog.ps1') -Destination $scripts
     $core = Join-Path $source 'olympus/core'
     [IO.Directory]::CreateDirectory($core) | Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot 'olympus/core') -Destination (Split-Path -Parent $core) -Recurse -Force
@@ -205,8 +206,8 @@ try {
     $warningTarget = New-Target 'catalog-warning-project'
     $warnings = Invoke-Bootstrap $validSource $warningTarget
     Assert-Condition ($warnings.ExitCode -eq 0 -and $warnings.Text -match '(?m)^READY\s*$' -and
-        [regex]::Matches($warnings.Text, 'Models\.dev does not list fixture/warning-shared;').Count -eq 1 -and
-        [regex]::Matches($warnings.Text, 'Models\.dev does not list fixture/warning-distinct;').Count -eq 1) ('Unexpected catalog warnings: ' + $warnings.Text)
+        [regex]::Matches($warnings.Text, 'The local Models\.dev catalog does not list fixture/warning-shared;').Count -eq 1 -and
+        [regex]::Matches($warnings.Text, 'The local Models\.dev catalog does not list fixture/warning-distinct;').Count -eq 1) ('Unexpected catalog warnings: ' + $warnings.Text)
     Write-Output 'BOOTSTRAP_CATALOG_WARNINGS_ONCE: PASS'
 
     $retiredAgentTarget = New-Target 'retired-runtime-agents-target'

@@ -108,6 +108,7 @@ class DefaultAgentLifecycle(unittest.TestCase):
             "OPENCODE_CONFIG_DIR": str(self.root),
             "CODEX_HOME": str(self.sandbox / "codex"),
             "OLYMPUS_CONFIG_FILE": str(self.user_file),
+            "OLYMPUS_DISABLE_MODELS_FETCH": "1",
             "APPDATA": str(self.appdata),
             "LOCALAPPDATA": str(self.localappdata),
             "USERPROFILE": str(self.profile),

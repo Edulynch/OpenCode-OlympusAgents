@@ -320,8 +320,8 @@ try {
             $preview = Run-Installer $project @('-Scope','global','-Harness','opencode','-DryRun')
             Check "GLOBAL_CATALOG_WARNINGS_ONCE_$invocation" (
                 $preview.Code -eq 0 -and $preview.Text -match 'GLOBAL_INSTALL_DRY_RUN: opencode' -and
-                [regex]::Matches($preview.Text, 'Models\.dev does not list fixture/warning-shared;').Count -eq 1 -and
-                [regex]::Matches($preview.Text, 'Models\.dev does not list fixture/warning-distinct;').Count -eq 1 -and
+                [regex]::Matches($preview.Text, 'The local Models\.dev catalog does not list fixture/warning-shared;').Count -eq 1 -and
+                [regex]::Matches($preview.Text, 'The local Models\.dev catalog does not list fixture/warning-distinct;').Count -eq 1 -and
                 (Snapshot $warningRoot) -ceq $warningBefore -and
                 [IO.File]::ReadAllText($warningConfig) -ceq $warningPreferences
             ) $preview.Text

@@ -20,7 +20,7 @@
 
 ## Installation
 
-Use the [v0.17.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.0/docs/INSTALLATION.md) for the uv-managed CLI and explicit resource lifecycle. For an existing uv installation, install the verified v0.17.0 tag with uv, then run `olympus install` to refresh resources. Earlier CLI versions, including v0.16.5, retain their original command semantics.
+Use the [v0.17.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.0/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, and the uv-managed CLI and explicit resource lifecycle. For an existing uv installation, install the verified v0.17.0 tag with uv, then run `olympus install` to refresh resources. Earlier CLI versions, including v0.16.5, retain their original command semantics.
 
 ## Verify installation
 

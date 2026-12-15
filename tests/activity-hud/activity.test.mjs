@@ -6,7 +6,7 @@ import {
   activeChildren,
   createActivityObserver,
   emptyInboxBoundaryState,
-  isRootSession,
+  isOlympusRootSession,
   markActivityViewLocal,
   observeInboxEvent,
   subscribeActivityBoundary,
@@ -689,10 +689,10 @@ test("OA268 route observer retains two-child peak and input attribution across c
 
 test("OA268 roots and child views remain isolated and require positive loaded root evidence", () => {
   const sessions = [root, child("child-view", "orin"), child("orphan", "talos", "Orphan", "missing-parent")]
-  assert.equal(isRootSession("root", sessions), true)
-  assert.equal(isRootSession("child-view", sessions), false)
-  assert.equal(isRootSession("orphan", sessions), false)
-  assert.equal(isRootSession("missing", sessions), false)
+  assert.equal(isOlympusRootSession("root", sessions), true)
+  assert.equal(isOlympusRootSession("child-view", sessions), false)
+  assert.equal(isOlympusRootSession("orphan", sessions), false)
+  assert.equal(isOlympusRootSession("missing", sessions), false)
   assert.deepEqual(
     activitySnapshot("child-view", sessions, status(["child-view"])),
     {
@@ -770,4 +770,46 @@ test("OA268 stale unknown IDs cannot accumulate pending observations", () => {
   assert.equal(state.pendingInbox.size, 0)
   assert.equal(state.lastSequence, 1024)
   assert.equal(initial.pendingInbox.size, 0)
+})
+
+
+test("OA268 native Plan/Build and non-Kael roots never produce an Olympus HUD", () => {
+  for (const agent of ["plan", "build", "atlas", undefined]) {
+    const sessions = [{ ...root, agent }, child("a", "kovan")]
+    assert.equal(isOlympusRootSession("root", sessions), false)
+    assert.deepEqual(activeChildren("root", sessions, status(["a"])), [])
+    const a = activitySnapshot("root", sessions, status(["a"]), [], undefined, true)
+    assert.deepEqual([a.active, a.observed, a.peak], [0, 0, 0])
+    assert.notEqual(a.state.attribution, "trusted")
+    assert.deepEqual(a.visibleRows, [])
+  }
+})
+
+test("OA268 agent switching hides the HUD and discards non-Kael turn history", () => {
+  let sessions = [root, child("old", "kovan")]
+  let running = ["old"]
+  let listener
+  const observer = createActivityObserver("root", {
+    session: { list: () => sessions, status: (id) => status(running)(id) },
+    listen: (fn) => { listener = fn; return () => {} },
+  }, () => {})
+  const emit = (event) => listener({ details: event })
+  emit(inboxEvent("session.inbox.enqueued", "root", "kael", 1, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "kael", 2))
+  assert.equal(observer.snapshot().state.attribution, "trusted")
+  assert.equal(observer.snapshot().peak, 1)
+  sessions = [{ ...root, agent: "plan" }, child("old", "kovan")]
+  emit(inboxEvent("session.inbox.enqueued", "root", "plan", 3, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "plan", 4))
+  const hidden = observer.snapshot()
+  assert.notEqual(hidden.state.attribution, "trusted")
+  assert.deepEqual([hidden.active, hidden.observed, hidden.peak], [0, 0, 0])
+  sessions = [root, child("old", "kovan")]
+  running = []
+  const returned = observer.snapshot()
+  assert.deepEqual([returned.active, returned.observed, returned.peak], [0, 0, 0])
+  emit(inboxEvent("session.inbox.enqueued", "root", "new-kael", 5, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "new-kael", 6))
+  assert.equal(observer.snapshot().state.attribution, "trusted")
+  observer.dispose()
 })

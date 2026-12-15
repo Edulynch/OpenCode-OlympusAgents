@@ -54,7 +54,7 @@ class RootParser(Parser):
             "  olympus doctor --scope global  Check your global installation\n"
             "\n"
             "More commands:\n"
-            "  install, update, uninstall  Manage global OpenCode resources\n"
+            "  install, uninstall          Manage global OpenCode resources\n"
             "  agents, models, config      View or configure models and settings\n"
             "  status, completion, help    Read metadata, set up completion, or see help\n"
             "  olympus veyra set-effort high  Change an agent's reasoning effort\n"
@@ -62,7 +62,7 @@ class RootParser(Parser):
             "\n"
             "Options:\n"
             "  --source CHECKOUT  use an absolute trusted source checkout (before command)\n"
-            "  --version [--json] show local and latest published release versions\n"
+            "  --version [--json] show local release version\n"
             "  --verbose          show technical response details\n"
             "  -h, --help         show help for this command\n"
             "\n"
@@ -100,23 +100,17 @@ def parser() -> Parser:
     _set_help(help_command, help_command.description, "olympus --help")
     version = commands.add_parser(
         "version", help="print the source release version", allow_abbrev=False,
-        description="Print the local release version and check the latest published release.",
+        description="Print the local release version without contacting GitHub.",
     )
     version.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     _set_help(version, version.description, "olympus version")
     update = commands.add_parser(
-        "update", aliases=["upgrade"], help="update global OpenCode resources",
+        "update", help="check for a newer immutable stable CLI release",
         allow_abbrev=False,
-        description=(
-            "Update fixed global OpenCode resources without replacing the running CLI environment. "
-            "To upgrade the CLI, run `uv tool install <verified_newer_source>`; pinned sources do not float. "
-            "--force repairs manifest-owned OpenCode files only."
-        ),
+        description="Check the official latest stable release and print the pinned uv install command if newer. No files are changed.",
     )
-    update.add_argument("--force", action="store_true",
-                        help="repair manifest-owned OpenCode files only; never change the CLI package")
-    _set_help(update, update.description, "olympus update --force")
-    update.set_defaults(command="update")
+    update.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    _set_help(update, update.description, "olympus update")
     completion = commands.add_parser("completion", help="print session-local shell completion registration",
                                      allow_abbrev=False,
                                      description="Print optional shell completion code; no profile or config is changed.")
@@ -270,10 +264,10 @@ def parser() -> Parser:
     _set_help(apply, apply.description,
               "olympus config apply --scope project --target <absolute-worktree-root> --harness opencode --dry-run")
     install = commands.add_parser(
-        "install", help="install the latest global OpenCode resources", allow_abbrev=False,
+        "install", help="install or refresh bundled global OpenCode resources", allow_abbrev=False,
         description=(
-            "Install fixed global OpenCode resources without installing or replacing the uv-managed CLI. "
-            "CLI upgrades are separate: run `uv tool install <verified_newer_source>`; pinned sources do not float. "
+            "Install or refresh global OpenCode resources from the selected local source without installing or replacing the uv-managed CLI. "
+            "Run olympus update to check for a newer CLI. No release is downloaded. "
             "--dry-run previews; otherwise the installer executes. "
             "Preview may leave temporary/cache effects."
         ),
@@ -281,6 +275,7 @@ def parser() -> Parser:
     install_mode = install.add_mutually_exclusive_group()
     install_mode.add_argument("--dry-run", action="store_true", help="preview through the official installer")
     install_mode.add_argument("--execute", action="store_true", help="execute the official installer")
+    install.add_argument("--force", action="store_true", help="repair only manifest-owned resources; never downgrade")
     install.add_argument("--json", action="store_true", help="emit one JSON result with captured native output")
     _set_help(install, install.description, "olympus install --dry-run")
     uninstall = commands.add_parser(
@@ -694,90 +689,68 @@ def _version_parts(version: str) -> tuple[tuple[int, str], ...]:
     return tuple((len(part), part) for part in version[1:].split("."))
 
 
-def _version_result(source: Path | None, as_json: bool) -> int:
+def _local_version(source: Path | None) -> tuple[str, str]:
     if source is None:
         package_resources = _package_resources()
         try:
-            local = package_resources.installed_version()
+            installed = package_resources.installed_version()
         except package_resources.PackageResourceError as error:
             raise CLIError(str(error), 3) from error
-        if local is None:
-            source = source_root(None)
-            local = release_version(source)
+        if installed is not None:
+            return installed, str(Path(package_resources.__file__).resolve().parent / "source")
+        source = source_root(None)
+    return release_version(source), str(source)
+
+
+def _version_result(source: Path | None, as_json: bool) -> int:
+    local, context = _local_version(source)
+    if as_json:
+        emit({
+            "schema_version": 1, "operation": "version", "result": "ok",
+            "context": {"source": context, "kind": "canonical_source"},
+            "data": {"local_version": local}, "issues": [],
+        }, True)
     else:
-        local = release_version(source)
+        print(f"olympus {local}")
+    return 0
+
+
+def _update_result(source: Path | None, as_json: bool) -> int:
+    local, context = _local_version(source)
     latest = latest_published_version()
-    comparison = _version_parts(latest) > _version_parts(local) if latest else None
-    equal = _version_parts(latest) == _version_parts(local) if latest else False
     state = (
         "unavailable" if latest is None else
-        "update_available" if comparison else
-        "up_to_date" if equal else
+        "update_available" if _version_parts(latest) > _version_parts(local) else
+        "up_to_date" if latest == local else
         "local_newer"
     )
+    command = (
+        f"uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents.git@{latest}"
+        if state == "update_available" else None
+    )
     response = {
-        "schema_version": 1,
-        "operation": "version",
-        "result": "ok",
-        "context": {"source": str(source), "kind": "canonical_source"},
-        "data": {
-            "local_version": local,
-            "latest_published_version": latest,
-            "update_check": state,
-        },
-        "issues": [],
+        "schema_version": 1, "operation": "update",
+        "result": "failed" if latest is None else "ok",
+        "context": {"source": context, "kind": "canonical_source"},
+        "data": {"local_version": local, "latest_published_version": latest,
+                 "update_check": state, "install_command": command},
+        "issues": ([{"code": "update_check_unavailable",
+                     "message": "The official immutable stable release could not be verified."}]
+                   if latest is None else []),
     }
     if as_json:
         emit(response, True)
-        return 0
-    if state == "update_available":
-        text = f"olympus {local} (Update available: {latest})"
-        if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
-            text = f"\033[33m{text}\033[0m"
-        print(text)
-        print(
-            "Run `uv tool install <verified_newer_source>` to upgrade the CLI; "
-            "the source must be newer and pinned sources do not float."
-        )
+    elif command:
+        print(f"olympus {local} (Update available: {latest})")
+        print(command)
+        print("After upgrading the CLI, run: olympus install")
     elif state == "up_to_date":
-        text = f"olympus {local} (Up to date)"
-        if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
-            text = f"\033[32m{text}\033[0m"
-        print(text)
+        print(f"Already up to date ({local}).")
     elif state == "local_newer":
         print(f"olympus {local} (Newer than published release: {latest})")
     else:
         print(f"olympus {local} (Update check unavailable)")
-    return 0
-
-
-def _verified_current_global_version(source: Path) -> str | None:
-    """Skip release acquisition only for a verified, current bundled source.
-
-    Version equality alone cannot establish healthy resources. Reuse the
-    read-only global doctor path and leave uncertain cases to the updater.
-    """
-    from . import global_readonly
-
-    local = release_version(source)
-    latest = latest_published_version()
-    if latest != local:
-        return None
-    inspection: dict = {}
-    try:
-        code = global_readonly.inspect(
-            source, argparse.Namespace(harness="opencode", target=None), inspection,
-            source_query=source_query, load_renderer=load_renderer,
-            release_version=release_version, assignment_query=model_assignments,
-            operation="doctor",
-        )
-    except (CLIError, OSError, ValueError):
-        return None
-    item = inspection.get("data", {}).get("harnesses", {}).get("opencode", {})
-    if (code == 0 and inspection.get("result") == "ok" and not inspection.get("issues")
-            and item.get("state") == "verified" and item.get("installed_version") == latest):
-        return latest
-    return None
+    return 1 if latest is None else 0
 
 
 def load_renderer(source: Path):
@@ -1267,7 +1240,7 @@ def _emit_human_summary(response: dict) -> None:
         elif result == "ok" and operation == "install":
             print("Next step: run 'olympus doctor' to verify the installation.")
         elif result == "ok":
-            print("Next step: open a new shell to refresh the removed PATH entry.")
+            print("Global resources removed; the uv-managed CLI is unchanged.")
         elif result == "blocked":
             print("Next step: resolve the listed blocker; no native engine was started.")
         elif result == "unconfirmed":
@@ -1559,14 +1532,15 @@ def _main(argv: list[str] | None = None) -> int:
             raise CLIError("--json for config apply requires --dry-run", 2)
         if args.command == "agents" and args.action == "set-model" and args.family is None and args.effort is None:
             raise CLIError("agents set-model requires --family and/or --effort", 2)
-        # Help has no resource dependency. Keep explicit --source validation
-        # and the existing JSON version context on their normal paths.
-        if args.source is None:
-            if args.command == "help":
-                print(cli_parser.format_help(), end="")
-                return 0
-            if operation == "version" and not args.json:
-                return _version_result(None, False)
+        if args.command == "help" and args.source is None:
+            print(cli_parser.format_help(), end="")
+            return 0
+        if operation in ("version", "update"):
+            selected = source_root(args.source) if args.source is not None else None
+            query = _version_result if operation == "version" else _update_result
+            return query(selected, bool(args.json))
+        if args.command == "install" and args.force and args.dry_run:
+            raise CLIError("--force cannot be combined with --dry-run", 2)
         source = recovery_source_root(args.source) if operation == "config recover" else source_root(args.source)
         response["context"] = {"source": str(source), "kind": "canonical_source"}
         if operation != "config recover" and (source / ".olympus-cli-edit").exists():
@@ -1577,31 +1551,6 @@ def _main(argv: list[str] | None = None) -> int:
         if args.command == "completion":
             print(_COMPLETION_POWERSHELL if args.shell == "powershell" else _COMPLETION_BASH)
             return 0
-        if args.version or args.command == "version":
-            return _version_result(source, bool(args.json))
-        if args.command == "update":
-            from . import system_cli
-
-            if (not args.force and args.source is None
-                    and _package_resources().is_materialized_source(source)):
-                current = _verified_current_global_version(source)
-                if current is not None:
-                    print("Checking for updates...")
-                    print(f"Already up to date ({current}).")
-                    if verbose:
-                        print("Global OpenCode resources verified; no update was started.")
-                    return 0
-
-            resources_only_name = "OLYMPUS_UPDATE_RESOURCES_ONLY"
-            previous_resources_only = os.environ.get(resources_only_name)
-            os.environ[resources_only_name] = "1"
-            try:
-                return system_cli.update(source, verbose=bool(args.verbose), force=bool(args.force))
-            finally:
-                if previous_resources_only is None:
-                    os.environ.pop(resources_only_name, None)
-                else:
-                    os.environ[resources_only_name] = previous_resources_only
         if args.command == "agents" and args.action == "list":
             from . import user_config
 

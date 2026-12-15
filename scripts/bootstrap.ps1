@@ -577,7 +577,7 @@ function Confirm-ModifiedManagedAgents {
     $mockedPrompt = $null -ne $readHost -and $readHost.CommandType -eq 'Function'
     $nonInteractiveHost = @([Environment]::GetCommandLineArgs() | Where-Object { $_ -match '^(?i:-NonInteractive|-noni)$' }).Count -gt 0
     if ((-not [Environment]::UserInteractive -or [Console]::IsInputRedirected -or $nonInteractiveHost) -and -not $mockedPrompt) {
-        Fail 'MODIFIED_AGENT_CONFIRMATION_REQUIRED' 'Managed agents changed; rerun olympus update in an interactive PowerShell 7 terminal to confirm.'
+        Fail 'MODIFIED_AGENT_CONFIRMATION_REQUIRED' 'Managed agents changed; rerun the project bootstrap in an interactive PowerShell 7 terminal to confirm.'
     }
     $answer = Read-Host 'Overwrite them with the new version? [y/N]'
     if ($answer -notmatch '^(?i:y|yes)$') {

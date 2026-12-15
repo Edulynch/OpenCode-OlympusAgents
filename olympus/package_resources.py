@@ -79,6 +79,22 @@ def installed_version() -> str | None:
         raise PackageResourceError(f"Cannot read installed Olympus version: {error}") from error
 
 
+def installed_commit() -> str:
+    """Read uv's recorded VCS commit when the installed package has one."""
+    import json
+    import re
+    from importlib.metadata import PackageNotFoundError, distribution
+
+    try:
+        metadata = json.loads(distribution("olympusagents").read_text("direct_url.json") or "{}")
+        commit = metadata.get("vcs_info", {}).get("commit_id", "")
+        if isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit):
+            return commit
+    except (PackageNotFoundError, OSError, ValueError, AttributeError):
+        pass
+    return "unknown"
+
+
 def _copy_package_tree(source, destination: Path, relative: tuple[str, ...] = ()) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     for item in sorted(source.iterdir(), key=lambda entry: entry.name):

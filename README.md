@@ -34,7 +34,7 @@ For ordinary work, describe the outcome to Kael; no Olympus slash command or for
 
 **Requirements:** OpenCode V2, Python 3.11+, Git, and [uv](https://docs.astral.sh/uv/getting-started/installation/). On Windows, resource operations also require PowerShell 7 (`pwsh`). The same commands work on Windows and Linux.
 
-Choose a tag from the [published stable releases](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest). For example, install the v0.16.5 CLI package, then install global resources:
+Choose a tag from the [published, immutable stable releases](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest). For example, install the v0.16.5 CLI package, then install global resources:
 
 ```sh
 uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.16.5
@@ -43,20 +43,20 @@ olympus install
 
 Ensure the directory reported by `uv tool dir --bin` is on PATH and the intended uv-managed `olympus` resolves before running resource commands. Verify with `olympus version` and `olympus doctor --scope global`.
 
-🛡️ **Scope:** installation is **global and OpenCode-only** for your user. Resource operations select a published, immutable stable release and set Kael as the global default. The CLI package and resources are managed separately.
+🛡️ **Scope:** installation is **global and OpenCode-only** for your user. Resource operations use the CLI package’s bundled resources and set Kael as the global default. The CLI package and resources are managed separately.
 
 **Upgrading from v0.15.5 or earlier?** Keep your working CLI until the uv launcher is verified. Authentic pre-uv migration is qualified on Linux only. See the [transition guidance](docs/INSTALLATION.md#one-time-linux-cli-transition-from-v0155) and [Windows launcher guidance](docs/INSTALLATION.md#advanced-install-from-a-local-source-checkout).
 
 ## Install a specific version
 
-Choose a verified newer immutable release tag and replace `vX.Y.Z`. To update the CLI and global resources:
+Run `olympus update` to check for a newer immutable stable release. Copy the pinned uv command it prints, or choose a verified newer tag and replace `vX.Y.Z`. Then refresh the resources:
 
 ```sh
 uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@vX.Y.Z
-olympus update
+olympus install
 ```
 
-The Git reference pins the CLI package only; `olympus install` and `olympus update` select the latest published immutable resources. For matching historical resources, use the [advanced installation guide](docs/INSTALLATION.md#install-a-specific-version). `@latest` is not a GitHub release selector. A pinned tag does not automatically float to newer versions.
+With the new lifecycle, the Git tag pins the CLI and its bundled resources. Earlier releases retain their original command semantics; see the [installation guide](docs/INSTALLATION.md#install-a-specific-version) for historical versions. `@latest` is not a GitHub release selector. A pinned tag does not automatically float to newer versions.
 
 <a id="the-team"></a>
 
@@ -109,7 +109,8 @@ Kael's default prompt ceiling is 10 direct children per root session and can be 
 | Command | What it does |
 | --- | --- |
 | `olympus --help` | See common commands and examples. |
-| `olympus update` | Refresh global OpenCode resources; the uv-managed CLI package is unchanged. |
+| `olympus update` | Check for a newer CLI release and print a pinned uv command; no changes are made. |
+| `olympus install` | Install or refresh global OpenCode resources from the current CLI package. |
 | `olympus agents list` | See agent models and reasoning settings. |
 | `olympus config set-max-parallel 10` | Set Kael's default prompt ceiling; the configurable range is 1–20 direct children per root session. |
 | `olympus doctor --scope global` | Check the global installation without changing it. |

@@ -281,15 +281,17 @@ if ($Child) {
     Assert 'ISOLATED_LAUNCHER_RESOLVES' ((Get-Command olympus -CommandType Application -ErrorAction Stop).Source -ieq $env:OLYMPUS_SMOKE_LAUNCHER_PATH)
 
     [void](Invoke-Olympus 'version-before-update' @('version') (
-        '\Aolympus ' + [regex]::Escape($env:OLYMPUS_SMOKE_SOURCE_VERSION) +
-        ' \(Update available: ' + [regex]::Escape($env:OLYMPUS_SMOKE_RELEASE_VERSION) +
-        '\)\r?\nRun `uv tool install <verified_newer_source>` to upgrade the CLI; the source must be newer and pinned sources do not float\.\z'
+        '\Aolympus ' + [regex]::Escape($env:OLYMPUS_SMOKE_SOURCE_VERSION) + '\z'
     ))
-    $earlyPythonLatest = @([IO.File]::ReadAllLines($env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG))
-    Assert 'PYTHON_LATEST_EARLY_VERSION_MOCKED' (
-        $earlyPythonLatest.Count -eq 1 -and $earlyPythonLatest[0] -ceq
-            'python-latest https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest'
-    ) ("requests=$($earlyPythonLatest -join ',')")
+    Assert 'VERSION_OFFLINE' (@([IO.File]::ReadAllLines($env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG)).Count -eq 0)
+    $beforeUpdate = @(Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)
+    $expectedCommand = "uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents.git@$($env:OLYMPUS_SMOKE_RELEASE_VERSION)"
+    [void](Invoke-Olympus 'update-check' @('update') ([regex]::Escape($expectedCommand)))
+    Assert 'UPDATE_CHECK_READ_ONLY' (
+        @(Compare-Object $beforeUpdate (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0 -and
+        (Get-UvToolVersion) -ceq $env:OLYMPUS_SMOKE_SOURCE_VERSION -and
+        [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG).Length -eq 0
+    )
     [void](Invoke-Olympus 'help' @('help') 'Olympus global CLI')
     [void](Invoke-Olympus 'agents-list' @('agents', 'list') '(?m)^[ \t]+kael[ \t]+openai/gpt-6\.2-sol[ \t]+high[ \t]+canonical default\r?$')
     [void](Invoke-Olympus 'kovan-set-model' @('kovan', 'set-model', 'openai/gpt-6.1-sol') 'openai/gpt-6\.1-sol')
@@ -298,70 +300,14 @@ if ($Child) {
 
     $oldPythonPath = [Environment]::GetEnvironmentVariable('PYTHONPATH', 'Process')
     $oldHook = [Environment]::GetEnvironmentVariable('OLYMPUS_SMOKE_UPDATE_HOOK', 'Process')
-    $manifestDaclBeforeStableUpdate = Get-AccessDaclSnapshot $env:OLYMPUS_SMOKE_GLOBAL_MANIFEST
-    try {
-        $env:PYTHONPATH = $env:OLYMPUS_SMOKE_HOOK_DIR
-        $env:OLYMPUS_SMOKE_UPDATE_HOOK = '1'
-        $updateOutput = Invoke-Olympus 'stable-update' @('update') (
-            "Updated global OpenCode resources to " +
-            [regex]::Escape($env:OLYMPUS_SMOKE_RELEASE_VERSION) + '\.'
-        )
-        Assert 'UPDATE_PROGRESS_AND_RESULT_VISIBLE' (
-            $updateOutput.Contains('Checking for updates...') -and
-            $updateOutput.Contains("Updating global OpenCode resources from") -and
-            $updateOutput.Contains("Updated global OpenCode resources to $($env:OLYMPUS_SMOKE_RELEASE_VERSION).") -and
-            $updateOutput.Contains("uv tool install <verified_newer_source>")
-        )
-        Assert 'UPDATE_DEFAULT_OUTPUT_IS_CONCISE' (
-            $updateOutput -notmatch '(?m)^OLYMPUS_(SOURCE|RELEASE_SELECTED|ENTRYPOINT|RELEASE_EXECUTING|RELEASE_EXECUTED|GLOBAL_INSTALL|CLI|CLI_PATH):' -and
-            $updateOutput -match 'GLOBAL_DEFAULT_AGENT:'
-        ) $updateOutput
-        Assert 'STABLE_UPDATE_PRESERVES_PROTECTED_MANIFEST_DACL' (
-            (Get-AccessDaclSnapshot $env:OLYMPUS_SMOKE_GLOBAL_MANIFEST).Sddl -ceq
-                $manifestDaclBeforeStableUpdate.Sddl
-        )
-    } finally {
-        [Environment]::SetEnvironmentVariable('PYTHONPATH', $oldPythonPath, 'Process')
-        [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_UPDATE_HOOK', $oldHook, 'Process')
-    }
-    Assert 'INSTALLED_CLI_UPDATE_PRESERVES_UV_TOOL' (
-        (Get-UvToolVersion) -ceq $env:OLYMPUS_SMOKE_SOURCE_VERSION
-    ) ([string](Get-UvToolVersion))
-
-    [void](Invoke-Olympus 'version-after-update' @('version') (
-        '\Aolympus ' + [regex]::Escape($env:OLYMPUS_SMOKE_SOURCE_VERSION) +
-        ' \(Update available: ' + [regex]::Escape($env:OLYMPUS_SMOKE_RELEASE_VERSION) +
-        '\)\r?\nRun `uv tool install <verified_newer_source>` to upgrade the CLI; the source must be newer and pinned sources do not float\.\z'
-    ))
-    $allPythonLatest = @([IO.File]::ReadAllLines($env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG))
-    Assert 'PYTHON_LATEST_VERSION_MOCKS_REMAIN_CONTAINED' (
-        $allPythonLatest.Count -eq 3 -and
-        @($allPythonLatest | Where-Object {
-            $_ -cne 'python-latest https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest'
-        }).Count -eq 0
-    ) ("requests=$($allPythonLatest -join ',')")
-    [void](Invoke-Olympus 'agents-list-after-update' @('agents', 'list') '(?m)^[ \t]+kovan[ \t]+openai/gpt-6\.1-sol[ \t]+high[ \t]+global override\r?$')
-    Assert 'DOCTOR_POWERSHELL_RESOLVES_ON_ISOLATED_PATH' (
-        $null -ne (Get-Command pwsh -CommandType Application -ErrorAction SilentlyContinue)
+    $manifestDaclBeforeStableUpdate = Set-ProtectedFixtureDacl $env:OLYMPUS_SMOKE_GLOBAL_MANIFEST
+    Assert 'RESOURCE_VERSION_UNCHANGED_BY_CHECK' (
+        ([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST) | ConvertFrom-Json).installed_version -ceq
+            $env:OLYMPUS_SMOKE_SOURCE_VERSION
     )
+    Assert 'PYTHON_LATEST_UPDATE_CHECK_ONCE' (@([IO.File]::ReadAllLines($env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG)).Count -eq 1)
 
-    $resourceManifest = [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST) |
-        ConvertFrom-Json -AsHashtable -Depth 20
-    Assert 'RESOURCE_ONLY_UPDATE_ADVANCES_RESOURCES_NOT_PACKAGE' (
-        $resourceManifest.installed_version -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION -and
-        (Get-UvToolVersion) -ceq $env:OLYMPUS_SMOKE_SOURCE_VERSION
-    ) ("resources=$($resourceManifest.installed_version); package=$(Get-UvToolVersion)")
-    $versionMismatchOutput = Invoke-OlympusFailure 'doctor-detects-resource-package-version-mismatch' `
-        @('doctor', '--json') 3 'version_mismatch'
-    $versionMismatch = $versionMismatchOutput | ConvertFrom-Json -AsHashtable -Depth 20
-    Assert 'DOCTOR_REPORTS_RESOURCE_PACKAGE_VERSION_MISMATCH' (
-        $versionMismatch.result -ceq 'blocked' -and
-        $versionMismatch.data.harnesses.opencode.installed_version -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION -and
-        $versionMismatch.data.harnesses.opencode.state -ceq 'version_mismatch' -and
-        $versionMismatch.issues[0].code -ceq 'version_mismatch'
-    ) $versionMismatchOutput
-
-    # Reuse the exact archive that the authenticated fixture release installed.
+    # Upgrade uv independently using the exact synthetic release archive.
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $uvArchiveRoot = Join-Path $env:OLYMPUS_SMOKE_FIXTURE_ROOT 'uv-archive-source'
     [IO.Directory]::CreateDirectory($uvArchiveRoot) | Out-Null
@@ -389,6 +335,22 @@ if ($Child) {
     Assert 'FIXTURE_CLI_REPORTS_RESOURCE_VERSION' (
         $packageVersion.data.local_version -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION
     ) $packageVersionOutput
+
+    $versionMismatchOutput = Invoke-OlympusFailure 'doctor-detects-package-ahead-of-resources' @('doctor', '--json') 3 'version_mismatch'
+    $versionMismatch = $versionMismatchOutput | ConvertFrom-Json -AsHashtable -Depth 20
+    Assert 'DOCTOR_REPORTS_RESOURCE_PACKAGE_VERSION_MISMATCH' (
+        $versionMismatch.data.harnesses.opencode.installed_version -ceq $env:OLYMPUS_SMOKE_SOURCE_VERSION
+    ) $versionMismatchOutput
+    [void](Invoke-Olympus 'refresh-local-resources' @('install') 'install: ok')
+    Assert 'RESOURCE_REFRESH_PRESERVES_PROTECTED_MANIFEST_DACL' (
+        (Get-AccessDaclSnapshot $env:OLYMPUS_SMOKE_GLOBAL_MANIFEST).Sddl -ceq $manifestDaclBeforeStableUpdate.Sddl
+    )
+    Assert 'RESOURCE_REFRESH_WITHOUT_RELEASE_ACQUISITION' (
+        [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG).Length -eq 0 -and
+        @([IO.File]::ReadAllLines($env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG)).Count -eq 1 -and
+        (Get-UvToolVersion) -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION
+    )
+    [void](Invoke-Olympus 'agents-list-after-refresh' @('agents', 'list') '(?m)^[ \t]+kovan[ \t]+openai/gpt-6\.1-sol[ \t]+high[ \t]+global override\r?$')
 
     $archiveInputSha256 = (Get-FileHash -LiteralPath $env:OLYMPUS_SMOKE_RELEASE_ARCHIVE -Algorithm SHA256).Hash
     $packagePython = Get-ChildItem -LiteralPath $env:UV_TOOL_DIR -Filter 'python.exe' -File -Recurse |
@@ -498,113 +460,18 @@ print(json.dumps({
     [void](Invoke-Olympus 'doctor' @('doctor') 'doctor: ok')
 
     $globalBeforeNoOp = @(Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)
-    $requestCountBeforeNoOp = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" |
-        Where-Object { $_ }).Count
+    [void](Invoke-Olympus 'same-version-update' @('update') ([regex]::Escape("Already up to date ($($env:OLYMPUS_SMOKE_RELEASE_VERSION)).")))
     try {
-        $env:PYTHONPATH = $env:OLYMPUS_SMOKE_HOOK_DIR
-        $env:OLYMPUS_SMOKE_UPDATE_HOOK = '1'
-        $sameVersionResult = "Already up to date ($($env:OLYMPUS_SMOKE_RELEASE_VERSION))."
-        $defaultNoOp = Invoke-Olympus 'same-version-update-1' @('update') ([regex]::Escape($sameVersionResult))
-        $verboseNoOp = Invoke-Olympus 'same-version-update-2' @('update', '--verbose') ([regex]::Escape($sameVersionResult))
-    } finally {
-        [Environment]::SetEnvironmentVariable('PYTHONPATH', $oldPythonPath, 'Process')
-        [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_UPDATE_HOOK', $oldHook, 'Process')
-    }
-    Assert 'UPDATE_VERBOSE_OUTPUT_RETAINS_TECHNICAL_DETAILS' (
-        $verboseNoOp -match 'Global OpenCode resources verified; no update was started\.' -and
-        $defaultNoOp -notmatch 'Global OpenCode resources verified'
-    )
-    Assert 'SAME_VERSION_UPDATE_GLOBAL_FILES_UNCHANGED' (@(Compare-Object $globalBeforeNoOp (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0)
-    Assert 'SAME_VERSION_UPDATE_UV_TOOL_UNCHANGED' (
-        (Get-UvToolVersion) -ceq $toolVersionAfterUpgrade
-    )
-    $sameVersionRequests = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" |
-        Where-Object { $_ })
-    $sameVersionPythonLatest = @([IO.File]::ReadAllLines($env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG))
-    Assert 'SAME_VERSION_UPDATE_CHECKS_METADATA_TWICE' (
-        $sameVersionPythonLatest.Count -eq 6 -and
-        @($sameVersionPythonLatest | Where-Object {
-            $_ -cne 'python-latest https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest'
-        }).Count -eq 0
-    )
-    Assert 'SAME_VERSION_UPDATE_SKIPS_RELEASE_INSTALLER' (
-        $sameVersionRequests.Count -eq $requestCountBeforeNoOp
-    )
-
-    $originalManifestBytes = [IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST)
-    $requestCountBeforeBlocked = $sameVersionRequests.Count
-    try {
-        $env:PYTHONPATH = $env:OLYMPUS_SMOKE_HOOK_DIR
-        $env:OLYMPUS_SMOKE_UPDATE_HOOK = '1'
-        [IO.File]::Delete($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST)
-        $preflightFailure = Invoke-OlympusFailure 'missing-installation-update-blocked' @('update') 3 'UPDATE_INSTALLATION_UNKNOWN'
-        Assert 'UPDATE_PREFLIGHT_FAILURE_CONFIRMS_NO_CHANGE' ($preflightFailure -match 'Update did not start; no installation changes were made')
-        [IO.File]::WriteAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST, $originalManifestBytes)
-
-        $manifest = [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST) | ConvertFrom-Json -AsHashtable -Depth 20
-        $manifest.installed_version = 'local'
-        [IO.File]::WriteAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST,
-            ($manifest | ConvertTo-Json -Depth 20) + "`n", $Utf8NoBom)
-        [void](Invoke-OlympusFailure 'unknown-global-version-update-blocked' @('update') 3 'UPDATE_VERSION_UNKNOWN')
-        [IO.File]::WriteAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST, $originalManifestBytes)
-
-        $requestsBeforeNetworkFailure = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" |
-            Where-Object { $_ })
-        Assert 'BLOCKED_LOCAL_VERSIONS_FAIL_BEFORE_METADATA' (@($requestsBeforeNetworkFailure | Where-Object { $_ -like 'metadata *' }).Count -eq 1)
         $env:OLYMPUS_SMOKE_METADATA_FAIL = '1'
-        [void](Invoke-OlympusFailure 'metadata-network-failure-no-write' @('update') 3 'SMOKE_METADATA_UNAVAILABLE')
+        [void](Invoke-OlympusFailure 'metadata-network-failure-no-write' @('update') 1 'Update check unavailable')
+        [void](Invoke-Olympus 'offline-install' @('install') 'install: ok')
     } finally {
-        [IO.File]::WriteAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST, $originalManifestBytes)
-        [Environment]::SetEnvironmentVariable('PYTHONPATH', $oldPythonPath, 'Process')
-        [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_UPDATE_HOOK', $oldHook, 'Process')
         [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_METADATA_FAIL', $null, 'Process')
     }
-    Assert 'BLOCKED_UPDATES_DO_NOT_CHANGE_GLOBAL_FILES' (@(Compare-Object $globalBeforeNoOp (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0)
-    Assert 'BLOCKED_UPDATES_DO_NOT_CHANGE_UV_TOOL' ((Get-UvToolVersion) -ceq $toolVersionAfterUpgrade)
-    $requestsAfterFailures = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" | Where-Object { $_ })
-    Assert 'NETWORK_FAILURE_ONLY_ADDS_METADATA_REQUEST' (@($requestsAfterFailures | Where-Object { $_ -like 'metadata *' }).Count -eq 2)
-    Assert 'NETWORK_FAILURE_DOES_NOT_FETCH_ASSETS' (
-        @($requestsAfterFailures | Where-Object { $_ -like 'installer *' }).Count -eq 1 -and
-        @($requestsAfterFailures | Where-Object { $_ -like 'archive *' }).Count -eq 1 -and
-        $requestsAfterFailures.Count -eq ($requestCountBeforeBlocked + 1)
-    )
-
-    $originalFixtureInstallerBytes = [IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_RELEASE_INSTALLER)
-    $requestCountBeforeInstallerFailure = $requestsAfterFailures.Count
-    try {
-        $env:PYTHONPATH = $env:OLYMPUS_SMOKE_HOOK_DIR
-        $env:OLYMPUS_SMOKE_UPDATE_HOOK = '1'
-        $manifest = [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST) | ConvertFrom-Json -AsHashtable -Depth 20
-        $manifest.installed_version = $env:OLYMPUS_SMOKE_SOURCE_VERSION
-        [IO.File]::WriteAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST,
-            ($manifest | ConvertTo-Json -Depth 20) + "`n", $Utf8NoBom)
-        $installerText = [Text.Encoding]::UTF8.GetString($originalFixtureInstallerBytes)
-        $installerEntry = [regex]::Match($installerText, '(?m)^try \{')
-        if (-not $installerEntry.Success) { throw 'FIXTURE_INSTALLER_ENTRYPOINT_ANCHOR_MISSING' }
-        $installerNewline = if ($installerText.Contains("`r`n")) { "`r`n" } else { "`n" }
-        $failingInstaller = $installerText.Insert($installerEntry.Index, 'exit 23' + $installerNewline)
-        [IO.File]::WriteAllText($env:OLYMPUS_SMOKE_RELEASE_INSTALLER, $failingInstaller, $Utf8NoBom)
-        [void](Invoke-OlympusFailure 'installer-failure-exit-23-preserved' @('update') 23 'Effects may be partial')
-        [IO.File]::WriteAllText($env:OLYMPUS_SMOKE_RELEASE_INSTALLER, $failingInstaller.Replace('exit 23', 'exit 3'), $Utf8NoBom)
-        $nativeExit3 = Invoke-OlympusFailure 'installer-failure-exit-3-preserved' @('update') 3 'Effects may be partial'
-        Assert 'NATIVE_EXIT_3_IS_NOT_PREFLIGHT_FAILURE' (
-            $nativeExit3 -notmatch 'Update did not start; no installation changes were made' -and
-            $nativeExit3 -match 'Effects may be partial'
-        )
-    } finally {
-        [IO.File]::WriteAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST, $originalManifestBytes)
-        [IO.File]::WriteAllBytes($env:OLYMPUS_SMOKE_RELEASE_INSTALLER, $originalFixtureInstallerBytes)
-        [Environment]::SetEnvironmentVariable('PYTHONPATH', $oldPythonPath, 'Process')
-        [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_UPDATE_HOOK', $oldHook, 'Process')
-    }
-    Assert 'INSTALLER_FAILURE_DOES_NOT_CHANGE_GLOBAL_FILES' (@(Compare-Object $globalBeforeNoOp (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0)
-    Assert 'INSTALLER_FAILURE_DOES_NOT_CHANGE_UV_TOOL' ((Get-UvToolVersion) -ceq $toolVersionAfterUpgrade)
-    $requestsAfterInstallerFailure = @([IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG) -split "`n" | Where-Object { $_ })
-    Assert 'INSTALLER_FAILURE_IS_FIXTURED_WITHOUT_ARCHIVE' (
-        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'installer *' }).Count -eq 3 -and
-        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'version *' }).Count -eq 3 -and
-        @($requestsAfterInstallerFailure | Where-Object { $_ -like 'archive *' }).Count -eq 1 -and
-        $requestsAfterInstallerFailure.Count -eq ($requestCountBeforeInstallerFailure + 6)
+    Assert 'SAME_VERSION_AND_OFFLINE_CHECKS_PRESERVE_RESOURCES' (
+        @(Compare-Object $globalBeforeNoOp (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0 -and
+        (Get-UvToolVersion) -ceq $toolVersionAfterUpgrade -and
+        [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG).Length -eq 0
     )
 
     $globalAgent = Join-Path $env:OPENCODE_CONFIG_DIR 'agents/kael.md'
@@ -628,9 +495,23 @@ print(json.dumps({
         @(Compare-Object $globalBeforeForceChecks (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0
     ) $nonForceGlobalRepair.Text
 
+    [void](Invoke-Olympus 'manifest-owned-cli-force-repair' @('install', '--force') 'install: ok')
+    Assert 'CLI_FORCE_REPAIRS_WITHOUT_RELEASE_ACQUISITION' (
+        [IO.File]::ReadAllText($missingGlobalAgent) -ceq $expectedGlobalKovan -and
+        [IO.File]::ReadAllText($globalAgent) -notmatch 'fixture-only managed drift' -and
+        [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG).Length -eq 0
+    )
+    # Keep the separate public bootstrap force/downgrade contract.
+    [IO.File]::AppendAllText($globalAgent, [Environment]::NewLine + '# fixture-only managed drift' + [Environment]::NewLine, $Utf8NoBom)
+    [IO.File]::Delete($missingGlobalAgent)
+    $manifest = [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST) | ConvertFrom-Json -AsHashtable -Depth 20
+    $manifest.installed_version = $env:OLYMPUS_SMOKE_SOURCE_VERSION
+    [IO.File]::WriteAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST, ($manifest | ConvertTo-Json -Depth 20) + [Environment]::NewLine, $Utf8NoBom)
+
     $userConfigBeforeForce = [IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_OPENCODE_CONFIG)
     $globalMarkerBeforeForce = [IO.File]::ReadAllBytes($env:OLYMPUS_SMOKE_GLOBAL_MARKER)
     $env:OLYMPUS_SMOKE_LAUNCHER = Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT 'scripts/launch-latest.ps1'
+    $env:OLYMPUS_SMOKE_HTTP_CLI = 'public bootstrap force'
     $forceRepair = Invoke-PowerShellResult @('-File',$env:OLYMPUS_SMOKE_SCRIPT,
         '-MockLatest','-Action','install','-Update','-Force')
     Assert 'FORCE_UPDATE_SUCCEEDED_FROM_RECOGNIZED_SPLIT' (
@@ -1338,10 +1219,10 @@ finally:
             if (-not $expectedTimestampMatch.Success) { throw 'SMOKE_METADATA_TIMESTAMP_FIXTURE_INVALID' }
             $expectedPublishedAtRaw = $expectedTimestampMatch.Groups['value'].Value
             $expectedResponses = @(
-                "fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"olympus update`" caller=Invoke-RestMethod upstream_uri=$apiUri fixture_uri=$httpBase/api/releases/latest status_code=200",
-                "fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"olympus update`" caller=Invoke-WebRequest upstream_uri=$rawBase/$nextVersion/install.ps1 fixture_uri=$httpBase/raw/$nextVersion/install.ps1 status_code=200",
-                "fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"olympus update`" caller=Invoke-WebRequest upstream_uri=$rawBase/$nextVersion/.project-version fixture_uri=$httpBase/raw/$nextVersion/.project-version status_code=200",
-                "fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"olympus update`" caller=Invoke-WebRequest upstream_uri=$tagMetadataUri fixture_uri=$httpBase/api/releases/tags/$nextVersion status_code=200 published_at_raw=$expectedPublishedAtRaw"
+                "fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"public bootstrap force`" caller=Invoke-RestMethod upstream_uri=$apiUri fixture_uri=$httpBase/api/releases/latest status_code=200",
+                "fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"public bootstrap force`" caller=Invoke-WebRequest upstream_uri=$rawBase/$nextVersion/install.ps1 fixture_uri=$httpBase/raw/$nextVersion/install.ps1 status_code=200",
+                "fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"public bootstrap force`" caller=Invoke-WebRequest upstream_uri=$rawBase/$nextVersion/.project-version fixture_uri=$httpBase/raw/$nextVersion/.project-version status_code=200",
+                "fixture_id=oa284-stable-update-v1 transport=loopback-http logical_cli=`"public bootstrap force`" caller=Invoke-WebRequest upstream_uri=$tagMetadataUri fixture_uri=$httpBase/api/releases/tags/$nextVersion status_code=200 published_at_raw=$expectedPublishedAtRaw"
             )
             $traceHasJourney = @($expectedResponses | Where-Object {
                 $httpTraceText -match [regex]::Escape("response $_")
@@ -1370,16 +1251,16 @@ finally:
     Assert 'MOCKED_RELEASE_ARCHIVE' ($requests -match ('(?m)^archive ' + [regex]::Escape($archiveUri) + '$'))
     $pythonLatestRequests = @([IO.File]::ReadAllLines($pythonLatestLog))
     Assert 'PYTHON_LATEST_ENDPOINT_MOCK_TAKEN' (
-        $pythonLatestRequests.Count -eq 11 -and
+        $pythonLatestRequests.Count -eq 3 -and
         @($pythonLatestRequests | Where-Object { $_ -cne "python-latest $apiUri" }).Count -eq 0
     ) ("count=$($pythonLatestRequests.Count); requests=$($pythonLatestRequests -join ',')")
     Assert 'ALL_RELEASE_REQUESTS_FIXTURED' (
-        $requestLines.Count -eq 18 -and
-        @($requestLines | Where-Object { $_ -like 'metadata *' }).Count -eq 6 -and
-        @($requestLines | Where-Object { $_ -like 'auth *' }).Count -eq 2 -and
-        @($requestLines | Where-Object { $_ -like 'installer *' }).Count -eq 4 -and
-        @($requestLines | Where-Object { $_ -like 'version *' }).Count -eq 4 -and
-        @($requestLines | Where-Object { $_ -like 'archive *' }).Count -eq 2
+        $requestLines.Count -eq 6 -and
+        @($requestLines | Where-Object { $_ -like 'metadata *' }).Count -eq 2 -and
+        @($requestLines | Where-Object { $_ -like 'auth *' }).Count -eq 1 -and
+        @($requestLines | Where-Object { $_ -like 'installer *' }).Count -eq 1 -and
+        @($requestLines | Where-Object { $_ -like 'version *' }).Count -eq 1 -and
+        @($requestLines | Where-Object { $_ -like 'archive *' }).Count -eq 1
     ) ("total=$($requestLines.Count); metadata=$(@($requestLines | Where-Object { $_ -like 'metadata *' }).Count); auth=$(@($requestLines | Where-Object { $_ -like 'auth *' }).Count); installer=$(@($requestLines | Where-Object { $_ -like 'installer *' }).Count); version=$(@($requestLines | Where-Object { $_ -like 'version *' }).Count); archive=$(@($requestLines | Where-Object { $_ -like 'archive *' }).Count)")
 
     Assert 'USER_OPENCODE_CONFIG_UNCHANGED' ([Convert]::ToBase64String($savedOpenCodeConfig) -ceq

@@ -67,7 +67,6 @@ _PYTHON_FILES = (
     "olympus/package_resources.py",
     "olympus/project_version.py",
     "olympus/source_edit.py",
-    "olympus/system_cli.py",
     "olympus/user_config.py",
 )
 _STATIC_FILES = (
@@ -522,7 +521,7 @@ def _release_version_compare(global_install, left: str, right: str) -> int:
 
 
 def _change_plan(global_install, source_root: Path, release: Release, operation: str,
-                 *, force: bool = False) -> list[dict]:
+                 *, force: bool = False, refresh: bool = False) -> list[dict]:
     candidate = global_install._candidate(source_root, release.version, release.commit)
     try:
         root, root_identity = global_install._resolve_root(create=False)
@@ -546,6 +545,8 @@ def _change_plan(global_install, source_root: Path, release: Release, operation:
         if global_install.config_apply_transaction.pending(root):
             raise ReleaseError("A pending global transaction blocks lifecycle preview.")
         manifest_raw, _ = global_install._read(root, global_install._MANIFEST)
+        if refresh and manifest_raw is not None:
+            operation = "update"
         if manifest_raw is not None and lock is None:
             raise ReleaseError("Global lifecycle preview requires the existing stable writer lock.")
         changes = (
@@ -816,14 +817,19 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
                bootstrap: tuple[str, str, str] | None = None, transport=None,
                temp_parent: Path | None = None, pinned_bootstrap: bool = False,
                force: bool = False, bootstrap_update: bool = False,
-               resources_only: bool = False) -> tuple[dict, int]:
-    """Acquire an immutable source, then manage the selected CLI/resource lifecycle."""
+               resources_only: bool = False, source_commit: str = "unknown") -> tuple[dict, int]:
+    """Manage explicit local resources or acquire an immutable public release."""
     if action not in ("install", "update", "uninstall"):
         raise ReleaseError("Unsupported Linux lifecycle operation.")
-    if force and action != "update":
+    if force and action != "update" and not (action == "install" and resources_only):
         raise ReleaseError("Force repair is available only for an update.")
+    if force and resources_only and dry_run:
+        raise ReleaseError("Force repair cannot be combined with a resource preview.")
     if force and (pinned_bootstrap or bootstrap is not None and dry_run):
         raise ReleaseError("Force repair cannot be combined with a pinned install or bootstrap dry-run.")
+    if source_commit != "unknown" and (not resources_only or action != "install"
+            or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", source_commit) is None):
+        raise ReleaseError("Invalid local package commit identity.")
     if resources_only and (action not in ("install", "update") or bootstrap is not None):
         raise ReleaseError("Resource-only routing is available only for installed CLI install/update commands.")
     if bootstrap is not None and len(bootstrap) != 3:
@@ -859,6 +865,22 @@ def run_action(action: str, *, dry_run: bool = False, source_root: Path | None =
     release: Release | None = None
     release_selection_tag = bootstrap[0] if pinned_bootstrap else None
     try:
+        if resource_only_install:
+            if source_root is None:
+                raise ReleaseError("Local CLI source is unavailable.")
+            global_install, _, cli = _load_lifecycle(source_root)
+            version = cli.release_version(source_root)
+            selected = Release(version, source_commit, "", "")
+            response["data"].update(release_version=version, release_commit=source_commit)
+            if dry_run:
+                plan = _change_plan(global_install, source_root, selected, "install", refresh=True)
+                result, code = _success(response, None, dry_run=True, result="preview", plan=plan)
+                result["data"]["installation_state"] = "unchanged"
+                return result, code
+            effects_started = True
+            outcome = global_install.refresh(source_root, version=version, commit=source_commit, force=force)
+            _resource_lifecycle_result(response, outcome)
+            return _success(response, None, dry_run=False, result="ok", outcome=outcome)
         if bootstrap is not None or action in ("install", "update") or (
             action == "uninstall" and source_root is None
         ):
@@ -1036,6 +1058,7 @@ def _parser() -> argparse.ArgumentParser:
                         help=argparse.SUPPRESS)
     parser.add_argument("--_pinned", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--_bootstrap-update", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--_source-commit", default="unknown", help=argparse.SUPPRESS)
     parser.add_argument("--_resources-only", action="store_true", help=argparse.SUPPRESS)
     return parser
 
@@ -1048,7 +1071,7 @@ def main(argv: list[str] | None = None) -> int:
         args.action not in ("install", "update") or args._bootstrap is not None
     ):
         _parser().error("--_resources-only is only valid for installed CLI install/update commands.")
-    if args.force and args.action != "update":
+    if args.force and args.action != "update" and not (args.action == "install" and args._resources_only):
         _parser().error("--force is only valid for update.")
     options = {
         "dry_run": args.dry_run,
@@ -1061,6 +1084,9 @@ def main(argv: list[str] | None = None) -> int:
         options["bootstrap_update"] = True
     if args._resources_only:
         options["resources_only"] = True
+        options["source_commit"] = args._source_commit
+    if args.force and args.dry_run and args._resources_only:
+        _parser().error("--force cannot be combined with --dry-run.")
     response, code = run_action(args.action, **options)
     if args._response:
         print(json.dumps(response, ensure_ascii=False, separators=(",", ":")))

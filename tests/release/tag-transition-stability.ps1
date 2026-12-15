@@ -54,7 +54,7 @@ function Test-ReadmeCommands([string]$Readme, [string]$Version, [string]$Languag
                 if (-not $match.Success -or $second -cne 'olympus install') { return $false }
                 if ([version]($match.Groups['tag'].Value.Substring(1)) -gt [version]($Version.Substring(1))) { return $false }
             } elseif ($title -ceq $specificTitle) {
-                if ($first -cne "uv tool install $sourceUrl@vX.Y.Z" -or $second -cne 'olympus update') { return $false }
+                if ($first -cne "uv tool install $sourceUrl@vX.Y.Z" -or $second -cne 'olympus install') { return $false }
             } elseif ($first -cne 'olympus uninstall' -or $second -cne 'uv tool uninstall olympusagents') {
                 return $false
             }
@@ -294,7 +294,7 @@ foreach ($replacement in @(
     $bad['README.md'] = $bad['README.md'].Replace($uvInstall, $replacement)
     Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 }
-foreach ($action in @('olympus install', 'olympus update', 'uv tool uninstall olympusagents')) {
+foreach ($action in @('olympus install', 'uv tool uninstall olympusagents')) {
     $bad = $docs.Clone()
     $bad['README.md'] = $bad['README.md'].Replace($action, '# missing operation')
     Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'

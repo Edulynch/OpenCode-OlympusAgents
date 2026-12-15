@@ -206,6 +206,32 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         )
         self.assertEqual(("verified", None, 0), (state, issue, code))
 
+    def test_refresh_installs_then_updates_without_downgrade_or_implicit_repair(self):
+        version = "v1.0.0"
+        newer = "v1.0.1"
+        first = global_install.refresh(ROOT, version=version)
+        self.assertEqual(("install", "committed"), (first.operation, first.result))
+        user_file = self.root / "user-note.txt"
+        user_file.write_bytes(b"preserve me")
+        second = global_install.refresh(ROOT, version=newer)
+        self.assertEqual(("update", "committed"), (second.operation, second.result))
+        before = self._files()
+        self.assertEqual("no_changes", global_install.refresh(ROOT, version=newer).result)
+        for force in (False, True):
+            with self.assertRaisesRegex(global_install.GlobalInstallError, "downgrade"):
+                global_install.refresh(ROOT, version=version, force=force)
+        self.assertEqual(before, self._files())
+        agent = self.root / "agents/kael.md"
+        expected = agent.read_bytes()
+        agent.write_bytes(b"changed managed agent")
+        with self.assertRaises(global_install.GlobalInstallError):
+            global_install.refresh(ROOT, version=newer)
+        self.assertEqual(b"changed managed agent", agent.read_bytes())
+        self._require_acl_free_fixture(self.root)
+        global_install.refresh(ROOT, version=newer, force=True)
+        self.assertEqual(expected, agent.read_bytes())
+        self.assertEqual(b"preserve me", user_file.read_bytes())
+
     def test_v01210_inventory_is_read_only_rejected_before_lifecycle_actions(self):
         global_install.install(ROOT, version="local", commit="fixture-previous")
         manifest_path = self.root / "olympus/orchestrator-install.json"

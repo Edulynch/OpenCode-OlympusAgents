@@ -15,7 +15,7 @@
 
 ## Installation
 
-For an existing uv installation, install the verified v0.17.2 tag with uv, then run `olympus install` to refresh global resources. Preserve user configuration; preview and explicitly apply intended managed project changes separately. See the [v0.17.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.2/docs/INSTALLATION.md).
+Use the [v0.17.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.2/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.17.2 tag with uv, then run `olympus install` to refresh global resources. Preserve user configuration; preview and explicitly apply intended managed project changes separately.
 
 ## Verify installation
 

@@ -545,7 +545,7 @@ class SliceA(unittest.TestCase):
 
     def test_slice_a_retired_update_routes_rejected_without_lookup(self):
         with mock.patch.object(cli_module, "latest_published_version") as lookup:
-            for command in (("upgrade",), ("update", "--force"), ("install", "--force", "--dry-run")):
+            for command in (("upgrade",), ("update", "--force")):
                 with self.subTest(command=command):
                     code, _, _ = self.call_main(*command)
                     self.assertEqual(2, code)
@@ -2104,31 +2104,67 @@ test ! -e "{sentinel}"
         self.assertEqual("unconfirmed", emitted[0]["result"])
         self.assertEqual("cleanup is pending", emitted[0]["data"]["native_stderr"])
 
-    def test_slice_c5_force_install_uses_local_engines(self):
-        for platform in ("linux", "win32"):
-            with self.subTest(platform=platform):
-                native = {"schema_version": 1, "operation": "install", "result": "ok",
-                          "context": {}, "data": {}, "issues": []}
-                output = json.dumps(native) if platform == "linux" else "ready"
-                with (
-                    mock.patch("olympus.install_routing.sys.platform", platform),
-                    mock.patch("olympus.install_routing.os.name", "posix" if platform == "linux" else os.name),
-                    mock.patch("olympus.install_routing.shutil.which", return_value="pwsh"),
-                    mock.patch("olympus.install_routing._powershell_version",
-                               return_value=(True, "PowerShell 7.5.0", "")),
-                    mock.patch("olympus.install_routing.subprocess.run",
-                               return_value=subprocess.CompletedProcess([], 0, output, "")) as run_process,
-                ):
-                    code, _, _ = self.call_main("install", "--force", "--json")
-                self.assertEqual(0, code)
-                command = run_process.call_args.args[0]
-                if platform == "linux":
-                    self.assertEqual(["install", "--_response", "--_resources-only", "--force"], command[5:])
-                else:
-                    self.assertEqual(str(self.source / "scripts/global-install.ps1"), command[4])
-                    self.assertIn("-Force", command)
-                    self.assertIn("-Update", command)
-                    self.assertEqual(self.source_version, command[command.index("-SourceVersion") + 1])
+    def test_slice_c5_force_install_uses_local_linux_engine(self):
+        # Resolve the real host path before mocking the platform. On Windows,
+        # changing os.name while constructing a Path selects the wrong flavor.
+        source = self.source.resolve()
+        native = {"schema_version": 1, "operation": "install", "result": "ok",
+                  "context": {}, "data": {}, "issues": []}
+        emitted = []
+        with (
+            mock.patch("olympus.install_routing.sys.platform", "linux"),
+            mock.patch("olympus.install_routing.os.name", "posix"),
+            mock.patch("olympus.install_routing.subprocess.run",
+                       return_value=subprocess.CompletedProcess([], 0, json.dumps(native), "")) as run_process,
+            mock.patch("olympus.install_routing.shutil.which") as find_pwsh,
+        ):
+            code = install_routing.run(
+                source, argparse.Namespace(command="install", dry_run=False, force=True), {},
+                emit=lambda response, as_json: emitted.append(response), as_json=True,
+            )
+        self.assertEqual(0, code)
+        self.assertEqual("ok", emitted[0]["result"])
+        command = run_process.call_args.args[0]
+        self.assertEqual(
+            [sys.executable, "-I", "-S", "-B", str(source / "scripts/launch-latest.py"),
+             "install", "--_response", "--_resources-only", "--force"],
+            command,
+        )
+        run_process.assert_called_once()
+        find_pwsh.assert_not_called()
+
+    def test_slice_c5_force_install_uses_local_windows_engine(self):
+        source = self.source.resolve()
+        with (
+            mock.patch("olympus.install_routing.sys.platform", "win32"),
+            mock.patch("olympus.install_routing.shutil.which", return_value="pwsh"),
+            mock.patch("olympus.install_routing._powershell_version",
+                       return_value=(True, "PowerShell 7.5.0", "")),
+            mock.patch("olympus.install_routing.subprocess.run",
+                       return_value=subprocess.CompletedProcess([], 0, "ready", "")) as run_process,
+        ):
+            code, stdout, _ = self.call_main("install", "--force", "--json")
+        self.assertEqual(0, code)
+        self.assertEqual("ok", json.loads(stdout)["result"])
+        command = run_process.call_args.args[0]
+        self.assertEqual(str(source / "scripts/global-install.ps1"), command[4])
+        self.assertIn("-Force", command)
+        self.assertIn("-Update", command)
+        self.assertEqual(self.source_version, command[command.index("-SourceVersion") + 1])
+        run_process.assert_called_once()
+
+    def test_slice_c5_force_preview_cannot_reach_native_writer(self):
+        before = self.snapshot()
+        with (
+            mock.patch("olympus.install_routing.run") as route,
+            mock.patch("olympus.install_routing.subprocess.run") as run_process,
+        ):
+            code, stdout, _ = self.call_main("install", "--force", "--dry-run", "--json")
+        self.assertEqual(2, code)
+        self.assertEqual("failed", json.loads(stdout)["result"])
+        route.assert_not_called()
+        run_process.assert_not_called()
+        self.assertEqual(before, self.snapshot())
 
     def test_slice_c5_powershell_probe_is_bounded_and_requires_v7(self):
         with mock.patch("olympus.install_routing.subprocess.run",

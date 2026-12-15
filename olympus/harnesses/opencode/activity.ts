@@ -241,12 +241,15 @@ function taskTitle(session: Session, displayNames: DisplayNames): string {
   if (isGeneric(value)) return "Subagent task"
   const identity = displayNames[session.agent?.trim().toLowerCase() ?? ""]
   if (identity) {
-    // Remove only this child's presentation prefix, not another agent's task text.
-    const prefix = `${identity} ·`
-    while (value.startsWith(`${prefix} `)) {
-      value = value.slice(prefix.length).trim()
+    // OpenCode titles use either a middle dot or a colon after the identity.
+    // Strip only this child's exact leading presentation prefix, before truncation.
+    while (value.startsWith(identity)) {
+      const suffix = value.slice(identity.length)
+      const delimiter = /^\s*[:·]\s*/.exec(suffix)
+      if (!delimiter) break
+      value = suffix.slice(delimiter[0].length).trim()
     }
-    if (value === identity || value === prefix) return "Subagent task"
+    if (value === identity) return "Subagent task"
   }
   if (isGeneric(value)) return "Subagent task"
   return value.length > 64 ? value.slice(0, 61) + "…" : value

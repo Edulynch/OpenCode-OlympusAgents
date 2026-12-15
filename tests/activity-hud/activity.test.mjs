@@ -87,6 +87,24 @@ test("H6 duplicate sessions remain distinct rows", () => {
   assert.deepEqual(rows.map((row) => row.agent), [names.talos, names.talos])
 })
 
+test("HUD removes only the current child's exact identity followed by a title delimiter", () => {
+  const names = { kovan: "Kovan — The Developer", veyra: "Veyra — The Explorer", vera: "Vera — The Reviewer" }
+  const fixtures = [
+    ["kovan", `${names.kovan}: establish baseline`, "establish baseline"],
+    ["veyra", `${names.veyra}: ${names.veyra} · Inspect docs`, "Inspect docs"],
+    ["vera", `${names.vera} · ${names.vera}: Review changes`, "Review changes"],
+    ["kovan", `${names.kovan}:`, "Subagent task"],
+    ["kovan", `${names.vera}: Review changes`, `${names.vera}: Review changes`],
+    ["kovan", `${names.kovan} investigates`, `${names.kovan} investigates`],
+    ["unknown-role", `${names.kovan}: establish baseline`, `${names.kovan}: establish baseline`],
+    ["kovan", `Inspect ${names.kovan}: context`, `Inspect ${names.kovan}: context`],
+    ["kovan", `${names.kovan}: ${"x".repeat(90)}`, `${"x".repeat(61)}…`],
+  ]
+  const sessions = [root, ...fixtures.map(([agent, title], index) => child(String(index), agent, title))]
+  const rows = activeChildren("root", sessions, status(fixtures.map((_, index) => String(index))), [], names)
+  assert.deepEqual(rows.map(row => row.title), fixtures.map(([, , expected]) => expected))
+})
+
 test("H7 generic and unknown titles are safe; repeated identity prefixes are removed before truncation", () => {
   const names = { talos: "Talos — The Sentinel", vera: "Vera — The Reviewer" }
   const rows = activeChildren(

@@ -638,7 +638,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.action == "kael":
                 sys.stdout.write(rendered_kael(root, args.max_children))
             else:
-                sys.stdout.write(json.dumps(rendered_primaries(root, args.max_children), ensure_ascii=False))
+                # PowerShell's native pipeline may decode stdout using an OEM code page.
+                # ASCII-safe JSON preserves the Unicode prompts across that boundary.
+                sys.stdout.write(json.dumps(rendered_primaries(root, args.max_children), ensure_ascii=True))
             return 0
         return run(root, args.action, args.harness, args.output_root)
     except RenderError as error:

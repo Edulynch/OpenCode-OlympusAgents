@@ -453,7 +453,7 @@ create a backup.
 
 `olympus <agent> set-model` accepts a syntactically valid `provider/model-id`. Known models are validated against explicit tool-call and reasoning-effort data from [Models.dev](https://models.dev). Newer or custom IDs absent from the local catalog remain allowed, with a compatibility warning. Warnings are deduplicated per command.
 
-Olympus keeps a per-user catalog cache (`models-dev-cache.json` alongside the global Olympus configuration, shared across projects). Doctor, install, and role model/effort setters attempt a refresh when the cache is missing, is at least 24 hours old, or lacks a model being validated. Only one automatic attempt is made per command. If Models.dev is unavailable or returns invalid data, the last valid cache is retained; when no valid cache exists, the bundled snapshot remains the offline fallback. Direct PowerShell verification reads the same cache without contacting the network.
+Olympus keeps a per-user catalog cache (`models-dev-cache.json` alongside the global Olympus configuration, shared across projects). Doctor, install, and role model/effort setters attempt a refresh when the cache is missing, is at least 24 hours old, or lacks a model being validated. Only one automatic attempt is made per command. If Models.dev is unavailable or returns invalid data, the last valid cache is retained; when no valid cache exists, the bundled snapshot remains the offline fallback. Direct PowerShell verification reads the same cache without contacting the network. Explicit historical source diagnostics retain their own bundled catalog and do not refresh the cache.
 
 To force a refresh without updating OlympusAgents:
 

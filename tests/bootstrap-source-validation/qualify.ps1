@@ -206,8 +206,8 @@ try {
     $warningTarget = New-Target 'catalog-warning-project'
     $warnings = Invoke-Bootstrap $validSource $warningTarget
     Assert-Condition ($warnings.ExitCode -eq 0 -and $warnings.Text -match '(?m)^READY\s*$' -and
-        [regex]::Matches($warnings.Text, 'Models\.dev does not list fixture/warning-shared;').Count -eq 1 -and
-        [regex]::Matches($warnings.Text, 'Models\.dev does not list fixture/warning-distinct;').Count -eq 1) ('Unexpected catalog warnings: ' + $warnings.Text)
+        [regex]::Matches($warnings.Text, 'The local Models\.dev catalog does not list fixture/warning-shared;').Count -eq 1 -and
+        [regex]::Matches($warnings.Text, 'The local Models\.dev catalog does not list fixture/warning-distinct;').Count -eq 1) ('Unexpected catalog warnings: ' + $warnings.Text)
     Write-Output 'BOOTSTRAP_CATALOG_WARNINGS_ONCE: PASS'
 
     $retiredAgentTarget = New-Target 'retired-runtime-agents-target'

@@ -56,7 +56,6 @@ class RootParser(Parser):
             "More commands:\n"
             "  install, uninstall          Manage global OpenCode resources\n"
             "  agents, models, config      View or configure models and settings\n"
-            "  model refresh             Refresh the Models.dev catalog manually\n"
             "  status, completion, help    Read metadata, set up completion, or see help\n"
             "  olympus veyra set-effort high  Change an agent's reasoning effort\n"
             "  olympus config reset --scope global  Restore inherited preferences\n"
@@ -67,7 +66,7 @@ class RootParser(Parser):
             "  --verbose          show technical response details\n"
             "  -h, --help         show help for this command\n"
             "\n"
-            "Advanced: config check, config apply, config recover, models set-family, agents set-model.\n"
+            "Advanced: config check, config apply, config recover, models set-family, agents set-model, model refresh.\n"
             "Run 'olympus <command> --help' for scope, mode, and an example.\n"
         )
 

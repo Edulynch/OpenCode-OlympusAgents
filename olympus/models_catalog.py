@@ -187,6 +187,10 @@ def select_catalog(source: Path, model_id: str | None = None) -> tuple[Path, dic
     """Select one cache per CLI invocation; at most one automatic network attempt."""
     bundled = bundled_catalog_path(source)
     fallback = load_catalog(str(bundled.resolve()))
+    # Explicit historical sources still use their own bundled metadata: their
+    # native verifiers cannot consume the new cache and doctor must not write it.
+    if not (source / "scripts/model-catalog.ps1").is_file():
+        return bundled, fallback
     session = _session.get()
     if session is None:
         cached = _read_cache()

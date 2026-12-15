@@ -116,7 +116,7 @@ class RuntimeCatalogRefresh(unittest.TestCase):
                         models_catalog.warning_scope():
                     models_catalog.enable_lazy_refresh()
                     for _ in range(2):
-                        self.assertTrue(models_catalog.validate_assignment("fixture/known", "high", ROOT)["reasoning"])
+                        self.assertTrue(models_catalog.validate_assignment("fixture/known", "high", SOURCE_ROOT)["reasoning"])
                     self.assertEqual(expected, fetch.call_count)
 
     def test_fresh_cache_unknown_triggers_one_refresh_and_new_model_is_recognized(self):
@@ -124,11 +124,11 @@ class RuntimeCatalogRefresh(unittest.TestCase):
         with mock.patch.object(models_catalog, "_download", return_value=self.raw("known", "new")) as fetch, \
                 models_catalog.warning_scope():
             models_catalog.enable_lazy_refresh()
-            self.assertTrue(models_catalog.validate_assignment("fixture/new", "high", ROOT)["tool_call"])
+            self.assertTrue(models_catalog.validate_assignment("fixture/new", "high", SOURCE_ROOT)["tool_call"])
             with contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual("unverified", models_catalog.validate_assignment("fixture/unknown", "high", ROOT)["catalog_status"])
+                self.assertEqual("unverified", models_catalog.validate_assignment("fixture/unknown", "high", SOURCE_ROOT)["catalog_status"])
             self.assertEqual(1, fetch.call_count)
-        self.assertTrue(models_catalog.validate_assignment("fixture/new", "high", ROOT)["tool_call"])
+        self.assertTrue(models_catalog.validate_assignment("fixture/new", "high", SOURCE_ROOT)["tool_call"])
 
     def test_failed_refresh_preserves_previous_data_and_no_cache_uses_bundle(self):
         path = self.capture("known")
@@ -142,13 +142,28 @@ class RuntimeCatalogRefresh(unittest.TestCase):
         path.unlink()
         with mock.patch.object(models_catalog, "_download", side_effect=OSError("offline")) as fetch, models_catalog.warning_scope():
             models_catalog.enable_lazy_refresh()
-            self.assertTrue(models_catalog.validate_assignment("openai/gpt-6-luna", "max", ROOT)["reasoning"])
+            self.assertTrue(models_catalog.validate_assignment("openai/gpt-6-luna", "max", SOURCE_ROOT)["reasoning"])
             self.assertEqual(1, fetch.call_count)
         self.assertFalse(path.exists())
 
+    def test_historical_source_uses_its_bundle_without_network_or_cache_change(self):
+        old = self.root / "historical-source"
+        bundle = models_catalog.bundled_catalog_path(old)
+        bundle.parent.mkdir(parents=True)
+        shutil.copy2(models_catalog.bundled_catalog_path(SOURCE_ROOT), bundle)
+        cache = self.capture("new")
+        before = cache.read_bytes()
+        with mock.patch.object(models_catalog, "_download") as fetch, models_catalog.warning_scope():
+            models_catalog.enable_lazy_refresh()
+            path, data = models_catalog.select_catalog(old, "fixture/new")
+            self.assertEqual(bundle, path)
+            self.assertNotIn("fixture/new", data["models"])
+            fetch.assert_not_called()
+        self.assertEqual(before, cache.read_bytes())
+
     def test_manual_refresh_forces_fetch_without_source_or_version_change(self):
         path = self.capture("known")
-        before = read_project_version(ROOT)
+        before = read_project_version(SOURCE_ROOT)
         stdout = io.StringIO()
         with mock.patch.object(models_catalog, "_download", return_value=self.raw("new")) as fetch, contextlib.redirect_stdout(stdout):
             self.assertEqual(0, main(["model", "refresh", "--json"]))
@@ -156,8 +171,8 @@ class RuntimeCatalogRefresh(unittest.TestCase):
         self.assertEqual("model refresh", payload["operation"])
         self.assertEqual(str(path), payload["data"]["catalog_path"])
         self.assertEqual(1, fetch.call_count)
-        self.assertEqual(before, read_project_version(ROOT))
-        self.assertTrue(models_catalog.validate_assignment("fixture/new", "high", ROOT)["tool_call"])
+        self.assertEqual(before, read_project_version(SOURCE_ROOT))
+        self.assertTrue(models_catalog.validate_assignment("fixture/new", "high", SOURCE_ROOT)["tool_call"])
 
     def test_install_prepares_fresh_cache_missing_the_configured_model(self):
         self.capture("known")
@@ -174,7 +189,7 @@ class RuntimeCatalogRefresh(unittest.TestCase):
 
         with mock.patch.object(models_catalog, "_download", return_value=self.raw("known", "new")) as fetch, \
                 mock.patch.object(install_routing, "run", side_effect=run):
-            self.assertEqual(0, main(["--source", str(ROOT), "install", "--dry-run"]))
+            self.assertEqual(0, main(["--source", str(SOURCE_ROOT), "install", "--dry-run"]))
         self.assertEqual(1, fetch.call_count)
 
     def test_doctor_suggests_manual_only_for_remaining_unknown_and_keeps_json_clean(self):
@@ -186,7 +201,7 @@ class RuntimeCatalogRefresh(unittest.TestCase):
                     return {"state": "valid"}
 
                 stdout, stderr = io.StringIO(), io.StringIO()
-                args = ["--source", str(ROOT), "doctor", "--scope", "global"] + (["--json"] if as_json else [])
+                args = ["--source", str(SOURCE_ROOT), "doctor", "--scope", "global"] + (["--json"] if as_json else [])
                 with mock.patch.object(user_config, "diagnose", side_effect=diagnose), \
                         mock.patch.object(global_readonly, "inspect", return_value=0), \
                         mock.patch.object(models_catalog, "_download", side_effect=OSError("offline")), \
@@ -203,8 +218,8 @@ class RuntimeCatalogRefresh(unittest.TestCase):
         pwsh = shutil.which("pwsh")
         if not pwsh:
             self.skipTest("PowerShell is required for native cache selection")
-        script_path = str(ROOT / "scripts/model-catalog.ps1").replace("'", "''")
-        root_path = str(ROOT).replace("'", "''")
+        script_path = str(SOURCE_ROOT / "scripts/model-catalog.ps1").replace("'", "''")
+        root_path = str(SOURCE_ROOT).replace("'", "''")
         command = f". '{script_path}'; function Fail($code,$message) {{ throw $message }}; (Get-OlympusModelsCatalog '{root_path}').models.Contains('fixture/new')"
         def read():
             result = subprocess.run([pwsh, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
@@ -213,7 +228,7 @@ class RuntimeCatalogRefresh(unittest.TestCase):
         self.assertEqual("true", read())
         path.write_text('{"models":{}}', encoding="utf-8")
         self.assertEqual("false", read())
-        self.assertEqual(models_catalog.bundled_catalog_path(ROOT), models_catalog.catalog_path(ROOT))
+        self.assertEqual(models_catalog.bundled_catalog_path(SOURCE_ROOT), models_catalog.catalog_path(SOURCE_ROOT))
 
 
 class GlobalPreferenceResetChecks:

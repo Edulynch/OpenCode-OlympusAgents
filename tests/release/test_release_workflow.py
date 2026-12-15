@@ -1,4 +1,5 @@
 import argparse
+import ast
 import base64
 from contextlib import redirect_stdout
 import importlib.util
@@ -4082,9 +4083,20 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
                 key.casefold(): value
                 for key, value in request.header_items()
             }
-            if "authorization" in headers:
-                return api.urlopen(request, timeout)
             parsed = urllib.parse.urlparse(request.full_url)
+            prefix = f"/repos/{release.REPOSITORY}/"
+            proof_metadata = parsed.netloc == "api.github.com" and (
+                parsed.path.startswith(prefix + "actions/")
+                or parsed.path.startswith(prefix + "git/commits/")
+                or parsed.path == prefix + "contents/.github/workflows/native-permission-api.yml"
+            )
+            if proof_metadata:
+                self.assertEqual(request.get_method(), "GET")
+                self.assertEqual(headers.get("authorization"), f"Bearer {env['GITHUB_TOKEN']}")
+                self.assertNotIn("authorization", {key.casefold() for key in request.headers})
+            elif "authorization" in headers:
+                self.assertIn(parsed.netloc, ("api.github.com", "uploads.github.com"))
+                return api.urlopen(request, timeout)
             query = urllib.parse.parse_qs(parsed.query)
             self.public_calls.append(parsed.path)
             if parsed.path == "/%40opencode%2fcli/latest":
@@ -5400,7 +5412,8 @@ class WorkflowBoundaryTests(unittest.TestCase):
             candidate.group("body"),
             r"permissions:\s*\n\s+contents: read\s*\n\s+pull-requests: read",
         )
-        self.assertNotIn("actions: read", text)
+        self.assertNotIn("actions: read", candidate_body)
+        self.assertEqual(text.count("actions: read"), 3)
         self.assertIn("group: olympus-release-master", text)
         self.assertIn("cancel-in-progress: false", text)
         self.assertIn("ref: ${{ github.event.workflow_run.head_sha }}", text)
@@ -5415,7 +5428,7 @@ class WorkflowBoundaryTests(unittest.TestCase):
             block = re.search(rf"(?ms)^  {job}:\n(?P<body>.*?)(?=^  [a-z][a-z-]*:\n|\Z)", text)
             self.assertIsNotNone(block, job)
             body = block.group("body")
-            self.assertIn("contents: write", body)
+            self.assertRegex(body, r"permissions:\s*\n\s+contents: write\s*\n\s+actions: read\s*\n")
             self.assertNotIn("mode == 'waiting'", body)
             self.assertNotIn("mode == 'published'", body)
             self.assertIn("needs.candidate.result == 'success'", body)
@@ -5486,7 +5499,7 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("OPENCODE_RELEASE_TARGET_STALE", publisher)
         self.assertIn("NATIVE_PROOF_SOURCE_MISMATCH", publisher)
         public_request = publisher.split("def public_json(", 1)[1].split("def validate_marker", 1)[0]
-        self.assertNotIn("Authorization", public_request)
+        self.assertIn("authorize_proof_metadata(request, host, path, query, purpose)", public_request)
         for name in ("tag", "draft", "publish"):
             script = extract_release_job_script(name)
             compile(script, f"release-{name}.yml", "exec")
@@ -5502,6 +5515,42 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertNotIn("actions: read", qualification)
         self.assertNotIn("contents: write", qualification)
         self.assertIn("NATIVE_WORKFLOW_ID = 413329232", (ROOT / ".github/release.py").read_text(encoding="utf-8"))
+
+    def test_writer_proof_token_is_repository_bound_and_not_redirected(self):
+        for name in ("tag", "draft", "publish"):
+            with self.subTest(writer=name):
+                tree = ast.parse(extract_release_job_script(name))
+                guard = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                             and node.name == "authorize_proof_metadata")
+                namespace = {"repo": release.REPOSITORY, "urllib": urllib, "os": os, "re": re}
+                exec(compile(ast.Module(body=[guard], type_ignores=[]), "proof-route", "exec"), namespace)
+                authorize = namespace["authorize_proof_metadata"]
+                path = f"/repos/{release.REPOSITORY}/actions/runs/12345"
+                url = "https://api.github.com" + path
+                with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "offline-test-token"}):
+                    request = urllib.request.Request(url)
+                    authorize(request, "api.github.com", path, {}, "NATIVE_PROOF_RUN")
+                    self.assertEqual(request.get_header("Authorization"), "Bearer offline-test-token")
+                    redirected = urllib.request.HTTPRedirectHandler().redirect_request(
+                        request, None, 302, "Found", {}, "https://example.invalid/redirect"
+                    )
+                    self.assertFalse(redirected.has_header("Authorization"))
+                    npm = urllib.request.Request("https://registry.npmjs.org/%40opencode%2fcli/latest")
+                    authorize(npm, "registry.npmjs.org", "/@opencode/cli/latest", {}, "OPENCODE_NPM")
+                    self.assertFalse(npm.has_header("Authorization"))
+                    for invalid_url, invalid_path in (
+                        (url.replace("api.github.com", "example.invalid"), path),
+                        (url.replace("api.github.com", "api.github.com.example.invalid"), path),
+                        (url + "?unexpected=1", path),
+                        ("https://api.github.com/repos/other/repo/actions/runs/12345",
+                         "/repos/other/repo/actions/runs/12345"),
+                        (f"https://api.github.com/repos/{release.REPOSITORY}/releases/latest",
+                         f"/repos/{release.REPOSITORY}/releases/latest"),
+                    ):
+                        rejected = urllib.request.Request(invalid_url)
+                        with self.assertRaisesRegex(SystemExit, "NATIVE_PROOF_RUN_ROUTE_INVALID"):
+                            authorize(rejected, "api.github.com", invalid_path, {}, "NATIVE_PROOF_RUN")
+                        self.assertFalse(rejected.has_header("Authorization"))
 
     def test_hosted_qualification_is_separate_and_read_only(self):
         text = (ROOT / ".github/workflows/release-qualification.yml").read_text(encoding="utf-8")

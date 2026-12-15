@@ -102,6 +102,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
     steps:
       - &release_writer_common
         name: Prepare workflow-owned common writer checks
@@ -117,6 +118,26 @@ jobs:
                       raise ValueError("duplicate JSON object key")
                   result[key] = value
               return result
+
+          def authorize_proof_metadata(request, host, path, query, purpose):
+              if host != "api.github.com":
+                  return
+              target = urllib.parse.urlsplit(request.full_url)
+              prefix = f"/repos/{repo}/"
+              if (
+                  target.scheme != "https" or target.netloc != "api.github.com"
+                  or target.path != path or not path.startswith(prefix)
+                  or target.fragment or target.query != urllib.parse.urlencode(query)
+              ):
+                  raise SystemExit(f"{purpose}_ROUTE_INVALID")
+              route = path.removeprefix(prefix)
+              if not re.fullmatch(
+                  r"(?:actions/workflows/fast\.yml|actions/runs(?:/[1-9][0-9]*"
+                  r"(?:/attempts/[1-9][0-9]*/jobs)?)?|git/commits/(?:[0-9a-f]{40}|[0-9a-f]{64})"
+                  r"|contents/\.github/workflows/native-permission-api\.yml)", route,
+              ):
+                  raise SystemExit(f"{purpose}_ROUTE_INVALID")
+              request.add_unredirected_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN']}")
 
           def recheck_fast_proof():
               workflow_path = f"/repos/{repo}/actions/workflows/fast.yml"
@@ -259,6 +280,7 @@ jobs:
                       **(headers or {}),
                   },
               )
+              authorize_proof_metadata(request, host, path, query, purpose)
               runtime_metadata = purpose == "OPENCODE_NPM"
               deadline = time.monotonic() + 90.0 if runtime_metadata else None
               def retry_delay(response_headers, retry_number):
@@ -940,6 +962,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      actions: read
     outputs:
       release_id: ${{ steps.attach.outputs.release_id }}
     steps:
@@ -1305,6 +1328,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
     steps:
       - *release_writer_common
       - name: Recheck promotion and publish immutable release
@@ -1475,6 +1499,7 @@ jobs:
                       **(headers or {}),
                   },
               )
+              authorize_proof_metadata(request, host, path, query, purpose)
               runtime_metadata = purpose == "OPENCODE_NPM"
               deadline = time.monotonic() + 90.0 if runtime_metadata else None
               def retry_delay(response_headers, retry_number):

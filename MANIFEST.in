@@ -1,6 +1,6 @@
 include .project-version README.md LICENSE install.ps1
 include scripts/bootstrap.ps1 scripts/global-install.ps1
-include scripts/retired-preferences.ps1 scripts/target-writer-lock.ps1
+include scripts/retired-preferences.ps1 scripts/target-writer-lock.ps1 scripts/model-catalog.ps1
 include scripts/render_harnesses.py scripts/olympus_cli.py scripts/olympus
 include scripts/launch-latest.ps1 scripts/launch-latest.py
 recursive-include olympus *.md *.toml *.json *.jsonc *.ts *.tsx *.ps1

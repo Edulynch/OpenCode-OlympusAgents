@@ -379,7 +379,8 @@ below do not inherit that rule.
 | `olympus config apply --scope project\|global --harness opencode` | Project requires an absolute existing worktree `--target`; global forbids `--target` | Exactly one of `--dry-run` or `--execute` is required. Preview does not write target resources; execution applies the selected managed OpenCode configuration. |
 | `olympus config recover` | No scope recovers a pending canonical source edit; project recovery requires `--scope project --target`; global recovery uses `--scope global --harness opencode` | Explicitly reconciles pending source edits, config applies, or coordinated user-settings updates and may change files. Use only for the matching pending operation. |
 | `olympus status` | Defaults to project and requires `--target`; use `--scope global` without a target for global metadata | Read-only reported manifest/install metadata; it does not verify file integrity. |
-| `olympus doctor` | Auto-detects or accepts explicit scope/target; project scope requires `--target`; `--harness opencode` is the supported harness | Read-only configuration and managed-installation diagnostics. It does not apply repairs or check provider access. |
+| `olympus doctor` | Auto-detects or accepts explicit scope/target; project scope requires `--target`; `--harness opencode` is the supported harness | Checks configuration and managed installation; may update the per-user model catalog cache. It does not apply repairs or check provider access. |
+| `olympus model refresh` | Shared per-user catalog cache | Explicitly downloads and validates the current Models.dev catalog independently of the package release. |
 | `olympus completion powershell` / `olympus completion bash` | Current shell only: PowerShell 7 on Windows or Bash on Linux | Prints optional native registration code. Load it explicitly in the current shell; completion uses local CLI commands/options/choices only and does not inspect files, providers, networks, or configuration. No profile is edited. |
 
 Each reset requires `--scope global`, even when you run it from a managed project.
@@ -450,7 +451,17 @@ Enter, or non-interactive input preserve the changes and stop. `--force` is the
 explicit alternative for drift on verified manifest-owned files; it does not
 create a backup.
 
-`olympus <agent> set-model` accepts a syntactically valid `provider/model-id`. Known models are checked against the bundled [Models.dev](https://models.dev) catalog and their declared effort levels; newer or custom IDs absent from the snapshot are allowed with a compatibility warning. Repeated checks report each unknown model ID once per CLI command or native installer invocation; a later invocation reports the warning again. Olympus does not test model access. Values are saved to the per-user Olympus configuration shown by `olympus config list`; installed global OpenCode agents consume those values. The catalog is checked in for offline, reproducible validation, so listing and diagnostics do not make a provider request. Olympus never checks API keys, subscriptions, quotas, or model access.
+`olympus <agent> set-model` accepts a syntactically valid `provider/model-id`. Known models are validated against explicit tool-call and reasoning-effort data from [Models.dev](https://models.dev). Newer or custom IDs absent from the local catalog remain allowed, with a compatibility warning. Warnings are deduplicated per command.
+
+Olympus keeps a per-user catalog cache (`models-dev-cache.json` alongside the global Olympus configuration, shared across projects). Doctor, install, and role model/effort setters attempt a refresh when the cache is missing, is at least 24 hours old, or lacks a model being validated. Only one automatic attempt is made per command. If Models.dev is unavailable or returns invalid data, the last valid cache is retained; when no valid cache exists, the bundled snapshot remains the offline fallback. Direct PowerShell verification reads the same cache without contacting the network.
+
+To force a refresh without updating OlympusAgents:
+
+```powershell
+olympus model refresh
+```
+
+Doctor recommends this command only if models remain unrecognized. Set `OLYMPUS_DISABLE_MODELS_FETCH=1` in the process environment for deterministic offline operations (the explicit refresh command also respects it). Catalog updates never change the package version, user model assignments, or managed agent files. Olympus does not check credentials, subscriptions, quotas, or actual provider availability.
 
 #### Reproducing a Models.dev catalog snapshot
 
@@ -552,7 +563,7 @@ Keep unknown/custom-model warnings and offline behavior. A newly absent model
 may be treated as unknown; never replace an explicit capability or effort
 declaration with an inferred default.
 
-`olympus config list` shows effective model/effort values, precedence (**project override > global override > canonical defaults**), and absolute paths to each source. Scope-aware commands such as `agents list`, `config list`, and `doctor` select the managed OpenCode project at the current directory when one exists; otherwise they use global scope. Use `--scope project --target <absolute-worktree-root>` or `--scope global` to select explicitly. For example, `olympus doctor --scope project --target 'C:\Users\Ada Lovelace\source\Sample Project'` checks that project. Doctor is read-only: it validates JSON and declared model/effort values and checks managed installation state, but never applies edits or checks provider access. For managed configuration changes, review `olympus config apply ... --dry-run` first, then use `--execute` only for the intended target; global execution is OpenCode-only. `olympus config recover` may change files and is only for reconciling the matching pending operation. See the [command scopes and effects](#command-scopes-and-effects) table before applying or recovering.
+`olympus config list` shows effective model/effort values, precedence (**project override > global override > canonical defaults**), and absolute paths to each source. Scope-aware commands such as `agents list`, `config list`, and `doctor` select the managed OpenCode project at the current directory when one exists; otherwise they use global scope. Use `--scope project --target <absolute-worktree-root>` or `--scope global` to select explicitly. For example, `olympus doctor --scope project --target 'C:\Users\Ada Lovelace\source\Sample Project'` checks that project. Doctor validates JSON and declared model/effort values, checks managed installation state, and may refresh the model catalog cache. It never applies resource or configuration edits or checks provider access. For managed configuration changes, review `olympus config apply ... --dry-run` first, then use `--execute` only for the intended target; global execution is OpenCode-only. `olympus config recover` may change files and is only for reconciling the matching pending operation. See the [command scopes and effects](#command-scopes-and-effects) table before applying or recovering.
 
 Public resource installation, refresh, and uninstall remain global/OpenCode-only. This does not remove project-scoped configuration: model overrides, `config list`/`check`/`apply`, matching `config recover`, `status`, and read-only `doctor` remain separate CLI operations for OpenCode. They do not install missing resources or turn project configuration into project installation. Existing local overrides are not automatically cleaned.
 
@@ -563,7 +574,7 @@ Public resource installation, refresh, and uninstall remain global/OpenCode-only
 - Execute installers only from trusted official release sources or an explicitly trusted local checkout.
 - Installation uses ownership manifests and managed-file hashes; unrelated user files are preserved, and conflicting or drifted managed resources are not silently overwritten.
 - Uninstall removes only unchanged, manifest-owned resources. Review any ownership or drift error; do not bypass it.
-- Windows `-VerifyOnly` and `olympus doctor --scope global` are read-only; they check global OpenCode resources without approving pending default-agent receipts.
+- Windows `-VerifyOnly` and `olympus doctor --scope global` check global OpenCode resources without approving pending default-agent receipts; doctor may separately refresh the per-user catalog cache.
 - Static installation does not establish runtime discovery on every OpenCode version. See the [platform limits](#requirements-and-platform-limits).
 
 ## Troubleshooting

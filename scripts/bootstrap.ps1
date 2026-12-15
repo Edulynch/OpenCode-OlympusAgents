@@ -17,6 +17,7 @@ $SourceRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $Utf8NoBom = [Text.UTF8Encoding]::new($false)
 # One notice per exact model ID per installer invocation; all validation still runs.
 $script:WarnedCatalogModels = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+. (Join-Path $PSScriptRoot 'model-catalog.ps1')
 $OpenCodeManifestRel = '.opencode/orchestrator-install.json'
 $CurrentOpenCodeRoles = @('atlas', 'kael', 'kovan', 'talos', 'vera', 'veyra')
 $ProjectRosterMigrationVersion = 'v0.16.5'
@@ -331,10 +332,7 @@ function Apply-OpenCodeProjectOverrides([string]$Repo, [System.Collections.IDict
             $Outputs[$relative] = [string]$primaries[$role]
         }
     }
-    $catalogPath = Join-Path $SourceRoot 'olympus/core/models-dev.json'
-    if (-not (Test-Path -LiteralPath $catalogPath -PathType Leaf)) { Fail 'SOURCE_FILE_MISSING' 'The offline Models.dev catalog is missing.' }
-    try { $catalog = [IO.File]::ReadAllText($catalogPath) | ConvertFrom-Json -AsHashtable -Depth 30 -ErrorAction Stop }
-    catch { Fail 'SOURCE_INVALID' 'The offline Models.dev catalog is invalid JSON.' }
+    $catalog = Get-OlympusModelsCatalog $SourceRoot
     $effectiveOverrides = [ordered]@{}
     foreach ($config in $configs) {
         foreach ($role in $config.overrides.Keys) {
@@ -371,10 +369,10 @@ function Apply-OpenCodeProjectOverrides([string]$Repo, [System.Collections.IDict
         if ($null -eq $modelInfo) {
             # A bundled snapshot can lag a newly released or custom model.
             if ($script:WarnedCatalogModels.Add($model)) {
-                Write-Warning "Models.dev does not list $model; model and effort compatibility are unverified."
+                Write-Warning "The local Models.dev catalog does not list $model; model and effort compatibility are unverified."
             }
         } elseif ($modelInfo.tool_call -ne $true -or $modelInfo.reasoning -ne $true -or
-                  $effort -notin @($modelInfo.efforts)) {
+                  $effort -cnotin @($modelInfo.efforts)) {
             Fail 'USER_CONFIG_INVALID' "Models.dev does not declare tool, reasoning, and '$effort' support for '$model'."
         }
         $replacement = 'model: "' + $model + '#' + $effort + '"'
@@ -827,10 +825,7 @@ function Report([string]$Repo, $Detection, $Plan, [string]$Status, [string]$Vers
 
 function Get-Expected-Agents($Content) {
     $files = @($Content.Keys | Where-Object { $_ -match '^\.opencode/agents/[^/]+\.md$' } | Sort-Object)
-    $catalogPath = Join-Path $SourceRoot 'olympus/core/models-dev.json'
-    if (-not (Test-Path -LiteralPath $catalogPath -PathType Leaf)) { Fail 'SOURCE_FILE_MISSING' 'The offline Models.dev catalog is missing.' }
-    try { $catalog = [IO.File]::ReadAllText($catalogPath) | ConvertFrom-Json -AsHashtable -Depth 30 -ErrorAction Stop }
-    catch { Fail 'SOURCE_INVALID' 'The offline Models.dev catalog is invalid JSON.' }
+    $catalog = Get-OlympusModelsCatalog $SourceRoot
     $expected = @{}
     foreach ($path in $files) {
         $text = [string]$Content[$path]
@@ -854,10 +849,10 @@ function Get-Expected-Agents($Content) {
         if ($null -eq $modelInfo) {
             # The absence of catalog metadata is not proof of denied access.
             if ($script:WarnedCatalogModels.Add($modelId)) {
-                Write-Warning "Models.dev does not list $modelId; model and effort compatibility are unverified."
+                Write-Warning "The local Models.dev catalog does not list $modelId; model and effort compatibility are unverified."
             }
         } elseif ($modelInfo.tool_call -ne $true -or $modelInfo.reasoning -ne $true -or
-                  $effort -notin @($modelInfo.efforts)) {
+                  $effort -cnotin @($modelInfo.efforts)) {
             Fail 'SOURCE_AGENT_MODEL_INVALID' "Models.dev does not declare tool, reasoning, and '$effort' support for '$modelId'."
         }
         $expected[$role] = @($modelId, $effort, $expectedMode)

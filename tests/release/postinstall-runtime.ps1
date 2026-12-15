@@ -72,7 +72,7 @@ function Copy-UvPackageSource([string]$Destination) {
     [IO.Directory]::CreateDirectory($Destination) | Out-Null
     foreach ($relative in @(
         '.project-version','README.md','LICENSE','MANIFEST.in','pyproject.toml','install.ps1',
-        'scripts/bootstrap.ps1','scripts/global-install.ps1','scripts/retired-preferences.ps1',
+        'scripts/bootstrap.ps1','scripts/global-install.ps1','scripts/retired-preferences.ps1','scripts/model-catalog.ps1',
         'scripts/target-writer-lock.ps1','opencode.jsonc',
         'scripts/render_harnesses.py','scripts/olympus_cli.py','scripts/olympus','scripts/launch-latest.ps1','scripts/launch-latest.py'
     )) {

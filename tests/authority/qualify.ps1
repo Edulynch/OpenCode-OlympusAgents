@@ -805,6 +805,7 @@ function Invoke-IsolatedAuthorityRuntime {
         [IO.Directory]::CreateDirectory($stagedScripts) | Out-Null
         Copy-Item -LiteralPath $rendererSource -Destination (Join-Path $stagedScripts 'render_harnesses.py') -Force -ErrorAction Stop
         Copy-Item -LiteralPath $bootstrapSource -Destination (Join-Path $stagedScripts 'bootstrap.ps1') -Force -ErrorAction Stop
+        Copy-Item -LiteralPath (Join-Path $root 'scripts/model-catalog.ps1') -Destination $stagedScripts -Force -ErrorAction Stop
         Copy-Item -LiteralPath $writerLockSource -Destination (Join-Path $stagedScripts 'target-writer-lock.ps1') -Force -ErrorAction Stop
         Copy-Item -LiteralPath $mockSource -Destination (Join-Path $mockBin 'opencode-fixture.ps1') -Force -ErrorAction Stop
 

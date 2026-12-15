@@ -637,7 +637,7 @@ $runCreated = $false
 $environmentNames = @(
     'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOME', 'TEMP', 'TMP', 'TMPDIR',
     'OPENCODE_CONFIG_DIR', 'OLYMPUS_CONFIG_HOME',
-    'OLYMPUS_CONFIG_FILE', 'PYTHONDONTWRITEBYTECODE',
+    'OLYMPUS_CONFIG_FILE', 'PYTHONDONTWRITEBYTECODE', 'OLYMPUS_DISABLE_MODELS_FETCH',
     'OLYMPUS_SMOKE_RELEASE_VERSION', 'OLYMPUS_SMOKE_RELEASE_INSTALLER',
     'OLYMPUS_SMOKE_RELEASE_ARCHIVE', 'OLYMPUS_SMOKE_SOURCE_ROOT', 'OLYMPUS_SMOKE_METADATA_FIXTURE', 'OLYMPUS_SMOKE_REQUEST_LOG',
     'OLYMPUS_SMOKE_METADATA_URI', 'OLYMPUS_SMOKE_METADATA_TAG_URI', 'OLYMPUS_SMOKE_RAW_BASE',
@@ -770,6 +770,7 @@ try {
         [Environment]::SetEnvironmentVariable($name, $null, 'Process')
     }
     $env:OLYMPUS_CONFIG_FILE = $userConfig
+    $env:OLYMPUS_DISABLE_MODELS_FETCH = '1'
 
     $userOpenCodeConfig = '{"user_owned":true,"permissions":[{"action":"external_directory","resource":"*","effect":"ask"},{"action":"external_directory","resource":"C:/fixture/prohibited/*","effect":"deny"}]}' + "`n"
     [IO.File]::WriteAllText($opencodeConfig, $userOpenCodeConfig, $Utf8NoBom)

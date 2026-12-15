@@ -57,6 +57,7 @@ function New-SourceFixture([string]$Name) {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/bootstrap.ps1') -Destination $scripts
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/target-writer-lock.ps1') -Destination $scripts
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/retired-preferences.ps1') -Destination $scripts
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/model-catalog.ps1') -Destination $scripts
     $core = Join-Path $source 'olympus/core'
     [IO.Directory]::CreateDirectory($core) | Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot 'olympus/core') -Destination (Split-Path -Parent $core) -Recurse -Force

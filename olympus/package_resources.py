@@ -15,6 +15,7 @@ _BUNDLED_FILES = (
     "scripts/bootstrap.ps1",
     "scripts/global-install.ps1",
     "scripts/retired-preferences.ps1",
+    "scripts/model-catalog.ps1",
     "scripts/render_harnesses.py",
     "scripts/olympus_cli.py",
     "scripts/olympus",

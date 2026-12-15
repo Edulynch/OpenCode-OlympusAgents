@@ -17,6 +17,7 @@ $SourceRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $Utf8NoBom = [Text.UTF8Encoding]::new($false)
 # One notice per exact model ID per installer invocation; all validation still runs.
 $script:WarnedCatalogModels = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+. (Join-Path $PSScriptRoot 'model-catalog.ps1')
 $ManifestRelative = 'olympus/orchestrator-install.json'
 $OpenCodeConfigRelative = 'opencode.jsonc'
 $DefaultAgentReceiptProperty = 'default_agent_receipt'
@@ -295,10 +296,7 @@ function Apply-OpenCodeUserOverrides([System.Collections.IDictionary]$Outputs) {
             }
         }
     }
-    $catalogPath = Join-Path $SourceRoot 'olympus/core/models-dev.json'
-    if (-not (Test-Path -LiteralPath $catalogPath -PathType Leaf)) { Fail 'SOURCE_FILE_MISSING' 'The offline Models.dev catalog is missing.' }
-    try { $catalog = [IO.File]::ReadAllText($catalogPath) | ConvertFrom-Json -AsHashtable -Depth 30 -ErrorAction Stop }
-    catch { Fail 'SOURCE_INVALID' 'The offline Models.dev catalog is invalid JSON.' }
+    $catalog = Get-OlympusModelsCatalog $SourceRoot
     foreach ($role in $config.overrides.Keys) {
         $override = $config.overrides[$role]
         $relative = "agents/$role.md"
@@ -329,7 +327,7 @@ function Apply-OpenCodeUserOverrides([System.Collections.IDictionary]$Outputs) {
         if ($null -eq $modelInfo) {
             # Honor an explicit provider/model pair without claiming catalog support.
             if ($script:WarnedCatalogModels.Add($model)) {
-                Write-Warning "Models.dev does not list $model; model and effort compatibility are unverified."
+                Write-Warning "The local Models.dev catalog does not list $model; model and effort compatibility are unverified."
             }
         } elseif ($modelInfo.tool_call -ne $true -or $modelInfo.reasoning -ne $true -or
                   $effort -cnotin @($modelInfo.efforts)) {

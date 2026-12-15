@@ -25,18 +25,12 @@ GENERATED_OUTPUTS = (
     ".opencode/plugins/olympus-activity/tui.tsx",
     ".opencode/scripts/worktree-setup.ps1",
     ".opencode/scripts/olympus-shell-deadline/index.ts",
-    ".opencode/commands/olympus.ultra.md",
-    ".opencode/commands/olympus.performance.md",
-    ".opencode/commands/olympus.performance-ultra.md",
     ".opencode/agents/kael.md",
     ".opencode/agents/atlas.md",
     ".opencode/agents/veyra.md",
     ".opencode/agents/kovan.md",
-    ".opencode/agents/nox.md",
     ".opencode/agents/vera.md",
-    ".opencode/agents/helios.md",
     ".opencode/agents/talos.md",
-    ".opencode/agents/thales.md",
 )
 
 if str(ROOT) not in sys.path:
@@ -439,7 +433,7 @@ class UvDistributionQualification(unittest.TestCase):
         source_check = self._cli("config", "check", "--json")
         self._require_success(source_check, "installed generated-source inventory outside checkout")
         source_diagnostic = json.loads(source_check.stdout)
-        self.assertEqual(17, source_diagnostic["data"]["managed_outputs"])
+        self.assertEqual(11, source_diagnostic["data"]["managed_outputs"])
         self.assertTrue(source_diagnostic["data"]["coherent"], source_diagnostic["issues"])
 
         project_doctor = self._cli(

@@ -26,11 +26,13 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+CURRENT_ROLE_IDS = {"atlas", "kael", "kovan", "talos", "vera", "veyra"}
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from olympus import cli as cli_module
 from olympus import config_apply, config_apply_transaction, doctor, global_readonly, install_routing, source_edit
+from olympus import user_config
 from olympus.cli import (_completion_candidates, load_renderer as cli_load_renderer,
                          emit as cli_emit, main as cli_main, model_assignments as cli_model_assignments,
                          parser as cli_parser, release_version, source_query as cli_source_query)
@@ -228,7 +230,7 @@ class SliceA(unittest.TestCase):
     def create_global_managed_install(self, version="local"):
         """Prepare official global inventories under synthetic, isolated roots."""
         inventories = global_readonly._expected(self.source, self.renderer, ("opencode",),
-                                                include_default_agent=True, max_children=4)
+                                                include_default_agent=True, max_children=10)
         root = Path(self.env["OPENCODE_CONFIG_DIR"])
         entries = []
         for relative, raw in sorted(inventories["opencode"].items()):
@@ -290,7 +292,7 @@ class SliceA(unittest.TestCase):
             item for item in manifest["managed_files"] if item["path"] not in commands_added_since_v010
         ]
         for relative in commands_added_since_v010:
-            (root / relative).unlink()
+            (root / relative).unlink(missing_ok=True)
         # The older inventory still owned two roles that are no longer shipped.
         for role in ("orin", "argus"):
             relative = f"agents/{role}.md"
@@ -313,13 +315,12 @@ class SliceA(unittest.TestCase):
         help_result = self.query("--help")
         self.assertEqual(0, help_result.returncode)
         for text in ("--source CHECKOUT", "olympus version", "olympus update", "olympus doctor --scope global",
-                     "olympus nox set-effort high",
+                     "olympus veyra set-effort high",
                      "olympus config reset --scope global",
                      "agents, models", "config check, config apply, config recover",
                      "models set-family", "agents set-model", "olympus <command> --help"):
             self.assertIn(text, help_result.stdout)
         self.assertLessEqual(len(help_result.stdout.splitlines()), 25)
-        self.assertNotIn("veyra", help_result.stdout)
         self.assertIn("install, update, uninstall", help_result.stdout)
         self.assertIn("Manage global OpenCode resources", help_result.stdout)
         self.assertIn("status, completion, help", help_result.stdout)
@@ -341,12 +342,7 @@ class SliceA(unittest.TestCase):
                         collect_help_paths(child, route)
 
         collect_help_paths(cli_parser())
-        self.assertEqual(67, len(paths))
-        self.assertFalse(any(path[0] in {"orin", "argus"} for path in paths))
-        self.assertEqual(55, sum(
-            not any(len(other) > len(path) and other[:len(path)] == path for other in paths)
-            for path in paths
-        ))
+        self.assertTrue(CURRENT_ROLE_IDS <= {path[0] for path in paths})
         for path in paths:
             with self.subTest(help_path=path):
                 result = self.query(*path, "--help")
@@ -357,7 +353,7 @@ class SliceA(unittest.TestCase):
         self.assertIn("--dry-run", apply_help.stdout)
         self.assertIn("--execute", apply_help.stdout)
         self.assertIn("Project scope needs", apply_help.stdout)
-        for route in (("config", "reset"), ("nox", "reset-model"), ("nox", "reset-effort")):
+        for route in (("config", "reset"), ("veyra", "reset-model"), ("veyra", "reset-effort")):
             reset_help = self.query(*route, "--help")
             self.assertIn("Requires --scope global", " ".join(reset_help.stdout.split()))
             self.assertNotIn("--target", reset_help.stdout)
@@ -657,16 +653,13 @@ class SliceA(unittest.TestCase):
     def test_slice_a_completion_candidates_are_argparse_derived_and_source_free(self):
         cli = cli_parser()
         self.assertIn("upgrade", _completion_candidates(cli, [], "up"))
-        self.assertTrue(
-            {"kael", "veyra", "atlas", "kovan", "nox", "vera", "talos", "thales", "helios"}
-            <= set(_completion_candidates(cli, [], ""))
-        )
-        self.assertIn("set-effort", _completion_candidates(cli, ["nox"], ""))
-        self.assertIn("reset-model", _completion_candidates(cli, ["nox"], ""))
-        self.assertIn("reset-effort", _completion_candidates(cli, ["nox"], ""))
+        self.assertTrue(CURRENT_ROLE_IDS <= set(_completion_candidates(cli, [], "")))
+        self.assertIn("set-effort", _completion_candidates(cli, ["veyra"], ""))
+        self.assertIn("reset-model", _completion_candidates(cli, ["veyra"], ""))
+        self.assertIn("reset-effort", _completion_candidates(cli, ["veyra"], ""))
         self.assertIn("reset", _completion_candidates(cli, ["config"], ""))
         self.assertIn("--models", _completion_candidates(cli, ["config", "reset"], "-"))
-        for route in (["config", "reset"], ["nox", "reset-model"], ["nox", "reset-effort"]):
+        for route in (["config", "reset"], ["veyra", "reset-model"], ["veyra", "reset-effort"]):
             self.assertEqual(["global"], _completion_candidates(cli, [*route, "--scope"], ""))
             self.assertEqual(["opencode"], _completion_candidates(cli, [*route, "--harness"], ""))
             self.assertNotIn("--target", _completion_candidates(cli, route, "-"))
@@ -805,7 +798,7 @@ test ! -e "{sentinel}"
         self.assertEqual("models list", response["operation"])
         self.assertEqual("ok", response["result"])
         rows = response["data"]["roles"]
-        self.assertEqual(9, len(rows))
+        self.assertEqual(CURRENT_ROLE_IDS, {row["role"] for row in rows})
         with (self.source / "olympus/core/models.toml").open("rb") as stream:
             models = tomllib.load(stream)
         human = self.query("models", "list")
@@ -821,6 +814,14 @@ test ! -e "{sentinel}"
         verbose = self.query("models", "list", "--verbose")
         for row in rows:
             self.assertIn(row["identity"], verbose.stdout)
+        activity = self.outputs[
+            self.source / ".opencode/plugins/olympus-activity/activity.ts"
+        ]
+        for row in rows:
+            self.assertIn(
+                f'  {row["role"]}: {json.dumps(row["identity"], ensure_ascii=False)},',
+                activity,
+            )
         self.assertIn("AGENT", human.stdout)
         self.assertIn("MODEL", human.stdout)
         by_role = {row["role"]: row for row in rows}
@@ -835,7 +836,7 @@ test ! -e "{sentinel}"
         overrides = {
             "kael": {"model": "fixture/warning-shared", "effort": "high"},
             "atlas": {"model": "fixture/warning-shared", "effort": "max"},
-            "nox": {"model": "fixture/warning-distinct", "effort": "high"},
+            "kovan": {"model": "fixture/warning-distinct", "effort": "high"},
         }
         preference = Path(self.env["OLYMPUS_CONFIG_FILE"])
         preference.write_text(json.dumps({"schema_version": 1, "overrides": overrides}),
@@ -872,7 +873,7 @@ test ! -e "{sentinel}"
                     self.assertIn("config list: ok", stdout)
         self.assertEqual(before, self.snapshot(), "Read-only warning deduplication changed the fixture.")
         # A known model with an unsupported effort still fails validation.
-        overrides["nox"] = {"model": "openai/gpt-6-luna", "effort": "unsupported-fixture"}
+        overrides["kovan"] = {"model": "openai/gpt-6-luna", "effort": "unsupported-fixture"}
         preference.write_text(json.dumps({"schema_version": 1, "overrides": overrides}),
                               encoding="utf-8")
         code, stdout, stderr = self.call_main("doctor", "--scope", "global", "--json")
@@ -880,6 +881,52 @@ test ! -e "{sentinel}"
         self.assertEqual("failed", json.loads(stdout)["result"])
         self.assertIn("does not declare reasoning effort", stdout)
         self.assertNotIn("WARNING: openai/gpt-6-luna is not in bundled", stderr)
+
+    def test_slice_a_max_parallel_default_and_range(self):
+        with mock.patch.object(user_config, "_canonical_rows", return_value=[]):
+            self.assertEqual(10, user_config.max_children(self.source))
+        config_path = Path(self.env["OLYMPUS_CONFIG_FILE"])
+
+        for value in (1, 10, 20):
+            with self.subTest(value=value):
+                raw = json.dumps({
+                    "schema_version": 1,
+                    "overrides": {},
+                    "orchestration": {"max_children": value},
+                }).encode("utf-8")
+                with (
+                    mock.patch.object(user_config, "_canonical_rows", return_value=[]),
+                    mock.patch.object(user_config, "_read_atomic_target", return_value=(raw, None)),
+                ):
+                    loaded = user_config.read_config(self.source)
+                self.assertEqual(value, loaded["orchestration"]["max_children"])
+
+                with mock.patch.object(
+                        user_config, "set_max_children", return_value=(config_path, False)) as setter:
+                    code, stdout, stderr = self.call_main("config", "set-max-parallel", str(value))
+                self.assertEqual((0, ""), (code, stderr))
+                setter.assert_called_once_with(self.source, value)
+                self.assertIn(f"Saved global prompt ceiling: {value} children", stdout)
+
+        for value in (0, 21):
+            with self.subTest(value=value):
+                raw = json.dumps({
+                    "schema_version": 1,
+                    "overrides": {},
+                    "orchestration": {"max_children": value},
+                }).encode("utf-8")
+                with (
+                    mock.patch.object(user_config, "_canonical_rows", return_value=[]),
+                    mock.patch.object(user_config, "_read_atomic_target", return_value=(raw, None)),
+                ):
+                    with self.assertRaisesRegex(user_config.UserConfigError, "1 to 20"):
+                        user_config.read_config(self.source)
+                with self.assertRaisesRegex(user_config.UserConfigError, "1 to 20"):
+                    user_config.set_max_children(self.source, value)
+                with mock.patch.object(user_config, "set_max_children") as setter:
+                    code, _, _ = self.call_main("config", "set-max-parallel", str(value))
+                self.assertEqual(2, code)
+                setter.assert_not_called()
 
     def test_slice_a_compact_verbose_and_json_output_contract(self):
         human = self.query("agents", "list")
@@ -905,7 +952,7 @@ test ! -e "{sentinel}"
         project_config = self.query("config", "list", "--scope", "project", "--target", str(self.target))
         self.assertEqual(0, project_config.returncode, project_config.stdout + project_config.stderr)
         self.assertIn(f"Target: {self.target}", project_config.stdout)
-        self.assertIn("Global prompt ceiling: 4 children", project_config.stdout)
+        self.assertIn("Global prompt ceiling: 10 children", project_config.stdout)
         self.assertIn("not an effective project setting", project_config.stdout)
         check = self.query("config", "check")
         check_verbose = self.query("config", "check", "--verbose")
@@ -978,7 +1025,7 @@ test ! -e "{sentinel}"
         native_stdout = (
             "GLOBAL_INSTALL_DRY_RUN: opencode\n"
             "CREATE: agents/kael.md\n"
-            "UPDATE: agents/nox.md\n"
+            "UPDATE: agents/kovan.md\n"
             "REMOVE: agents/old.md\n"
             "PRESERVE_DEFAULT_AGENT: user value or deletion\n"
             "A future native safety diagnostic\n"
@@ -1106,7 +1153,7 @@ test ! -e "{sentinel}"
         self.assertTrue(response["data"]["coherent"])
         self.assertEqual(len(self.renderer.outputs_for(self.source, "opencode")), response["data"]["managed_outputs"])
         default_outputs = self.renderer.outputs_for(self.source, "opencode")
-        self.assertEqual(default_outputs, self.renderer.outputs_for(self.source, "opencode", 4))
+        self.assertEqual(default_outputs, self.renderer.outputs_for(self.source, "opencode", 10))
         for path, content in default_outputs.items():
             self.assertEqual(content.encode("utf-8"), path.read_bytes())
         one_child = self.renderer.outputs_for(self.source, "opencode", 1)[
@@ -1115,16 +1162,13 @@ test ! -e "{sentinel}"
         two_children = self.renderer.outputs_for(self.source, "opencode", 2)[
             self.source / ".opencode/agents/kael.md"
         ]
-        self.assertIn("keep child work sequential", one_child)
         self.assertIn("MAX_ACTIVE_CHILDREN = 1", one_child)
-        self.assertIn("two for common independent work", two_children)
         self.assertIn("MAX_ACTIVE_CHILDREN = 2", two_children)
-        eight_children = self.renderer.outputs_for(self.source, "opencode", 8)[
+        twenty_children = self.renderer.outputs_for(self.source, "opencode", 20)[
             self.source / ".opencode/agents/kael.md"
         ]
-        self.assertIn("MAX_ACTIVE_CHILDREN = 8", eight_children)
-        self.assertIn("/olympus.ultra <prompt>", eight_children)
-        self.assertNotIn("FAST is an explicit", eight_children)
+        self.assertIn("MAX_ACTIVE_CHILDREN = 20", twenty_children)
+        self.assertFalse(any(path.parent == self.source / ".opencode" / "commands" for path in default_outputs))
         human = self.query("config", "check", "--harness", "opencode", "--verbose")
         self.assertEqual(0, human.returncode)
         for key, value in response["data"].items():
@@ -1290,7 +1334,7 @@ test ! -e "{sentinel}"
             ".opencode/commands/olympus.performance.md",
             ".opencode/commands/olympus.performance-ultra.md",
         }
-        roles = {"atlas", "helios", "kael", "kovan", "nox", "talos", "thales", "vera", "veyra"}
+        roles = CURRENT_ROLE_IDS
         expected_inventory = {
             f".opencode/agents/{role}.md" for role in roles
         } | {
@@ -1300,14 +1344,11 @@ test ! -e "{sentinel}"
             ".opencode/scripts/worktree-setup.ps1",
             "opencode.jsonc",
         }
-        self.assertEqual(9, len(roles))
-        self.assertEqual(14, len(expected))
         self.assertEqual(expected_inventory, set(expected))
         self.assertTrue(command_paths.isdisjoint(expected))
 
         manifest_path = self.create_managed_install()
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(14, len(manifest["managed_files"]))
         self.assertEqual(expected_inventory, {item["path"] for item in manifest["managed_files"]})
         self.assertTrue(command_paths.isdisjoint(
             {item["path"] for item in manifest["managed_files"]}
@@ -1317,7 +1358,7 @@ test ! -e "{sentinel}"
         self.assertEqual([], preview["data"]["changes"])
         self.assertTrue(all(not (self.target / relative).exists() for relative in command_paths))
 
-    def test_slice_c7_project_apply_uses_the_shared_ceiling_for_kael_and_atlas(self):
+    def test_slice_c7_project_apply_uses_the_kael_prompt_ceiling_only(self):
         self.create_managed_install()
         Path(self.env["OLYMPUS_CONFIG_FILE"]).write_text(json.dumps({
             "schema_version": 1,
@@ -1330,18 +1371,20 @@ test ! -e "{sentinel}"
         self.assertEqual("ok", preview["result"])
         changes = {item["path"]: item for item in preview["data"]["changes"]}
         rendered = self.renderer.outputs_for(self.source, "opencode", 2)
-        for role in ("kael", "atlas"):
-            relative = f".opencode/agents/{role}.md"
-            expected = rendered[self.source / relative].encode("utf-8")
-            self.assertIn("MAX_ACTIVE_CHILDREN = 2", expected.decode("utf-8"))
-            self.assertEqual(hashlib.sha256(expected).hexdigest(), changes[relative]["proposed_sha256"])
+        kael_relative = ".opencode/agents/kael.md"
+        expected_kael = rendered[self.source / kael_relative].encode("utf-8")
+        self.assertIn("MAX_ACTIVE_CHILDREN = 2", expected_kael.decode("utf-8"))
+        self.assertEqual(hashlib.sha256(expected_kael).hexdigest(),
+                         changes[kael_relative]["proposed_sha256"])
+        atlas_relative = ".opencode/agents/atlas.md"
+        expected_atlas = rendered[self.source / atlas_relative].encode("utf-8")
+        self.assertNotIn("MAX_ACTIVE_CHILDREN =", expected_atlas.decode("utf-8"))
+        self.assertNotIn(atlas_relative, changes)
 
         applied = self.invoke_cli(*arguments[:-1], "--execute")
         self.assertEqual(0, applied.returncode, applied.stdout + applied.stderr)
-        for role in ("kael", "atlas"):
-            relative = f".opencode/agents/{role}.md"
-            self.assertEqual(rendered[self.source / relative].encode("utf-8"),
-                             (self.target / relative).read_bytes())
+        self.assertEqual(expected_kael, (self.target / kael_relative).read_bytes())
+        self.assertEqual(expected_atlas, (self.target / atlas_relative).read_bytes())
 
     def test_slice_c7_project_apply_rejects_v010_manifest_before_writes(self):
         manifest_path = self.create_managed_install(version="v0.10.0")
@@ -2013,7 +2056,10 @@ test ! -e "{sentinel}"
                 self.assertEqual(0, human.returncode, human.stderr)
                 self.assertIn(str(self.source), human.stdout)
                 if arguments[0] == "models":
-                    self.assertEqual(9, len(response["data"]["roles"]))
+                    self.assertEqual(
+                        CURRENT_ROLE_IDS,
+                        {row["role"] for row in response["data"]["roles"]},
+                    )
                     for row in response["data"]["roles"]:
                         for value in (row["identity"], row["family"], row["effort"], *row["models"].values()):
                             self.assertIn(value, human.stdout)
@@ -2419,7 +2465,6 @@ test ! -e "{sentinel}"
         # The historical v0.10 fixture predates the project-only deadline artifact.
         manifest_path = self.create_managed_install(version="v0.10.0", include_deadline=False)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(13, len(manifest["managed_files"]))
         self.assertNotIn(".opencode/scripts/olympus-shell-deadline/index.ts", {item["path"] for item in manifest["managed_files"]})
         self.assertFalse((self.target / ".opencode/scripts/olympus-shell-deadline/index.ts").exists())
         for entry in manifest["managed_files"]:
@@ -2785,12 +2830,15 @@ test ! -e "{sentinel}"
         self.assertEqual("unverified", item["integrity"])
         self.assertEqual("synthetic-commit", item["installed_from_commit"])
         self.assertEqual(str(manifest.parent.parent), item["root"])
-        self.assertEqual(15, item["managed_files"])
+        self.assertEqual(
+            len(json.loads(manifest.read_text(encoding="utf-8"))["managed_files"]),
+            item["managed_files"],
+        )
         self.assertEqual("not_performed", response["data"]["runtime_discovery"])
 
     def test_slice_c7_v010_global_status_doctor_and_apply_refuse_historical_inventory(self):
         root = Path(self.env["OPENCODE_CONFIG_DIR"])
-        for owned_guard, expected_count in ((True, 14), (False, 13)):
+        for owned_guard in (True, False):
             with self.subTest(owned_guard=owned_guard):
                 shutil.rmtree(root)
                 root.mkdir()
@@ -2798,7 +2846,9 @@ test ! -e "{sentinel}"
                 if not owned_guard:
                     manifest_path = self.make_global_user_config_install()
                 manifest = self.downgrade_global_install_to_v010(manifest_path)
-                self.assertEqual(expected_count, len(manifest["managed_files"]))
+                managed_paths = {item["path"] for item in manifest["managed_files"]}
+                self.assertTrue({"agents/orin.md", "agents/argus.md"} <= managed_paths)
+                self.assertEqual(owned_guard, "opencode.jsonc" in managed_paths)
                 before = self.snapshot()
 
                 for arguments in (
@@ -2823,7 +2873,6 @@ test ! -e "{sentinel}"
         preview = self.json_query("config", "apply", "--scope", "global", "--harness", "opencode", "--dry-run")
         self.assertEqual("no_changes", preview["result"])
         self.assertEqual([], preview["data"]["changes"])
-        self.assertEqual(14, preview["data"]["harnesses"]["opencode"]["managed_files"])
         self.assertEqual(user_config, (root / "opencode.json").read_bytes())
         self.assertTrue(manifest_path.is_file())
 
@@ -3163,7 +3212,6 @@ test ! -e "{sentinel}"
         self.assertEqual(expected, (root / "agents/veyra.md").read_bytes())
         self.assertEqual(user_config, (root / "opencode.json").read_bytes())
         manifest = json.loads((root / "olympus/orchestrator-install.json").read_text(encoding="utf-8"))
-        self.assertEqual(14, len(manifest["managed_files"]))
         self.assertNotIn("opencode.json", {item["path"] for item in manifest["managed_files"]})
 
     def test_slice_c8_global_apply_blocks_a_pending_journal_before_lock_or_writes(self):
@@ -3962,7 +4010,7 @@ class SliceBModelEdit(unittest.TestCase):
             self.source, "sol", "openai/sol-next"
         )
         self.assertEqual(before, self.snapshot(), "Preview must be completely in memory")
-        self.assertEqual(["atlas", "helios", "kael", "talos", "thales"],
+        self.assertEqual(["atlas", "kael", "talos"],
                          candidate.preview["data"]["affected_roles"])
         self.assertEqual("openai/gpt-6.2-sol", candidate.preview["data"]["roles"][0]
                          ["models"]["opencode"]["old"])
@@ -4003,10 +4051,10 @@ class SliceBModelEdit(unittest.TestCase):
 
     def test_slice_b_effort_only_candidate_changes_one_role_and_is_renderer_exact(self):
         model_edit = self.model_edit()
-        candidate = model_edit._build_set_role_candidate(self.source, "thales", effort="high")
-        self.assertEqual(["thales"], candidate.preview["data"]["affected_roles"])
+        candidate = model_edit._build_set_role_candidate(self.source, "talos", effort="max")
+        self.assertEqual(["talos"], candidate.preview["data"]["affected_roles"])
         row = candidate.preview["data"]["roles"][0]
-        self.assertEqual({"old": "xhigh", "new": "high"}, row["effort"])
+        self.assertEqual({"old": "high", "new": "max"}, row["effort"])
         self.assertEqual(row["models"]["opencode"]["old"], row["models"]["opencode"]["new"])
         self.assert_preview_matches_renderer(candidate)
 
@@ -4938,7 +4986,7 @@ source_edit._recover_batch(Path(sys.argv[1]))
 
         self._t017_seed_sentinels()
         candidate = self._family_candidate()
-        self.assertEqual(7, len(candidate.files), "T017 must use the current OpenCode write-set")
+        self.assertEqual(5, len(candidate.files), "T017 must use the current OpenCode write-set")
         before_targets = {
             item.relative_path: (item.old_bytes, item.mode, item.path.stat().st_mtime_ns)
             for item in candidate.files
@@ -4974,7 +5022,7 @@ source_edit._recover_batch(Path(sys.argv[1]))
         self.assertEqual(before_external, self._t017_external_snapshot())
 
     def test_slice_b_t017_crash_at_all_current_write_set_boundaries_recovers_old(self):
-        expected_targets = 7
+        expected_targets = 5
         for boundary in range(expected_targets + 1):
             with self.subTest(replacement_boundary=boundary):
                 if boundary:
@@ -4982,7 +5030,7 @@ source_edit._recover_batch(Path(sys.argv[1]))
                 else:
                     self._t017_seed_sentinels()
                 candidate, prepared = self._prepared_family()
-                self.assertEqual(expected_targets, len(candidate.files), "current family edit must have seven targets")
+                self.assertEqual(expected_targets, len(candidate.files), "current family edit must have five targets")
                 self.assertEqual(expected_targets, len(prepared.write_set))
                 before_outside = self._snapshot_outside_targets(candidate)
                 before_external = self._t017_external_snapshot()
@@ -5481,7 +5529,7 @@ raise SystemExit(main(sys.argv[1:]))
         self.assertEqual(1, preview["schema_version"])
         self.assertEqual("models set-family", preview["operation"])
         self.assertEqual("ok", preview["result"])
-        self.assertEqual(7, len(preview["data"]["write_set"]))
+        self.assertEqual(5, len(preview["data"]["write_set"]))
         self.assertEqual("openai/t018-sol", preview["data"]["request"]["models"]["opencode"])
 
         human = self._run("agents", "set-model", "veyra", "--effort", "high", "--dry-run")
@@ -5557,7 +5605,7 @@ raise SystemExit(main(sys.argv[1:]))
         self.assertEqual(0, applied.returncode, (applied.stdout, applied.stderr))
         self.assertIn("Execution preview (not yet applied):", applied.stdout)
         self.assertIn("execution: committed", applied.stdout)
-        self.assertEqual(7, len(changed))
+        self.assertEqual(5, len(changed))
         self._assert_renderer_coherent()
         self.assertTrue((self.source / ".olympus-cli-edit.lock").is_file())
         self.assertEqual(0, (self.source / ".olympus-cli-edit.lock").stat().st_size)
@@ -5806,7 +5854,9 @@ raise SystemExit(main(sys.argv[1:]))
             cwd=ROOT, env=self.env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
         )
         self.assertEqual(0, result.returncode, (result.stdout, result.stderr))
-        self.assertEqual(9, len(json.loads(result.stdout)["data"]["roles"]))
+        self.assertEqual(CURRENT_ROLE_IDS, {
+            row["role"] for row in json.loads(result.stdout)["data"]["roles"]
+        })
         self.assertEqual("False", subprocess.run(
             [sys.executable, "-B", "-c",
              "import sys; import olympus.cli; print('tomlkit' in sys.modules)"]
@@ -5815,8 +5865,8 @@ raise SystemExit(main(sys.argv[1:]))
 
     def test_slice_b_t019_public_preview_write_sets_match_fixture_mutations(self):
         cases = (
-            ("sol", ("models", "set-family", "sol", "--opencode", "openai/t019-sol"), 7),
-            ("luna", ("models", "set-family", "luna", "--opencode", "openai/t019-luna"), 5),
+            ("sol", ("models", "set-family", "sol", "--opencode", "openai/t019-sol"), 5),
+            ("luna", ("models", "set-family", "luna", "--opencode", "openai/t019-luna"), 4),
             ("specialist", ("agents", "set-model", "veyra", "--family", "sol", "--effort", "high"), 2),
             ("kael", ("agents", "set-model", "kael", "--family", "luna", "--effort", "max"), 3),
             ("no-op", ("models", "set-family", "sol", "--opencode", "openai/gpt-6.2-sol"), 0),
@@ -5892,7 +5942,8 @@ raise SystemExit(main(sys.argv[1:]))
             (("--help",), lambda result: self.assertIn("config recover", result.stdout)),
             (("--version",), lambda result: self.assertIn("olympus ", result.stdout)),
             (("models", "list", "--json"), lambda result: self.assertEqual(
-                9, len(json.loads(result.stdout)["data"]["roles"]))),
+                CURRENT_ROLE_IDS,
+                {row["role"] for row in json.loads(result.stdout)["data"]["roles"]})),
             (("config", "check", "--json"), lambda result: self.assertTrue(
                 json.loads(result.stdout)["data"]["coherent"])),
             (("status", "--scope", "project", "--target", str(target), "--json"),

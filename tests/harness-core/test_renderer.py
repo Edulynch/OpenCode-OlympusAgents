@@ -244,10 +244,8 @@ class CandidateRendererTests(unittest.TestCase):
         self.assertEqual(0, code, stderr)
         self.assertEqual(renderer.rendered_kael(self.source, 4), kael)
         for role, identity in renderer.checked_sources(self.source)[3].items():
-            if role not in {"kael", "atlas"}:
+            if role != "kael":
                 self.assertIn(f"- `{role}` → {identity}", kael)
-        self.assertIn("When the currently exposed native task tool provides a `description` field", kael)
-        self.assertIn("not a stable cross-release runtime guarantee", kael)
         with redirect_stderr(StringIO()) as error:
             with self.assertRaises(SystemExit) as raised:
                 renderer.main([
@@ -342,46 +340,56 @@ class CandidateRendererTests(unittest.TestCase):
         for path in project_paths:
             self.assertEqual("project-owned fixture\n", (self.source / path).read_text(encoding="utf-8"))
 
-    def test_shared_primary_ceiling_and_three_current_primary_commands(self):
-        outputs = renderer.outputs_for(self.source, "opencode", 7)
-        for role in ("kael", "atlas"):
-            prompt = outputs[self.source / ".opencode" / "agents" / f"{role}.md"]
-            self.assertIn("MAX_ACTIVE_CHILDREN = 7", prompt)
-            if role == "kael":
-                self.assertIn("adapt from zero to seven children", prompt)
-
-        command_paths = {
-            path.name: content
-            for path, content in outputs.items()
-            if path.parent == self.source / ".opencode" / "commands"
-        }
+    def test_six_role_adapter_uses_one_default_adaptive_policy_without_commands(self):
+        roles = {"kael", "atlas", "kovan", "veyra", "vera", "talos"}
+        outputs = renderer.outputs_for(self.source, "opencode")
+        agent_dir = self.source / ".opencode" / "agents"
         self.assertEqual(
-            set(command_paths),
-            {"olympus.ultra.md", "olympus.performance.md", "olympus.performance-ultra.md"},
+            {path.stem for path in outputs if path.parent == agent_dir},
+            roles,
         )
-        for name, content in command_paths.items():
-            frontmatter = content.split("\n---\n", 1)[0]
-            self.assertRegex(frontmatter, r"(?m)^subagent: false$")
-            self.assertNotRegex(frontmatter, r"(?m)^agent:")
-            self.assertIn(f"Usage: /{name.removesuffix('.md')} <prompt>", content)
-            self.assertIn("Do not call tools or launch agents.", content)
-            self.assertIn("Kael or Atlas primary session", content)
-        self.assertIn("ULTRA_CEILING", command_paths["olympus.ultra.md"])
-        self.assertIn("READY_WORKSTREAMS", command_paths["olympus.ultra.md"])
-        self.assertIn("TARGET_ACTIVE", command_paths["olympus.ultra.md"])
-        self.assertIn("CURRENT_ACTIVE", command_paths["olympus.ultra.md"])
-        self.assertIn("DOMAIN_MODE: PERFORMANCE", command_paths["olympus.performance-ultra.md"])
-        self.assertIn("EXECUTION_MODE: ULTRA", command_paths["olympus.performance-ultra.md"])
+        self.assertFalse(any(path.parent == self.source / ".opencode" / "commands" for path in outputs))
 
-        rendered_primaries = renderer.rendered_primaries(self.source, 7)
+        config = outputs[self.source / "opencode.jsonc"]
+        self.assertIn('"default_agent": "kael"', config)
+        self.assertNotIn('"default_agent": "atlas"', config)
+
+        atlas_path = self.source / ".opencode" / "agents" / "atlas.md"
+        atlas = outputs[atlas_path]
+        atlas_header = atlas.split("\n---\n", 1)[0]
+        self.assertRegex(atlas_header, r"(?m)^mode: all$")
+        self.assertRegex(atlas_header, r"(?s)action: subagent\n\s+resource: \"\*\"\n\s+effect: deny")
+        self.assertNotRegex(atlas_header, r"(?s)action: subagent\n\s+resource: [^\n]+\n\s+effect: allow")
+        for action in ("edit", "write"):
+            self.assertRegex(
+                atlas_header,
+                rf'(?s)action: {action}\n\s+resource: "\*"\n\s+effect: deny',
+            )
+        self.assertNotRegex(
+            atlas_header,
+            r"(?s)action: (?:shell|execute)\n\s+resource: [^\n]+\n\s+effect: allow",
+        )
+
+        kael_header = outputs[self.source / ".opencode" / "agents" / "kael.md"].split("\n---\n", 1)[0]
+        child_rules = re.findall(
+            r'\n  - action: subagent\n    resource: ([^\n]+)\n    effect: (\w+)',
+            kael_header,
+        )
+        self.assertEqual(
+            {resource for resource, effect in child_rules if effect == "allow"},
+            {"atlas", "veyra", "kovan", "vera", "talos"},
+        )
+        self.assertIn("MAX_ACTIVE_CHILDREN = 10", outputs[self.source / ".opencode" / "agents" / "kael.md"])
+
+        smallest = renderer.rendered_kael(self.source, 1)
+        largest = renderer.rendered_kael(self.source, 20)
+        self.assertIn("MAX_ACTIVE_CHILDREN = 1", smallest)
+        self.assertIn("MAX_ACTIVE_CHILDREN = 20", largest)
+
+        rendered_primaries = renderer.rendered_primaries(self.source, 20)
         self.assertEqual(set(rendered_primaries), {"kael", "atlas"})
-        self.assertTrue(all("MAX_ACTIVE_CHILDREN = 7" in prompt for prompt in rendered_primaries.values()))
-
-        code, stdout, stderr = self.invoke("primaries", "--max-children", "6")
-        self.assertEqual(0, code, stderr)
-        primaries = json.loads(stdout)
-        self.assertEqual(set(primaries), {"kael", "atlas"})
-        self.assertTrue(all("MAX_ACTIVE_CHILDREN = 6" in prompt for prompt in primaries.values()))
+        self.assertIn("MAX_ACTIVE_CHILDREN = 20", rendered_primaries["kael"])
+        self.assertNotIn("MAX_ACTIVE_CHILDREN", rendered_primaries["atlas"])
 
 
 if __name__ == "__main__":

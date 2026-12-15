@@ -7,8 +7,8 @@ Maintainer-facing, directional, evidence-driven and subject to validation. This 
 - **OpenCode — the only currently supported Olympus runtime.** Prioritize it for every new feature, agent, command, architectural improvement, and runtime capability.
 - Do not add Codex support, compatibility fallbacks, or parity gates. Historical Codex components, evaluations, and release claims remain dated evidence only; they do not define current support or compatibility.
 - Preserve OpenCode capability limits and evidence dates. Do not generalize a scoped runtime result to untested versions or platforms.
-- The current candidate has nine Core roles: Kael and Atlas as separate primaries and seven specialists.
-- OpenCode exposes three global task commands: `/olympus.ultra`, `/olympus.performance`, and `/olympus.performance-ultra`. They respect the selected Kael or Atlas primary. There are no bare aliases; empty-argument usage is a prompt-level guard, not deterministic native enforcement.
+- The current candidate has six Core roles: Kael and Atlas as separate primaries and four Kael specialists.
+- Olympus provides no task slash commands. Ordinary work goes to Kael in plain language; adaptive concurrency has a default prompt ceiling of 10, configurable from 1 to 20.
 
 ## Current foundation — SHIPPED
 
@@ -50,11 +50,12 @@ and projects need not install every optional device, game, or web tool.
 | **DEFER** | Product feature implementation and the proposed mobile/game pilot below. The 70–80% useful-work target is an objective to measure, not a demonstrated capability. No product scope or acceptance decision is made here. |
 | **REUSE** | Completed #74 Capability Preflight, completed #34 TFR, current Question Barrier, configured concurrency ceiling and completion policies, and the target project's authorized runtime/tooling. Do not create parallel mechanisms. |
 
-Evidence boundary: Preflight, TFR, configured concurrency, native permissions, and session/result handling
-are existing contracts with their documented qualification limits. The two Kael
-command behaviors are prompt instructions available in the OpenCode adapter; this
-change has static contract evidence only, not live command-recognition evidence.
-The pilot is proposed, not performed, and no autonomy percentage is claimed.
+Evidence boundary: Preflight, TFR, configured concurrency, native permissions,
+and session/result handling are existing contracts with their documented
+qualification limits. Adaptive concurrency is prompt guidance, not native
+scheduler enforcement; the current six-role topology has not been runtime
+qualified here. The pilot is proposed, not performed, and no autonomy percentage
+is claimed.
 
 ### Future pilot proposal — not executed in this maintenance
 
@@ -73,62 +74,77 @@ pilot was started here.
 - **Role purity.** Orchestrators/reasoners own decisions and questions: reason, compare evidence, decide, request focused follow-up, re-consult specialists, synthesize. They do not implement, fix, run tests, or take over another specialist's domain merely to avoid a handoff.
 - **Iterative evidence.** Delegation is not one-shot. Re-consult the same specialist for new evidence, clarification, conflict resolution, hypothesis testing, narrower investigation, or validation of a newly discovered fact; prefer focused follow-up to restarting discovery from zero.
 - **Orchestrator ownership.** Kael alone routes normal workers. Specialized reasoners own domain questions, hypotheses, and decisions; they request evidence through Kael and do not execute discovery, fixes or tests themselves.
-- **Acyclic orchestration.** Specialists are direct children of the current primary: Kael routes execution; Atlas delegates read-only evidence or reasoning to Veyra, Helios, Talos, or Thales. No specialist spawns another agent. A primary may re-consult the original reasoner after collecting new evidence within its own authority.
+- **Acyclic orchestration.** Kael routes execution to direct specialist children. Atlas is a separate primary that can inspect bounded repository context directly and advise read-only; it does not spawn children. No specialist spawns another agent.
 - **Completion ownership.** An orchestrator that launches child/descendant work owns it until required descendants are terminal, collected, and validated. A progress response or parent/root idle state is not family completion; the root entrypoint retains final user-facing completion authority.
 - **No-progress rule.** Another diagnostic round needs materially new evidence, a discriminating experiment, a new viable hypothesis, or meaningful scope narrowing. Repeating reasoning over unchanged evidence is not progress.
 - **Containment before heroics.** For third-party, build, deployment, tooling, or test-infrastructure failures, prefer a safe local unblock when appropriate over automatically changing upstream source or spending disproportionate time proving root cause.
 
 ## Target conceptual roster
 
-The table describes the current nine-role candidate. Orin and Argus are retired; the phase history below records earlier releases, not current dispatch rules. Native behavior of the new topology requires separate qualification.
+The table describes the current six-role candidate. Historical role names in the phase history below record earlier releases, not current dispatch rules. Native behavior of the new topology requires separate qualification.
 
 | Agent | Target model | Responsibility | Status |
 |---|---|---|---|
-| `kael` — Kael — The Master | GPT-6.2 Sol High | Execution orchestration and acceptance | Primary |
+| `kael` — Kael — The Orchestrator | GPT-6.2 Sol High | Execution orchestration and acceptance | Primary |
+| `atlas` — Atlas — The Planner | GPT-6.2 Sol High | Direct read-only advisory analysis and planning | Primary |
 | `veyra` — Veyra — The Explorer | GPT-6 Luna Max | Research/discovery | SHIPPED; evolving |
-| `atlas` — Atlas — The Planner | GPT-6.2 Sol High | Read-only architecture, functional analysis, and planning handoff | Primary |
-| `kovan` — Kovan — The Coder | GPT-6 Luna Max | Implementation | SHIPPED; evolving |
-| `nox` — Nox — The Tester | GPT-6 Luna Max | Testing/runtime evidence | SHIPPED; evolving |
-| `vera` — Vera — The Judge | GPT-6 Luna Max | Independent review | SHIPPED; evolving |
+| `kovan` — Kovan — The Developer | GPT-6 Luna Max | Scoped implementation and focused checks | SHIPPED; evolving |
+| `vera` — Vera — The Reviewer | GPT-6 Luna Max | Independent review | SHIPPED; evolving |
 | `talos` — Talos — The Sentinel | GPT-6.2 Sol High | Security defect and trust-boundary reasoning | Required for established or strongly evidenced material security-boundary defects under diagnosis |
-| `thales` — Thales — The Sage | GPT-6.2 Sol XHigh | High-uncertainty diagnostic escalation | Exceptional |
-| `helios` — Helios — The Optimizer | GPT-6.2 Sol High | Explicit-only optimization feasibility and evidence-bounded proposal | Specialist |
+
+The stable IDs shown in the table are the role identifiers. Exact captions in
+OpenCode's native agent selector have not been verified.
 
 ## Defect routing and diagnostic budget
 
-- **FUNCTIONAL_BUG:** use supplied Atlas analysis when cause or fix direction is materially uncertain; Kael does not delegate to Atlas. A deterministic defect takes the smallest normal implementation and validation path. **SECURITY_BUG → Talos required** when diagnosing or classifying an established or strongly evidenced material security/trust/authorization boundary defect; no additional unanswered security-specific question is required. A generic security mention or suspicion without evidence does not automatically route Talos. **OPERATIONAL_ISSUE** (build/deploy/tooling/test infrastructure) → low-cost unblock/containment by default. A **GAP / FEATURE / OPTIMIZATION** is not a bug.
-- Thales is **not** a bug category: escalate to this specialist when ordinary diagnosis reaches high uncertainty or stops making useful progress.
-- Use Thales only under the current primary's exceptional diagnostic gate, never as automatic follow-up. Stop on no progress.
+- **FUNCTIONAL_BUG:** use supplied Atlas read-only analysis when cause or fix direction is materially uncertain; Kael routes scoped implementation to Kovan. A deterministic defect takes the smallest normal implementation and validation path. **SECURITY_BUG → Talos required** when diagnosing or classifying an established or strongly evidenced material security/trust/authorization boundary defect; no additional unanswered security-specific question is required. A generic security mention or suspicion without evidence does not automatically route Talos. **OPERATIONAL_ISSUE** (build/deploy/tooling/test infrastructure) → low-cost unblock/containment by default. A **GAP / FEATURE / OPTIMIZATION** is not a bug.
+- For remaining uncertainty, request only bounded new evidence through an available role and stop when further diagnosis would not make progress.
 - Third-party resolution ladder: correct usage/configuration → available fixed version → upgrade/downgrade/pin → adapter/wrapper → fallback/feature flag → local reversible workaround → patch/vendor/fork **only with explicit approval**. Give workarounds a removal condition when practical.
 
-## Helios — SHIPPED, explicit-only
+Optimization requests use the ordinary Kael workflow. Resolve material user
+choices before implementation and define correctness; report benefit only from
+measured before/after evidence. No dedicated optimization role or task command
+is part of the current roster.
 
-Explicit user optimization intent may engage Helios; a performance fact alone never does. Cheap feasibility triage precedes bounded Nox measurements or Veyra source evidence. Helios proposes a small, evidence-backed benefit/effort/risk envelope or **DO_NOT_OPTIMIZE**; two automatic consultations normally suffice, third automatic denied. **STOP for user approval** of the concrete proposal before any implementation; Kael alone coordinates approved work, and success requires measured **BEFORE / AFTER / DELTA / TARGET / CORRECTNESS**. Static, synthetic, fresh-install, managed-upgrade and full non-live regression qualification passed. User-executed live evidence passed: Case A (Kael `ses_f1d00092cffei3vpkwwod5V6Gw`) used one Sol High Helios (`ses_f1cffb27fffeQK1m5hcXSf3t3u`) for two consultations in the same session, with bounded Kael-owned Veyra evidence (`ses_f1cff4df4ffeTmrPSOqZia0GBp`), a conservative proposal and an explicit approval stop; Case B (Kael `ses_f1cd99003ffeq9C1V0uMOt5G5L`) was observation-only, with zero Helios children. Case A's generic observer flagged `complete=False`, but native reconciliation confirmed the succeeded root, both terminal children consumed, empty inbox and no remaining required work. Neither live case was rerun during release review.
+### Historical Helios qualification record
 
-## Command UX — namespaced OpenCode commands
+The following record describes the former Helios role and is retained as
+historical evidence, not current routing guidance. Explicit user optimization
+intent may engage Helios; a performance fact alone never does. Cheap feasibility
+triage precedes bounded Nox measurements or Veyra source evidence. Helios
+proposes a small, evidence-backed benefit/effort/risk envelope or
+**DO_NOT_OPTIMIZE**; two automatic consultations normally suffice, third
+automatic denied. **STOP for user approval** of the concrete proposal before
+any implementation; Kael alone coordinates approved work, and success requires
+measured **BEFORE / AFTER / DELTA / TARGET / CORRECTNESS**. Static, synthetic,
+fresh-install, managed-upgrade and full non-live regression qualification passed.
+User-executed live evidence passed: Case A (Kael
+`ses_f1d00092cffei3vpkwwod5V6Gw`) used one Sol High Helios
+(`ses_f1cffb27fffeQK1m5hcXSf3t3u`) for two consultations in the same session,
+with bounded Kael-owned Veyra evidence
+(`ses_f1cff4df4ffeTmrPSOqZia0GBp`), a conservative proposal and an explicit
+approval stop; Case B (`ses_f1cd99003ffeq9C1V0uMOt5G5L`) was observation-only,
+with zero Helios children. Case A's generic observer flagged `complete=False`,
+but native reconciliation confirmed the succeeded root, both terminal children
+consumed, empty inbox and no remaining required work. Neither live case was
+rerun during release review.
 
-The earlier Phase 10 decision dropped unnamespaced `/power`, `/plan`,
-`/performance`, and `/fast` shortcuts. The three global native commands are
-`/olympus.ultra <prompt>`, `/olympus.performance <prompt>`, and
-`/olympus.performance-ultra <prompt>`. Ultra minimizes time to acceptance,
-not child count; Performance uses the Helios gate and preserves approval of
-the concrete direction before implementation. Performance-Ultra applies both.
-Kael may execute authorized work; Atlas stops at analysis and a scoped handoff.
-The commands preserve ownership and completion gates and have no bare aliases.
-Empty-argument usage is guarded in the prompt
-because native command metadata has no required-arguments field. `/goal` remains
-opt-in and user-selected where the native surface provides it; Kael does not
-trigger it invisibly or assume it delegates.
+## Task entry points
 
-- `/power` and `/plan` — **DROP as Olympus commands**. Select Atlas for read-only planning; the runtime's built-in `/plan` is not an Olympus role invocation.
-- Bare `/performance` and `/fast` — **DROP**. Use the explicit namespaced commands above; FAST remains only a maintainer qualification profile, and the trivial fast path remains a policy optimization for routing.
+Olympus provides no task slash commands. Describe the requested outcome to Kael
+in plain language, or select Atlas by its stable ID for direct read-only advice.
+Atlas does not execute or spawn children. Native `/goal` remains optional and
+user-selected where available; separate Goal/EvoSpec workflows are not replaced
+or invoked by Olympus and remain subject to the user's runtime/project setup.
+`FAST` names only a maintainer qualification profile, while the trivial fast
+path is a routing policy.
 
 ## Phase order
 
 | Phase | Status | Target / qualification focus |
 |---|---|---|
 | 0 — Foundation | **SHIPPED** | OpenCode V2 runtime, preflight/discovery, completion and external-work gates, HUD, trusted-project execution, contextual maintenance, adaptive concurrency within the configured ceiling. |
-| 1 — Adaptive Concurrency finalization | **DEFERRED** | The earlier two-profile concurrency proposal remains unimplemented. Default routing is useful and adaptive; `/olympus.ultra` asks for maximum useful safe concurrency up to the configured 1–8 prompt ceiling without changing the native scheduler or gates. |
+| 1 — Adaptive Concurrency finalization | **DEFERRED** | The earlier two-profile concurrency proposal remains unimplemented. Ordinary routing adapts useful work under a default prompt ceiling of 10, configurable from 1 to 20; this does not change the native scheduler or task gates. |
 | 2 — Current Sorin baseline qualification | **SUPERSEDED** | The Sorin-specific qualification plan was superseded by shipped Phase 4 Thales evolution; no Sorin agent or session is to be resurrected. Evidence: the Thales evolution entry in `CHANGELOG.md` and the Phase 4 migration qualification in `tests/thales/`. |
 | 3 — Role Purity + Iterative Evidence | **SHIPPED** | Kael-mediated Role Purity, same-session Sorin evidence follow-up, no-progress stop, completion ownership, and Issue #1 reconciliation. Historical evidence is preserved; current routing has no separate maintenance handoff. |
 | 4 — Thales evolution | **SHIPPED** | Sorin visible identity → Thales The Sage; Sol XHigh deep-escalation role, user-executed live routing and deterministic negative control passed. |
@@ -137,7 +153,7 @@ trigger it invisibly or assume it delegates.
 | 7 — Talos The Sentinel | **SHIPPED** | Bounded security defect and trust-boundary diagnosis; static/synthetic, installer, regression and user-executed live qualification passed. |
 | 8 — Helios The Optimizer | **SHIPPED** | Explicit-only feasibility/proposal, mandatory user approval, before/after validation; user-executed live cases A and B passed. |
 | 9 — Contextual maintenance (Issue #28) | **IN VALIDATION** | One Kael handles OlympusAgents and external-project work using the normal specialists and gates; former separate maintenance role/command are removed. Historical Codex capability labels are not current support claims. |
-| 10 — Command UX | **SUPERSEDED** | Earlier bare shortcuts remain dropped. The current three namespaced commands are listed above. |
+| 10 — Command UX | **SUPERSEDED** | Earlier Olympus task-command proposals are superseded; the current product has no Olympus task slash commands. Historical decisions do not define current behavior. |
 | 11 — Integrated Routing Qualification | **SHIPPED** | [Closure evidence](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/8534e94337797f0c734d5abcf91b10a13b013c62/tests/phase11-integrated-routing/baseline.md): qualification is complete with no pending native cases. Case I remains guided PARTIAL; Argus/Thales same-session follow-up runtime coverage was NOT_EXERCISED. These are non-blocking limits, not evidence that every runtime path was exercised. |
 | 12 — Cross-harness evaluation | **CLOSED — HISTORICAL** | [Results](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/5e9bec1a5eb51d9bfcac93931f0d165a48b4a53c/docs/history/PHASE12-CROSS-HARNESS-RESULTS.md): 3 matched pairs / 6 verified executions at that time; PASS for tested invariants only. This does not establish current Codex support, total parity, superiority, or a harness/model winner. |
 
@@ -148,6 +164,10 @@ trigger it invisibly or assume it delegates.
 **DIRECT_NESTED** is **RUNTIME-INCOMPATIBLE** with current OpenCode native subagent depth (`Subagent depth limit reached (1)`), not a prompt failure. No bypass or custom runtime is recommended.
 
 Historical model references in the Phase 4–7 session records below are retained verbatim as evidence of those sessions, not as current configuration. Current model families and reasoning efforts are listed in the roster above.
+
+The phase reports and traces below preserve historical evidence and retired
+role names; they are not current dispatch instructions. Use the six-role roster
+above for current work.
 
 ### Phase 4 Thales The Sage — SHIPPED
 
@@ -178,8 +198,8 @@ Talos is an optional pure security-defect reasoner, not an auditor, implementer 
 | Risk | Mitigation direction |
 |---|---|
 | Orchestration bureaucracy, role overlap, redundant discovery | Smallest sufficient handoff; explicit ownership; re-use focused evidence. |
-| Runaway diagnostic loops, Thales overuse/underuse | Evidence budgets, no-progress stop, uncertainty gate and negative controls. |
-| Atlas overplanning; Argus gap-vs-bug confusion; Talos security overclassification | Gate planning by complexity; classify against evidence before specialist routing. |
-| Helios analysis costs more than benefit; third-party fork/patch debt | Baseline and expected-value stop; reversible containment first, explicit approval for patch/fork. |
-| Command ambiguity or sprawl, including confusion between Ultra, Performance, maintainer FAST qualification and the trivial fast path | Keep command names exact; preserve dependency, writer, validation, approval and completion gates. |
+| Runaway diagnostic loops or high-uncertainty over-escalation | Evidence budgets, no-progress stop, uncertainty gate and negative controls. |
+| Atlas overplanning; functional-bug classification confusion; Talos security overclassification | Gate planning by complexity; classify against evidence before specialist routing. |
+| Optimization effort exceeds likely benefit; third-party fork/patch debt | Baseline and expected-value stop; reversible containment first, explicit approval for patch/fork. |
+| Confusion between task requests, Olympus CLI operations, and native OpenCode controls | Keep task entry and CLI scopes distinct; preserve dependency, writer, validation, approval and completion gates. |
 | False completion | Join, collect, validate and report all required work, including descendants and external jobs. |

@@ -48,7 +48,7 @@ _MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
 _MAX_FILE_BYTES = 16 * 1024 * 1024
 _OFFICIAL_HOSTS = frozenset(("api.github.com", "codeload.github.com", "github.com"))
 _ROLE_NAMES = (
-    "kael", "atlas", "veyra", "kovan", "nox", "vera", "helios", "talos", "thales",
+    "kael", "atlas", "veyra", "kovan", "vera", "talos",
 )
 _PYTHON_FILES = (
     "olympus/__init__.py",
@@ -89,9 +89,6 @@ _STATIC_FILES = (
     "olympus/harnesses/opencode/worktree-setup.ps1",
     "olympus/harnesses/opencode/shell-deadline/index.ts",
     "olympus/harnesses/opencode/global-permissions.jsonc",
-    "olympus/harnesses/opencode/commands/olympus.ultra.md",
-    "olympus/harnesses/opencode/commands/olympus.performance.md",
-    "olympus/harnesses/opencode/commands/olympus.performance-ultra.md",
     "scripts/render_harnesses.py",
     "scripts/olympus_cli.py",
     "scripts/olympus",
@@ -119,9 +116,6 @@ _GENERATED_FILES = frozenset(
         ".opencode/plugins/olympus-activity/tui.tsx",
         ".opencode/scripts/worktree-setup.ps1",
         ".opencode/scripts/olympus-shell-deadline/index.ts",
-        ".opencode/commands/olympus.ultra.md",
-        ".opencode/commands/olympus.performance.md",
-        ".opencode/commands/olympus.performance-ultra.md",
         *(f".opencode/agents/{role}.md" for role in _ROLE_NAMES),
     }
 )

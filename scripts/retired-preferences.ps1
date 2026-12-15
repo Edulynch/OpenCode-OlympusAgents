@@ -1,7 +1,10 @@
 # Defaults from v0.12.10 are used only to validate partial, inactive preferences.
 $script:RetiredRoleDefaults = @{
     argus = @('openai/gpt-6.2-sol', 'high')
+    helios = @('openai/gpt-6.2-sol', 'high')
+    nox = @('openai/gpt-6-luna', 'max')
     orin = @('openai/gpt-6-luna', 'max')
+    thales = @('openai/gpt-6.2-sol', 'xhigh')
 }
 
 function Assert-OlympusRetiredPreference([string]$Role, [System.Collections.IDictionary]$Override, $Catalog) {

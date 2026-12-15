@@ -11,14 +11,13 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $OpenCodeManifestRel = '.opencode/orchestrator-install.json'
+$ProjectRosterMigrationVersion = 'v0.16.5'
+$RetiredProjectAgentPaths = @('.opencode/agents/helios.md', '.opencode/agents/nox.md', '.opencode/agents/thales.md')
 $CurrentProjectInventory = @(
     '.opencode/agents/atlas.md',
-    '.opencode/agents/helios.md',
     '.opencode/agents/kael.md',
     '.opencode/agents/kovan.md',
-    '.opencode/agents/nox.md',
     '.opencode/agents/talos.md',
-    '.opencode/agents/thales.md',
     '.opencode/agents/vera.md',
     '.opencode/agents/veyra.md',
     '.opencode/plugins/olympus-activity/activity.ts',
@@ -226,8 +225,13 @@ try {
     }
 
     $entries = @($manifest.managed_files)
-    if ($entries.Count -ne $CurrentProjectInventory.Count) {
-        Fail 'PROJECT_MANIFEST_INVALID' 'managed_files is not the exact current OpenCode inventory.'
+    $trustedRosterMigration = [string]$manifest.installed_version -ceq $ProjectRosterMigrationVersion
+    $allowedInventory = @($CurrentProjectInventory)
+    if ($trustedRosterMigration) { $allowedInventory += $RetiredProjectAgentPaths }
+    $legacyCount = $CurrentProjectInventory.Count + $RetiredProjectAgentPaths.Count
+    if ($entries.Count -ne $CurrentProjectInventory.Count -and
+        (-not $trustedRosterMigration -or $entries.Count -ne $legacyCount)) {
+        Fail 'PROJECT_MANIFEST_INVALID' 'managed_files is not the exact current or trusted v0.16.5 OpenCode inventory.'
     }
 
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -237,8 +241,8 @@ try {
         if (-not $seen.Add($relative)) {
             Fail 'PROJECT_MANIFEST_INVALID' "Duplicate managed path: $relative"
         }
-        if ($relative -cnotin $CurrentProjectInventory) {
-            Fail 'PROJECT_MANIFEST_INVALID' "Managed path is not in the current OpenCode inventory: $relative"
+        if ($relative -cnotin $allowedInventory) {
+            Fail 'PROJECT_MANIFEST_INVALID' "Managed path is not in the current or trusted v0.16.5 OpenCode inventory: $relative"
         }
         $owner = Get-PathHarness $relative
         if ($owner -notin $installed) {

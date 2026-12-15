@@ -707,12 +707,10 @@ class LinuxReleaseLauncher(unittest.TestCase):
         from olympus.cli import load_renderer
 
         expected_roles = {
-            "kael", "atlas", "veyra", "kovan", "nox", "vera", "helios", "talos", "thales",
+            "atlas", "kael", "kovan", "talos", "vera", "veyra",
         }
         self.assertEqual(expected_roles, set(LAUNCHER._ROLE_NAMES))
-        expected_commands = {
-            "olympus.ultra", "olympus.performance", "olympus.performance-ultra",
-        }
+        expected_commands = set()
         self.assertEqual(
             expected_roles,
             {Path(path).stem for path in LAUNCHER._PACKAGE_FILES

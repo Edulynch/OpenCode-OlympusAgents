@@ -475,6 +475,7 @@ try {
         ("result=$cliFixtureCheckResult; expected_bin=$expectedCliBin; launcher=$reportedCliPath; " +
             "launcher_is_isolated=$cliPathIsIsolated; installed_version=$($script:QualificationCliVersion); " +
             "version_matches_candidate=$cliVersionMatches; tool_dir_exists=$uvToolDirExists; tool_bin_exists=$uvToolBinExists")
+    $currentRoles = @('kael','veyra','kovan','vera','atlas','talos')
     if (-not $ResumeAtPermissions) {
         $r1Pass = ($first.Code -eq 0 -and
             $first.Text -match "OLYMPUS_SOURCE: requested=$($script:CandidateRegex) resolved=$($script:CandidateRegex) origin=LOCAL_ARCHIVE" -and
@@ -485,7 +486,6 @@ try {
             '.opencode/plugins/olympus-activity/activity.ts', '.opencode/plugins/olympus-activity/tui.tsx',
             '.opencode/scripts/worktree-setup.ps1',
             '.opencode/scripts/olympus-shell-deadline/index.ts')
-        $currentRoles = @('kael','veyra','kovan','nox','vera','thales','atlas','talos','helios')
         $paths += @($currentRoles | ForEach-Object { ".opencode/agents/$_.md" })
         Check 'R2_CANDIDATE_ROSTER_FILES' (@($paths | Where-Object { -not (Test-Path -LiteralPath (Join-Path $target $_) -PathType Leaf) }).Count -eq 0 -and
             -not (Test-Path -LiteralPath (Join-Path $target '.opencode/agents/aegis.md')) -and
@@ -493,8 +493,8 @@ try {
         $manifestPath = Join-Path $target '.opencode/orchestrator-install.json'
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
         Check 'R2_CANDIDATE_MANIFEST_VERSION_AND_OWNERSHIP' ($manifest.schema_version -eq 1 -and
-            $manifest.installed_version -eq $script:CandidateVersion -and $manifest.managed_files.Count -eq 14 -and
-            @($manifest.managed_files | Where-Object path -match '^\.opencode/(commands/|agents/(?:orin|argus|aegis|maintenance)\.md$)').Count -eq 0)
+            $manifest.installed_version -eq $script:CandidateVersion -and $manifest.managed_files.Count -eq 11 -and
+            @($manifest.managed_files | Where-Object path -match '^\.opencode/(commands/|agents/(?:orin|argus|aegis|maintenance|helios|nox|thales|sorin)\.md$)').Count -eq 0)
 
         $betaVerify = Verify $target $candidateArchive $script:CandidateVersion
         Check 'R24_CANDIDATE_INSTALL_VERIFY_PASS' ($betaVerify.Code -eq 0 -and $betaVerify.Text -match "(?m)^OLYMPUS_VERIFY: $($script:CandidateRegex) PASS\s*$")
@@ -502,15 +502,15 @@ try {
         Push-Location $target
         try {
             $agents = (& opencode debug agents 2>&1 | Out-String) | ConvertFrom-Json -Depth 100
-            Check 'R3_EFFECTIVE_AGENTS' ($LASTEXITCODE -eq 0 -and @($agents | Where-Object id -in $currentRoles).Count -eq 9 -and
-                @($agents | Where-Object id -in @('maintenance','sorin','aegis','orin','argus')).Count -eq 0)
+            Check 'R3_EFFECTIVE_AGENTS' ($LASTEXITCODE -eq 0 -and @($agents | Where-Object id -in $currentRoles).Count -eq 6 -and
+                @($agents | Where-Object id -in @('maintenance','sorin','aegis','orin','argus','helios','nox','thales')).Count -eq 0)
             $plugins = (& opencode plugin list 2>&1 | Out-String)
             Check 'R9_HUD_DISCOVERY' ($LASTEXITCODE -eq 0 -and $plugins -match 'olympus-activity')
         } finally { Pop-Location }
         $expected = @{
-            kael=@('gpt-6.2-sol','high','primary'); thales=@('gpt-6.2-sol','xhigh','subagent'); atlas=@('gpt-6.2-sol','high','primary'); talos=@('gpt-6.2-sol','high','subagent'); helios=@('gpt-6.2-sol','high','subagent')
-            veyra=@('gpt-6-luna','max','subagent'); kovan=@('gpt-6-luna','max','subagent')
-            nox=@('gpt-6-luna','max','subagent'); vera=@('gpt-6-luna','max','subagent')
+            kael=@('gpt-6.2-sol','high','primary'); atlas=@('gpt-6.2-sol','high','all')
+            talos=@('gpt-6.2-sol','high','subagent'); veyra=@('gpt-6-luna','max','subagent')
+            kovan=@('gpt-6-luna','max','subagent'); vera=@('gpt-6-luna','max','subagent')
         }
         foreach ($id in $expected.Keys) {
             $agent = @($agents | Where-Object id -eq $id)
@@ -530,34 +530,39 @@ try {
         finally { Pop-Location }
     }
     $k = @($agents | Where-Object id -eq kovan)[0]
-    $n = @($agents | Where-Object id -eq nox)[0]
+    $talos = @($agents | Where-Object id -eq talos)[0]
     $kael = @($agents | Where-Object id -eq kael)[0]
     $kaelChildren = @($kael.permissions | Where-Object { $_.action -eq 'subagent' -and $_.effect -eq 'allow' } | ForEach-Object resource)
-    $expectedChildren = @('veyra','kovan','nox','vera','thales','talos','helios')
-    Check 'R4_KAEL_CAN_ROUTE_NORMAL_SPECIALISTS' ($kaelChildren.Count -eq $expectedChildren.Count -and
+    $expectedChildren = @('atlas','veyra','kovan','vera','talos')
+    Check 'R4_KAEL_CAN_ROUTE_CANONICAL_SPECIALISTS' ($kaelChildren.Count -eq $expectedChildren.Count -and
         @($expectedChildren | Where-Object { $_ -notin $kaelChildren }).Count -eq 0)
     $atlas = @($agents | Where-Object id -eq atlas)[0]
     $atlasChildren = @($atlas.permissions | Where-Object { $_.action -eq 'subagent' -and $_.effect -eq 'allow' } | ForEach-Object resource | Sort-Object)
-    Check 'R4_ATLAS_CAN_ROUTE_ONLY_ANALYSIS' (($atlasChildren -join ',') -ceq 'helios,talos,thales,veyra')
+    Check 'R4_ATLAS_CANNOT_ROUTE_CHILDREN' ($atlasChildren.Count -eq 0)
     function Perm($a, [string]$action, [string]$effect) {
         @($a.permissions | Where-Object { $_.action -eq $action -and $_.resource -eq '*' -and $_.effect -eq $effect }).Count -gt 0
     }
-    Check 'R10_TRUSTED_AUTONOMY' ((Perm $k shell allow) -and (Perm $k edit allow) -and (Perm $n shell allow) -and (Perm $n edit deny))
+    Check 'R10_TRUSTED_AUTONOMY' ((Perm $k shell allow) -and (Perm $k edit allow) -and
+        (Perm $talos shell deny) -and (Perm $talos edit deny))
     $kaelText = [IO.File]::ReadAllText((Join-Path $target '.opencode/agents/kael.md'))
-    Check 'R11_NAMESPACED_PARALLEL_POLICY' ($kaelText -match 'MAX_ACTIVE_CHILDREN = 4' -and
-        $kaelText -match 'minimum useful parallelism' -and
-        $kaelText -match '/olympus\.ultra <prompt>' -and $kaelText -match '/olympus\.performance <prompt>' -and
-        $kaelText -match '/olympus\.performance-ultra <prompt>' -and
-        $kaelText -match 'no one-batch or wave is required' -and
-        $kaelText -match 'Dispatch ready slots promptly and refill as slots become available' -and
-        $kaelText.Contains('`CURRENT_ACTIVE` is the number of observed active direct-child sessions') -and
-        $kaelText.Contains('`BOOKED_SLOTS` is the unique union of those children and reserved or possibly-active unresolved attempts') -and
-        $kaelText.Contains('`AVAILABLE_SLOTS = max(0, ULTRA_CEILING - BOOKED_SLOTS)`') -and
-        $kaelText.Contains('`ELIGIBLE_CONCURRENT_DEMAND = BOOKED_SLOTS + READY_WORKSTREAMS`') -and
-        $kaelText.Contains('`TARGET_ACTIVE = min(ULTRA_CEILING, ELIGIBLE_CONCURRENT_DEMAND)`') -and
-        $kaelText.Contains('dispatch at most `min(READY_WORKSTREAMS, AVAILABLE_SLOTS)`') -and
-        $kaelText.Contains('Never report bookings as observed activity') -and
-        $kaelText -notmatch 'FAST is an explicit user-selected|fast-mode|long-mode|surgical-mode')
+    $modelRegistry = [IO.File]::ReadAllText((Join-Path $source 'olympus/core/models.toml'))
+    $canonicalRoles = @([regex]::Matches($modelRegistry, '(?m)^\[roles\.([a-z][a-z0-9_-]*)\]\s*$') |
+        ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $expectedRoles = @($currentRoles | Sort-Object -Unique)
+    $effectiveRoles = @($agents | Where-Object { $_.id -in $canonicalRoles } |
+        ForEach-Object { $_.id } | Sort-Object -Unique)
+    $policyText = [IO.File]::ReadAllText((Join-Path $source 'olympus/policies/orchestration.toml'))
+    $policyCap = [regex]::Match($policyText, '(?m)^max_children\s*=\s*(\d+)\s*$')
+    $renderedCaps = @([regex]::Matches($kaelText, 'MAX_ACTIVE_CHILDREN\s*=\s*(\d+)'))
+    $roleContract = ($canonicalRoles.Count -eq 6 -and $expectedRoles.Count -eq 6 -and
+        @($canonicalRoles | Where-Object { $_ -notin $expectedRoles }).Count -eq 0 -and
+        @($expectedRoles | Where-Object { $_ -notin $canonicalRoles }).Count -eq 0 -and
+        $effectiveRoles.Count -eq 6 -and
+        @($effectiveRoles | Where-Object { $_ -notin $canonicalRoles }).Count -eq 0)
+    $capContract = ($policyCap.Success -and $policyCap.Groups[1].Value -eq '10' -and
+        $renderedCaps.Count -gt 0 -and
+        @($renderedCaps | Where-Object { $_.Groups[1].Value -ne $policyCap.Groups[1].Value }).Count -eq 0)
+    Check 'R11_NAMESPACED_PARALLEL_POLICY' ($roleContract -and $capContract)
 
     # Prerelease identifiers are accepted end-to-end for current source archives.
     foreach ($entry in @(@('alpha','v0.3.0-alpha.1',$alphaArchive), @('beta','v0.3.0-beta.2',$betaArchive), @('rc','v0.3.0-rc.1',$rcArchive))) {
@@ -920,7 +925,7 @@ try {
     $worktreeSetupHashMatches = ($worktreeSetupPresent -and $worktreeSetupEntry.Count -eq 1 -and
         $null -ne $worktreeHashProperty -and
         $worktreeHashProperty.Value -eq (Get-FileHash -LiteralPath $worktreeSetupPath -Algorithm SHA256).Hash.ToLowerInvariant())
-    $worktreeSetupPass = ($worktreeSetupPresent -and $currentManagedFiles.Count -eq 14 -and
+    $worktreeSetupPass = ($worktreeSetupPresent -and $currentManagedFiles.Count -eq 11 -and
         $worktreeSetupEntry.Count -eq 1 -and $worktreeSetupHashMatches)
     Check 'R2_CURRENT_WORKTREE_SETUP_INSTALLED_AND_OWNED' $worktreeSetupPass `
         ("installed_version=$($currentManifest.installed_version); helper_present=$worktreeSetupPresent; managed_count=$($currentManagedFiles.Count); helper_entries=$($worktreeSetupEntry.Count); hash_matches=$worktreeSetupHashMatches")

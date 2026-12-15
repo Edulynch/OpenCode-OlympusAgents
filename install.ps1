@@ -22,25 +22,47 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $owned = $null
-$ArchiveGeneratedPaths = @(
-    'opencode.jsonc',
-    '.opencode/agents/atlas.md',
-    '.opencode/agents/helios.md',
-    '.opencode/agents/kael.md',
-    '.opencode/agents/kovan.md',
-    '.opencode/agents/nox.md',
-    '.opencode/agents/talos.md',
-    '.opencode/agents/thales.md',
-    '.opencode/agents/vera.md',
-    '.opencode/agents/veyra.md',
-    '.opencode/plugins/olympus-activity/activity.ts',
-    '.opencode/plugins/olympus-activity/tui.tsx',
-    '.opencode/scripts/worktree-setup.ps1',
-    '.opencode/scripts/olympus-shell-deadline/index.ts',
-    '.opencode/commands/olympus.ultra.md',
-    '.opencode/commands/olympus.performance.md',
-    '.opencode/commands/olympus.performance-ultra.md',
-    'docs/HARNESS-CAPABILITIES.md'
+$ArchiveGeneratedInventories = @(
+    [pscustomobject]@{
+        Name = 'current'
+        Paths = [string[]]@(
+            'opencode.jsonc',
+            '.opencode/agents/atlas.md',
+            '.opencode/agents/kael.md',
+            '.opencode/agents/kovan.md',
+            '.opencode/agents/talos.md',
+            '.opencode/agents/vera.md',
+            '.opencode/agents/veyra.md',
+            '.opencode/plugins/olympus-activity/activity.ts',
+            '.opencode/plugins/olympus-activity/tui.tsx',
+            '.opencode/scripts/worktree-setup.ps1',
+            '.opencode/scripts/olympus-shell-deadline/index.ts',
+            'docs/HARNESS-CAPABILITIES.md'
+        )
+    },
+    [pscustomobject]@{
+        Name = 'historical-v0.15.5'
+        Paths = [string[]]@(
+            'opencode.jsonc',
+            '.opencode/agents/atlas.md',
+            '.opencode/agents/helios.md',
+            '.opencode/agents/kael.md',
+            '.opencode/agents/kovan.md',
+            '.opencode/agents/nox.md',
+            '.opencode/agents/talos.md',
+            '.opencode/agents/thales.md',
+            '.opencode/agents/vera.md',
+            '.opencode/agents/veyra.md',
+            '.opencode/plugins/olympus-activity/activity.ts',
+            '.opencode/plugins/olympus-activity/tui.tsx',
+            '.opencode/scripts/worktree-setup.ps1',
+            '.opencode/scripts/olympus-shell-deadline/index.ts',
+            '.opencode/commands/olympus.ultra.md',
+            '.opencode/commands/olympus.performance.md',
+            '.opencode/commands/olympus.performance-ultra.md',
+            'docs/HARNESS-CAPABILITIES.md'
+        )
+    }
 )
 
 function Get-CanonicalProjectVersion([string]$Source) {
@@ -337,9 +359,9 @@ function Get-ArchiveRenderInventory([string]$Boundary, [string]$Root) {
     return [pscustomobject]@{ Files=$files; Directories=@($directories.ToArray()) }
 }
 
-function Get-ArchiveGeneratedDirectories {
+function Get-ArchiveGeneratedDirectories([string[]]$Paths) {
     $directories = @{}
-    foreach ($relative in $ArchiveGeneratedPaths) {
+    foreach ($relative in $Paths) {
         $parent = Split-Path -Parent ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)
         while ($parent) {
             $directories[$parent.Replace('\','/')] = $true
@@ -379,15 +401,25 @@ function Invoke-ArchiveRender([string]$Source, [string]$OwnedRoot) {
     }
 
     $rendered = Get-ArchiveRenderInventory $OwnedRoot $stage
-    $expectedPaths = @($ArchiveGeneratedPaths | Sort-Object)
     $actualPaths = @($rendered.Files.Keys | Sort-Object)
-    $expectedDirectories = @(Get-ArchiveGeneratedDirectories)
+    $matchedInventories = @()
+    foreach ($candidate in $ArchiveGeneratedInventories) {
+        $candidatePaths = @($candidate.Paths | Sort-Object)
+        if ($actualPaths.Count -eq $candidatePaths.Count -and
+            [string]::Join("`n", [string[]]$actualPaths) -ceq
+                [string]::Join("`n", [string[]]$candidatePaths)) {
+            $matchedInventories += $candidate
+        }
+    }
+    if ($matchedInventories.Count -ne 1) {
+        throw 'SOURCE_RENDER_STAGE_INVALID: Renderer stage inventory does not match one exact supported generated-file inventory.'
+    }
+    $expectedPaths = @($matchedInventories[0].Paths | Sort-Object)
+    $expectedDirectories = @(Get-ArchiveGeneratedDirectories $expectedPaths)
     $actualDirectories = @($rendered.Directories | Sort-Object)
-    if ($actualPaths.Count -ne $ArchiveGeneratedPaths.Count -or
-        [string]::Join("`n", [string[]]$actualPaths) -cne [string]::Join("`n", [string[]]$expectedPaths) -or
-        [string]::Join("`n", [string[]]$actualDirectories) -cne
+    if ([string]::Join("`n", [string[]]$actualDirectories) -cne
             [string]::Join("`n", [string[]]$expectedDirectories)) {
-        throw "SOURCE_RENDER_STAGE_INVALID: Renderer stage inventory does not match the $($ArchiveGeneratedPaths.Count) expected generated files. $($renderOutput.Trim())"
+        throw "SOURCE_RENDER_STAGE_INVALID: Renderer stage directory inventory does not match the exact '$($matchedInventories[0].Name)' file inventory. $($renderOutput.Trim())"
     }
 
     $checkOutput = (& $python -B $renderer check --harness opencode --root $Source --output-root $stage 2>&1 | Out-String)
@@ -401,7 +433,7 @@ function Invoke-ArchiveRender([string]$Source, [string]$OwnedRoot) {
             $checked.Files[$relative] -cne $rendered.Files[$relative]) { $stageUnchanged = $false }
     }
     if ($checkCode -ne 0 -or
-        $checkOutput -notmatch "HARNESS_RENDER_CHECK: PASS \(opencode; $($ArchiveGeneratedPaths.Count) managed output\(s\); read-only\)" -or
+        $checkOutput -notmatch "HARNESS_RENDER_CHECK: PASS \(opencode; $($expectedPaths.Count) managed output\(s\); read-only\)" -or
         -not $stageUnchanged -or
         [string]::Join("`n", [string[]]@($checked.Directories | Sort-Object)) -cne
             [string]::Join("`n", [string[]]$expectedDirectories)) {
@@ -461,7 +493,7 @@ function Invoke-ArchiveRender([string]$Source, [string]$OwnedRoot) {
             }
         }
     }
-    Write-Output "OLYMPUS_SOURCE_RENDER: PASS ($($ArchiveGeneratedPaths.Count) generated files; isolated stage checked read-only before install)"
+    Write-Output "OLYMPUS_SOURCE_RENDER: PASS ($($expectedPaths.Count) generated files; isolated stage checked read-only before install)"
 }
 
 try {

@@ -8,6 +8,7 @@ import io
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -57,7 +58,7 @@ def load_tests(loader, standard_tests, pattern):
 
 def _render_global_source(source: Path) -> None:
     expected = global_readonly._expected(
-        source, load_renderer(source), ("opencode",), max_children=4,
+        source, load_renderer(source), ("opencode",), max_children=10,
     )["opencode"]
     generated_paths = {f".opencode/{relative}" for relative in expected}
     for path in (source / ".opencode").rglob("*"):
@@ -104,7 +105,7 @@ class GlobalPreferenceResetChecks:
             destination.write_bytes(raw)
             entries.append({"path": relative, "sha256": hashlib.sha256(raw).hexdigest()})
         project_config = project / ".opencode/olympus-config.json"
-        project_config.write_bytes(b'{"schema_version":1,"overrides":{"nox":{"effort":"low"}}}\n')
+        project_config.write_bytes(b'{"schema_version":1,"overrides":{"vera":{"effort":"low"}}}\n')
         project_manifest = {
             "schema_version": 1, "scope": "project", "installed_version": RELEASE_VERSION,
             "installed_from_commit": "unknown", "installed_harnesses": ["opencode"], "managed_files": entries,
@@ -115,20 +116,29 @@ class GlobalPreferenceResetChecks:
     def test_global_reset_routes_restore_inheritance_and_preserve_project(self):
         source = self._reset_source()
         settings = user_config.config_path()
-        self._reset_cli(source, "nox", "set-model", "openai/gpt-6.1-sol", "--scope", "global")
-        self._reset_cli(source, "nox", "set-effort", "high", "--scope", "global")
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text(json.dumps({
+            "schema_version": 1, "overrides": {}, "orchestration": {"max_children": 10},
+        }) + "\n", encoding="utf-8")
+        atlas_agent = self.root / "agents/atlas.md"
+        atlas_before = atlas_agent.read_bytes()
+        self.assertNotIn(b"MAX_ACTIVE_CHILDREN", atlas_before)
+        self._reset_cli(source, "vera", "set-model", "openai/gpt-6.1-sol", "--scope", "global")
+        self._reset_cli(source, "vera", "set-effort", "high", "--scope", "global")
         self._reset_cli(source, "kael", "set-effort", "low", "--scope", "global")
         self._reset_cli(source, "config", "set-max-parallel", "3")
+        self.assertIn(b"MAX_ACTIVE_CHILDREN = 3", (self.root / "agents/kael.md").read_bytes())
+        self.assertEqual(atlas_before, atlas_agent.read_bytes())
         original_settings = settings.read_bytes()
-        nox_agent = self.root / "agents/nox.md"
-        overridden_agent = nox_agent.read_bytes()
+        vera_agent = self.root / "agents/vera.md"
+        overridden_agent = vera_agent.read_bytes()
         self._reset_fixture_update(source, force=False)
         self.assertEqual(original_settings, settings.read_bytes())
-        self.assertEqual(overridden_agent, nox_agent.read_bytes())
-        nox_agent.write_bytes(b"disposable managed damage")
+        self.assertEqual(overridden_agent, vera_agent.read_bytes())
+        vera_agent.write_bytes(b"disposable managed damage")
         self._reset_fixture_update(source, force=True)
         self.assertEqual(original_settings, settings.read_bytes())
-        self.assertEqual(overridden_agent, nox_agent.read_bytes())
+        self.assertEqual(overridden_agent, vera_agent.read_bytes())
         preferences = user_config.read_config(source)
         preferences["overrides"].update({"argus": {"effort": "high"}, "orin": {"effort": "max"}})
         settings.write_bytes(json.dumps(preferences).encode())
@@ -141,7 +151,7 @@ class GlobalPreferenceResetChecks:
         with contextlib.chdir(project):
             self.assertEqual(("project", project.resolve()), user_config.select_scope(source))
             routes = (("config", "reset"), ("config", "reset", "--models"),
-                      ("nox", "reset-model"), ("nox", "reset-effort"))
+                      ("vera", "reset-model"), ("vera", "reset-effort"))
             before = self._reset_snapshot(self.root)
             original_settings = settings.read_bytes()
             for route in routes:
@@ -159,16 +169,16 @@ class GlobalPreferenceResetChecks:
 
             model_default = str((source / "olympus/core/models.toml").resolve())
 
-            def nox():
+            def vera():
                 listing = json.loads(self._reset_cli(source, "agents", "list", "--scope", "global", "--json"))
-                return next(row for row in listing["data"]["roles"] if row["role"] == "nox")
+                return next(row for row in listing["data"]["roles"] if row["role"] == "vera")
 
-            self.assertIn("nox model", self._reset_cli(source, "nox", "reset-model", "--scope", "global"))
-            role = nox()
+            self.assertIn("vera model", self._reset_cli(source, "vera", "reset-model", "--scope", "global"))
+            role = vera()
             self.assertEqual(("openai/gpt-6-luna", "high"), (role["model"], role["effort"]))
             self.assertEqual((model_default, str(settings.resolve())), (role["model_source"], role["effort_source"]))
-            self.assertIn("nox effort", self._reset_cli(source, "nox", "reset-effort", "--scope", "global"))
-            role = nox()
+            self.assertIn("vera effort", self._reset_cli(source, "vera", "reset-effort", "--scope", "global"))
+            role = vera()
             self.assertEqual(("openai/gpt-6-luna", "max"), (role["model"], role["effort"]))
             self.assertEqual((model_default, model_default), (role["model_source"], role["effort_source"]))
             self.assertEqual({"kael": {"effort": "low"}, "argus": {"effort": "high"}, "orin": {"effort": "max"}},
@@ -177,13 +187,13 @@ class GlobalPreferenceResetChecks:
             self._reset_cli(source, "config", "reset", "--models", "--scope", "global", "--harness", "opencode")
             self.assertEqual({"schema_version": 1, "overrides": {}, "orchestration": {"max_children": 3}},
                              user_config.read_config(source))
-            for role in ("kael", "atlas"):
-                self.assertIn(b"MAX_ACTIVE_CHILDREN = 3", (self.root / "agents" / f"{role}.md").read_bytes())
+            self.assertIn(b"MAX_ACTIVE_CHILDREN = 3", (self.root / "agents/kael.md").read_bytes())
+            self.assertEqual(atlas_before, atlas_agent.read_bytes())
             self.assertIn("orchestration.max_children", self._reset_cli(source, "config", "reset", "--scope", "global"))
             self.assertEqual({"schema_version": 1, "overrides": {}}, user_config.read_config(source))
-            self.assertEqual(4, user_config.max_children(source))
-            for role in ("kael", "atlas"):
-                self.assertIn(b"MAX_ACTIVE_CHILDREN = 4", (self.root / "agents" / f"{role}.md").read_bytes())
+            self.assertEqual(10, user_config.max_children(source))
+            self.assertIn(b"MAX_ACTIVE_CHILDREN = 10", (self.root / "agents/kael.md").read_bytes())
+            self.assertEqual(atlas_before, atlas_agent.read_bytes())
 
             manifest = json.loads((self.root / "olympus/orchestrator-install.json").read_bytes())
             for receipt in manifest["managed_files"]:
@@ -199,8 +209,8 @@ class GlobalPreferenceResetChecks:
             # Clearing inactive entries and a pinned default needs no managed byte changes.
             settings.write_bytes(b'{"schema_version":1,"overrides":{"orin":{"effort":"max"}}}')
             self.assertIn("orin effort", self._reset_cli(source, "config", "reset", "--models", "--scope", "global"))
-            settings.write_bytes(b'{"schema_version":1,"overrides":{"nox":{"effort":"max"}}}')
-            self.assertIn("nox effort", self._reset_cli(source, "nox", "reset-effort", "--scope", "global"))
+            settings.write_bytes(b'{"schema_version":1,"overrides":{"vera":{"effort":"max"}}}')
+            self.assertIn("vera effort", self._reset_cli(source, "vera", "reset-effort", "--scope", "global"))
             self.assertEqual(installed_before, self._reset_snapshot(self.root))
         self.assertEqual(before_project, self._reset_snapshot(project))
         self.assertEqual(b'{"provider":"keep fixture bytes"}\n', foreign.read_bytes())
@@ -220,21 +230,21 @@ class GlobalPreferenceResetChecks:
             # Reverting the model would leave an unsupported 'none' effort on Kael's Core model.
             invalid_model_reset = b'{"schema_version":1,"overrides":{"kael":{"model":"openai/gpt-6-luna","effort":"none"}}}'
             # Reverting effort would leave 'max' on a model that only supports up to 'high'.
-            invalid_effort_reset = b'{"schema_version":1,"overrides":{"nox":{"model":"openai/gpt-5","effort":"high"}}}'
-            for raw, role, field in ((invalid_model_reset, "kael", "model"), (invalid_effort_reset, "nox", "effort")):
+            invalid_effort_reset = b'{"schema_version":1,"overrides":{"vera":{"model":"openai/gpt-5","effort":"high"}}}'
+            for raw, role, field in ((invalid_model_reset, "kael", "model"), (invalid_effort_reset, "vera", "effort")):
                 settings.write_bytes(raw)
                 self.assertIn(f"Invalid effective configuration for {role}",
                               self._reset_cli(source, role, f"reset-{field}", "--scope", "global", expected=None))
                 self.assertEqual(raw, settings.read_bytes())
                 self.assertFalse(root.exists())
-            settings.write_bytes(b'{"schema_version":1,"overrides":{"nox":{"effort":"max"}}}')
-            self.assertIn("nox effort", self._reset_cli(source, "nox", "reset-effort", "--scope", "global"))
+            settings.write_bytes(b'{"schema_version":1,"overrides":{"vera":{"effort":"max"}}}')
+            self.assertIn("vera effort", self._reset_cli(source, "vera", "reset-effort", "--scope", "global"))
             self.assertEqual({"schema_version": 1, "overrides": {}}, user_config.read_config(source))
             self.assertEqual({Path(source_edit._LOCK_NAME)}, set(self._reset_snapshot(root)))
 
     def test_global_reset_recovery_rejects_foreign_state_and_uses_preference_commit_point(self):
         source = self._reset_source()
-        self._reset_cli(source, "nox", "set-effort", "high", "--scope", "global")
+        self._reset_cli(source, "vera", "set-effort", "high", "--scope", "global")
         self._reset_cli(source, "config", "set-max-parallel", "3")
         settings = user_config.config_path()
         before = self._reset_snapshot(self.root)
@@ -285,8 +295,8 @@ class GlobalPreferenceResetChecks:
     def test_global_reset_refuses_writer_lock_preference_lock_and_managed_drift(self):
         source = self._reset_source()
         settings = user_config.config_path()
-        self._reset_cli(source, "nox", "set-effort", "high", "--scope", "global")
-        reset = ("nox", "reset-effort", "--scope", "global")
+        self._reset_cli(source, "vera", "set-effort", "high", "--scope", "global")
+        reset = ("vera", "reset-effort", "--scope", "global")
         before = self._reset_snapshot(self.root)
         preferences = settings.read_bytes()
         for path in (self.root / source_edit._LOCK_NAME, settings.parent / user_config._PREFERENCE_LOCK_NAME):
@@ -474,7 +484,7 @@ class GlobalCli(GlobalPreferenceResetChecks, unittest.TestCase):
             item for item in manifest["managed_files"] if item["path"] not in legacy_commands
         ]
         for relative in legacy_commands:
-            (root / relative).unlink()
+            (root / relative).unlink(missing_ok=True)
         manifest["installed_version"] = "v0.10.0"
         manifest_path.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
         return manifest
@@ -555,7 +565,7 @@ class GlobalCli(GlobalPreferenceResetChecks, unittest.TestCase):
         stdout, stderr = process.communicate(timeout=10)
         self.assertEqual(0, process.returncode, f"Preferences lock owner failed: {stdout!r} {stderr!r}")
 
-    def _start_paused_global_override(self, env: dict[str, str], role: str = "nox",
+    def _start_paused_global_override(self, env: dict[str, str], role: str = "vera",
                                       field: str = "effort", value: str = "high"):
         script = """import sys
 from pathlib import Path
@@ -636,6 +646,26 @@ print("DONE", flush=True)
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def _set_legacy_global_primary_caps(self, root: Path, caps: dict[str, int]):
+        manifest_path = root / "olympus/orchestrator-install.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        for role, value in caps.items():
+            agent = root / f"agents/{role}.md"
+            content = agent.read_bytes()
+            if b"MAX_ACTIVE_CHILDREN = " in content:
+                content, count = re.subn(
+                    rb"MAX_ACTIVE_CHILDREN = [0-9]+(?=`|\))",
+                    f"MAX_ACTIVE_CHILDREN = {value}".encode(),
+                    content,
+                )
+                self.assertGreater(count, 0)
+            else:
+                content += f"\n\nLegacy cap fixture: `MAX_ACTIVE_CHILDREN = {value}`.\n".encode()
+            agent.write_bytes(content)
+            entry = next(item for item in manifest["managed_files"] if item["path"] == f"agents/{role}.md")
+            entry["sha256"] = hashlib.sha256(content).hexdigest()
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
     def _create_project(self, *, version: str = RELEASE_VERSION) -> Path:
         project = self.sandbox / ("project-" + uuid.uuid4().hex)
         project.mkdir()
@@ -686,7 +716,7 @@ print("DONE", flush=True)
         for file in sorted((ROOT / ".opencode/agents").glob("*.md")):
             text = file.read_text(encoding="utf-8")
             model = __import__("re").search(r'(?m)^model:\s*"?([^"\s#]+)#([^"\s]+)"?\s*$', text)
-            mode = __import__("re").search(r"(?m)^mode:\s*(primary|subagent)\s*$", text)
+            mode = __import__("re").search(r"(?m)^mode:\s*(primary|subagent|all)\s*$", text)
             self.assertIsNotNone(model)
             self.assertIsNotNone(mode)
             provider, model_id = model.group(1).split("/", 1)
@@ -714,7 +744,7 @@ print("DONE", flush=True)
 
     def _change_two_agents(self):
         originals = {}
-        for role in ("kael", "thales"):
+        for role in ("kael", "atlas"):
             path = self._agent(role)
             originals[role] = path.read_bytes()
             path.write_bytes(originals[role] + b"\n# locally changed\n")
@@ -744,10 +774,10 @@ print("DONE", flush=True)
         warnings = io.StringIO()
         with mock.patch.dict(os.environ, env_patch), contextlib.redirect_stdout(io.StringIO()), \
                 contextlib.redirect_stderr(warnings):
-            code = main(["--source", str(ROOT), "nox", "set-model", "custom/new-model", "--scope", "global"])
+            code = main(["--source", str(ROOT), "vera", "set-model", "custom/new-model", "--scope", "global"])
         self.assertEqual(0, code)
         self.assertIn("compatibility are unverified", warnings.getvalue())
-        self.assertIn('model: "custom/new-model#', self._agent("nox").read_text(encoding="utf-8"))
+        self.assertIn('model: "custom/new-model#', self._agent("vera").read_text(encoding="utf-8"))
         updated = self._engine(update=True)
         self.assertEqual(0, updated.returncode, updated.stdout + updated.stderr)
         self.assertIn("compatibility are unverified", updated.stdout + updated.stderr)
@@ -771,54 +801,54 @@ print("DONE", flush=True)
 
     def test_project_override_persists_with_field_precedence_and_rejects_drift_before_config_write(self):
         project = self._create_project()
-        original_project_agent = (project / ".opencode/agents/nox.md").read_bytes()
+        original_project_agent = (project / ".opencode/agents/vera.md").read_bytes()
         env_patch = {"APPDATA": str(self.appdata), "LOCALAPPDATA": str(self.localappdata),
                      "USERPROFILE": str(self.profile), "OPENCODE_CONFIG_DIR": str(self.root),
                      "OLYMPUS_CONFIG_FILE": str(self.appdata / "Olympus/config.json")}
         with mock.patch.dict(os.environ, env_patch):
-            self.assertEqual(0, main(["--source", str(ROOT), "nox", "set-model", "openai/gpt-6.1-sol", "--scope", "global"]))
-            self.assertEqual(0, main(["--source", str(ROOT), "nox", "set-effort", "high", "--scope", "global"]))
-            global_nox = next(row for row in user_config.effective_roles(ROOT) if row["role"] == "nox")
+            self.assertEqual(0, main(["--source", str(ROOT), "vera", "set-model", "openai/gpt-6.1-sol", "--scope", "global"]))
+            self.assertEqual(0, main(["--source", str(ROOT), "vera", "set-effort", "high", "--scope", "global"]))
+            global_vera = next(row for row in user_config.effective_roles(ROOT) if row["role"] == "vera")
             self.assertNotIn(
-                f'model: "{global_nox["model"]}#{global_nox["effort"]}"',
+                f'model: "{global_vera["model"]}#{global_vera["effort"]}"',
                 original_project_agent.decode("utf-8"),
             )
             pending_marker = project / "olympus/opencode-guard-pending.json"
             pending_marker.parent.mkdir(parents=True, exist_ok=True)
             pending_marker.write_bytes(b"unrelated project-local marker")
-            self.assertEqual(0, main(["--source", str(ROOT), "nox", "set-model", "openai/gpt-6-luna",
+            self.assertEqual(0, main(["--source", str(ROOT), "vera", "set-model", "openai/gpt-6-luna",
                                       "--scope", "project", "--target", str(project)]))
             rows = user_config.effective_roles(ROOT, "project", project)
-            nox = next(row for row in rows if row["role"] == "nox")
-            self.assertEqual("openai/gpt-6-luna", nox["model"])
-            self.assertEqual("high", nox["effort"])
-            self.assertEqual(str((project / ".opencode/olympus-config.json").resolve()), nox["model_source"])
-            self.assertEqual(str((self.appdata / "Olympus/config.json").resolve()), nox["effort_source"])
-            self.assertEqual(0, main(["--source", str(ROOT), "nox", "set-effort", "max",
+            vera = next(row for row in rows if row["role"] == "vera")
+            self.assertEqual("openai/gpt-6-luna", vera["model"])
+            self.assertEqual("high", vera["effort"])
+            self.assertEqual(str((project / ".opencode/olympus-config.json").resolve()), vera["model_source"])
+            self.assertEqual(str((self.appdata / "Olympus/config.json").resolve()), vera["effort_source"])
+            self.assertEqual(0, main(["--source", str(ROOT), "vera", "set-effort", "max",
                                       "--scope", "project", "--target", str(project)]))
             listed = user_config.config_listing(ROOT, "project", project)
-            final_nox = next(row for row in listed["roles"] if row["role"] == "nox")
-            self.assertEqual(("openai/gpt-6-luna", "max"), (final_nox["model"], final_nox["effort"]))
+            final_vera = next(row for row in listed["roles"] if row["role"] == "vera")
+            self.assertEqual(("openai/gpt-6-luna", "max"), (final_vera["model"], final_vera["effort"]))
             self.assertEqual("project", listed["scope"])
             self.assertEqual(str((project / ".opencode/olympus-config.json").resolve()), listed["sources"][0]["path"])
             self.assertEqual("Run 'olympus doctor' after manual edits.", listed["manual_edit_reminder"])
         project_config = json.loads((project / ".opencode/olympus-config.json").read_text(encoding="utf-8"))
-        self.assertEqual({"model": "openai/gpt-6-luna", "effort": "max"}, project_config["overrides"]["nox"])
+        self.assertEqual({"model": "openai/gpt-6-luna", "effort": "max"}, project_config["overrides"]["vera"])
         self.assertEqual(b"unrelated project-local marker", pending_marker.read_bytes())
-        agent = project / ".opencode/agents/nox.md"
+        agent = project / ".opencode/agents/vera.md"
         self.assertIn('model: "openai/gpt-6-luna#max"', agent.read_text(encoding="utf-8"))
         manifest_path = project / ".opencode/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        entry = next(item for item in manifest["managed_files"] if item["path"] == ".opencode/agents/nox.md")
+        entry = next(item for item in manifest["managed_files"] if item["path"] == ".opencode/agents/vera.md")
         self.assertEqual(hashlib.sha256(agent.read_bytes()).hexdigest(), entry["sha256"])
 
         drifted = self._create_project()
-        drifted_agent = drifted / ".opencode/agents/nox.md"
+        drifted_agent = drifted / ".opencode/agents/vera.md"
         original_manifest = (drifted / ".opencode/orchestrator-install.json").read_bytes()
         drifted_agent.write_bytes(drifted_agent.read_bytes() + b"\n# user change\n")
         before = drifted_agent.read_bytes()
         with mock.patch.dict(os.environ, env_patch), contextlib.redirect_stdout(io.StringIO()):
-            code = main(["--source", str(ROOT), "nox", "set-model", "openai/gpt-6-luna",
+            code = main(["--source", str(ROOT), "vera", "set-model", "openai/gpt-6-luna",
                          "--scope", "project", "--target", str(drifted)])
         self.assertNotEqual(0, code)
         self.assertFalse((drifted / ".opencode/olympus-config.json").exists())
@@ -826,18 +856,18 @@ print("DONE", flush=True)
         self.assertEqual(original_manifest, (drifted / ".opencode/orchestrator-install.json").read_bytes())
 
         inconsistent = self._create_project()
-        inconsistent_agent = inconsistent / ".opencode/agents/nox.md"
+        inconsistent_agent = inconsistent / ".opencode/agents/vera.md"
         inconsistent_manifest = inconsistent / ".opencode/orchestrator-install.json"
         inconsistent_preferences = inconsistent / ".opencode/olympus-config.json"
         inconsistent_preferences.write_text(json.dumps({
-            "schema_version": 1, "overrides": {"nox": {"model": "openai/gpt-6.1-sol"}},
+            "schema_version": 1, "overrides": {"vera": {"model": "openai/gpt-6.1-sol"}},
         }) + "\n", encoding="utf-8")
         inconsistent_before = (
             inconsistent_preferences.read_bytes(), inconsistent_agent.read_bytes(),
             inconsistent_manifest.read_bytes(),
         )
         with mock.patch.dict(os.environ, env_patch), contextlib.redirect_stdout(io.StringIO()):
-            code = main(["--source", str(ROOT), "nox", "set-effort", "high",
+            code = main(["--source", str(ROOT), "vera", "set-effort", "high",
                          "--scope", "project", "--target", str(inconsistent)])
         self.assertNotEqual(0, code)
         self.assertEqual(inconsistent_before, (
@@ -850,8 +880,8 @@ print("DONE", flush=True)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         for item in manifest["managed_files"]:
             content = (ROOT / item["path"]).read_bytes()
-            if item["path"] == ".opencode/agents/nox.md":
-                content = user_config._replace_agent_model(content, "openai/gpt-6-luna", "max", "nox")
+            if item["path"] == ".opencode/agents/vera.md":
+                content = user_config._replace_agent_model(content, "openai/gpt-6-luna", "max", "vera")
             (project / item["path"]).write_bytes(content)
             item["sha256"] = hashlib.sha256(content).hexdigest()
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -898,7 +928,7 @@ print("DONE", flush=True)
                     config = user_config.config_path()
                     config_before = config.read_bytes() if config.exists() else None
                     with self.assertRaises(user_config.UserConfigError):
-                        user_config.set_override(ROOT, "nox", "effort", "high", scope,
+                        user_config.set_override(ROOT, "vera", "effort", "high", scope,
                                                  project if scope == "project" else None)
                     self.assertEqual(before, {path.relative_to(root): path.read_bytes()
                                               for path in root.rglob("*") if path.is_file()})
@@ -915,7 +945,7 @@ print("DONE", flush=True)
             with self.subTest(answer=answer):
                 project = self._create_project(version="unknown")
                 originals = {}
-                for role in ("kael", "thales"):
+                for role in ("kael", "atlas"):
                     path = project / f".opencode/agents/{role}.md"
                     originals[role] = path.read_bytes()
                     path.write_bytes(originals[role] + b"\n# locally changed\n")
@@ -925,7 +955,7 @@ print("DONE", flush=True)
                 self.assertEqual(0 if accepted else 1, result.returncode, output)
                 self.assertIn("The following 2 Olympus agents have been modified in this project", output)
                 self.assertIn("- Kael", output)
-                self.assertIn("- Thales", output)
+                self.assertIn("- Atlas", output)
                 self.assertEqual(1, output.count("OLYMPUS_TEST_PROMPT"))
                 if accepted:
                     for role, content in originals.items():
@@ -941,7 +971,7 @@ print("DONE", flush=True)
 
         noninteractive = self._create_project(version="unknown")
         originals = {}
-        for role in ("kael", "thales"):
+        for role in ("kael", "atlas"):
             path = noninteractive / f".opencode/agents/{role}.md"
             originals[role] = path.read_bytes()
             path.write_bytes(originals[role] + b"\n# locally changed\n")
@@ -964,33 +994,33 @@ print("DONE", flush=True)
                      "USERPROFILE": str(self.profile), "OPENCODE_CONFIG_DIR": str(self.root)}
         output = io.StringIO()
         with mock.patch.dict(os.environ, env_patch), contextlib.redirect_stdout(output):
-            code = main(["--source", str(ROOT), "nox", "set-model", "openai/gpt-6.1-sol"])
+            code = main(["--source", str(ROOT), "vera", "set-model", "openai/gpt-6.1-sol"])
             self.assertEqual(0, code, output.getvalue())
-            code = main(["--source", str(ROOT), "nox", "set-effort", "high"])
+            code = main(["--source", str(ROOT), "vera", "set-effort", "high"])
             self.assertEqual(0, code, output.getvalue())
             code = main(["--source", str(ROOT), "agents", "list"])
             self.assertEqual(0, code, output.getvalue())
             code = main(["--source", str(ROOT), "config", "list"])
             self.assertEqual(0, code, output.getvalue())
-        self.assertEqual({"schema_version": 1, "overrides": {"nox": {"model": "openai/gpt-6.1-sol", "effort": "high"}}},
+        self.assertEqual({"schema_version": 1, "overrides": {"vera": {"model": "openai/gpt-6.1-sol", "effort": "high"}}},
                          json.loads(settings.read_text(encoding="utf-8")))
         self.assertEqual(
-            {"agents/nox.md", "olympus/orchestrator-install.json"},
+            {"agents/vera.md", "olympus/orchestrator-install.json"},
             {relative for relative, content in self._global_files().items()
              if global_before.get(relative) != content},
         )
         self.assertEqual(
             {relative: content for relative, content in global_before.items()
-             if relative not in {"agents/nox.md", "olympus/orchestrator-install.json"}},
+             if relative not in {"agents/vera.md", "olympus/orchestrator-install.json"}},
             {relative: content for relative, content in self._global_files().items()
-             if relative not in {"agents/nox.md", "olympus/orchestrator-install.json"}},
+             if relative not in {"agents/vera.md", "olympus/orchestrator-install.json"}},
         )
         self.assertTrue(settings.is_file())
-        self.assertEqual(15, len(self._manifest()["managed_files"]))
-        self.assertIn('model: "openai/gpt-6.1-sol#high"', self._agent("nox").read_text(encoding="utf-8"))
+        self.assertEqual(9, len(self._manifest()["managed_files"]))
+        self.assertIn('model: "openai/gpt-6.1-sol#high"', self._agent("vera").read_text(encoding="utf-8"))
         manifest = self._manifest()
-        entry = next(item for item in manifest["managed_files"] if item["path"] == "agents/nox.md")
-        self.assertEqual(hashlib.sha256(self._agent("nox").read_bytes()).hexdigest(), entry["sha256"])
+        entry = next(item for item in manifest["managed_files"] if item["path"] == "agents/vera.md")
+        self.assertEqual(hashlib.sha256(self._agent("vera").read_bytes()).hexdigest(), entry["sha256"])
         self.assertEqual(models_before, (ROOT / "olympus/core/models.toml").read_bytes())
         self.assertIn("openai/gpt-6.1-sol", output.getvalue())
         self.assertIn(str(settings.resolve()), output.getvalue())
@@ -1001,15 +1031,15 @@ print("DONE", flush=True)
                 ROOT, __import__("olympus.cli", fromlist=["load_renderer"]).load_renderer(ROOT), ("opencode",),
             )
             user_config.apply_to_expected(ROOT, expected["opencode"])
-        self.assertIn(b'model: "openai/gpt-6.1-sol#high"', expected["opencode"]["agents/nox.md"])
+        self.assertIn(b'model: "openai/gpt-6.1-sol#high"', expected["opencode"]["agents/vera.md"])
 
     def test_global_override_recovery_rolls_back_each_interrupted_destination(self):
         settings = self.appdata / "Olympus/config.json"
-        before_agent = self._agent("nox").read_bytes()
+        before_agent = self._agent("vera").read_bytes()
         before_manifest = self.manifest_path.read_bytes()
         publish = config_apply_transaction._settings_publish
 
-        for stop_path in ("agents/nox.md", "olympus/orchestrator-install.json"):
+        for stop_path in ("agents/vera.md", "olympus/orchestrator-install.json"):
             with self.subTest(destination=stop_path):
                 interrupted = False
 
@@ -1024,7 +1054,7 @@ print("DONE", flush=True)
                 with mock.patch("olympus.config_apply_transaction._settings_publish",
                                 side_effect=stop_after_publish):
                     with self.assertRaises(KeyboardInterrupt):
-                        user_config.set_override(ROOT, "nox", "effort", "high")
+                        user_config.set_override(ROOT, "vera", "effort", "high")
                 self.assertTrue(interrupted)
                 self.assertTrue((self.root / ".olympus-cli-config-apply/record.json").is_file())
 
@@ -1036,7 +1066,7 @@ print("DONE", flush=True)
                     ])
                 self.assertEqual(0, code, output.getvalue())
                 self.assertIn("Recovery: rolled_back", output.getvalue())
-                self.assertEqual(before_agent, self._agent("nox").read_bytes())
+                self.assertEqual(before_agent, self._agent("vera").read_bytes())
                 self.assertEqual(before_manifest, self.manifest_path.read_bytes())
                 self.assertFalse(settings.exists())
                 self.assertFalse((self.root / ".olympus-cli-config-apply").exists())
@@ -1050,7 +1080,7 @@ print("DONE", flush=True)
         with mock.patch("olympus.config_apply_transaction._settings_commit_preferences",
                         side_effect=stop_after_preferences):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "high")
         committed_preferences = settings.read_bytes()
         committed_preference_identity = settings.stat()
         output = io.StringIO()
@@ -1066,9 +1096,9 @@ print("DONE", flush=True)
              committed_preference_identity.st_mtime_ns),
             (settings.stat().st_dev, settings.stat().st_ino, settings.stat().st_mtime_ns),
         )
-        self.assertEqual({"schema_version": 1, "overrides": {"nox": {"effort": "high"}}},
+        self.assertEqual({"schema_version": 1, "overrides": {"vera": {"effort": "high"}}},
                          json.loads(committed_preferences))
-        self.assertIn(b'model: "openai/gpt-6-luna#high"', self._agent("nox").read_bytes())
+        self.assertIn(b'model: "openai/gpt-6-luna#high"', self._agent("vera").read_bytes())
         self.assertFalse((self.root / ".olympus-cli-config-apply").exists())
 
     def test_global_max_parallel_recovery_and_config_only_stays_atomic(self):
@@ -1095,14 +1125,14 @@ print("DONE", flush=True)
             ])
         self.assertEqual(0, code, output.getvalue())
         self.assertIn("Recovery: committed_cleanup", output.getvalue())
-        for role in ("kael", "atlas"):
-            agent = self._agent(role).read_bytes()
-            self.assertNotEqual(before_agents[role], agent)
-            self.assertIn(b"MAX_ACTIVE_CHILDREN = 3", agent)
-            receipt = next(
-                item for item in self._manifest()["managed_files"] if item["path"] == f"agents/{role}.md"
-            )
-            self.assertEqual(hashlib.sha256(agent).hexdigest(), receipt["sha256"])
+        kael = self._agent("kael").read_bytes()
+        self.assertNotEqual(before_agents["kael"], kael)
+        self.assertIn(b"MAX_ACTIVE_CHILDREN = 3", kael)
+        receipt = next(
+            item for item in self._manifest()["managed_files"] if item["path"] == "agents/kael.md"
+        )
+        self.assertEqual(hashlib.sha256(kael).hexdigest(), receipt["sha256"])
+        self.assertEqual(before_agents["atlas"], self._agent("atlas").read_bytes())
         self.assertNotEqual(before_manifest, self.manifest_path.read_bytes())
         self.assertEqual(committed_preferences, settings.read_bytes())
         self.assertEqual(
@@ -1119,9 +1149,65 @@ print("DONE", flush=True)
         env = self.env.copy()
         env.update({"OPENCODE_CONFIG_DIR": str(absent_root), "OLYMPUS_CONFIG_FILE": str(atomic_settings)})
         with mock.patch.dict(os.environ, env, clear=True):
-            user_config.set_override(ROOT, "nox", "effort", "high")
+            user_config.set_override(ROOT, "vera", "effort", "high")
         self.assertEqual([".olympus-cli-edit.lock"], sorted(item.name for item in absent_root.iterdir()))
         self.assertTrue(atomic_settings.is_file())
+
+    def test_global_recovery_resolves_marker_only_after_interruption_before_journal(self):
+        settings = self.appdata / "Olympus/config.json"
+        marker_path = settings.parent / config_apply_transaction._SETTINGS_RECOVERY_MARKER
+        env = self.env.copy()
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(
+                "no_changes",
+                config_apply_transaction.recover_global(self.root, ROOT, load_renderer=load_renderer),
+            )
+            with mock.patch(
+                    "olympus.config_apply_transaction._write_record_new",
+                    side_effect=KeyboardInterrupt("leave only the shared recovery pointer")):
+                with self.assertRaises(KeyboardInterrupt):
+                    user_config.set_max_children(ROOT, 3)
+            marker, _ = config_apply_transaction._settings_marker_read(settings)
+            self.assertEqual("pending", marker["state"])
+            self.assertFalse((self.root / ".olympus-cli-config-apply").exists())
+
+            self.assertEqual(
+                "no_changes",
+                config_apply_transaction.recover_global(self.root, ROOT, load_renderer=load_renderer),
+            )
+            resolved, _ = config_apply_transaction._settings_marker_read(settings)
+            self.assertEqual("resolved", resolved["state"])
+            self.assertTrue(marker_path.is_file())
+
+            user_config.set_max_children(ROOT, 3)
+        self.assertEqual({"max_children": 3},
+                         json.loads(settings.read_text(encoding="utf-8"))["orchestration"])
+
+    def test_global_recovery_preserves_mismatched_marker_only_evidence(self):
+        settings = self.appdata / "Olympus/config.json"
+        marker_path = settings.parent / config_apply_transaction._SETTINGS_RECOVERY_MARKER
+        env = self.env.copy()
+        with mock.patch.dict(os.environ, env, clear=True):
+            with mock.patch(
+                    "olympus.config_apply_transaction._write_record_new",
+                    side_effect=KeyboardInterrupt("leave only the shared recovery pointer")):
+                with self.assertRaises(KeyboardInterrupt):
+                    user_config.set_max_children(ROOT, 3)
+            marker, raw = config_apply_transaction._settings_marker_read(settings)
+            marker["target_root"] = str(self.sandbox / "foreign-global-root")
+            config_apply_transaction._settings_marker_write(settings, marker, raw)
+            mismatched_raw = marker_path.read_bytes()
+
+            with self.assertRaisesRegex(
+                    config_apply_transaction.TransactionError, "another root or scope"):
+                config_apply_transaction.recover_global(self.root, ROOT, load_renderer=load_renderer)
+            self.assertEqual(mismatched_raw, marker_path.read_bytes())
+            with self.assertRaisesRegex(
+                    config_apply_transaction.TransactionError, "pending shared user-settings recovery"):
+                config_apply_transaction.check_preference_recovery(settings, ROOT)
+
+        self.assertFalse(settings.exists())
+        self.assertFalse((self.root / ".olympus-cli-config-apply").exists())
 
     def test_legacy_single_agent_max_parallel_journal_is_preserved(self):
         prepare = user_config._prepare_installed_update
@@ -1169,12 +1255,21 @@ print("DONE", flush=True)
         record = json.loads(record_path.read_text(encoding="utf-8"))
         self.assertEqual("COMMITTED", record["state"])
         self.assertEqual(3, len(record["files"]))
+        record["change"].pop("agent_roles")
+        record_path.write_bytes(config_apply_transaction._canonical_record(record))
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        self.assertEqual({"kind": "max_children", "value": 3}, record["change"])
+        self.assertEqual(
+            ["agents/kael.md", "olympus/orchestrator-install.json",
+             config_apply_transaction._SETTINGS_PREFERENCES],
+            [entry["path"] for entry in record["files"]],
+        )
         self.assertEqual({"max_children": 3},
                          json.loads((self.appdata / "Olympus/config.json").read_text(encoding="utf-8"))[
                              "orchestration"
                          ])
         self.assertIn(b"MAX_ACTIVE_CHILDREN = 3", self._agent("kael").read_bytes())
-        self.assertIn(b"MAX_ACTIVE_CHILDREN = 4", self._agent("atlas").read_bytes())
+        self.assertNotIn(b"MAX_ACTIVE_CHILDREN", self._agent("atlas").read_bytes())
         before = {
             path.relative_to(self.root).as_posix(): path.read_bytes()
             for path in self.root.rglob("*") if path.is_file()
@@ -1215,7 +1310,7 @@ print("DONE", flush=True)
 
     def test_project_override_recovery_and_project_writers_guard_pending_settings(self):
         project = self._create_project()
-        agent = project / ".opencode/agents/nox.md"
+        agent = project / ".opencode/agents/vera.md"
         manifest = project / ".opencode/orchestrator-install.json"
         preferences = project / ".opencode/olympus-config.json"
         before_agent, before_manifest = agent.read_bytes(), manifest.read_bytes()
@@ -1229,7 +1324,7 @@ print("DONE", flush=True)
 
         with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=stop_after_manifest):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "nox", "effort", "high", "project", project)
+                user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
         output = io.StringIO()
         with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(output):
             code = main([
@@ -1251,7 +1346,7 @@ print("DONE", flush=True)
         with mock.patch("olympus.config_apply_transaction._settings_commit_preferences",
                         side_effect=stop_after_preferences):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "nox", "effort", "high", "project", project)
+                user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
         committed_preferences = preferences.read_bytes()
         preference_metadata = preferences.stat()
         output = io.StringIO()
@@ -1275,7 +1370,7 @@ print("DONE", flush=True)
                 pending = blocked_project / ".olympus-cli-config-apply"
                 pending.mkdir()
                 (pending / "preserve.txt").write_bytes(b"pending user-settings evidence\n")
-                managed_agent = blocked_project / ".opencode/agents/nox.md"
+                managed_agent = blocked_project / ".opencode/agents/vera.md"
                 managed_manifest = blocked_project / ".opencode/orchestrator-install.json"
                 before = managed_agent.read_bytes(), managed_manifest.read_bytes()
                 if operation == "bootstrap":
@@ -1296,14 +1391,14 @@ print("DONE", flush=True)
 
     def test_project_recovery_uses_captured_global_fallback(self):
         global_model = "openai/gpt-6.1-sol"
-        user_config.set_override(ROOT, "nox", "model", global_model)
+        user_config.set_override(ROOT, "vera", "model", global_model)
         project = self._create_project()
-        agent = project / ".opencode/agents/nox.md"
+        agent = project / ".opencode/agents/vera.md"
         manifest_path = project / ".opencode/orchestrator-install.json"
-        original = user_config._replace_agent_model(agent.read_bytes(), global_model, "max", "nox")
+        original = user_config._replace_agent_model(agent.read_bytes(), global_model, "max", "vera")
         agent.write_bytes(original)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        next(item for item in manifest["managed_files"] if item["path"] == ".opencode/agents/nox.md")[
+        next(item for item in manifest["managed_files"] if item["path"] == ".opencode/agents/vera.md")[
             "sha256"
         ] = hashlib.sha256(original).hexdigest()
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -1312,17 +1407,17 @@ print("DONE", flush=True)
 
         def stop_after_agent(*args, **kwargs):
             result = publish(*args, **kwargs)
-            if args[4] == ".opencode/agents/nox.md":
+            if args[4] == ".opencode/agents/vera.md":
                 raise KeyboardInterrupt("fixture process interruption")
             return result
 
         with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=stop_after_agent):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "nox", "effort", "high", "project", project)
+                user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
         record = json.loads((project / ".olympus-cli-config-apply/record.json").read_text(encoding="utf-8"))
         self.assertEqual({"model": global_model, "effort": "max"}, record["project_fallback"])
 
-        user_config.set_override(ROOT, "nox", "model", "openai/gpt-6-luna")
+        user_config.set_override(ROOT, "vera", "model", "openai/gpt-6-luna")
         output = io.StringIO()
         with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(output):
             code = main([
@@ -1365,8 +1460,8 @@ print("DONE", flush=True)
             (unchanged_metadata.st_dev, unchanged_metadata.st_ino, unchanged_metadata.st_mtime_ns),
             (settings.stat().st_dev, settings.stat().st_ino, settings.stat().st_mtime_ns),
         )
-        for role in ("kael", "atlas"):
-            self.assertNotEqual(before_agents[role], self._agent(role).read_bytes())
+        self.assertNotEqual(before_agents["kael"], self._agent("kael").read_bytes())
+        self.assertEqual(before_agents["atlas"], self._agent("atlas").read_bytes())
         self.assertNotEqual(before_manifest, self.manifest_path.read_bytes())
 
         for role, content in before_agents.items():
@@ -1405,13 +1500,13 @@ print("DONE", flush=True)
 
         def stop_after_agent(*args, **kwargs):
             result = publish(*args, **kwargs)
-            if args[4] == "agents/nox.md":
+            if args[4] == "agents/vera.md":
                 raise KeyboardInterrupt("interrupted before preference commit")
             return result
 
         with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=stop_after_agent):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "high")
 
         def stop_after_backup(*args, **kwargs):
             result = safe_remove(*args, **kwargs)
@@ -1426,7 +1521,7 @@ print("DONE", flush=True)
                     config_apply_transaction.recover_global(self.root, ROOT, load_renderer=load_renderer)
         self.assertEqual(
             b'model: "openai/gpt-6-luna#max"',
-            next(line for line in self._agent("nox").read_bytes().splitlines() if line.startswith(b"model:")),
+            next(line for line in self._agent("vera").read_bytes().splitlines() if line.startswith(b"model:")),
         )
         self.assertFalse((self.appdata / "Olympus/config.json").exists())
         output = io.StringIO()
@@ -1446,9 +1541,9 @@ print("DONE", flush=True)
 
         with mock.patch("olympus.config_apply_transaction._safe_remove", side_effect=stop_committed_cleanup):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "high")
         settings = self.appdata / "Olympus/config.json"
-        committed_agent = self._agent("nox").read_bytes()
+        committed_agent = self._agent("vera").read_bytes()
         output = io.StringIO()
         with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(output):
             code = main([
@@ -1456,8 +1551,8 @@ print("DONE", flush=True)
             ])
         self.assertEqual(0, code, output.getvalue())
         self.assertIn("Recovery: committed_cleanup", output.getvalue())
-        self.assertEqual(committed_agent, self._agent("nox").read_bytes())
-        self.assertEqual("high", json.loads(settings.read_text(encoding="utf-8"))["overrides"]["nox"]["effort"])
+        self.assertEqual(committed_agent, self._agent("vera").read_bytes())
+        self.assertEqual("high", json.loads(settings.read_text(encoding="utf-8"))["overrides"]["vera"]["effort"])
         self.assertFalse((self.root / ".olympus-cli-config-apply").exists())
 
     def test_user_settings_recovery_promotes_only_valid_prepublication_record(self):
@@ -1470,7 +1565,7 @@ print("DONE", flush=True)
 
         with mock.patch("olympus.config_apply_transaction.os.replace", side_effect=interrupt_initial_record):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "high")
         scratch = self.root / ".olympus-cli-config-apply"
         temporary = scratch / ".record.json.tmp"
         self.assertTrue(temporary.is_file())
@@ -1486,7 +1581,7 @@ print("DONE", flush=True)
 
         with mock.patch("olympus.config_apply_transaction.os.replace", side_effect=interrupt_initial_record):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "high")
         temporary = self.root / ".olympus-cli-config-apply/.record.json.tmp"
         temporary.write_bytes(b'{"kind":"user_config"}\n')
         preserved = temporary.read_bytes()
@@ -1514,19 +1609,19 @@ print("DONE", flush=True)
 
     def test_global_recovery_preserves_changed_preference_path_and_third_state(self):
         settings = self.appdata / "Olympus/config.json"
-        before_agent = self._agent("nox").read_bytes()
+        before_agent = self._agent("vera").read_bytes()
         publish = config_apply_transaction._settings_publish
 
         def stop_after_agent(*args, **kwargs):
             result = publish(*args, **kwargs)
-            if args[4] == "agents/nox.md":
+            if args[4] == "agents/vera.md":
                 raise KeyboardInterrupt("fixture process interruption")
             return result
 
         with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=stop_after_agent):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "nox", "effort", "high")
-        after_agent = self._agent("nox").read_bytes()
+                user_config.set_override(ROOT, "vera", "effort", "high")
+        after_agent = self._agent("vera").read_bytes()
         pending = self.root / ".olympus-cli-config-apply"
         alternate = self.sandbox / "alternate-preferences/config.json"
         changed_env = self.env.copy()
@@ -1538,7 +1633,7 @@ print("DONE", flush=True)
             ])
         self.assertNotEqual(0, code, output.getvalue())
         self.assertTrue(pending.joinpath("record.json").is_file())
-        self.assertEqual(after_agent, self._agent("nox").read_bytes())
+        self.assertEqual(after_agent, self._agent("vera").read_bytes())
         self.assertFalse(alternate.exists())
 
         unrelated = b'{"schema_version":1,"overrides":{"argus":{"effort":"high"}}}\n'
@@ -1563,17 +1658,17 @@ print("DONE", flush=True)
             ])
         self.assertEqual(0, code, output.getvalue())
         self.assertIn("Recovery: rolled_back", output.getvalue())
-        self.assertEqual(before_agent, self._agent("nox").read_bytes())
+        self.assertEqual(before_agent, self._agent("vera").read_bytes())
         self.assertFalse(pending.exists())
 
-    def test_global_command_destinations_are_hash_owned_and_removed_on_uninstall(self):
+    def test_global_current_inventory_has_no_commands_and_uninstalls(self):
         manifest = self._manifest()
-        entries = {item["path"]: item["sha256"] for item in manifest["managed_files"]}
+        entries = {item["path"] for item in manifest["managed_files"]}
         for command in ("olympus.ultra", "olympus.performance", "olympus.performance-ultra"):
             relative = f"commands/{command}.md"
-            raw = (self.root / relative).read_bytes()
-            self.assertEqual((ROOT / ".opencode" / relative).read_bytes(), raw)
-            self.assertEqual(hashlib.sha256(raw).hexdigest(), entries[relative])
+            self.assertNotIn(relative, entries)
+            self.assertFalse((ROOT / ".opencode" / relative).exists())
+            self.assertFalse((self.root / relative).exists())
 
         removed = self._uninstall_global(self.env)
         self.assertEqual(0, removed.returncode, removed.stdout + removed.stderr)
@@ -1586,8 +1681,8 @@ print("DONE", flush=True)
             b'{"default_agent":"other","permissions":[{"action":"external_directory",'
             b'"resource":"*","effect":"ask"}]}\n'
         )
-        current_roles = ("kael", "atlas", "veyra", "kovan", "nox", "vera", "helios", "talos", "thales")
-        current_commands = ("olympus.ultra", "olympus.performance", "olympus.performance-ultra")
+        current_roles = ("atlas", "kael", "kovan", "talos", "vera", "veyra")
+        current_commands = ()
         for owns_guard in (True, False):
             with self.subTest(owns_guard=owns_guard):
                 root = self.sandbox / ("legacy-owned" if owns_guard else "legacy-user-config")
@@ -1612,12 +1707,12 @@ print("DONE", flush=True)
                 if owns_guard:
                     expected_paths.add("opencode.jsonc")
                 self.assertEqual(expected_paths, {item["path"] for item in current_manifest["managed_files"]})
-                self.assertEqual(15 if owns_guard else 14, len(current_manifest["managed_files"]))
+                self.assertEqual(9 if owns_guard else 8, len(current_manifest["managed_files"]))
                 verified = self._verify_global(env)
                 self.assertEqual(0, verified.returncode, verified.stdout + verified.stderr)
 
                 legacy = self._downgrade_global_to_v010(root)
-                self.assertEqual(12 if owns_guard else 11, len(legacy["managed_files"]))
+                self.assertEqual(9 if owns_guard else 8, len(legacy["managed_files"]))
                 lock_path = root / source_edit._LOCK_NAME
                 lock_path.unlink(missing_ok=True)
                 before_rejection = self._global_files(root)
@@ -1639,7 +1734,7 @@ print("DONE", flush=True)
                         if not owns_guard:
                             self.assertEqual(user_config_after_install, user_config_path.read_bytes())
 
-    def test_global_unowned_command_collision_blocks_install_without_writes(self):
+    def test_global_unowned_retired_command_is_preserved_during_install(self):
         root = self.sandbox / "command-collision"
         root.mkdir()
         env = self.env.copy()
@@ -1650,10 +1745,13 @@ print("DONE", flush=True)
         before = self._global_files(root)
 
         result = self._engine(update=False, env=env)
-        self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("GLOBAL_INSTALL_CONFLICT", result.stdout + result.stderr)
-        self.assertEqual(before, self._global_files(root))
-        self.assertFalse((root / "olympus/orchestrator-install.json").exists())
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(b"user-owned command bytes\n", command.read_bytes())
+        manifest = json.loads((root / "olympus/orchestrator-install.json").read_text(encoding="utf-8"))
+        self.assertNotIn("commands/olympus.ultra.md", {item["path"] for item in manifest["managed_files"]})
+        self.assertEqual(
+            before["commands/olympus.ultra.md"], self._global_files(root)["commands/olympus.ultra.md"],
+        )
 
     def test_global_max_parallel_updates_only_global_kael_and_survives_update_verify(self):
         project = self._create_project()
@@ -1675,12 +1773,11 @@ print("DONE", flush=True)
             settings = json.loads((self.appdata / "Olympus/config.json").read_text(encoding="utf-8"))
             self.assertEqual({"model": kael["model"], "effort": kael["effort"]}, settings["overrides"]["kael"])
             self.assertEqual({"max_children": 2}, settings["orchestration"])
-            for role in ("kael", "atlas"):
-                rendered = self._agent(role).read_text(encoding="utf-8")
-                self.assertIn("MAX_ACTIVE_CHILDREN = 2", rendered)
-                if role == "kael":
-                    self.assertIn("adapt from zero to two children", rendered)
-                    self.assertIn(f'model: "{kael["model"]}#{kael["effort"]}"', rendered)
+            rendered = self._agent("kael").read_text(encoding="utf-8")
+            self.assertIn("MAX_ACTIVE_CHILDREN = 2", rendered)
+            self.assertIn("adapt from zero to two children", rendered)
+            self.assertIn(f'model: "{kael["model"]}#{kael["effort"]}"', rendered)
+            self.assertNotIn("MAX_ACTIVE_CHILDREN", self._agent("atlas").read_text(encoding="utf-8"))
 
         self.assertEqual(project_before, {
             path.relative_to(project).as_posix(): path.read_bytes()
@@ -1704,25 +1801,27 @@ print("DONE", flush=True)
                              "--target", str(project), "--harness", "opencode", "--dry-run", "--json"])
             self.assertEqual(0, code, output.getvalue())
             preview = json.loads(output.getvalue())
-            self.assertEqual([".opencode/agents/atlas.md", ".opencode/agents/kael.md"],
+            self.assertEqual([".opencode/agents/kael.md"],
                              [item["path"] for item in preview["data"]["changes"]])
             code = main(["--source", str(ROOT), "config", "apply", "--scope", "project",
                          "--target", str(project), "--harness", "opencode", "--execute"])
             self.assertEqual(0, code, output.getvalue())
         project_manifest = json.loads((project / ".opencode/orchestrator-install.json").read_text(encoding="utf-8"))
         project_entries = {item["path"]: item["sha256"] for item in project_manifest["managed_files"]}
-        for role in ("kael", "atlas"):
-            project_agent = project / f".opencode/agents/{role}.md"
-            rendered = project_agent.read_text(encoding="utf-8")
-            self.assertIn("MAX_ACTIVE_CHILDREN = 2", rendered)
-            self.assertEqual(
-                hashlib.sha256(project_agent.read_bytes()).hexdigest(),
-                project_entries[f".opencode/agents/{role}.md"],
-            )
-            if role == "kael":
-                self.assertIn("adapt from zero to two children", rendered)
+        project_kael = project / ".opencode/agents/kael.md"
+        rendered = project_kael.read_text(encoding="utf-8")
+        self.assertIn("MAX_ACTIVE_CHILDREN = 2", rendered)
+        self.assertIn("adapt from zero to two children", rendered)
+        self.assertEqual(
+            hashlib.sha256(project_kael.read_bytes()).hexdigest(), project_entries[".opencode/agents/kael.md"],
+        )
+        project_atlas = project / ".opencode/agents/atlas.md"
+        self.assertEqual(project_before[".opencode/agents/atlas.md"], project_atlas.read_bytes())
+        self.assertEqual(
+            hashlib.sha256(project_atlas.read_bytes()).hexdigest(), project_entries[".opencode/agents/atlas.md"],
+        )
 
-    def test_global_max_parallel_primary_endpoints_and_partial_recovery_are_atomic(self):
+    def test_global_max_parallel_updates_kael_and_recovers_atomically(self):
         source = self.sandbox / "parallel-source"
         self._copy_global_source(source)
 
@@ -1740,7 +1839,7 @@ print("DONE", flush=True)
 
         output = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(output):
-            for role in ("kael", "atlas", "nox"):
+            for role in ("kael", "atlas", "vera"):
                 self.assertEqual(
                     0, main(["--source", str(source), role, "set-model", "openai/gpt-6.1-sol",
                              "--scope", "global"]), output.getvalue(),
@@ -1760,22 +1859,24 @@ print("DONE", flush=True)
             self.assertEqual({"max_children": value}, preferences["orchestration"])
             self.assertEqual(
                 {role: {"model": "openai/gpt-6.1-sol", "effort": "high"}
-                 for role in ("kael", "atlas", "nox")},
+                 for role in ("kael", "atlas", "vera")},
                 preferences["overrides"],
             )
             manifest = json.loads((global_root / "olympus/orchestrator-install.json").read_text(encoding="utf-8"))
             entries = {item["path"]: item["sha256"] for item in manifest["managed_files"]}
-            for role in ("kael", "atlas", "nox"):
+            for role in ("kael", "atlas", "vera"):
                 agent = (global_root / f"agents/{role}.md").read_bytes()
-                if role in ("kael", "atlas"):
+                if role == "kael":
                     self.assertIn(f"MAX_ACTIVE_CHILDREN = {value}".encode(), agent)
+                else:
+                    self.assertNotIn(b"MAX_ACTIVE_CHILDREN", agent)
                 self.assertIn(b'model: "openai/gpt-6.1-sol#high"', agent)
                 self.assertEqual(hashlib.sha256(agent).hexdigest(), entries[f"agents/{role}.md"])
 
         with mock.patch.dict(os.environ, env, clear=True):
             expected = global_readonly._expected(source, load_renderer(source), ("opencode",))
             user_config.apply_to_expected(source, expected["opencode"])
-            for role in ("kael", "atlas", "nox"):
+            for role in ("kael", "atlas", "vera"):
                 self.assertEqual(
                     expected["opencode"][f"agents/{role}.md"],
                     (global_root / f"agents/{role}.md").read_bytes(),
@@ -1783,10 +1884,10 @@ print("DONE", flush=True)
 
         before_root = self._global_files(global_root)
         before_settings = settings.read_bytes()
-        for value in (0, 9):
+        for value in (0, 21):
             with self.subTest(invalid_value=value):
                 with mock.patch.dict(os.environ, env, clear=True):
-                    with self.assertRaisesRegex(user_config.UserConfigError, "integer from 1 to 8"):
+                    with self.assertRaisesRegex(user_config.UserConfigError, "integer from 1 to 20"):
                         user_config.set_max_children(source, value)
                 self.assertEqual(before_root, self._global_files(global_root))
                 self.assertEqual(before_settings, settings.read_bytes())
@@ -1804,7 +1905,7 @@ print("DONE", flush=True)
                 with self.assertRaises(KeyboardInterrupt):
                     user_config.set_max_children(source, 3)
         self.assertIn(b"MAX_ACTIVE_CHILDREN = 3", (global_root / "agents/kael.md").read_bytes())
-        self.assertIn(b"MAX_ACTIVE_CHILDREN = 4", (global_root / "agents/atlas.md").read_bytes())
+        self.assertNotIn(b"MAX_ACTIVE_CHILDREN", (global_root / "agents/atlas.md").read_bytes())
         self.assertEqual(before_settings, settings.read_bytes())
         self.assertTrue((global_root / ".olympus-cli-config-apply/record.json").is_file())
 
@@ -1834,7 +1935,7 @@ print("DONE", flush=True)
                 settings.parent.mkdir(parents=True)
                 settings_bytes = (json.dumps({
                     "schema_version": 1,
-                    "overrides": {"nox": {"model": "openai/gpt-6.1-sol", "effort": "high"}},
+                    "overrides": {"vera": {"model": "openai/gpt-6.1-sol", "effort": "high"}},
                     "orchestration": {"max_children": 2},
                 }, indent=2) + "\n").encode("utf-8")
                 settings.write_bytes(settings_bytes)
@@ -1853,7 +1954,7 @@ print("DONE", flush=True)
                 with mock.patch.dict(os.environ, env, clear=True):
                     renderer = load_renderer(source)
                     default = global_readonly._expected(
-                        source, renderer, ("opencode",), include_default_agent=True, max_children=4,
+                        source, renderer, ("opencode",), include_default_agent=True, max_children=10,
                     )
                     self.assertEqual(kael_source.read_bytes(), default["opencode"]["agents/kael.md"])
                     expected = global_readonly._expected(
@@ -1866,16 +1967,16 @@ print("DONE", flush=True)
                     self.assertIn(b"MAX_ACTIVE_CHILDREN = 2", installed_kael)
                     installed_atlas = (global_root / "agents/atlas.md").read_bytes()
                     self.assertEqual(expected["opencode"]["agents/atlas.md"], installed_atlas)
-                    self.assertIn(b"MAX_ACTIVE_CHILDREN = 2", installed_atlas)
+                    self.assertNotIn(b"MAX_ACTIVE_CHILDREN", installed_atlas)
                     if newline == "\r\n":
                         self.assertIn(b"\r\n", installed_kael)
                         self.assertNotIn(b"\r\r\n", installed_kael)
                         self.assertNotIn(b"\n", installed_kael.replace(b"\r\n", b""))
                     else:
                         self.assertNotIn(b"\r\n", installed_kael)
-                    installed_nox = (global_root / "agents/nox.md").read_bytes()
-                    self.assertEqual(expected["opencode"]["agents/nox.md"], installed_nox)
-                    self.assertIn(b'model: "openai/gpt-6.1-sol#high"', installed_nox)
+                    installed_vera = (global_root / "agents/vera.md").read_bytes()
+                    self.assertEqual(expected["opencode"]["agents/vera.md"], installed_vera)
+                    self.assertIn(b'model: "openai/gpt-6.1-sol#high"', installed_vera)
                     self.assertEqual(settings_bytes, settings.read_bytes())
                     manifest = json.loads(
                         (global_root / "olympus/orchestrator-install.json").read_text(encoding="utf-8")
@@ -1883,7 +1984,7 @@ print("DONE", flush=True)
                     for relative, raw in (
                         ("agents/kael.md", installed_kael),
                         ("agents/atlas.md", installed_atlas),
-                        ("agents/nox.md", installed_nox),
+                        ("agents/vera.md", installed_vera),
                     ):
                         entry = next(item for item in manifest["managed_files"] if item["path"] == relative)
                         self.assertEqual(hashlib.sha256(raw).hexdigest(), entry["sha256"])
@@ -1892,7 +1993,7 @@ print("DONE", flush=True)
                     )
                     self.assertEqual(("verify", "verified"), (verified.operation, verified.result))
 
-    def test_global_max_parallel_rejects_legacy_mismatched_primary_state_without_writes(self):
+    def test_global_max_parallel_updates_kael_only_with_legacy_mismatched_atlas_cap(self):
         source = self.sandbox / "legacy-primary-source"
         self._copy_global_source(source)
         renderer = load_renderer(source)
@@ -1902,78 +2003,103 @@ print("DONE", flush=True)
         expected_six = global_readonly._expected(
             source, renderer, ("opencode",), include_default_agent=True, max_children=6,
         )["opencode"]
+        expected_eight = global_readonly._expected(
+            source, renderer, ("opencode",), include_default_agent=True, max_children=8,
+        )["opencode"]
 
-        for requested in (6, 8):
-            with self.subTest(requested=requested):
-                global_root = self.sandbox / f"legacy-primary-{requested}" / "opencode"
-                global_root.mkdir(parents=True)
-                settings = self.sandbox / f"legacy-primary-{requested}" / "Olympus/config.json"
-                env = self.env.copy()
-                env.update({
-                    "OPENCODE_CONFIG_DIR": str(global_root),
-                    "OLYMPUS_CONFIG_FILE": str(settings),
-                    "OLYMPUS_PYTHON": sys.executable,
-                })
-                with mock.patch.dict(os.environ, env, clear=True):
-                    installed = global_install.install(
-                        source, version=RELEASE_VERSION, commit="fixture-legacy-primary",
-                    )
-                    self.assertEqual(("install", "committed"), (installed.operation, installed.result))
+        global_root = self.sandbox / "legacy-primary" / "opencode"
+        global_root.mkdir(parents=True)
+        settings = self.sandbox / "legacy-primary" / "Olympus/config.json"
+        env = self.env.copy()
+        env.update({
+            "OPENCODE_CONFIG_DIR": str(global_root),
+            "OLYMPUS_CONFIG_FILE": str(settings),
+            "OLYMPUS_PYTHON": sys.executable,
+        })
+        with mock.patch.dict(os.environ, env, clear=True):
+            installed = global_install.install(
+                source, version=RELEASE_VERSION, commit="fixture-legacy-primary",
+            )
+            self.assertEqual(("install", "committed"), (installed.operation, installed.result))
 
-                kael = global_root / "agents/kael.md"
-                atlas = global_root / "agents/atlas.md"
-                kael.write_bytes(expected_six["agents/kael.md"])
-                self.assertEqual(expected_four["agents/atlas.md"], atlas.read_bytes())
-                settings.parent.mkdir(parents=True, exist_ok=True)
-                preference_bytes = (
-                    json.dumps({
-                        "schema_version": 1, "overrides": {}, "orchestration": {"max_children": 6},
-                    }, indent=2) + "\n"
-                ).encode("utf-8")
-                settings.write_bytes(preference_bytes)
-                manifest_path = global_root / "olympus/orchestrator-install.json"
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                for role, agent in (("kael", kael), ("atlas", atlas)):
-                    entry = next(
-                        item for item in manifest["managed_files"] if item["path"] == f"agents/{role}.md"
-                    )
-                    entry["sha256"] = hashlib.sha256(agent.read_bytes()).hexdigest()
-                manifest_path.write_text(
-                    json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
-                )
-                entries = {item["path"]: item["sha256"] for item in manifest["managed_files"]}
-                for item in manifest["managed_files"]:
-                    managed = global_root / item["path"]
-                    self.assertTrue(managed.is_file(), item["path"])
-                    self.assertEqual(
-                        hashlib.sha256(managed.read_bytes()).hexdigest(), item["sha256"], item["path"],
-                    )
-                for role, agent in (("kael", kael), ("atlas", atlas)):
-                    self.assertEqual(hashlib.sha256(agent.read_bytes()).hexdigest(), entries[f"agents/{role}.md"])
-                self.assertIn(b"MAX_ACTIVE_CHILDREN = 6", kael.read_bytes())
-                self.assertIn(b"MAX_ACTIVE_CHILDREN = 4", atlas.read_bytes())
-                before_root = self._global_files(global_root)
-                self.assertFalse((global_root / ".olympus-cli-config-apply").exists())
+        kael = global_root / "agents/kael.md"
+        atlas = global_root / "agents/atlas.md"
+        kael.write_bytes(expected_six["agents/kael.md"])
+        self.assertEqual(expected_four["agents/atlas.md"], atlas.read_bytes())
+        self._set_legacy_global_primary_caps(global_root, {"kael": 6, "atlas": 4})
+        atlas_before = atlas.read_bytes()
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        preference_bytes = (
+            json.dumps({
+                "schema_version": 1, "overrides": {}, "orchestration": {"max_children": 6},
+            }, indent=2) + "\n"
+        ).encode("utf-8")
+        settings.write_bytes(preference_bytes)
+        manifest_path = global_root / "olympus/orchestrator-install.json"
+        manifest_before = json.loads(manifest_path.read_text(encoding="utf-8"))
+        before_receipts = {item["path"]: item["sha256"] for item in manifest_before["managed_files"]}
+        for item in manifest_before["managed_files"]:
+            managed = global_root / item["path"]
+            self.assertTrue(managed.is_file(), item["path"])
+            self.assertEqual(
+                hashlib.sha256(managed.read_bytes()).hexdigest(), item["sha256"], item["path"],
+            )
+        self.assertIn(b"MAX_ACTIVE_CHILDREN = 6", kael.read_bytes())
+        self.assertIn(b"MAX_ACTIVE_CHILDREN = 4", atlas_before)
+        self.assertFalse((global_root / ".olympus-cli-config-apply").exists())
 
-                output = io.StringIO()
-                errors = io.StringIO()
-                with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(output), \
-                        contextlib.redirect_stderr(errors):
-                    code = main(["--source", str(source), "config", "set-max-parallel", str(requested)])
-                diagnostic = output.getvalue() + errors.getvalue()
-                after_root = self._global_files(global_root)
-                changed_paths = sorted(
-                    path for path in before_root.keys() | after_root.keys()
-                    if before_root.get(path) != after_root.get(path)
-                )
-                preferences_unchanged = settings.read_bytes() == preference_bytes
-                journal_present = (global_root / ".olympus-cli-config-apply").exists()
-                self.assertTrue(
-                    code != 0 and before_root == after_root and preferences_unchanged and not journal_present,
-                    f"requested={requested} exit={code} root_unchanged={before_root == after_root} "
-                    f"preferences_unchanged={preferences_unchanged} journal_present={journal_present} "
-                    f"changed_paths={changed_paths}; {diagnostic}",
-                )
+        before_root = self._global_files(global_root)
+        output = io.StringIO()
+        errors = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(output), \
+                contextlib.redirect_stderr(errors):
+            code = main(["--source", str(source), "config", "set-max-parallel", "6"])
+        diagnostic = output.getvalue() + errors.getvalue()
+        self.assertEqual(0, code, diagnostic)
+        self.assertEqual(before_root, self._global_files(global_root))
+        self.assertEqual(preference_bytes, settings.read_bytes())
+        self.assertEqual(atlas_before, atlas.read_bytes())
+        self.assertFalse((global_root / ".olympus-cli-config-apply").exists())
+
+        before_root = self._global_files(global_root)
+        output = io.StringIO()
+        errors = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(output), \
+                contextlib.redirect_stderr(errors):
+            code = main(["--source", str(source), "config", "set-max-parallel", "8"])
+        diagnostic = output.getvalue() + errors.getvalue()
+        self.assertEqual(0, code, diagnostic)
+
+        after_root = self._global_files(global_root)
+        changed_paths = sorted(
+            path for path in before_root.keys() | after_root.keys()
+            if before_root.get(path) != after_root.get(path)
+        )
+        self.assertEqual(["agents/kael.md", "olympus/orchestrator-install.json"], changed_paths)
+        self.assertEqual(expected_eight["agents/kael.md"], kael.read_bytes())
+        self.assertNotEqual(before_root["agents/kael.md"], kael.read_bytes())
+        self.assertEqual(atlas_before, atlas.read_bytes())
+        preferences = json.loads(settings.read_text(encoding="utf-8"))
+        self.assertEqual({"max_children": 8}, preferences["orchestration"])
+        self.assertEqual({}, preferences["overrides"])
+        manifest_after = json.loads(manifest_path.read_text(encoding="utf-8"))
+        expected_manifest = dict(manifest_before)
+        expected_manifest["managed_files"] = [
+            {
+                **item,
+                "sha256": hashlib.sha256(kael.read_bytes()).hexdigest(),
+            } if item["path"] == "agents/kael.md" else item
+            for item in manifest_before["managed_files"]
+        ]
+        self.assertEqual(expected_manifest, manifest_after)
+        self.assertEqual(
+            before_receipts["agents/atlas.md"],
+            next(
+                item["sha256"] for item in manifest_after["managed_files"]
+                if item["path"] == "agents/atlas.md"
+            ),
+        )
+        self.assertFalse((global_root / ".olympus-cli-config-apply").exists())
 
     def test_global_update_rejects_mismatched_shared_primary_caps_without_writes(self):
         old_version = "v0.12.9"
@@ -1999,6 +2125,7 @@ print("DONE", flush=True)
             kael = global_root / "agents/kael.md"
             atlas = global_root / "agents/atlas.md"
             kael.write_bytes(expected_six["agents/kael.md"])
+            self._set_legacy_global_primary_caps(global_root, {"kael": 6, "atlas": 4})
             self.assertIn(b"MAX_ACTIVE_CHILDREN = 6", kael.read_bytes())
             self.assertIn(b"MAX_ACTIVE_CHILDREN = 4", atlas.read_bytes())
             settings.parent.mkdir(parents=True, exist_ok=True)
@@ -2083,13 +2210,14 @@ print("DONE", flush=True)
                 (global_root / "olympus/orchestrator-install.json").read_text(encoding="utf-8")
             )
             self.assertEqual(old_version, old_manifest["installed_version"])
+            self._set_legacy_global_primary_caps(global_root, {"kael": 4, "atlas": 4})
             for role in ("kael", "atlas"):
                 self.assertIn(b"MAX_ACTIVE_CHILDREN = 4", (global_root / f"agents/{role}.md").read_bytes())
 
             preference_bytes = (
                 json.dumps({
                     "schema_version": 1,
-                    "overrides": {"nox": {"model": "openai/gpt-6.1-sol", "effort": "high"}},
+                    "overrides": {"vera": {"model": "openai/gpt-6.1-sol", "effort": "high"}},
                     "orchestration": {"max_children": 6},
                 }, indent=2) + "\n"
             ).encode("utf-8")
@@ -2123,13 +2251,16 @@ print("DONE", flush=True)
         entries = {item["path"]: item["sha256"] for item in manifest["managed_files"]}
         for role in ("kael", "atlas"):
             raw = (global_root / f"agents/{role}.md").read_bytes()
-            self.assertIn(b"MAX_ACTIVE_CHILDREN = 6", raw)
+            if role == "kael":
+                self.assertIn(b"MAX_ACTIVE_CHILDREN = 6", raw)
+            else:
+                self.assertNotIn(b"MAX_ACTIVE_CHILDREN", raw)
             self.assertIn(f"Fixture candidate release wording for {role}.".encode(), raw)
             self.assertNotIn(b"Fixture previous-release prompt text", raw)
             self.assertEqual(hashlib.sha256(raw).hexdigest(), entries[f"agents/{role}.md"])
-        nox = (global_root / "agents/nox.md").read_bytes()
-        self.assertIn(b'model: "openai/gpt-6.1-sol#high"', nox)
-        self.assertEqual(hashlib.sha256(nox).hexdigest(), entries["agents/nox.md"])
+        vera = (global_root / "agents/vera.md").read_bytes()
+        self.assertIn(b'model: "openai/gpt-6.1-sol#high"', vera)
+        self.assertEqual(hashlib.sha256(vera).hexdigest(), entries["agents/vera.md"])
         self.assertFalse((global_root / global_install._SCRATCH).exists())
 
     def test_global_max_parallel_refuses_pending_lock_and_managed_drift(self):
@@ -2179,7 +2310,7 @@ print("DONE", flush=True)
         atlas_original = atlas.read_bytes()
         atlas.write_bytes(atlas_original + b"\n# preserve Atlas drift\n")
         atlas_drifted = atlas.read_bytes()
-        with self.assertRaisesRegex(user_config.UserConfigError, "changed outside Olympus"):
+        with self.assertRaisesRegex(user_config.UserConfigError, "Unchanged manifest-owned resource drifted"):
             user_config.set_max_children(ROOT, 2)
         self.assertEqual(original, agent.read_bytes())
         self.assertEqual(atlas_drifted, atlas.read_bytes())
@@ -2242,22 +2373,22 @@ print("DONE", flush=True)
         make_junction(aligned_parent, aligned_target)
         aligned_env = self.env.copy()
         aligned_env["OLYMPUS_CONFIG_FILE"] = str(aligned_settings)
-        agent, manifest = self._agent("nox"), self.manifest_path
-        nox = next(row for row in user_config.effective_roles(ROOT) if row["role"] == "nox")
-        aligned_agent = user_config._replace_agent_model(agent.read_bytes(), nox["model"], nox["effort"], "nox")
+        agent, manifest = self._agent("vera"), self.manifest_path
+        vera = next(row for row in user_config.effective_roles(ROOT) if row["role"] == "vera")
+        aligned_agent = user_config._replace_agent_model(agent.read_bytes(), vera["model"], vera["effort"], "vera")
         agent.write_bytes(aligned_agent)
         manifest_data = json.loads(manifest.read_text(encoding="utf-8"))
-        nox_receipt = next(item for item in manifest_data["managed_files"] if item["path"] == "agents/nox.md")
-        nox_receipt["sha256"] = hashlib.sha256(aligned_agent).hexdigest()
+        vera_receipt = next(item for item in manifest_data["managed_files"] if item["path"] == "agents/vera.md")
+        vera_receipt["sha256"] = hashlib.sha256(aligned_agent).hexdigest()
         manifest.write_bytes((json.dumps(manifest_data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
         before_agent, before_manifest = agent.read_bytes(), manifest.read_bytes()
         self.assertEqual(aligned_agent, user_config._replace_agent_model(
-            agent.read_bytes(), nox["model"], nox["effort"], "nox",
+            agent.read_bytes(), vera["model"], vera["effort"], "vera",
         ))
         try:
             with mock.patch.dict(os.environ, aligned_env, clear=True):
                 with self.assertRaisesRegex(user_config.UserConfigError, "Global user configuration parent"):
-                    user_config.set_override(ROOT, "nox", "effort", nox["effort"])
+                    user_config.set_override(ROOT, "vera", "effort", vera["effort"])
             self.assertFalse((aligned_target / "config.json").exists())
             self.assertEqual(b"harmless redirect sentinel\n", aligned_sentinel.read_bytes())
             self.assertEqual(before_agent, agent.read_bytes())
@@ -2266,7 +2397,7 @@ print("DONE", flush=True)
             remove_junction(aligned_parent)
 
         with mock.patch.dict(os.environ, aligned_env, clear=True):
-            user_config.set_override(ROOT, "nox", "effort", nox["effort"])
+            user_config.set_override(ROOT, "vera", "effort", vera["effort"])
         self.assertTrue(aligned_settings.is_file())
         self.assertEqual(before_agent, agent.read_bytes())
         self.assertEqual(before_manifest, manifest.read_bytes())
@@ -2289,7 +2420,7 @@ print("DONE", flush=True)
         env = self.env.copy()
         env.update({"OPENCODE_CONFIG_DIR": str(absent_root), "OLYMPUS_CONFIG_FILE": str(settings)})
         with mock.patch.dict(os.environ, env, clear=True):
-            self.assertEqual(4, user_config.max_children(ROOT))
+            self.assertEqual(10, user_config.max_children(ROOT))
             for value in (1, 4, 8):
                 path, applied = user_config.set_max_children(ROOT, value)
                 self.assertEqual(value, user_config.max_children(ROOT))
@@ -2310,7 +2441,7 @@ print("DONE", flush=True)
 
         invalid = (
             {"max_children": True}, {"max_children": "2"}, {"max_children": 2.0},
-            {"max_children": 0}, {"max_children": 9}, {"max_children": 2, "extra": 1},
+            {"max_children": 0}, {"max_children": 21}, {"max_children": 2, "extra": 1},
         )
         original = settings.read_bytes()
         for orchestration in invalid:
@@ -2326,7 +2457,7 @@ print("DONE", flush=True)
         before_root = {path.relative_to(self.root).as_posix(): path.read_bytes()
                        for path in self.root.rglob("*") if path.is_file()}
         before_settings = settings.read_bytes()
-        for invalid_value in ("0", "9", "2.0", "not-a-number"):
+        for invalid_value in ("0", "21", "2.0", "not-a-number"):
             output = io.StringIO()
             with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(output):
                 self.assertEqual(2, main(["--source", str(ROOT), "config", "set-max-parallel", invalid_value]))
@@ -2351,7 +2482,7 @@ print("DONE", flush=True)
         self.assertEqual(original, settings.read_bytes())
         self.assertEqual([".olympus-cli-edit.lock"], sorted(item.name for item in absent_root.iterdir()))
 
-    def test_global_override_preserves_current_fifteen_resource_user_config(self):
+    def test_global_override_preserves_current_eight_resource_user_config(self):
         root = self.sandbox / "global-user-config"
         root.mkdir()
         (root / "opencode.json").write_text(
@@ -2360,7 +2491,7 @@ print("DONE", flush=True)
             '  ],\n  "user_setting": true\n}\n',
             encoding="utf-8",
         )
-        settings = self.sandbox / "user-config-15" / "Olympus" / "config.json"
+        settings = self.sandbox / "user-config-eight" / "Olympus" / "config.json"
         env = self.env.copy()
         env.update({"OPENCODE_CONFIG_DIR": str(root), "OLYMPUS_CONFIG_FILE": str(settings)})
         installed = self._engine(update=False, env=env)
@@ -2369,18 +2500,18 @@ print("DONE", flush=True)
         manifest_path = root / "olympus/orchestrator-install.json"
         manifest_before = manifest_path.read_bytes()
         manifest = json.loads(manifest_before)
-        self.assertEqual(14, len(manifest["managed_files"]))
+        self.assertEqual(8, len(manifest["managed_files"]))
         self.assertNotIn("opencode.jsonc", {item["path"] for item in manifest["managed_files"]})
 
         with mock.patch.dict(os.environ, env, clear=True):
-            path, applied = user_config.set_override(ROOT, "nox", "effort", "high")
+            path, applied = user_config.set_override(ROOT, "vera", "effort", "high")
 
         self.assertTrue(applied)
         self.assertEqual(settings.resolve(), path)
         self.assertEqual(original_config, (root / "opencode.json").read_bytes())
-        self.assertIn(b'model: "openai/gpt-6-luna#high"', (root / "agents/nox.md").read_bytes())
+        self.assertIn(b'model: "openai/gpt-6-luna#high"', (root / "agents/vera.md").read_bytes())
         self.assertNotEqual(manifest_before, manifest_path.read_bytes())
-        self.assertEqual({"schema_version": 1, "overrides": {"nox": {"effort": "high"}}},
+        self.assertEqual({"schema_version": 1, "overrides": {"vera": {"effort": "high"}}},
                          json.loads(settings.read_text(encoding="utf-8")))
 
     def test_global_override_creates_only_lock_root_when_safe_root_is_absent(self):
@@ -2389,14 +2520,14 @@ print("DONE", flush=True)
         env = self.env.copy()
         env.update({"OPENCODE_CONFIG_DIR": str(root), "OLYMPUS_CONFIG_FILE": str(settings)})
         with mock.patch.dict(os.environ, env, clear=True):
-            path, applied = user_config.set_override(ROOT, "nox", "effort", "high")
+            path, applied = user_config.set_override(ROOT, "vera", "effort", "high")
 
         self.assertFalse(applied)
         self.assertEqual(settings.resolve(), path)
         self.assertEqual([".olympus-cli-edit.lock"], sorted(item.name for item in root.iterdir()))
         self.assertEqual(0, (root / ".olympus-cli-edit.lock").stat().st_size)
         self.assertFalse((root / "olympus/orchestrator-install.json").exists())
-        self.assertEqual({"schema_version": 1, "overrides": {"nox": {"effort": "high"}}},
+        self.assertEqual({"schema_version": 1, "overrides": {"vera": {"effort": "high"}}},
                          json.loads(settings.read_text(encoding="utf-8")))
 
     def test_global_preferences_lock_serializes_writers_from_different_roots(self):
@@ -2410,22 +2541,22 @@ print("DONE", flush=True)
                 with self.assertRaisesRegex(
                         user_config.UserConfigError,
                         "shared preferences lock.*owned by another process"):
-                    user_config.set_override(ROOT, "nox", "effort", "high")
+                    user_config.set_override(ROOT, "vera", "effort", "high")
             self.assertFalse(settings.exists())
             self.assertFalse((other_root / "olympus/orchestrator-install.json").exists())
         finally:
             self._stop_preference_lock_owner(owner)
 
         with mock.patch.dict(os.environ, env, clear=True):
-            user_config.set_override(ROOT, "nox", "effort", "high")
+            user_config.set_override(ROOT, "vera", "effort", "high")
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"nox": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"vera": {"effort": "high"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         with mock.patch.dict(os.environ, env, clear=True):
-            user_config.set_override(ROOT, "nox", "effort", "medium")
+            user_config.set_override(ROOT, "vera", "effort", "medium")
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"nox": {"effort": "medium"}}},
+            {"schema_version": 1, "overrides": {"vera": {"effort": "medium"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
 
@@ -2435,29 +2566,29 @@ print("DONE", flush=True)
         env = self.env.copy()
         env["OLYMPUS_CONFIG_FILE"] = str(settings)
         with mock.patch.dict(os.environ, env, clear=True):
-            user_config.set_override(ROOT, "nox", "effort", "medium", "global")
-            user_config.set_override(ROOT, "nox", "effort", "medium", "project", project)
+            user_config.set_override(ROOT, "vera", "effort", "medium", "global")
+            user_config.set_override(ROOT, "vera", "effort", "medium", "project", project)
 
         writer = self._start_paused_global_override(env, "atlas", "effort", "high")
         try:
             with mock.patch.dict(os.environ, env, clear=True):
                 with self.assertRaisesRegex(
                         user_config.UserConfigError, "shared preferences lock.*owned by another process"):
-                    user_config.set_override(ROOT, "nox", "effort", "medium", "project", project)
+                    user_config.set_override(ROOT, "vera", "effort", "medium", "project", project)
         finally:
             self._stop_paused_global_override(writer)
 
         self.assertEqual(
             {"schema_version": 1, "overrides": {
-                "nox": {"effort": "medium"}, "atlas": {"effort": "high"},
+                "vera": {"effort": "medium"}, "atlas": {"effort": "high"},
             }},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         with mock.patch.dict(os.environ, env, clear=True):
-            user_config.set_override(ROOT, "nox", "effort", "low", "project", project)
+            user_config.set_override(ROOT, "vera", "effort", "low", "project", project)
         self.assertEqual(
             {"schema_version": 1, "overrides": {
-                "nox": {"effort": "low"}, "atlas": {"effort": "high"},
+                "vera": {"effort": "low"}, "atlas": {"effort": "high"},
             }},
             json.loads(settings.read_text(encoding="utf-8")),
         )
@@ -2467,7 +2598,7 @@ print("DONE", flush=True)
         settings = project / ".opencode/olympus-config.json"
         settings.write_bytes(b'{"schema_version":1,"overrides":{}}\n')
         before = settings.read_bytes()
-        original_agent = (project / ".opencode/agents/nox.md").read_bytes()
+        original_agent = (project / ".opencode/agents/vera.md").read_bytes()
         env = self.env.copy()
         preference_alias = project / ".opencode/../.opencode/OLYMPUS-CONFIG.JSON"
         env["OLYMPUS_CONFIG_FILE"] = str(preference_alias)
@@ -2475,14 +2606,14 @@ print("DONE", flush=True)
 
         def interrupt_after_agent(*args, **kwargs):
             result = publish(*args, **kwargs)
-            if args[4] == ".opencode/agents/nox.md":
+            if args[4] == ".opencode/agents/vera.md":
                 raise KeyboardInterrupt("leave project settings recovery evidence")
             return result
 
         with mock.patch.dict(os.environ, env, clear=True):
             with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=interrupt_after_agent):
                 with self.assertRaises(KeyboardInterrupt):
-                    user_config.set_override(ROOT, "nox", "effort", "high", "project", project)
+                    user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
 
         pending = project / ".olympus-cli-config-apply/record.json"
         self.assertTrue(pending.is_file())
@@ -2495,11 +2626,11 @@ print("DONE", flush=True)
         self.assertEqual(before, settings.read_bytes())
         self.assertIsNotNone(blocked, "global setter was allowed past the pending project recovery journal")
         self.assertRegex(str(blocked), "pending.*recovery")
-        self.assertNotEqual(original_agent, (project / ".opencode/agents/nox.md").read_bytes())
+        self.assertNotEqual(original_agent, (project / ".opencode/agents/vera.md").read_bytes())
         with mock.patch.dict(os.environ, env, clear=True):
             self.assertEqual("rolled_back", config_apply_transaction.recover(project, ROOT))
             user_config.set_override(ROOT, "atlas", "effort", "high", "global")
-        self.assertEqual(original_agent, (project / ".opencode/agents/nox.md").read_bytes())
+        self.assertEqual(original_agent, (project / ".opencode/agents/vera.md").read_bytes())
         self.assertEqual(
             {"schema_version": 1, "overrides": {"atlas": {"effort": "high"}}},
             json.loads(settings.read_text(encoding="utf-8")),
@@ -2510,21 +2641,21 @@ print("DONE", flush=True)
         settings = project / ".opencode/olympus-config.json"
         settings.write_bytes(b'{"schema_version":1,"overrides":{}}\n')
         before = settings.read_bytes()
-        original_agent = self._agent("nox").read_bytes()
+        original_agent = self._agent("vera").read_bytes()
         env = self.env.copy()
         env["OLYMPUS_CONFIG_FILE"] = str(settings)
         publish = config_apply_transaction._settings_publish
 
         def interrupt_after_agent(*args, **kwargs):
             result = publish(*args, **kwargs)
-            if args[4] == "agents/nox.md":
+            if args[4] == "agents/vera.md":
                 raise KeyboardInterrupt("leave global settings recovery evidence")
             return result
 
         with mock.patch.dict(os.environ, env, clear=True):
             with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=interrupt_after_agent):
                 with self.assertRaises(KeyboardInterrupt):
-                    user_config.set_override(ROOT, "nox", "effort", "high", "global")
+                    user_config.set_override(ROOT, "vera", "effort", "high", "global")
 
         pending = self.root / ".olympus-cli-config-apply/record.json"
         self.assertTrue(pending.is_file())
@@ -2538,7 +2669,7 @@ print("DONE", flush=True)
                 config_apply_transaction.recover(project, ROOT)
         self.assertEqual(before, settings.read_bytes())
         self.assertTrue(pending.is_file())
-        self.assertNotEqual(original_agent, self._agent("nox").read_bytes())
+        self.assertNotEqual(original_agent, self._agent("vera").read_bytes())
         with mock.patch.dict(os.environ, env, clear=True):
             self.assertEqual(
                 "rolled_back",
@@ -2546,7 +2677,7 @@ print("DONE", flush=True)
             )
         with mock.patch.dict(os.environ, project_env, clear=True):
             user_config.set_override(ROOT, "atlas", "effort", "high", "project", project)
-        self.assertEqual(original_agent, self._agent("nox").read_bytes())
+        self.assertEqual(original_agent, self._agent("vera").read_bytes())
         self.assertEqual(
             {"schema_version": 1, "overrides": {"atlas": {"effort": "high"}}},
             json.loads(settings.read_text(encoding="utf-8")),
@@ -2565,7 +2696,7 @@ print("DONE", flush=True)
                     "olympus.config_apply_transaction._write_record_new",
                     side_effect=KeyboardInterrupt("leave only the shared recovery pointer")):
                 with self.assertRaises(KeyboardInterrupt):
-                    user_config.set_override(ROOT, "nox", "effort", "high", "project", project)
+                    user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
         self.assertTrue(marker.is_file())
         self.assertFalse((project / ".olympus-cli-config-apply").exists())
 
@@ -2582,7 +2713,7 @@ print("DONE", flush=True)
         settings = project / ".opencode/olympus-config.json"
         settings.write_bytes(b'{"schema_version":1,"overrides":{}}\n')
         before = settings.read_bytes()
-        original_agent = (project / ".opencode/agents/nox.md").read_bytes()
+        original_agent = (project / ".opencode/agents/vera.md").read_bytes()
         env = self.env.copy()
         env["OLYMPUS_CONFIG_FILE"] = str(
             project / ".opencode/../.opencode/OLYMPUS-CONFIG.JSON"
@@ -2591,7 +2722,7 @@ print("DONE", flush=True)
 
         def interrupt_after_agent(*args, **kwargs):
             result = publish(*args, **kwargs)
-            if args[4] == ".opencode/agents/nox.md":
+            if args[4] == ".opencode/agents/vera.md":
                 raise KeyboardInterrupt("leave markerless legacy project settings journal")
             return result
 
@@ -2601,7 +2732,7 @@ print("DONE", flush=True)
                         "olympus.config_apply_transaction._settings_publish",
                         side_effect=interrupt_after_agent):
                     with self.assertRaises(KeyboardInterrupt):
-                        user_config.set_override(ROOT, "nox", "effort", "high", "project", project)
+                        user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
 
         pending = project / ".olympus-cli-config-apply/record.json"
         marker = settings.parent / config_apply_transaction._SETTINGS_RECOVERY_MARKER
@@ -2630,7 +2761,7 @@ print("DONE", flush=True)
                 user_config.set_max_children(ROOT, 3)
             self.assertEqual("rolled_back", config_apply_transaction.recover(project, ROOT))
             user_config.set_override(ROOT, "veyra", "effort", "high", "global")
-        self.assertEqual(original_agent, (project / ".opencode/agents/nox.md").read_bytes())
+        self.assertEqual(original_agent, (project / ".opencode/agents/vera.md").read_bytes())
         self.assertEqual(
             {"schema_version": 1, "overrides": {"veyra": {"effort": "high"}}},
             json.loads(settings.read_text(encoding="utf-8")),
@@ -2680,19 +2811,19 @@ else:
 
     def test_project_recovery_obeys_preference_lock_and_releases_target_lock(self):
         project = self._create_project()
-        agent = project / ".opencode/agents/nox.md"
+        agent = project / ".opencode/agents/vera.md"
         original = agent.read_bytes()
         publish = config_apply_transaction._settings_publish
 
         def interrupt_after_agent(*args, **kwargs):
             result = publish(*args, **kwargs)
-            if args[4] == ".opencode/agents/nox.md":
+            if args[4] == ".opencode/agents/vera.md":
                 raise KeyboardInterrupt("leave project recovery evidence")
             return result
 
         with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=interrupt_after_agent):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "nox", "effort", "high", "project", project)
+                user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
 
         pending = project / ".olympus-cli-config-apply/record.json"
         preferences = project / ".opencode/olympus-config.json"
@@ -2713,19 +2844,19 @@ else:
 
     def test_global_recovery_obeys_preference_lock_and_releases_target_lock(self):
         settings = self.appdata / "Olympus/config.json"
-        agent = self._agent("nox")
+        agent = self._agent("vera")
         original_agent, original_manifest = agent.read_bytes(), self.manifest_path.read_bytes()
         publish = config_apply_transaction._settings_publish
 
         def interrupt_after_agent(*args, **kwargs):
             result = publish(*args, **kwargs)
-            if args[4] == "agents/nox.md":
+            if args[4] == "agents/vera.md":
                 raise KeyboardInterrupt("leave global recovery evidence")
             return result
 
         with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=interrupt_after_agent):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "high")
 
         pending = self.root / ".olympus-cli-config-apply/record.json"
         owner = self._start_preference_lock_owner(settings)
@@ -3039,10 +3170,10 @@ else:
         with mock.patch("olympus.user_config._win_rename", side_effect=replace_then_error):
             with self.assertRaisesRegex(
                     user_config.UserConfigError, "replacement occurred.*preserve.*recovery evidence"):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "high")
 
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"nox": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"vera": {"effort": "high"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         self.assertTrue((self.root / ".olympus-cli-config-apply/record.json").is_file())
@@ -3063,7 +3194,7 @@ else:
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch("olympus.global_readonly.shutil.which", return_value=None):
             with self.assertRaisesRegex(user_config.UserConfigError, "Cannot safely resolve the global OpenCode root"):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "high")
         self.assertFalse(settings.exists())
 
         blocker = self.sandbox / "not-a-directory"
@@ -3075,7 +3206,7 @@ else:
                            "OLYMPUS_CONFIG_FILE": str(unsafe_settings)})
         with mock.patch.dict(os.environ, unsafe_env, clear=True):
             with self.assertRaisesRegex(user_config.UserConfigError, "Cannot safely resolve the global OpenCode root"):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "high")
         self.assertEqual(b"preserve", blocker.read_bytes())
         self.assertFalse(unsafe_settings.exists())
         self.assertFalse(unsafe_root.exists())
@@ -3091,7 +3222,7 @@ else:
             with self.assertRaisesRegex(
                     user_config.UserConfigError,
                     "Cannot safely lock the global OpenCode root.*Stable lock is owned by another process"):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "high")
             self.assertEqual(before_root, self._global_files())
             self.assertEqual(before_settings, settings.read_bytes())
             self.assertTrue((self.root / source_edit._LOCK_NAME).is_file())
@@ -3106,7 +3237,7 @@ else:
                 pending.write_bytes(b"corrupt pending evidence")
                 before_root, before_settings = self._global_files(), settings.read_bytes() if settings.exists() else None
                 with self.assertRaisesRegex(user_config.UserConfigError, "pending Olympus global"):
-                    user_config.set_override(ROOT, "nox", "effort", "high")
+                    user_config.set_override(ROOT, "vera", "effort", "high")
                 self.assertEqual(before_root, self._global_files())
                 self.assertEqual(before_settings, settings.read_bytes() if settings.exists() else None)
                 self.assertEqual(b"corrupt pending evidence", pending.read_bytes())
@@ -3125,7 +3256,7 @@ else:
         before_root, before_settings = self._global_files(), settings.read_bytes() if settings.exists() else None
         with mock.patch("olympus.config_apply_transaction.os.lstat", side_effect=fail_pending_inspection):
             with self.assertRaisesRegex(user_config.UserConfigError, "pending Olympus global"):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "high")
         self.assertEqual(before_root, self._global_files())
         self.assertEqual(before_settings, settings.read_bytes() if settings.exists() else None)
         self.assertFalse(unreadable.exists())
@@ -3136,7 +3267,7 @@ else:
         marker.write_bytes(b"{corrupt guard intent")
         before_root = self._global_files()
         with self.assertRaisesRegex(user_config.UserConfigError, "OpenCode guard transaction is pending"):
-            user_config.set_override(ROOT, "nox", "effort", "high")
+            user_config.set_override(ROOT, "vera", "effort", "high")
         self.assertEqual(before_root, self._global_files())
         self.assertEqual(b"{corrupt guard intent", marker.read_bytes())
         marker.unlink()
@@ -3151,7 +3282,7 @@ else:
         before_root = self._global_files()
         with mock.patch("olympus.config_apply._read_target_file", side_effect=fail_marker_read):
             with self.assertRaisesRegex(user_config.UserConfigError, "controlled marker inspection failure"):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "high")
         self.assertEqual(before_root, self._global_files())
         self.assertFalse(marker.exists())
 
@@ -3221,7 +3352,7 @@ else:
         self.assertEqual(0, result.returncode, output)
         self.assertIn("The following 2 globally managed Olympus agents have been modified:", output)
         self.assertIn("- Kael", output)
-        self.assertIn("- Thales", output)
+        self.assertIn("- Atlas", output)
         self.assertIn("Overwrite them with the new version? [y/N]", output)
         self.assertEqual(1, output.count("OLYMPUS_TEST_PROMPT"))
         for role, content in originals.items():
@@ -3242,7 +3373,7 @@ else:
 
     def test_update_two_changed_agents_noninteractive_stops_without_writing(self):
         self._change_two_agents()
-        before_agents = {role: self._agent(role).read_bytes() for role in ("kael", "thales")}
+        before_agents = {role: self._agent(role).read_bytes() for role in ("kael", "atlas")}
         before_manifest = self.manifest_path.read_bytes()
         result = self._engine(update=True, noninteractive=True)
         output = result.stdout + result.stderr

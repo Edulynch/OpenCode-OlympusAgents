@@ -291,9 +291,9 @@ if ($Child) {
             'python-latest https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest'
     ) ("requests=$($earlyPythonLatest -join ',')")
     [void](Invoke-Olympus 'help' @('help') 'Olympus global CLI')
-    [void](Invoke-Olympus 'agents-list' @('agents', 'list') '(?m)^[ \t]+nox[ \t]+openai/gpt-6-luna[ \t]+max[ \t]+canonical default\r?$')
-    [void](Invoke-Olympus 'nox-set-model' @('nox', 'set-model', 'openai/gpt-6.1-sol') 'openai/gpt-6\.1-sol')
-    [void](Invoke-Olympus 'nox-set-effort' @('nox', 'set-effort', 'high') 'high')
+    [void](Invoke-Olympus 'agents-list' @('agents', 'list') '(?m)^[ \t]+kael[ \t]+openai/gpt-6\.2-sol[ \t]+high[ \t]+canonical default\r?$')
+    [void](Invoke-Olympus 'kovan-set-model' @('kovan', 'set-model', 'openai/gpt-6.1-sol') 'openai/gpt-6\.1-sol')
+    [void](Invoke-Olympus 'kovan-set-effort' @('kovan', 'set-effort', 'high') 'high')
     [void](Invoke-Olympus 'config-list' @('config', 'list') 'Run ''olympus doctor'' after manual edits\.')
 
     $oldPythonPath = [Environment]::GetEnvironmentVariable('PYTHONPATH', 'Process')
@@ -340,7 +340,7 @@ if ($Child) {
             $_ -cne 'python-latest https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest'
         }).Count -eq 0
     ) ("requests=$($allPythonLatest -join ',')")
-    [void](Invoke-Olympus 'agents-list-after-update' @('agents', 'list') '(?m)^[ \t]+nox[ \t]+openai/gpt-6\.1-sol[ \t]+high[ \t]+global override\r?$')
+    [void](Invoke-Olympus 'agents-list-after-update' @('agents', 'list') '(?m)^[ \t]+kovan[ \t]+openai/gpt-6\.1-sol[ \t]+high[ \t]+global override\r?$')
     Assert 'DOCTOR_POWERSHELL_RESOLVES_ON_ISOLATED_PATH' (
         $null -ne (Get-Command pwsh -CommandType Application -ErrorAction SilentlyContinue)
     )
@@ -438,11 +438,9 @@ print(json.dumps({
         ConvertFrom-Json -AsHashtable -Depth 20
     $sourceComparisons = foreach ($entry in @($resourceManifest.managed_files | Sort-Object path)) {
         $relative = ([string]$entry.path).Replace('\','/')
-        $archiveResource = if ($relative -in @('agents/kael.md','agents/atlas.md','agents/helios.md',
-                'agents/kovan.md','agents/nox.md','agents/talos.md','agents/thales.md','agents/vera.md',
-                'agents/veyra.md') -or
-            $relative.StartsWith('plugins/olympus-activity/', [StringComparison]::Ordinal) -or
-            $relative.StartsWith('commands/', [StringComparison]::Ordinal)) {
+        $archiveResource = if ($relative -in @('agents/kael.md','agents/atlas.md','agents/kovan.md',
+                'agents/talos.md','agents/vera.md','agents/veyra.md') -or
+            $relative.StartsWith('plugins/olympus-activity/', [StringComparison]::Ordinal)) {
             Join-Path $uvArchiveSource ('.opencode/' + $relative)
         } elseif ($relative -ceq 'opencode.jsonc') {
             Join-Path $uvArchiveSource 'olympus/harnesses/opencode/global-permissions.jsonc'
@@ -495,7 +493,7 @@ print(json.dumps({
     }
     Assert 'DOCTOR_SOURCE_ARCHIVE_EXPECTATION_ACTUAL_AND_RECEIPT_MATCH' (
         $expectedPackageEvidence.version -ceq $env:OLYMPUS_SMOKE_RELEASE_VERSION -and
-        $sourceComparisons.Count -eq 14
+        $sourceComparisons.Count -eq 8
     ) ("archive_sha256=$archiveInputSha256; source=$($expectedPackageEvidence.source_root); managed=$($sourceComparisons.Count)")
     [void](Invoke-Olympus 'doctor' @('doctor') 'doctor: ok')
 
@@ -610,8 +608,8 @@ print(json.dumps({
     )
 
     $globalAgent = Join-Path $env:OPENCODE_CONFIG_DIR 'agents/kael.md'
-    $missingGlobalAgent = Join-Path $env:OPENCODE_CONFIG_DIR 'agents/nox.md'
-    $expectedGlobalNox = [IO.File]::ReadAllText($missingGlobalAgent)
+    $missingGlobalAgent = Join-Path $env:OPENCODE_CONFIG_DIR 'agents/kovan.md'
+    $expectedGlobalKovan = [IO.File]::ReadAllText($missingGlobalAgent)
     [IO.File]::AppendAllText($globalAgent, "`n# fixture-only managed drift`n", $Utf8NoBom)
     [IO.File]::Delete($missingGlobalAgent)
     $manifest = [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST) |
@@ -656,7 +654,7 @@ print(json.dumps({
     ) $forceRepairAgentEvidence
     Write-Output "FORCE_REPAIR_GLOBAL_AGENT_COMPARE: $forceRepairAgentEvidence"
     Assert 'FORCE_RESTORES_MISSING_GLOBAL_AGENT' (
-        [IO.File]::ReadAllText($missingGlobalAgent) -ceq $expectedGlobalNox
+        [IO.File]::ReadAllText($missingGlobalAgent) -ceq $expectedGlobalKovan
     )
     Assert 'FORCE_PRESERVES_USER_GLOBAL_FILES' (
         [Convert]::ToBase64String($userConfigBeforeForce) -ceq
@@ -1388,10 +1386,10 @@ finally:
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($opencodeConfig)))
     Assert 'USER_GLOBAL_FILE_PRESERVED' ([IO.File]::ReadAllText($globalMarker) -ceq ('unmanaged global file' + $newline))
     $userConfiguration = [IO.File]::ReadAllText($userConfig) | ConvertFrom-Json -AsHashtable -Depth 20
-    Assert 'USER_OVERRIDE_PRESERVED' ($userConfiguration.overrides.nox.model -ceq 'openai/gpt-6.1-sol' -and
-        $userConfiguration.overrides.nox.effort -ceq 'high')
+    Assert 'USER_OVERRIDE_PRESERVED' ($userConfiguration.overrides.kovan.model -ceq 'openai/gpt-6.1-sol' -and
+        $userConfiguration.overrides.kovan.effort -ceq 'high')
     Assert 'GLOBAL_MANAGED_RESOURCES_UNINSTALLED' (-not (Test-Path -LiteralPath $manifest) -and
-        -not (Test-Path -LiteralPath (Join-Path $opencodeRoot 'agents/nox.md')))
+        -not (Test-Path -LiteralPath (Join-Path $opencodeRoot 'agents/kovan.md')))
     Assert 'UV_TOOL_PRESERVED_AFTER_RESOURCE_UNINSTALL' (
         (Get-UvToolVersion) -ceq $nextVersion
     ) ([string](Get-UvToolVersion))

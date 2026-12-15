@@ -43,12 +43,9 @@ const jobKinds = new Set(["shell", "subagent", "image", "video", "codemode"])
 
 const names: Record<string, string> = {
   atlas: "Atlas — The Planner",
-  helios: "Helios — The Optimizer",
   kael: "Kael — The Orchestrator",
-  kovan: "Kovan — The Coder",
-  nox: "Nox — The Tester",
+  kovan: "Kovan — The Developer",
   talos: "Talos — The Sentinel",
-  thales: "Thales — The Sage",
   vera: "Vera — The Reviewer",
   veyra: "Veyra — The Explorer",
 }

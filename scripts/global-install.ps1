@@ -22,12 +22,23 @@ $OpenCodeConfigRelative = 'opencode.jsonc'
 $DefaultAgentReceiptProperty = 'default_agent_receipt'
 $OpenCodeGuardIntentRelative = 'olympus/opencode-guard-pending.json'
 $RosterMigrationRelative = 'olympus/roster-migration-pending.json'
+$RosterMigrationVersion = 'v0.16.5'
+$CurrentOpenCodeRoles = @('atlas', 'kael', 'kovan', 'talos', 'vera', 'veyra')
+$RetiredOpenCodeRosterPaths = @(
+    'agents/helios.md',
+    'agents/nox.md',
+    'agents/thales.md',
+    'commands/olympus.ultra.md',
+    'commands/olympus.performance.md',
+    'commands/olympus.performance-ultra.md'
+)
 $GlobalApplyScratch = '.olympus-cli-config-apply'
 $GlobalReinstallGuidance = 'Uninstall it with the Olympus version that created this installation, then install the current version; do not manually delete files or use -Force to adopt it.'
 . (Join-Path $PSScriptRoot 'target-writer-lock.ps1')
 $script:ProjectOverrideDetected = $false
 $script:ModifiedManagedAgents = @()
 $script:ConfirmedModifiedAgentPaths = @()
+$script:IsRosterMigration = $false
 
 function Fail([string]$Code, [string]$Message) { throw "$Code`: $Message" }
 
@@ -121,6 +132,12 @@ function Get-TextHash([string]$Text) {
     finally { $sha.Dispose() }
 }
 
+function Get-BytesHash([byte[]]$Bytes) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { ([BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+
 function Get-FileHashText([string]$Path) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($Path)))).Replace('-', '').ToLowerInvariant() }
@@ -165,7 +182,13 @@ function Get-GlobalOutputs([string]$SelectedHarness) {
     if ($SelectedHarness -cne 'opencode') { Fail 'HARNESS_INVALID' "Unsupported harness '$SelectedHarness'." }
     $outputs = [ordered]@{}
     $agentRoot = Join-Path $SourceRoot '.opencode/agents'
-    foreach ($file in @(Get-ChildItem -LiteralPath $agentRoot -Filter '*.md' -File | Sort-Object Name)) {
+    $agentFiles = @(Get-ChildItem -LiteralPath $agentRoot -Filter '*.md' -File | Sort-Object Name)
+    $sourceRoles = @($agentFiles | Where-Object { $_.Name -match '^[a-z][a-z0-9_-]*\.md$' } |
+        ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_.Name) } | Sort-Object)
+    if (($sourceRoles -join "`n") -cne (@($CurrentOpenCodeRoles | Sort-Object) -join "`n")) {
+        Fail 'SOURCE_AGENT_ROSTER_INVALID' 'Generated OpenCode agent files do not match the current six-role roster.'
+    }
+    foreach ($file in $agentFiles) {
         Add-GeneratedOutput $outputs ('agents/' + $file.Name) $file.FullName
     }
     $pluginRoot = Join-Path $SourceRoot '.opencode/plugins/olympus-activity'
@@ -173,11 +196,7 @@ function Get-GlobalOutputs([string]$SelectedHarness) {
         $relative = $file.FullName.Substring($pluginRoot.Length + 1).Replace('\','/')
         Add-GeneratedOutput $outputs ('plugins/olympus-activity/' + $relative) $file.FullName
     }
-    foreach ($command in @('olympus.ultra','olympus.performance','olympus.performance-ultra')) {
-        Add-GeneratedOutput $outputs ('commands/' + $command + '.md') `
-            (Join-Path $SourceRoot ('.opencode/commands/' + $command + '.md'))
-    }
-    if ($outputs.Count -ne 14) { Fail 'SOURCE_INVALID' "Unexpected OpenCode global resource inventory: $($outputs.Count)." }
+    if ($outputs.Count -ne 8) { Fail 'SOURCE_INVALID' "Unexpected OpenCode global resource inventory: $($outputs.Count)." }
     return ,$outputs
 }
 
@@ -251,7 +270,7 @@ function Apply-OpenCodeUserOverrides([System.Collections.IDictionary]$Outputs) {
         @($config.Keys | Where-Object { $_ -cnotin @('schema_version','overrides','orchestration') }).Count -gt 0) {
         Fail 'USER_CONFIG_INVALID' 'Olympus user configuration must use schema_version 1 and an overrides object.'
     }
-    $maxChildren = 4
+    $maxChildren = 10
     if ($config.Contains('orchestration')) {
         $orchestration = $config['orchestration']
         if ($orchestration -isnot [System.Collections.IDictionary] -or
@@ -261,10 +280,10 @@ function Apply-OpenCodeUserOverrides([System.Collections.IDictionary]$Outputs) {
         }
         $maxChildren = $orchestration['max_children']
         if (($maxChildren -isnot [int] -and $maxChildren -isnot [long]) -or
-            $maxChildren -lt 1 -or $maxChildren -gt 8) {
-            Fail 'USER_CONFIG_INVALID' 'Global max_children must be an integer from 1 to 8.'
+            $maxChildren -lt 1 -or $maxChildren -gt 20) {
+            Fail 'USER_CONFIG_INVALID' 'Global max_children must be an integer from 1 to 20.'
         }
-        if ($maxChildren -ne 4) {
+        if ($maxChildren -ne 10) {
             $primaries = Get-RenderedPrimaries ([int]$maxChildren)
             foreach ($role in @('kael', 'atlas')) {
                 $relative = "agents/$role.md"
@@ -283,7 +302,7 @@ function Apply-OpenCodeUserOverrides([System.Collections.IDictionary]$Outputs) {
     foreach ($role in $config.overrides.Keys) {
         $override = $config.overrides[$role]
         $relative = "agents/$role.md"
-        $inactive = $role -cin @('argus','orin') -and $relative -cnotin $Outputs.Keys
+        $inactive = $role -cin @('argus','helios','nox','orin','thales') -and $relative -cnotin $Outputs.Keys
         if ($role -cnotmatch '^[a-z][a-z0-9_-]*$' -or $override -isnot [System.Collections.IDictionary] -or
             $override.Count -eq 0 -or ($relative -cnotin $Outputs.Keys -and -not $inactive) -or
             @($override.Keys | Where-Object { $_ -cnotin @('model','effort') }).Count -gt 0) {
@@ -946,11 +965,8 @@ function Write-GlobalAtomicFile([string]$Path, [byte[]]$Bytes, [switch]$CheckOld
             [IO.File]::Move($temporary, $full)
         }
         $resultSddl = Get-GlobalAccessSddl (Get-GlobalAccessControl $full)
-        $sha = [Security.Cryptography.SHA256]::Create()
-        try { $expectedHash = ([BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant() }
-        finally { $sha.Dispose() }
         if (($null -ne $expectedSddl -and $resultSddl -cne $expectedSddl) -or
-            (Get-FileHashText $full) -cne $expectedHash) {
+            (Get-FileHashText $full) -cne (Get-BytesHash $Bytes)) {
             Fail 'GLOBAL_FILE_RESULT_UNCONFIRMED' "Atomic file replacement did not preserve access rules or bytes: $full"
         }
     } finally {
@@ -970,7 +986,7 @@ function Write-OpenCodeConfigField([string]$Path, [string]$RawValue,
     $newBytes = [byte[]]::new($snapshot.Preamble.Length + $encoded.Length)
     if ($snapshot.Preamble.Length) { [Array]::Copy($snapshot.Preamble, 0, $newBytes, 0, $snapshot.Preamble.Length) }
     [Array]::Copy($encoded, 0, $newBytes, $snapshot.Preamble.Length, $encoded.Length)
-    Write-GlobalAtomicFile $Path $newBytes
+    Write-GlobalAtomicFile $Path $newBytes -CheckOldHash -OldHash (Get-BytesHash $snapshot.Bytes)
     return $true
 }
 
@@ -1191,9 +1207,14 @@ function Read-GlobalManifestCore([string]$Root, [string]$Harness, [switch]$Requi
     }
     $baseOutputs = if ($null -ne $ExpectedOutputs) { $ExpectedOutputs } else { Get-GlobalOutputs 'opencode' }
     $expectedBasePaths = @($baseOutputs.Keys)
+    $trustedRosterMigration = [string]$manifest.installed_version -ceq $RosterMigrationVersion
+    $legacyRosterPaths = @($expectedBasePaths) + @($RetiredOpenCodeRosterPaths)
     $entries = @($manifest.managed_files)
-    if ($entries.Count -notin @($expectedBasePaths.Count, ($expectedBasePaths.Count + 1))) {
-        Fail 'GLOBAL_MANIFEST_INVALID' 'Global managed_files is not the exact current OpenCode inventory, optionally with its owned guard.'
+    $currentCounts = @($expectedBasePaths.Count, ($expectedBasePaths.Count + 1))
+    $legacyCounts = @($legacyRosterPaths.Count, ($legacyRosterPaths.Count + 1))
+    if ($entries.Count -notin $currentCounts -and
+        (-not $trustedRosterMigration -or $entries.Count -notin $legacyCounts)) {
+        Fail 'GLOBAL_MANIFEST_INVALID' 'Global managed_files is not the exact current or trusted v0.16.5 OpenCode inventory, optionally with its owned guard.'
     }
     $ownsGuard = @($entries | Where-Object { [string]$_.path -ceq $OpenCodeConfigRelative }).Count -eq 1
     if ($ownsGuard -and ($receipt.config_path -cne $OpenCodeConfigRelative -or $receipt.previous_present)) {
@@ -1203,8 +1224,10 @@ function Read-GlobalManifestCore([string]$Root, [string]$Harness, [switch]$Requi
     $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($entry in $entries) {
         $relative = Normalize-Relative ([string]$entry.path)
+        $isRetiredMigrationPath = $trustedRosterMigration -and $relative -cin $RetiredOpenCodeRosterPaths
         if (-not $seen.Add($relative)) { Fail 'GLOBAL_MANIFEST_INVALID' "Duplicate global resource path: $relative" }
         if ($relative -cnotin $expectedBasePaths -and
+            -not $isRetiredMigrationPath -and
             -not ($ownsGuard -and $relative -ceq $OpenCodeConfigRelative)) {
             Fail 'GLOBAL_MANIFEST_INVALID' "Managed path is not in the current global inventory: $relative"
         }
@@ -1213,6 +1236,7 @@ function Read-GlobalManifestCore([string]$Root, [string]$Harness, [switch]$Requi
         }
         $full = Assert-SafeDestination $Root $relative
         if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+            if ($isRetiredMigrationPath) { continue }
             $pendingOwnedConfig = $null -ne $receipt -and
                 (($receipt.state -ceq 'pending_uninstall') -or
                  ($receipt.state -ceq 'pending_set' -and $relative -ceq $receipt.config_path))
@@ -1220,6 +1244,9 @@ function Read-GlobalManifestCore([string]$Root, [string]$Harness, [switch]$Requi
             Fail 'GLOBAL_MANAGED_FILE_DRIFT' "Managed global file is missing: $relative"
         }
         if ((Get-FileHashText $full) -cne ([string]$entry.sha256).ToLowerInvariant()) {
+            if ($isRetiredMigrationPath) {
+                Fail 'GLOBAL_MANAGED_FILE_DRIFT' "Retired managed global file changed: $relative"
+            }
             if ($AllowModifiedAgents -and $Harness -ceq 'opencode' -and $relative -match '^agents/(?<role>[a-z][a-z0-9_-]*)\.md$') {
                 $script:ModifiedManagedAgents += $Matches.role
                 continue
@@ -1246,9 +1273,13 @@ function Read-GlobalManifestCore([string]$Root, [string]$Harness, [switch]$Requi
         $currentPaths += $OpenCodeConfigRelative
     }
     $isCurrentInventory = $seen.SetEquals([string[]]$currentPaths)
-    if (-not $isCurrentInventory) {
+    $legacyPaths = @($legacyRosterPaths)
+    if ($ownsGuard) { $legacyPaths += $OpenCodeConfigRelative }
+    $isLegacyRosterInventory = $trustedRosterMigration -and $seen.SetEquals([string[]]$legacyPaths)
+    if (-not $isCurrentInventory -and -not $isLegacyRosterInventory) {
         Fail 'GLOBAL_MANIFEST_INVALID' 'Global managed_files does not match the exact current OpenCode path set.'
     }
+    $script:IsRosterMigration = $isLegacyRosterInventory
     return $manifest
 }
 

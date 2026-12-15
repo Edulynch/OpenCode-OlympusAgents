@@ -136,12 +136,9 @@ try {
     $expectedOpenCodeAssets = @(
         'opencode.jsonc',
         '.opencode/agents/atlas.md',
-        '.opencode/agents/helios.md',
         '.opencode/agents/kael.md',
         '.opencode/agents/kovan.md',
-        '.opencode/agents/nox.md',
         '.opencode/agents/talos.md',
-        '.opencode/agents/thales.md',
         '.opencode/agents/vera.md',
         '.opencode/agents/veyra.md',
         '.opencode/plugins/olympus-activity/activity.ts',
@@ -163,14 +160,9 @@ try {
     $renderOutput = (& $python -B $renderer render --harness opencode --root $source --output-root $packageRoot 2>&1 | Out-String)
     $renderExitCode = $LASTEXITCODE
     Check 'STAGED_PACKAGE_RENDER' ($renderExitCode -eq 0 -and
-        $renderOutput -match 'HARNESS_RENDER: PASS \(opencode; wrote 18 changed output\(s\), 0 unchanged; pruned 0 obsolete output\(s\)\)')
+        $renderOutput -match 'HARNESS_RENDER: PASS \(opencode; wrote 12 changed output\(s\), 0 unchanged; pruned 0 obsolete output\(s\)\)')
 
-    $expectedPackageGenerated = @($expectedOpenCodeAssets + @(
-        '.opencode/commands/olympus.ultra.md',
-        '.opencode/commands/olympus.performance.md',
-        '.opencode/commands/olympus.performance-ultra.md',
-        'docs/HARNESS-CAPABILITIES.md'
-    )) | Sort-Object
+    $expectedPackageGenerated = @($expectedOpenCodeAssets + 'docs/HARNESS-CAPABILITIES.md') | Sort-Object
     $sourceGeneratedSnapshot = Get-SelectedFileSnapshot $source $expectedPackageGenerated
     $supportPaths = @('scripts/bootstrap.ps1','scripts/target-writer-lock.ps1','olympus/core/models-dev.json')
     foreach ($relative in $supportPaths) {
@@ -193,8 +185,8 @@ try {
     $packageInventory = @(Get-PackageInventory $packageRoot)
     $packagePaths = @($packageInventory | ForEach-Object Path)
     $packageEvidence = @($packageInventory | ForEach-Object { "$($_.Path) SHA256=$($_.Sha256)" }) -join "`n"
-    Check 'STAGED_PACKAGE_INVENTORY' ($expectedPackageGenerated.Count -eq 18 -and
-        $expectedPackagePaths.Count -eq 21 -and $packageInventory.Count -eq 21 -and
+    Check 'STAGED_PACKAGE_INVENTORY' ($expectedPackageGenerated.Count -eq 12 -and
+        $expectedPackagePaths.Count -eq 15 -and $packageInventory.Count -eq 15 -and
         [string]::Join("`n", [string[]]$packagePaths) -ceq
             [string]::Join("`n", [string[]]$expectedPackagePaths) -and
         @($packageInventory | Where-Object { $_.Sha256 -notmatch '^(?i:[0-9a-f]{64})$' }).Count -eq 0)
@@ -210,7 +202,7 @@ try {
     $checkedInventory = @(Get-PackageInventory $packageRoot)
     $checkedEvidence = @($checkedInventory | ForEach-Object { "$($_.Path) SHA256=$($_.Sha256)" }) -join "`n"
     Check 'STAGED_PACKAGE_RENDER_CHECK' ($checkExitCode -eq 0 -and
-        $checkOutput -match 'HARNESS_RENDER_CHECK: PASS \(opencode; 18 managed output\(s\); read-only\)' -and
+        $checkOutput -match 'HARNESS_RENDER_CHECK: PASS \(opencode; 12 managed output\(s\); read-only\)' -and
         $checkedEvidence -ceq $packageEvidence)
 
     $packageHashByPath = @{}
@@ -238,7 +230,7 @@ try {
         @($packageManifest.installed_harnesses).Count -eq 1 -and $packageManifest.installed_harnesses[0] -ceq 'opencode' -and
         $packageManifest.installed_version -ceq $script:CandidateVersion -and
         $packageManifest.installed_from_commit -ceq 'unknown' -and
-        $packageManifest.managed_files.Count -eq 14 -and
+        $packageManifest.managed_files.Count -eq 11 -and
         @($packageManifest.managed_files | Where-Object { [string]$_.sha256 -notmatch '^(?i:[0-9a-f]{64})$' }).Count -eq 0 -and
         [string]::Join("`n", [string[]]$packageManagedPaths) -ceq [string]::Join("`n", [string[]]$expectedOpenCodeAssets))
     $installedPackageHashesMatch = @(
@@ -255,12 +247,12 @@ try {
                 ([string]$manifestEntries[0].sha256).ToLowerInvariant() -ceq $installedHash
         }
     )
-    Check 'STAGED_PACKAGE_INSTALLED_HASHES' ($installedPackageHashesMatch.Count -eq 14 -and
+    Check 'STAGED_PACKAGE_INSTALLED_HASHES' ($installedPackageHashesMatch.Count -eq 11 -and
         @($installedPackageHashesMatch | Where-Object { -not $_ }).Count -eq 0)
     $consumedPackageInventory = @(Get-PackageInventory $packageRoot)
     $consumedPackageEvidence = @($consumedPackageInventory | ForEach-Object { "$($_.Path) SHA256=$($_.Sha256)" }) -join "`n"
     Check 'STAGED_PACKAGE_CONSUMPTION_READ_ONLY' ($consumedPackageEvidence -ceq $packageEvidence)
-    Write-Output 'STAGED_PACKAGE_CASE: PASS (18 generated + 3 support files; isolated mocked bootstrap; package unchanged)'
+    Write-Output 'STAGED_PACKAGE_CASE: PASS (12 generated + 3 support files; isolated mocked bootstrap; package unchanged)'
 
     $archiveContainer = Join-Path $run 'offline-archive-source'
     $archiveRoot = Join-Path $archiveContainer ('OpenCode-OlympusAgents-' + $script:CandidateVersion)
@@ -288,11 +280,59 @@ try {
         --output-root $expectedArchiveStage 2>&1 | Out-String)
     $expectedArchiveRenderCode = $LASTEXITCODE
     Check 'ARCHIVE_CANARY_EXPECTED_RENDER' ($expectedArchiveRenderCode -eq 0 -and
-        $expectedArchiveRender -match 'HARNESS_RENDER: PASS \(opencode; wrote 18 changed output\(s\), 0 unchanged; pruned 0 obsolete output\(s\)\)')
+        $expectedArchiveRender -match 'HARNESS_RENDER: PASS \(opencode; wrote 12 changed output\(s\), 0 unchanged; pruned 0 obsolete output\(s\)\)')
     $expectedArchiveKovan = Join-Path $expectedArchiveStage '.opencode/agents/kovan.md'
     $expectedArchiveKovanBytes = [IO.File]::ReadAllBytes($expectedArchiveKovan)
     $expectedArchiveKovanHash = (Get-FileHash -LiteralPath $expectedArchiveKovan -Algorithm SHA256).Hash.ToLowerInvariant()
     Check 'ARCHIVE_CANARY_IS_RENDERED_FROM_SOURCE' ([IO.File]::ReadAllText($expectedArchiveKovan).Contains($canary))
+
+    $archiveRendererPath = Join-Path $archiveRoot 'scripts/render_harnesses.py'
+    $archiveRendererText = [IO.File]::ReadAllText($archiveRendererPath)
+    $entryPoint = '(?m)^if __name__ == "__main__":\r?\n    raise SystemExit\(main\(\)\)\r?\n?\z'
+    $mutatingEntryPoint = @'
+if __name__ == "__main__":
+    result = main()
+    if sys.argv[1] == "render":
+        output_root = Path(sys.argv[sys.argv.index("--output-root") + 1])
+        mutation = os.environ.get("OLYMPUS_RENDER_TEST_MUTATION")
+        if mutation == "extra":
+            (output_root / ".opencode/agents/foreign.md").write_text("foreign\n", encoding="utf-8")
+        elif mutation == "missing":
+            (output_root / ".opencode/agents/atlas.md").unlink()
+    raise SystemExit(result)
+'@
+    if (-not [regex]::IsMatch($archiveRendererText, $entryPoint)) {
+        throw 'Test fixture could not isolate the renderer inventory mutation point.'
+    }
+    $archiveRendererText = [regex]::Replace($archiveRendererText, $entryPoint, $mutatingEntryPoint)
+    [IO.File]::WriteAllText($archiveRendererPath, $archiveRendererText, [Text.UTF8Encoding]::new($false))
+    $inventoryFailureArchive = Join-Path $run 'offline-render-inventory-failure.zip'
+    New-TagArchive $archiveContainer $inventoryFailureArchive
+    $priorRenderMutation = [Environment]::GetEnvironmentVariable('OLYMPUS_RENDER_TEST_MUTATION', 'Process')
+    foreach ($mutation in @('extra','missing')) {
+        $target = Join-Path $run ('render-inventory-' + $mutation)
+        [IO.Directory]::CreateDirectory($target) | Out-Null
+        $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = Join-Path $target 'opencode'
+        [IO.Directory]::CreateDirectory($env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT) | Out-Null
+        $env:OLYMPUS_CONFIG_FILE = Join-Path $target 'user-config.json'
+        Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue
+        $env:OLYMPUS_RENDER_TEST_MUTATION = $mutation
+        $globalBefore = Get-TreeSnapshot $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT
+        $cliBefore = Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT
+        $inventoryOutput = (& $pwsh -NoProfile -File $installer -Version $script:CandidateVersion `
+            -SourceArchive $inventoryFailureArchive -ResourcesOnly 2>&1 | Out-String)
+        $inventoryCode = $LASTEXITCODE
+        Check ('ARCHIVE_RENDER_STAGE_' + $mutation.ToUpperInvariant()) ($inventoryCode -ne 0 -and
+            $inventoryOutput -match 'SOURCE_RENDER_STAGE_INVALID' -and
+            (Get-TreeSnapshot $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT) -ceq $globalBefore -and
+            (Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT) -ceq $cliBefore -and
+            -not (Test-Path -LiteralPath $env:OLYMPUS_CONFIG_FILE))
+    }
+    if ($null -eq $priorRenderMutation) {
+        Remove-Item Env:OLYMPUS_RENDER_TEST_MUTATION -ErrorAction SilentlyContinue
+    } else {
+        $env:OLYMPUS_RENDER_TEST_MUTATION = $priorRenderMutation
+    }
 
     # The checked-in output remains stale, while a canonical-source parse error
     # must stop the archive path before global or CLI targets are reached.
@@ -343,7 +383,7 @@ try {
         $globalKovanPath = Join-Path $archiveGlobalRoot 'agents/kovan.md'
         $globalManifestEvidence = Get-ManifestEvidence $globalManifestPath 'managed_files' 'agents/kovan.md'
         $resourceOnlyCliUnchanged = (Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT) -ceq $resourceOnlyCliBeforeInstall
-        $rendererPass = $archiveInstall -match 'OLYMPUS_SOURCE_RENDER: PASS \(18 generated files; isolated stage checked read-only before install\)'
+        $rendererPass = $archiveInstall -match 'OLYMPUS_SOURCE_RENDER: PASS \(12 generated files; isolated stage checked read-only before install\)'
         $globalManifestValid = $false
         if (Test-Path -LiteralPath $globalManifestPath -PathType Leaf) {
             try {
@@ -449,7 +489,7 @@ try {
             @($manifest.installed_harnesses).Count -eq 1 -and $manifest.installed_harnesses[0] -ceq 'opencode' -and
             $manifest.installed_version -ceq $script:CandidateVersion -and
             -not [string]::IsNullOrWhiteSpace([string]$manifest.installed_from_commit) -and
-            $manifest.managed_files.Count -eq 14 -and
+            $manifest.managed_files.Count -eq 11 -and
             @($manifest.managed_files | Where-Object { [string]$_.sha256 -notmatch '^(?i:[0-9a-f]{64})$' }).Count -eq 0 -and
             [string]::Join("`n", $installedAssets) -ceq [string]::Join("`n", $expectedOpenCodeAssets) -and
             (Test-Path -LiteralPath (Join-Path $target '.opencode/plugins/olympus-activity/activity.ts') -PathType Leaf))

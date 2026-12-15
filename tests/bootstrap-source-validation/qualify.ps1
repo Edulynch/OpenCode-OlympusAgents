@@ -8,6 +8,8 @@ $approvedTempRoot = Join-Path ([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
 $runRoot = Join-Path $approvedTempRoot ('bootstrap-source-validation-' + [guid]::NewGuid().ToString('N'))
 $originalPath = [Environment]::GetEnvironmentVariable('PATH','Process')
 $originalOlympusConfig = [Environment]::GetEnvironmentVariable('OLYMPUS_CONFIG_FILE','Process')
+$originalOlympusPython = [Environment]::GetEnvironmentVariable('OLYMPUS_PYTHON','Process')
+$originalRetiredAgentIds = [Environment]::GetEnvironmentVariable('OLYMPUS_TEST_RETIRED_AGENT_IDS','Process')
 $utf8 = [Text.UTF8Encoding]::new($false)
 $createdRunRoot = $false
 
@@ -27,11 +29,11 @@ function New-SourceFixture([string]$Name) {
         '.opencode/scripts/olympus-shell-deadline/index.ts',
         '.opencode/scripts/worktree-setup.ps1'
     )
-    if ($agentSources.Count -ne 9 -or
+    if ($agentSources.Count -ne 6 -or
         @($requiredGeneratedSources | Where-Object {
             -not (Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Leaf)
         }).Count -ne 0) {
-        throw 'Current OpenCode source fixture does not contain the 14-resource project inventory.'
+        throw 'Current OpenCode source fixture does not contain the 11-resource project inventory.'
     }
     $trackedOpenCodeFiles = @($trackedOpenCodeFiles) + @(
         $requiredGeneratedSources | Where-Object { $_ -notin $trackedOpenCodeFiles }
@@ -118,10 +120,28 @@ try {
 
     $mockBin = Join-Path $runRoot 'mock-bin'
     [IO.Directory]::CreateDirectory($mockBin) | Out-Null
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'tests/release/fixtures/opencode.ps1') -Destination (Join-Path $mockBin 'opencode.ps1')
+    $mockOpenCode = Join-Path $mockBin 'opencode.ps1'
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tests/release/fixtures/opencode.ps1') -Destination $mockOpenCode
+    $mockOpenCodeText = [IO.File]::ReadAllText($mockOpenCode)
+    $mockOpenCodeAnchor = '    ConvertTo-Json -InputObject @($agents) -Depth 10 -Compress'
+    if (($mockOpenCodeText.Split(@($mockOpenCodeAnchor), [StringSplitOptions]::None).Count - 1) -ne 1) {
+        throw 'RETIRED_AGENT_RUNTIME_FIXTURE_ANCHOR_INVALID'
+    }
+    $mockOpenCodeText = $mockOpenCodeText.Replace($mockOpenCodeAnchor, @'
+    if ($env:OLYMPUS_TEST_RETIRED_AGENT_IDS) {
+        $agents += @($env:OLYMPUS_TEST_RETIRED_AGENT_IDS -split ',') |
+            ForEach-Object { [pscustomobject]@{ id=$_ } }
+    }
+    ConvertTo-Json -InputObject @($agents) -Depth 10 -Compress
+'@)
+    [IO.File]::WriteAllText($mockOpenCode, $mockOpenCodeText, $utf8)
     $pwsh = Join-Path $PSHOME 'pwsh.exe'
     $wrapper = "@echo off`r`n`"$pwsh`" -NoProfile -File `"%~dp0opencode.ps1`" %*`r`nexit /b %ERRORLEVEL%`r`n"
     [IO.File]::WriteAllText((Join-Path $mockBin 'opencode.cmd'), $wrapper, [Text.Encoding]::ASCII)
+    $python = Get-Command 'python.exe' -CommandType Application -ErrorAction SilentlyContinue
+    if ($null -eq $python) { $python = Get-Command 'python' -CommandType Application -ErrorAction SilentlyContinue }
+    if ($null -eq $python) { throw 'Python is unavailable for isolated bootstrap preference validation.' }
+    $env:OLYMPUS_PYTHON = $python.Source
     $windowsApps = Join-Path $env:LOCALAPPDATA 'Microsoft/WindowsApps'
     $pathParts = @($originalPath -split [regex]::Escape([IO.Path]::PathSeparator) | Where-Object {
         $_ -and $_.Trim('"') -ine $windowsApps -and $_.Trim('"') -ine $PSHOME
@@ -166,8 +186,8 @@ try {
         $relative = ".opencode/agents/$role.md"
         $installed = Join-Path $preferenceTarget $relative
         $text = [IO.File]::ReadAllText($installed)
-        Assert-Condition ($text -match 'MAX_ACTIVE_CHILDREN = 1\b') "Global max_children did not reach project $role."
         if ($role -eq 'kael') {
+            Assert-Condition ($text -match 'MAX_ACTIVE_CHILDREN = 1\b') 'Global max_children did not reach project Kael.'
             Assert-Condition ($text -match '(?m)^model:\s*"openai/gpt-6-luna#max"\s*$') 'Global Kael model override was not applied.'
         }
         $entry = @($manifest.managed_files | Where-Object path -ceq $relative)
@@ -176,18 +196,29 @@ try {
     Assert-Condition ([IO.File]::ReadAllText($projectPreferenceFile) -ceq $retiredProjectPreference -and
         -not (Test-Path -LiteralPath (Join-Path $preferenceTarget '.opencode/agents/orin.md')) -and
         -not (Test-Path -LiteralPath (Join-Path $preferenceTarget '.opencode/agents/argus.md'))) 'Retired preferences did not remain inactive and unchanged.'
-    Write-Output 'BOOTSTRAP_GLOBAL_PREFERENCES: PASS (Kael model override and shared Kael/Atlas orchestration)'
+    Write-Output 'BOOTSTRAP_GLOBAL_PREFERENCES: PASS (Kael model override and orchestration preference)'
 
     # Exercise both project override rendering and installed-agent validation
     # against the same custom IDs in the existing deterministic OpenCode fixture.
     [IO.File]::WriteAllText($globalConfigPath,
-        '{"schema_version":1,"overrides":{"kael":{"model":"fixture/warning-shared","effort":"high"},"atlas":{"model":"fixture/warning-shared","effort":"max"},"nox":{"model":"fixture/warning-distinct","effort":"high"}}}', $utf8)
+        '{"schema_version":1,"overrides":{"kael":{"model":"fixture/warning-shared","effort":"high"},"atlas":{"model":"fixture/warning-shared","effort":"max"},"talos":{"model":"fixture/warning-distinct","effort":"high"}}}', $utf8)
     $warningTarget = New-Target 'catalog-warning-project'
     $warnings = Invoke-Bootstrap $validSource $warningTarget
     Assert-Condition ($warnings.ExitCode -eq 0 -and $warnings.Text -match '(?m)^READY\s*$' -and
         [regex]::Matches($warnings.Text, 'Models\.dev does not list fixture/warning-shared;').Count -eq 1 -and
         [regex]::Matches($warnings.Text, 'Models\.dev does not list fixture/warning-distinct;').Count -eq 1) ('Unexpected catalog warnings: ' + $warnings.Text)
     Write-Output 'BOOTSTRAP_CATALOG_WARNINGS_ONCE: PASS'
+
+    $retiredAgentTarget = New-Target 'retired-runtime-agents-target'
+    $env:OLYMPUS_TEST_RETIRED_AGENT_IDS = 'helios,nox,thales'
+    $retiredAgentValidation = Invoke-Bootstrap $validSource $retiredAgentTarget
+    $env:OLYMPUS_TEST_RETIRED_AGENT_IDS = $originalRetiredAgentIds
+    Assert-Condition ($retiredAgentValidation.ExitCode -eq 0 -and
+        $retiredAgentValidation.Text -match '(?m)^READY\s*$' -and
+        $retiredAgentValidation.Text -match 'OLYMPUS_RUNTIME_VALIDATION_WARNING') (
+        'Retired runtime agents were not reported: ' + $retiredAgentValidation.Text
+    )
+    Write-Output 'BOOTSTRAP_RETIRED_RUNTIME_AGENTS: PASS (effective retired roster)'
 
     $invalidGlobalConfigs = @(
         '{"schema_version":1,"overrides":{},"orchestration":{"max_children":0}}',
@@ -225,6 +256,8 @@ try {
 } finally {
     [Environment]::SetEnvironmentVariable('PATH',$originalPath,'Process')
     [Environment]::SetEnvironmentVariable('OLYMPUS_CONFIG_FILE',$originalOlympusConfig,'Process')
+    [Environment]::SetEnvironmentVariable('OLYMPUS_PYTHON',$originalOlympusPython,'Process')
+    [Environment]::SetEnvironmentVariable('OLYMPUS_TEST_RETIRED_AGENT_IDS',$originalRetiredAgentIds,'Process')
     if ($createdRunRoot -and (Test-Path -LiteralPath $runRoot)) {
         Remove-Item -LiteralPath $runRoot -Recurse -Force -ErrorAction SilentlyContinue
     }

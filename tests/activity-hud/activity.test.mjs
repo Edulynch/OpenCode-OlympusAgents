@@ -22,7 +22,7 @@ const inboxEvent = (type, sessionID, inboxID, seq, itemType) => ({
 })
 
 test("H4 root-only and direct children only", () => {
-  const sessions = [root, child("a", "orin"), child("nested", "nox", "Validate", "a")]
+  const sessions = [root, child("a", "orin"), child("nested", "talos", "Validate", "a")]
   assert.deepEqual(activeChildren("a", sessions, status(["nested"])), [])
   assert.deepEqual(activeChildren("root", sessions, status(["nested"])), [])
   assert.deepEqual(activeChildren("missing", sessions, status(["a"])), [])
@@ -36,13 +36,13 @@ test("H5 running direct children appear and disappear on native status transitio
 })
 
 test("H5 idle direct child stays visible for its active shell job", () => {
-  const sessions = [root, child("a", "nox")]
+  const sessions = [root, child("a", "talos")]
   const jobs = [{ kind: "shell", sessionID: "a", status: "running" }]
   assert.deepEqual(activeChildren("root", sessions, status([]), jobs).map((row) => row.id), ["a"])
 })
 
 test("H5 all v2.4 job kinds use their native ownership anchor", () => {
-  const sessions = [root, child("a", "nox")]
+  const sessions = [root, child("a", "talos")]
   for (const kind of ["shell", "subagent", "image", "video", "codemode"]) {
     const job = kind === "subagent"
       ? { kind, sessionID: "root", childSessionID: "a", status: "running" }
@@ -52,14 +52,14 @@ test("H5 all v2.4 job kinds use their native ownership anchor", () => {
 })
 
 test("H5 active subagent jobs belong to a represented direct-child tree, not extra rows", () => {
-  const sessions = [root, child("a", "nox"), child("nested", "orin", "Nested work", "a")]
+  const sessions = [root, child("a", "talos"), child("nested", "orin", "Nested work", "a")]
   const jobs = [{ kind: "subagent", sessionID: "root", childSessionID: "nested", status: "running" }]
   assert.deepEqual(activeChildren("root", sessions, status([]), jobs).map((row) => row.id), ["a"])
-  assert.deepEqual(activeChildren("root", [root, child("a", "nox")], status([]), jobs), [])
+  assert.deepEqual(activeChildren("root", [root, child("a", "talos")], status([]), jobs), [])
 })
 
 test("H5 root-owned, unknown-family, settled, and missing-status jobs do not activate a child", () => {
-  const sessions = [root, child("a", "nox")]
+  const sessions = [root, child("a", "talos")]
   const jobs = [
     { kind: "shell", sessionID: "root", status: "running" },
     { kind: "shell", sessionID: "a", status: "completed" },
@@ -70,7 +70,7 @@ test("H5 root-owned, unknown-family, settled, and missing-status jobs do not act
 })
 
 test("H5 multiple jobs produce one row per direct child and parent cycles terminate", () => {
-  const sessions = [root, child("a", "nox"), child("cycle-a", "orin", "Cycle", "cycle-b"), child("cycle-b", "veyra", "Cycle", "cycle-a")]
+  const sessions = [root, child("a", "talos"), child("cycle-a", "orin", "Cycle", "cycle-b"), child("cycle-b", "veyra", "Cycle", "cycle-a")]
   const jobs = [
     { kind: "shell", sessionID: "a", status: "running" },
     { kind: "shell", sessionID: "a", status: "running" },
@@ -80,40 +80,40 @@ test("H5 multiple jobs produce one row per direct child and parent cycles termin
 })
 
 test("H6 duplicate sessions remain distinct rows", () => {
-  const names = { nox: "Nox — The Tester" }
-  const rows = activeChildren("root", [root, child("a", "nox"), child("b", "nox")], status(["a", "b"]), [], names)
+  const names = { talos: "Talos — The Sentinel" }
+  const rows = activeChildren("root", [root, child("a", "talos"), child("b", "talos")], status(["a", "b"]), [], names)
   assert.deepEqual(rows.map((row) => row.id), ["a", "b"])
-  assert.deepEqual(rows.map((row) => row.agent), [names.nox, names.nox])
+  assert.deepEqual(rows.map((row) => row.agent), [names.talos, names.talos])
 })
 
 test("H7 generic and unknown titles are safe; repeated identity prefixes are removed before truncation", () => {
-  const names = { nox: "Nox — The Tester", vera: "Vera — The Reviewer" }
+  const names = { talos: "Talos — The Sentinel", vera: "Vera — The Reviewer" }
   const rows = activeChildren(
     "root",
     [
       root,
       child("a", "unknown-role", "New session"),
-      child("b", "nox", `${names.nox} · ${names.nox} · ${"x".repeat(90)}`),
+      child("b", "talos", `${names.talos} · ${names.talos} · ${"x".repeat(90)}`),
       child("c", "new-role", "A custom task"),
-      child("d", "nox", `${names.vera} · Review findings`),
-      child("e", "nox", `${names.nox} · `),
-      child("f", "nox", names.nox),
-      child("g", "new-role", `${names.nox} · Review findings`),
-      child("h", "nox", `${names.nox} · ${names.nox} ·`),
+      child("d", "talos", `${names.vera} · Review findings`),
+      child("e", "talos", `${names.talos} · `),
+      child("f", "talos", names.talos),
+      child("g", "new-role", `${names.talos} · Review findings`),
+      child("h", "talos", `${names.talos} · ${names.talos} ·`),
     ],
     status(["a", "b", "c", "d", "e", "f", "g", "h"]),
     [],
     names,
   )
   assert.equal(rows[0].title, "Subagent task")
-  assert.equal(rows[1].agent, names.nox)
+  assert.equal(rows[1].agent, names.talos)
   assert.equal(rows[1].title, `${"x".repeat(61)}…`)
   assert.equal(rows[2].agent, "new-role")
   assert.equal(rows[2].title, "A custom task")
   assert.equal(rows[3].title, `${names.vera} · Review findings`)
   assert.equal(rows[4].title, "Subagent task")
   assert.equal(rows[5].title, "Subagent task")
-  assert.equal(rows[6].title, `${names.nox} · Review findings`)
+  assert.equal(rows[6].title, `${names.talos} · Review findings`)
   assert.equal(rows[7].title, "Subagent task")
 })
 
@@ -140,7 +140,7 @@ test("H8 slot is passive and only reads native state", () => {
 })
 
 test("OA268 wired listener handles gaps and fresh input, falls back when unavailable, and disposes", () => {
-  const sessions = [root, child("carry", "orin"), child("completed", "nox")]
+  const sessions = [root, child("carry", "orin"), child("completed", "talos")]
   const sourceFor = (listen) => ({
     session: { list: () => sessions },
     ...(listen === undefined ? {} : { listen }),
@@ -214,7 +214,7 @@ test("OA268 wired listener handles gaps and fresh input, falls back when unavail
 })
 
 test("H9 observed, active, peak, and up-to-eight visible rows follow root-local transitions", () => {
-  const sessions = [root, ...Array.from({ length: 9 }, (_, index) => child(String.fromCharCode(97 + index), "nox"))]
+  const sessions = [root, ...Array.from({ length: 9 }, (_, index) => child(String.fromCharCode(97 + index), "talos"))]
   let state
   let peak = 0
   for (const count of [0, 1, 4, 7, 8, 9, 2, 0]) {
@@ -231,6 +231,7 @@ test("H9 observed, active, peak, and up-to-eight visible rows follow root-local 
       [snapshot.observed, snapshot.active, snapshot.peak, snapshot.visibleRows.length],
       [9, count, peak, Math.min(count, 8)],
     )
+    assert.equal(snapshot.active - snapshot.visibleRows.length, Math.max(0, count - 8))
     assert.deepEqual(
       snapshot.visibleRows.map((row) => row.id),
       sessions.slice(1, Math.min(count, 8) + 1).map((session) => session.id),
@@ -238,7 +239,7 @@ test("H9 observed, active, peak, and up-to-eight visible rows follow root-local 
     state = snapshot.state
   }
   const resumed = activitySnapshot(
-    "root", [...sessions, child("j", "nox")], status(["j"]), [], state,
+    "root", [...sessions, child("j", "talos")], status(["j"]), [], state,
   )
   assert.deepEqual(
     [resumed.observed, resumed.active, resumed.peak, resumed.visibleRows.length],
@@ -516,7 +517,7 @@ test("OA268 cancellation invalidates pending evidence and permits a later fresh 
 })
 
 test("OA268 a verified delivery resets to active carry-over and excludes inactive history", () => {
-  const sessions = [root, child("carry", "orin"), child("old", "nox")]
+  const sessions = [root, child("carry", "orin"), child("old", "talos")]
   const initial = activitySnapshot("root", sessions, status(["carry"]))
   assert.deepEqual([initial.observed, initial.active, initial.peak], [2, 1, 1])
   assert.equal(initial.state.attribution, "initial")
@@ -542,11 +543,11 @@ test("OA268 a verified delivery resets to active carry-over and excludes inactiv
   assert.deepEqual([initial.observed, initial.peak], [2, 1], "completed-window state remains immutable")
 
   const lateHistory = activitySnapshot(
-    "root", [...sessions, child("loaded-late", "nox")], status(["carry"]), [], boundary.state,
+    "root", [...sessions, child("loaded-late", "talos")], status(["carry"]), [], boundary.state,
   )
   assert.deepEqual([lateHistory.observed, lateHistory.peak], [1, 1])
   const activeAgain = activitySnapshot(
-    "root", [...sessions, child("loaded-late", "nox")], status(["carry", "old"]), [], lateHistory.state,
+    "root", [...sessions, child("loaded-late", "talos")], status(["carry", "old"]), [], lateHistory.state,
   )
   assert.deepEqual([activeAgain.observed, activeAgain.active, activeAgain.peak], [2, 2, 2])
   const zeroWindow = activitySnapshot("root", sessions, status([]), [], activeAgain.state, true)
@@ -559,7 +560,7 @@ test("OA268 a verified delivery resets to active carry-over and excludes inactiv
 test("OA268 reconnect downgrade preserves counts and excludes newly loaded inactive history", () => {
   const beforeGap = activitySnapshot(
     "root",
-    [root, child("carry", "orin"), child("completed", "nox")],
+    [root, child("carry", "orin"), child("completed", "talos")],
     status(["carry"]),
     [],
     { observedChildren: new Set(["carry", "completed"]), peakActive: 7, attribution: "trusted" },
@@ -571,7 +572,7 @@ test("OA268 reconnect downgrade preserves counts and excludes newly loaded inact
 
   const afterGap = activitySnapshot(
     "root",
-    [root, child("carry", "orin"), child("loaded-after-gap", "nox")],
+    [root, child("carry", "orin"), child("loaded-after-gap", "talos")],
     status(["carry"]),
     [],
     downgraded,
@@ -582,7 +583,7 @@ test("OA268 reconnect downgrade preserves counts and excludes newly loaded inact
 
   const activeAgain = activitySnapshot(
     "root",
-    [root, child("carry", "orin"), child("loaded-after-gap", "nox")],
+    [root, child("carry", "orin"), child("loaded-after-gap", "talos")],
     status(["carry", "loaded-after-gap"]),
     [],
     afterGap.state,
@@ -591,7 +592,7 @@ test("OA268 reconnect downgrade preserves counts and excludes newly loaded inact
 })
 
 test("OA268 roots and child views remain isolated and require positive loaded root evidence", () => {
-  const sessions = [root, child("child-view", "orin"), child("orphan", "nox", "Orphan", "missing-parent")]
+  const sessions = [root, child("child-view", "orin"), child("orphan", "talos", "Orphan", "missing-parent")]
   assert.equal(isRootSession("root", sessions), true)
   assert.equal(isRootSession("child-view", sessions), false)
   assert.equal(isRootSession("orphan", sessions), false)

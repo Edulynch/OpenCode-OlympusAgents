@@ -25,6 +25,19 @@ foreach ($name in @('Get-InstallItemOrNull','Get-CanonicalProjectVersion','Get-D
     . ([scriptblock]::Create($definition.Extent.Text))
 }
 $candidateVersion = Get-DeclaredReleaseVersion $source
+$V0165Commit = '82055072169175996ace5d45bfbe7bc03f7e6ad3'
+$CurrentGlobalPaths = @(
+    'agents/atlas.md', 'agents/kael.md', 'agents/kovan.md',
+    'agents/talos.md', 'agents/vera.md', 'agents/veyra.md',
+    'plugins/olympus-activity/activity.ts', 'plugins/olympus-activity/tui.tsx'
+)
+$RetiredGlobalRosterPaths = @(
+    'agents/helios.md', 'agents/nox.md', 'agents/thales.md',
+    'commands/olympus.ultra.md', 'commands/olympus.performance.md',
+    'commands/olympus.performance-ultra.md'
+)
+$HistoricalGlobalPaths = @($CurrentGlobalPaths) + @('agents/helios.md', 'agents/nox.md', 'agents/thales.md') +
+    @('commands/olympus.ultra.md', 'commands/olympus.performance.md', 'commands/olympus.performance-ultra.md')
 $run = Join-Path ([IO.Path]::GetFullPath([IO.Path]::GetTempPath())) ('opencode\olympus-global-installer-' + [guid]::NewGuid().ToString('N'))
 $originalPath = $env:PATH
 $originalOpenCodeRoot = $env:OPENCODE_CONFIG_DIR
@@ -120,6 +133,54 @@ function Snapshot([string]$Root) {
             else { $relative + ':SHA256:' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
         }
     ) -join "`n"
+}
+
+function New-V0165GlobalFixture([string]$Root, [string]$OpenCodeConfigText) {
+    [IO.Directory]::CreateDirectory($Root) | Out-Null
+    foreach ($relative in $HistoricalGlobalPaths) {
+        $path = Join-Path $Root ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
+        [IO.File]::WriteAllText($path, "v0.16.5 fixture: $relative`n", $utf8)
+    }
+    foreach ($entry in @(
+        @{ path='agents/evo-spec.md'; text="unrelated EvoSpec agent`n" },
+        @{ path='commands/evo-spec.md'; text="unrelated EvoSpec command`n" },
+        @{ path='settings.json'; text='{"user_setting":true}' + "`n" }
+    )) {
+        $path = Join-Path $Root $entry.path
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
+        [IO.File]::WriteAllText($path, $entry.text, $utf8)
+    }
+    [IO.File]::WriteAllText((Join-Path $Root 'opencode.json'), $OpenCodeConfigText, $utf8)
+    $managed = foreach ($relative in $HistoricalGlobalPaths) {
+        $path = Join-Path $Root ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)
+        [pscustomobject]@{
+            path = $relative
+            sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    }
+    $manifest = [ordered]@{
+        schema_version = 1
+        scope = 'global'
+        installed_harnesses = @('opencode')
+        installed_version = 'v0.16.5'
+        installed_from_commit = $V0165Commit
+        managed_files = @($managed)
+        default_agent_receipt = [ordered]@{
+            version = 1
+            state = 'committed'
+            config_path = 'opencode.json'
+            installed_value = 'kael'
+            previous_present = $false
+            previous_value_json = $null
+            restore_action = 'remove'
+        }
+    }
+    [IO.Directory]::CreateDirectory((Join-Path $Root 'olympus')) | Out-Null
+    [IO.File]::WriteAllText(
+        (Join-Path $Root 'olympus/orchestrator-install.json'),
+        (($manifest | ConvertTo-Json -Depth 30) + "`n"), $utf8
+    )
 }
 
 function Test-CanonicalLfLineEndings([string]$TargetPath) {
@@ -252,7 +313,7 @@ try {
         $warningConfig = Join-Path $run 'catalog-warning-global.json'
         $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $warningRoot
         $env:OLYMPUS_CONFIG_FILE = $warningConfig
-        $warningPreferences = '{"schema_version":1,"overrides":{"kael":{"model":"fixture/warning-shared","effort":"high"},"atlas":{"model":"fixture/warning-shared","effort":"max"},"nox":{"model":"fixture/warning-distinct","effort":"high"}}}'
+        $warningPreferences = '{"schema_version":1,"overrides":{"kael":{"model":"fixture/warning-shared","effort":"high"},"atlas":{"model":"fixture/warning-shared","effort":"max"},"vera":{"model":"fixture/warning-distinct","effort":"high"}}}'
         [IO.File]::WriteAllText($warningConfig, $warningPreferences, $utf8)
         $warningBefore = Snapshot $warningRoot
         for ($invocation = 1; $invocation -le 2; $invocation++) {
@@ -266,7 +327,7 @@ try {
             ) $preview.Text
         }
         $capRegressionFailures = [System.Collections.Generic.List[string]]::new()
-        foreach ($value in @(1, 6, 8)) {
+        foreach ($value in @(1, 6, 8, 10, 20)) {
             $existingCapRoot = Join-Path $run "existing-cap-$value"
             $existingCapConfig = Join-Path $run "existing-cap-config-$value.json"
             [IO.Directory]::CreateDirectory($existingCapRoot) | Out-Null
@@ -289,7 +350,7 @@ try {
             }
             $existingCapConsistent = $true
             $existingCapEvidence = @()
-            foreach ($role in @('kael', 'atlas')) {
+            foreach ($role in @('kael')) {
                 $agentPath = Join-Path $existingCapRoot "agents/$role.md"
                 $agentText = [IO.File]::ReadAllText($agentPath)
                 $observedCap = [regex]::Match($agentText, 'MAX_ACTIVE_CHILDREN = (?<cap>\d+)').Groups['cap'].Value
@@ -303,6 +364,9 @@ try {
                     $existingCapConsistent = $false
                 }
             }
+            $existingAtlasText = [IO.File]::ReadAllText((Join-Path $existingCapRoot 'agents/atlas.md'))
+            $existingCapConsistent = $existingCapConsistent -and
+                $existingAtlasText -notmatch 'MAX_ACTIVE_CHILDREN = \d+'
             $existingCapPreferencesUnchanged = [IO.File]::ReadAllText($existingCapConfig) -ceq $settingsText
             try {
                 Check "GLOBAL_EXISTING_MAX_PARALLEL_INITIAL_$value" (
@@ -315,7 +379,7 @@ try {
 
             if ($value -eq 6) {
                 $settings.overrides = [ordered]@{
-                    nox = [ordered]@{ model = 'openai/gpt-6.1-sol'; effort = 'high' }
+                    vera = [ordered]@{ model = 'openai/gpt-6.1-sol'; effort = 'high' }
                 }
                 $updateSettingsText = ($settings | ConvertTo-Json -Depth 10) + "`n"
                 [IO.File]::WriteAllText($existingCapConfig, $updateSettingsText, $utf8)
@@ -331,7 +395,7 @@ try {
                 }
                 $updatedCapConsistent = $true
                 $updatedCapEvidence = @()
-                foreach ($role in @('kael', 'atlas')) {
+                foreach ($role in @('kael')) {
                     $agentPath = Join-Path $existingCapRoot "agents/$role.md"
                     $agentText = [IO.File]::ReadAllText($agentPath)
                     $observedCap = [regex]::Match($agentText, 'MAX_ACTIVE_CHILDREN = (?<cap>\d+)').Groups['cap'].Value
@@ -345,11 +409,14 @@ try {
                         $updatedCapConsistent = $false
                     }
                 }
-                $noxPath = Join-Path $existingCapRoot 'agents/nox.md'
-                $noxHash = (Get-FileHash -LiteralPath $noxPath -Algorithm SHA256).Hash.ToLowerInvariant()
+                $veraPath = Join-Path $existingCapRoot 'agents/vera.md'
+                $veraHash = (Get-FileHash -LiteralPath $veraPath -Algorithm SHA256).Hash.ToLowerInvariant()
                 $updatedCapConsistent = $updatedCapConsistent -and
-                    [IO.File]::ReadAllText($noxPath).Contains('model: "openai/gpt-6.1-sol#high"') -and
-                    $updatedCapEntries['agents/nox.md'] -ceq $noxHash
+                    [IO.File]::ReadAllText($veraPath).Contains('model: "openai/gpt-6.1-sol#high"') -and
+                    $updatedCapEntries['agents/vera.md'] -ceq $veraHash
+                $updatedAtlasText = [IO.File]::ReadAllText((Join-Path $existingCapRoot 'agents/atlas.md'))
+                $updatedCapConsistent = $updatedCapConsistent -and
+                    $updatedAtlasText -notmatch 'MAX_ACTIVE_CHILDREN = \d+'
                 $updatePreferencesUnchanged = [IO.File]::ReadAllText($existingCapConfig) -ceq $updateSettingsText
                 try {
                     Check 'GLOBAL_EXISTING_MAX_PARALLEL_UPDATE_WITH_MODEL_OVERRIDE' (
@@ -357,10 +424,10 @@ try {
                         $updatePreferencesUnchanged
                     ) ("exit=$($existingCapUpdate.Code) preferences_unchanged=$updatePreferencesUnchanged`n" +
                         ($updatedCapEvidence -join "`n") +
-                        "`nnox model expected=openai/gpt-6.1-sol#high actual=" +
-                        [regex]::Match([IO.File]::ReadAllText($noxPath),
+                        "`nvera model expected=openai/gpt-6.1-sol#high actual=" +
+                        [regex]::Match([IO.File]::ReadAllText($veraPath),
                             '(?m)^model:\s*"(?<model>[^"]+)"').Groups['model'].Value +
-                        " manifest_sha256=$($updatedCapEntries['agents/nox.md']) actual_sha256=$noxHash" +
+                        " manifest_sha256=$($updatedCapEntries['agents/vera.md']) actual_sha256=$veraHash" +
                         "`n$($existingCapUpdate.Text)")
                 } catch { $capRegressionFailures.Add($_.Exception.Message) }
             }
@@ -380,9 +447,10 @@ try {
             $mismatchSeed = Global-Install $project 'opencode'
             $mismatchAtlasPath = Join-Path $mismatchRoot 'agents/atlas.md'
             $mismatchAtlasText = [IO.File]::ReadAllText($mismatchAtlasPath)
-            if (-not $mismatchAtlasText.Contains('MAX_ACTIVE_CHILDREN = 6')) {
-                throw 'GLOBAL_FIXTURE_INVALID: initial mismatch fixture did not render Atlas cap 6'
+            if ($mismatchAtlasText -match 'MAX_ACTIVE_CHILDREN = \d+') {
+                throw 'GLOBAL_FIXTURE_INVALID: current Atlas output unexpectedly contains a primary cap'
             }
+            $mismatchAtlasText += "`nHistorical fixture cap: ``MAX_ACTIVE_CHILDREN = 6```n"
             $mismatchAtlasText = $mismatchAtlasText.Replace('MAX_ACTIVE_CHILDREN = 6', 'MAX_ACTIVE_CHILDREN = 4')
             [IO.File]::WriteAllText($mismatchAtlasPath, $mismatchAtlasText, $utf8)
             Set-GlobalFixtureManifestState $mismatchRoot 'v0.12.9'
@@ -437,7 +505,7 @@ try {
             $newline = if ($oldText.Contains("`r`n")) { "`r`n" } else { "`n" }
             [IO.File]::WriteAllText($agentPath, $oldText + $newline + 'Fixture previous-release prompt text.' + $newline, $utf8)
         }
-        $coherentPreferences = '{"schema_version":1,"overrides":{"nox":{"model":"openai/gpt-6.1-sol","effort":"high"}},"orchestration":{"max_children":6}}' + "`n"
+        $coherentPreferences = '{"schema_version":1,"overrides":{"vera":{"model":"openai/gpt-6.1-sol","effort":"high"}},"orchestration":{"max_children":6}}' + "`n"
         [IO.File]::WriteAllText($coherentUpdateConfig, $coherentPreferences, $utf8)
         Set-GlobalFixtureManifestState $coherentUpdateRoot 'v0.12.9'
         $coherentBefore = Snapshot $coherentUpdateRoot
@@ -455,16 +523,17 @@ try {
             $agentPath = Join-Path $coherentUpdateRoot "agents/$role.md"
             $agentText = [IO.File]::ReadAllText($agentPath)
             $agentHash = (Get-FileHash -LiteralPath $agentPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            if (-not $agentText.Contains('MAX_ACTIVE_CHILDREN = 6') -or
+            if (($role -ceq 'kael' -and -not $agentText.Contains('MAX_ACTIVE_CHILDREN = 6')) -or
+                ($role -ceq 'atlas' -and $agentText -match 'MAX_ACTIVE_CHILDREN = \d+') -or
                 $agentText.Contains('Fixture previous-release prompt text.') -or
                 $coherentEntries["agents/$role.md"] -cne $agentHash) {
                 $coherentPromptsValid = $false
             }
         }
-        $coherentNoxPath = Join-Path $coherentUpdateRoot 'agents/nox.md'
-        $coherentNoxHash = (Get-FileHash -LiteralPath $coherentNoxPath -Algorithm SHA256).Hash.ToLowerInvariant()
-        $coherentOverrideValid = [IO.File]::ReadAllText($coherentNoxPath).Contains('model: "openai/gpt-6.1-sol#high"') -and
-            $coherentEntries['agents/nox.md'] -ceq $coherentNoxHash
+        $coherentVeraPath = Join-Path $coherentUpdateRoot 'agents/vera.md'
+        $coherentVeraHash = (Get-FileHash -LiteralPath $coherentVeraPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $coherentOverrideValid = [IO.File]::ReadAllText($coherentVeraPath).Contains('model: "openai/gpt-6.1-sol#high"') -and
+            $coherentEntries['agents/vera.md'] -ceq $coherentVeraHash
         $coherentPreferencesUnchanged = [IO.File]::ReadAllText($coherentUpdateConfig) -ceq $coherentPreferences
         $coherentAfter = Snapshot $coherentUpdateRoot
         $coherentUpdateEvidence = "seed_exit=$($coherentSeed.Code) update_exit=$($coherentUpdate.Code) " +
@@ -472,7 +541,7 @@ try {
             "primary_prompts_valid=$coherentPromptsValid override_valid=$coherentOverrideValid " +
             "preferences_unchanged=$coherentPreferencesUnchanged`n$($coherentUpdate.Text)"
         try {
-            Check 'GLOBAL_UPDATE_ACCEPTS_COHERENT_OLD_CAP_AFTER_PREFERENCE_OVERRIDE_CHANGE' (
+        Check 'GLOBAL_UPDATE_ACCEPTS_COHERENT_OLD_KAEL_CAP_AFTER_PREFERENCE_OVERRIDE_CHANGE' (
                 $candidateVersion -ne 'v0.12.9' -and
                 $coherentUpdate.Code -eq 0 -and
                 [string]$coherentManifest.installed_version -ceq $candidateVersion -and
@@ -615,13 +684,13 @@ try {
         @($denyManifest.installed_harnesses).Count -eq 1 -and $denyManifest.installed_harnesses[0] -ceq 'opencode' -and
         -not [string]::IsNullOrWhiteSpace([string]$denyManifest.installed_version) -and
         -not [string]::IsNullOrWhiteSpace([string]$denyManifest.installed_from_commit) -and
-        $denyManifest.managed_files.Count -eq 14 -and
+        $denyManifest.managed_files.Count -eq 8 -and
         @($denyManifest.managed_files | Where-Object { [string]$_.sha256 -notmatch '^(?i:[0-9a-f]{64})$' }).Count -eq 0 -and
         $denyManifest.default_agent_receipt.state -ceq 'committed' -and
         @($denyManifest.managed_files | Where-Object { $_.path -eq 'opencode.jsonc' }).Count -eq 0 -and
         [IO.File]::ReadAllText($userDenyPath) -ceq $userDenyText.Insert($userDenyText.IndexOf('"permissions"'), '"default_agent":"kael",')
     ) ("exit=$($denyInstall.Code)`n$($denyInstall.Text)")
-    # A 14-resource current install is valid only with its user-config receipt.
+    # An eight-resource current install is valid only with its user-config receipt.
     $userDenyManifestPath = Join-Path $userDenyRoot 'olympus/orchestrator-install.json'
     $userDenyManifestBytes = [IO.File]::ReadAllBytes($userDenyManifestPath)
     [void]$denyManifest.PSObject.Properties.Remove('default_agent_receipt')
@@ -629,7 +698,7 @@ try {
     $missingReceiptBefore = Snapshot $userDenyRoot
     $missingReceiptInstall = Global-Install $project 'opencode'
     $missingReceiptVerify = Global-Verify $project 'opencode'
-    Check 'GLOBAL_14_RESOURCE_MANIFEST_REQUIRES_RECEIPT_READONLY' (
+    Check 'GLOBAL_8_RESOURCE_MANIFEST_REQUIRES_RECEIPT_READONLY' (
         $missingReceiptInstall.Code -ne 0 -and
         $missingReceiptInstall.Text -match 'GLOBAL_DEFAULT_AGENT_RECEIPT_MISSING' -and
         $missingReceiptVerify.Code -ne 0 -and
@@ -654,32 +723,26 @@ try {
     $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $openCodeOnlyRoot
     $openCodeOnly = Run-Installer $project @('-Scope','global','-Harness','opencode')
     $openCodeOnlyManifest = Get-Content (Join-Path $openCodeOnlyRoot 'olympus/orchestrator-install.json') -Raw | ConvertFrom-Json
-    $requiredGlobalCommands = @(
+    $retiredGlobalCommands = @(
         'commands/olympus.ultra.md',
         'commands/olympus.performance.md',
         'commands/olympus.performance-ultra.md'
     )
-    $expectedGlobalPaths = @(
-        'agents/kael.md', 'agents/atlas.md', 'agents/veyra.md', 'agents/kovan.md',
-        'agents/nox.md', 'agents/vera.md', 'agents/helios.md', 'agents/talos.md', 'agents/thales.md',
-        'plugins/olympus-activity/activity.ts', 'plugins/olympus-activity/tui.tsx'
-    ) + $requiredGlobalCommands
+    $expectedGlobalPaths = @($CurrentGlobalPaths)
     Check 'GLOBAL_OPENCODE_ONLY_SELECTOR' ($openCodeOnly.Code -eq 0 -and $openCodeOnlyManifest.schema_version -eq 1 -and
         $openCodeOnlyManifest.scope -ceq 'global' -and $openCodeOnlyManifest.installed_harnesses.Count -eq 1 -and
         $openCodeOnlyManifest.installed_harnesses[0] -ceq 'opencode' -and
         -not [string]::IsNullOrWhiteSpace([string]$openCodeOnlyManifest.installed_version) -and
         -not [string]::IsNullOrWhiteSpace([string]$openCodeOnlyManifest.installed_from_commit) -and
-        $openCodeOnlyManifest.managed_files.Count -eq 15 -and
+        $openCodeOnlyManifest.managed_files.Count -eq 9 -and
         @($openCodeOnlyManifest.managed_files | Where-Object { [string]$_.sha256 -notmatch '^(?i:[0-9a-f]{64})$' }).Count -eq 0 -and
         $openCodeOnlyManifest.default_agent_receipt.state -ceq 'committed' -and
         [string]::Join("`n", @($openCodeOnlyManifest.managed_files | ForEach-Object { $_.path } | Sort-Object)) -ceq
             [string]::Join("`n", @($expectedGlobalPaths + 'opencode.jsonc' | Sort-Object)))
-    $managedGlobalCommands = @($openCodeOnlyManifest.managed_files |
-        Where-Object { $_.path -in $requiredGlobalCommands })
-    Check 'GLOBAL_NAMESPACED_COMMANDS_ARE_MANAGED' (
-        $managedGlobalCommands.Count -eq 3 -and
-        @($requiredGlobalCommands | Where-Object {
-            -not (Test-Path -LiteralPath (Join-Path $openCodeOnlyRoot $_) -PathType Leaf)
+    Check 'GLOBAL_ZERO_COMMANDS' (
+        @($openCodeOnlyManifest.managed_files | Where-Object { $_.path -like 'commands/*' }).Count -eq 0 -and
+        @($retiredGlobalCommands | Where-Object {
+            Test-Path -LiteralPath (Join-Path $openCodeOnlyRoot $_) -PathType Leaf
         }).Count -eq 0 -and (Global-Verify $project 'opencode').Code -eq 0
     )
     $ownedGuardPath = Join-Path $openCodeOnlyRoot 'opencode.jsonc'
@@ -695,11 +758,8 @@ try {
     $legacyManifest = Get-Content -LiteralPath $legacyManifestPath -Raw | ConvertFrom-Json
     $legacyManifest.installed_version = 'v0.10.0'
     $legacyManifest.managed_files = @($legacyManifest.managed_files | Where-Object {
-        $_.path -notin $requiredGlobalCommands
+        $_.path -notin $retiredGlobalCommands
     })
-    foreach ($commandPath in $requiredGlobalCommands) {
-        [IO.File]::Delete((Join-Path $legacyRoot $commandPath))
-    }
     [IO.File]::WriteAllText($legacyManifestPath, ($legacyManifest | ConvertTo-Json -Depth 30), $utf8)
     $legacyLockPath = Join-Path $legacyRoot '.olympus-cli-edit.lock'
     if (Test-Path -LiteralPath $legacyLockPath) { [IO.File]::Delete($legacyLockPath) }
@@ -737,9 +797,6 @@ try {
             sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
         }
     }
-    foreach ($commandPath in $requiredGlobalCommands) {
-        [IO.File]::Delete((Join-Path $legacyRosterRoot $commandPath))
-    }
     $legacyRosterManifest.installed_version = 'v0.12.10'
     $legacyRosterManifest.installed_from_commit = 'c8a4eb442b274dcf6dd6ce674d1986d7c28f3c74'
     $legacyRosterManifest.managed_files = @($legacyRosterEntries | Sort-Object path)
@@ -756,7 +813,150 @@ try {
             (Snapshot $legacyRosterRoot) -ceq $beforeLegacyRoster
         ) ("operation=$operation; exit=$($rejected.Code)`n$($rejected.Text)")
     }
+
+    $rosterMigrationRoot = Join-Path $run 'OpenCode v0.16.5 Exact Roster Migration'
+    New-V0165GlobalFixture $rosterMigrationRoot $expectedOpenUserConfig
+    $rosterMigrationConfig = Join-Path $run 'v0165-roster-preferences.json'
+    $rosterPreferencesText = '{"schema_version":1,"overrides":{"helios":{"effort":"high"},"nox":{"model":"openai/gpt-6-luna"},"thales":{"effort":"xhigh"},"vera":{"model":"openai/gpt-6.1-sol","effort":"high"}}}' + "`n"
+    [IO.File]::WriteAllText($rosterMigrationConfig, $rosterPreferencesText, $utf8)
+    $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $rosterMigrationRoot
+    $env:OLYMPUS_CONFIG_FILE = $rosterMigrationConfig
+    $migrationUserConfig = Join-Path $rosterMigrationRoot 'opencode.json'
+    $migrationUserConfigBefore = [IO.File]::ReadAllBytes($migrationUserConfig)
+    $migrationPreservedPaths = @(
+        (Join-Path $rosterMigrationRoot 'agents/evo-spec.md'),
+        (Join-Path $rosterMigrationRoot 'commands/evo-spec.md'),
+        (Join-Path $rosterMigrationRoot 'settings.json')
+    )
+    $migrationPreservedHashes = @($migrationPreservedPaths | ForEach-Object {
+        (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant()
+    })
+    $rosterMigration = Run-Installer $project @('-Scope','global','-Harness','opencode','-Update')
+    $rosterManifestPath = Join-Path $rosterMigrationRoot 'olympus/orchestrator-install.json'
+    $rosterManifest = if ($rosterMigration.Code -eq 0) {
+        Get-Content -LiteralPath $rosterManifestPath -Raw | ConvertFrom-Json
+    } else { $null }
+    $rosterPaths = if ($null -ne $rosterManifest) {
+        @($rosterManifest.managed_files | ForEach-Object { [string]$_.path } | Sort-Object)
+    } else { @() }
+    $rosterModels = [ordered]@{
+        atlas = 'openai/gpt-6.2-sol#high'
+        kael = 'openai/gpt-6.2-sol#high'
+        kovan = 'openai/gpt-6-luna#max'
+        talos = 'openai/gpt-6.2-sol#high'
+        vera = 'openai/gpt-6.1-sol#high'
+        veyra = 'openai/gpt-6-luna#max'
+    }
+    $rosterOutputsValid = $null -ne $rosterManifest
+    foreach ($role in $rosterModels.Keys) {
+        $agentPath = Join-Path $rosterMigrationRoot "agents/$role.md"
+        $modelMatch = if (Test-Path -LiteralPath $agentPath -PathType Leaf) {
+            [regex]::Match([IO.File]::ReadAllText($agentPath),
+                '(?m)^model:\s*(?<quote>["'']?)(?<model>[^"''\s]+)\k<quote>\s*$')
+        } else { $null }
+        if ($null -eq $modelMatch -or -not $modelMatch.Success -or
+            $modelMatch.Groups['model'].Value -cne $rosterModels[$role]) {
+            $rosterOutputsValid = $false
+        }
+    }
+    $retiredRosterAbsent = @($RetiredGlobalRosterPaths | Where-Object {
+        Test-Path -LiteralPath (Join-Path $rosterMigrationRoot ($_ -replace '/', [IO.Path]::DirectorySeparatorChar))
+    }).Count -eq 0
+    $unrelatedRosterPreserved = (@($migrationPreservedPaths | ForEach-Object {
+        (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant()
+    }) -join "`n") -ceq ($migrationPreservedHashes -join "`n")
+    Check 'GLOBAL_V0165_EXACT_ROSTER_MIGRATION_PRESERVES_USER_STATE' (
+        $rosterMigration.Code -eq 0 -and $null -ne $rosterManifest -and
+        [string]$rosterManifest.installed_version -ceq $candidateVersion -and
+        $rosterManifest.managed_files.Count -eq 8 -and
+        ($rosterPaths -join "`n") -ceq (@($CurrentGlobalPaths | Sort-Object) -join "`n") -and
+        $retiredRosterAbsent -and $rosterOutputsValid -and $unrelatedRosterPreserved -and
+        [Convert]::ToBase64String($migrationUserConfigBefore) -ceq
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($migrationUserConfig)) -and
+        [IO.File]::ReadAllText($rosterMigrationConfig) -ceq $rosterPreferencesText -and
+        [IO.File]::ReadAllText((Join-Path $rosterMigrationRoot 'agents/kael.md')).Contains('MAX_ACTIVE_CHILDREN = 10')
+    ) ("exit=$($rosterMigration.Code) paths=$($rosterPaths -join ',') retired_absent=$retiredRosterAbsent models_valid=$rosterOutputsValid unrelated_preserved=$unrelatedRosterPreserved`n$($rosterMigration.Text)")
+
+    $rosterDriftRoot = Join-Path $run 'OpenCode v0.16.5 Retired Role Drift'
+    New-V0165GlobalFixture $rosterDriftRoot $expectedOpenUserConfig
+    $rosterDriftConfig = Join-Path $run 'v0165-roster-drift-preferences.json'
+    [IO.File]::WriteAllText($rosterDriftConfig, '{"schema_version":1,"overrides":{}}' + "`n", $utf8)
+    [IO.File]::AppendAllText((Join-Path $rosterDriftRoot 'agents/helios.md'), 'drifted old bytes' + "`n", $utf8)
+    $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $rosterDriftRoot
+    $env:OLYMPUS_CONFIG_FILE = $rosterDriftConfig
+    $rosterDriftBefore = Snapshot $rosterDriftRoot
+    $rosterDriftUpdate = Run-Installer $project @('-Scope','global','-Harness','opencode','-Update')
+    $rosterDriftForce = Run-Installer $project @('-Scope','global','-Harness','opencode','-Force')
+    Check 'GLOBAL_V0165_RETIRED_DRIFT_REJECTED_WITHOUT_MUTATION' (
+        $rosterDriftUpdate.Code -ne 0 -and $rosterDriftUpdate.Text -match 'GLOBAL_MANAGED_FILE_DRIFT' -and
+        $rosterDriftForce.Code -ne 0 -and $rosterDriftForce.Text -match 'GLOBAL_MANAGED_FILE_DRIFT' -and
+        (Snapshot $rosterDriftRoot) -ceq $rosterDriftBefore
+    ) ("update=$($rosterDriftUpdate.Code)`n$($rosterDriftUpdate.Text)`nforce=$($rosterDriftForce.Code)`n$($rosterDriftForce.Text)")
+
+    $rosterInterruptedRoot = Join-Path $run 'OpenCode v0.16.5 Migration Interrupted'
+    New-V0165GlobalFixture $rosterInterruptedRoot $expectedOpenUserConfig
+    $rosterInterruptedConfig = Join-Path $run 'v0165-roster-interrupted-preferences.json'
+    [IO.File]::WriteAllText($rosterInterruptedConfig, '{"schema_version":1,"overrides":{}}' + "`n", $utf8)
+    $rosterFaultSource = Join-Path $run 'v0165-roster-interruption-source'
+    [IO.Directory]::CreateDirectory($rosterFaultSource) | Out-Null
+    foreach ($relative in @('olympus','.opencode')) {
+        Copy-Item -LiteralPath (Join-Path $source $relative) -Destination $rosterFaultSource -Recurse
+    }
+    Copy-Item -LiteralPath (Join-Path $source 'scripts') -Destination $rosterFaultSource -Recurse
+    Copy-Item -LiteralPath (Join-Path $source 'opencode.jsonc') -Destination $rosterFaultSource
+    $rosterFaultScript = Join-Path $rosterFaultSource 'scripts/global-install.ps1'
+    $rosterFaultText = [IO.File]::ReadAllText($rosterFaultScript)
+    $rosterFaultAnchor = 'Write-GlobalResource $destination ([string]$outputs[$relative])'
+    if (($rosterFaultText.Split(@($rosterFaultAnchor), [StringSplitOptions]::None).Count - 1) -ne 1) {
+        throw 'V0165_MIGRATION_INTERRUPTION_FIXTURE_ANCHOR_INVALID'
+    }
+    $rosterFaultNewline = if ($rosterFaultText.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $rosterFaultText = $rosterFaultText.Replace(
+        $rosterFaultAnchor,
+        $rosterFaultAnchor + $rosterFaultNewline +
+            "            if (`$env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE -ceq '1') { throw 'QUALIFICATION_INTERRUPTED_AFTER_MANAGED_WRITE' }"
+    )
+    [IO.File]::WriteAllText($rosterFaultScript, $rosterFaultText, $utf8)
+    $rosterManifestPath = Join-Path $rosterInterruptedRoot 'olympus/orchestrator-install.json'
+    $rosterManifestBeforeFailure = [IO.File]::ReadAllBytes($rosterManifestPath)
+    $priorOpenCodeRoot = $env:OPENCODE_CONFIG_DIR
+    $priorFailureSwitch = $env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE
+    $priorErrorPreference = $ErrorActionPreference
+    try {
+        $env:OPENCODE_CONFIG_DIR = $rosterInterruptedRoot
+        $env:OLYMPUS_CONFIG_FILE = $rosterInterruptedConfig
+        $env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE = '1'
+        $ErrorActionPreference = 'Continue'
+        $rosterFaultOutput = (& pwsh -NoProfile -File $rosterFaultScript -Harness opencode `
+            -SourceVersion $candidateVersion -ProjectTarget $project -Update -Force 2>&1 | Out-String)
+        $rosterFaultCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $priorErrorPreference
+        if ($null -eq $priorOpenCodeRoot) { Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue }
+        else { $env:OPENCODE_CONFIG_DIR = $priorOpenCodeRoot }
+        if ($null -eq $priorFailureSwitch) { Remove-Item Env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE -ErrorAction SilentlyContinue }
+        else { $env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE = $priorFailureSwitch }
+    }
+    $rosterManifestAfterFailure = [IO.File]::ReadAllBytes($rosterManifestPath)
+    $rosterFailureRetainedOldManifest = [Convert]::ToBase64String($rosterManifestBeforeFailure) -ceq
+        [Convert]::ToBase64String($rosterManifestAfterFailure)
+    $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $rosterInterruptedRoot
+    $env:OLYMPUS_CONFIG_FILE = $rosterInterruptedConfig
+    $rosterRetry = Run-Installer $project @('-Scope','global','-Harness','opencode','-Update','-Force')
+    $rosterRetryManifest = if ($rosterRetry.Code -eq 0) {
+        Get-Content -LiteralPath $rosterManifestPath -Raw | ConvertFrom-Json
+    } else { $null }
+    Check 'GLOBAL_V0165_INTERRUPTION_RETAINS_RECEIPT_AND_RETRIES' (
+        $rosterFaultCode -ne 0 -and $rosterFaultOutput -match 'QUALIFICATION_INTERRUPTED_AFTER_MANAGED_WRITE' -and
+        $rosterFailureRetainedOldManifest -and $rosterRetry.Code -eq 0 -and
+        $null -ne $rosterRetryManifest -and $rosterRetryManifest.managed_files.Count -eq 8 -and
+        @($RetiredGlobalRosterPaths | Where-Object {
+            Test-Path -LiteralPath (Join-Path $rosterInterruptedRoot ($_ -replace '/', [IO.Path]::DirectorySeparatorChar))
+        }).Count -eq 0
+    ) ("failure_exit=$rosterFaultCode old_manifest_retained=$rosterFailureRetainedOldManifest retry_exit=$($rosterRetry.Code)`n$rosterFaultOutput`n$($rosterRetry.Text)")
+
     $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $openCodeOnlyRoot
+    $env:OLYMPUS_CONFIG_FILE = $originalOlympusConfigFile
     # ASK requires approval (a rejected approval blocks the read). A following
     # explicit specific DENY rejects without prompting; these are modeled
     # outcomes, not a native observation of either prompt or rejection.
@@ -796,7 +996,7 @@ try {
     Check 'GLOBAL_INTERRUPTED_GUARD_RECOVERED_AND_OWNED' (
         $recoverVerifyBefore.Code -ne 0 -and
         $recoverInstall.Code -eq 0 -and $null -ne $recoverManifest -and
-        $recoverManifest.managed_files.Count -eq 15 -and
+        $recoverManifest.managed_files.Count -eq 9 -and
         @($recoverManifest.managed_files | Where-Object { $_.path -eq 'opencode.jsonc' }).Count -eq 1 -and
         [IO.File]::ReadAllText($recoverGuardPath) -ceq $defaultGuardText -and
         -not (Test-Path -LiteralPath $recoverIntentPath) -and
@@ -1002,12 +1202,12 @@ try {
     $openManifestPath = Join-Path $openCodeRoot 'olympus/orchestrator-install.json'
     $openManifestText = [IO.File]::ReadAllText($openManifestPath)
     $openManifest = $openManifestText | ConvertFrom-Json
-    Check 'GLOBAL_USER_CONFIG_MANIFEST_CURRENT_14_RESOURCE_FORM' (
+    Check 'GLOBAL_USER_CONFIG_MANIFEST_CURRENT_8_RESOURCE_FORM' (
         $openManifest.schema_version -eq 1 -and $openManifest.scope -ceq 'global' -and
         @($openManifest.installed_harnesses).Count -eq 1 -and $openManifest.installed_harnesses[0] -ceq 'opencode' -and
         -not [string]::IsNullOrWhiteSpace([string]$openManifest.installed_version) -and
         -not [string]::IsNullOrWhiteSpace([string]$openManifest.installed_from_commit) -and
-        $openManifest.managed_files.Count -eq 14 -and
+        $openManifest.managed_files.Count -eq 8 -and
         @($openManifest.managed_files | Where-Object { [string]$_.sha256 -notmatch '^(?i:[0-9a-f]{64})$' }).Count -eq 0 -and
         $openManifest.default_agent_receipt.state -ceq 'committed' -and
         (Test-Path -LiteralPath $openUserConfig) -and
@@ -1049,7 +1249,7 @@ try {
     Check 'GLOBAL_MANAGED_DRIFT_DETECTED' ($openDrift.Code -ne 0 -and $openDrift.Text -match 'GLOBAL_MANAGED_FILE_DRIFT')
     [IO.File]::WriteAllText($openAgentPath, $openAgentBefore, $utf8)
 
-    $missingAgentPath = Join-Path $openCodeRoot 'agents/nox.md'
+    $missingAgentPath = Join-Path $openCodeRoot 'agents/vera.md'
     $openUserConfigBeforeForce = [IO.File]::ReadAllBytes($openUserConfig)
     $userNotePath = Join-Path $openCodeRoot 'user-note.txt'
     [IO.File]::WriteAllText($userNotePath, 'preserve during force repair', $utf8)
@@ -1076,8 +1276,8 @@ try {
     $canonicalKaelText = [regex]::Replace(
         [IO.File]::ReadAllText((Join-Path $source '.opencode/agents/kael.md')), '\r\n?', "`n"
     )
-    $canonicalNoxText = [regex]::Replace(
-        [IO.File]::ReadAllText((Join-Path $source '.opencode/agents/nox.md')), '\r\n?', "`n"
+    $canonicalVeraText = [regex]::Replace(
+        [IO.File]::ReadAllText((Join-Path $source '.opencode/agents/vera.md')), '\r\n?', "`n"
     )
     $faultRoot = Join-Path $run 'force-interruption-source'
     $faultScripts = Join-Path $faultRoot 'scripts'
@@ -1138,7 +1338,7 @@ try {
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($openUserConfig))
     $interruptionEvidence = "exit=$faultCode nonzero_exit=$faultReturnedNonzero marker_observed=$interruptionMarkerObserved " +
         "receipt_unchanged=$manifestReceiptUnchanged " +
-        "kael_matches_canonical_lf=$kaelMatchesCanonicalLf missing_nox_preserved=$missingAgentRemainsMissing " +
+        "kael_matches_canonical_lf=$kaelMatchesCanonicalLf missing_vera_preserved=$missingAgentRemainsMissing " +
         "hardlink_bytes_unchanged=$hardLinkBytesUnchanged hardlink_dacl_unchanged=$hardLinkDaclUnchanged " +
         "user_config_unchanged=$userConfigBytesUnchanged`n$faultOutput"
     Check 'GLOBAL_FORCE_INTERRUPTION_AFTER_WRITE_RETAINS_RECEIPT_AND_RETRY_STATE' (
@@ -1160,8 +1360,8 @@ try {
     $forceRepairSucceeded = $forceRepair.Code -eq 0
     $kaelRepairedToCanonicalLf = (Test-Path -LiteralPath $openAgentPath -PathType Leaf) -and
         [IO.File]::ReadAllText($openAgentPath) -ceq $canonicalKaelText
-    $noxRestoredToCanonicalLf = (Test-Path -LiteralPath $missingAgentPath -PathType Leaf) -and
-        [IO.File]::ReadAllText($missingAgentPath) -ceq $canonicalNoxText
+    $veraRestoredToCanonicalLf = (Test-Path -LiteralPath $missingAgentPath -PathType Leaf) -and
+        [IO.File]::ReadAllText($missingAgentPath) -ceq $canonicalVeraText
     $userConfigPreserved = (Test-Path -LiteralPath $openUserConfig -PathType Leaf) -and
         [Convert]::ToBase64String($openUserConfigBeforeForce) -ceq
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($openUserConfig))
@@ -1190,7 +1390,7 @@ try {
     $hardLinkDaclPreservedAfterRepair = $null -ne $hardLinkDaclAfterRepair -and
         $hardLinkDaclAfterRepair.Sddl -ceq $hardLinkDaclBeforeForce.Sddl
     $forceRepairStateValid = $forceRepairSucceeded -and $kaelRepairedToCanonicalLf -and
-        $noxRestoredToCanonicalLf -and $userConfigPreserved -and $userNotePreserved -and
+        $veraRestoredToCanonicalLf -and $userConfigPreserved -and $userNotePreserved -and
         $manifestVersionMatches -and $allManagedHashesMatch -and $manifestDaclPreserved -and
         $manifestDaclRemainsProtected -and $agentDaclPreserved -and
         $hardLinkBytesPreservedAfterRepair -and $hardLinkDaclPreservedAfterRepair
@@ -1199,7 +1399,7 @@ try {
     $forceVerifyExit = if ($null -ne $forceVerify) { $forceVerify.Code } else { 'NOT_RUN' }
     $forceVerifyOutput = if ($null -ne $forceVerify) { $forceVerify.Text } else { 'NOT_RUN' }
     $forceRepairEvidence = "exit=$($forceRepair.Code) kael_canonical_lf=$kaelRepairedToCanonicalLf " +
-        "nox_canonical_lf=$noxRestoredToCanonicalLf user_config_preserved=$userConfigPreserved " +
+        "vera_canonical_lf=$veraRestoredToCanonicalLf user_config_preserved=$userConfigPreserved " +
         "user_note_preserved=$userNotePreserved manifest_exists=$manifestExistsAfterForce " +
         "manifest_version_matches=$manifestVersionMatches " +
         "all_receipts_match=$allManagedHashesMatch manifest_dacl_preserved=$manifestDaclPreserved " +

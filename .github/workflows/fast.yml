@@ -713,6 +713,17 @@ jobs:
           grep -Eq '^Ran 1 test in ' <<<"$preview_output"
           grep -qx 'OK' <<<"$preview_output"
 
+      - name: Fetch pinned v0.15.5 source for Linux historical inventory test
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit=f4a34e89068b5bb1cff5fd370f0bf27ff719f809
+          if ! git cat-file -e "${commit}^{commit}" 2>/dev/null; then
+            git fetch --depth=1 --no-tags origin "$commit"
+          fi
+          test "$(git rev-parse "${commit}^{commit}")" = "$commit"
+
       - name: Linux global installer backend lifecycle (Python fixtures)
         if: runner.os == 'Linux'
         shell: bash

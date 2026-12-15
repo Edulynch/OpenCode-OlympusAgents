@@ -30,8 +30,7 @@ class Parser(argparse.ArgumentParser):
         raise CLIError(f"{message}. See olympus --help.", 2)
 
 
-_ROLE_NAMES = ("kael", "veyra", "atlas", "kovan", "nox", "vera",
-               "talos", "thales", "helios")
+_ROLE_NAMES = ("kael", "veyra", "atlas", "kovan", "vera", "talos")
 _LATEST_RELEASE_URL = "https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest"
 _RELEASE_VERSION = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 _MAX_RELEASE_VERSION_LENGTH = 128
@@ -58,7 +57,7 @@ class RootParser(Parser):
             "  install, update, uninstall  Manage global OpenCode resources\n"
             "  agents, models, config      View or configure models and settings\n"
             "  status, completion, help    Read metadata, set up completion, or see help\n"
-            "  olympus nox set-effort high  Change an agent's reasoning effort\n"
+            "  olympus veyra set-effort high  Change an agent's reasoning effort\n"
             "  olympus config reset --scope global  Restore inherited preferences\n"
             "\n"
             "Options:\n"
@@ -130,7 +129,7 @@ def parser() -> Parser:
     _set_help(models, models.description, "olympus models list --json")
     model_commands = models.add_subparsers(dest="action", required=True, parser_class=Parser)
     listing = model_commands.add_parser(
-        "list", help="list all nine OpenCode role assignments", allow_abbrev=False,
+        "list", help="list all six OpenCode role assignments", allow_abbrev=False,
         description="Read the canonical OpenCode role assignments without writing files.",
     )
     listing.add_argument("--json", action="store_true")
@@ -230,14 +229,14 @@ def parser() -> Parser:
     config_list.add_argument("--target", type=Path, help="absolute managed project worktree root; project scope only")
     _set_help(config_list, config_list.description, "olympus config list --scope global")
     max_parallel = config_commands.add_parser(
-        "set-max-parallel", help="set the global Kael child ceiling (default: 4; prompt policy only)",
+        "set-max-parallel", help="set the global Kael child ceiling (default: 10; prompt policy only)",
         allow_abbrev=False,
         description=(
-            "Write the global prompt-level child ceiling (1-8); update the installed global Kael prompt when present. "
+            "Write the global prompt-level child ceiling (1-20); update the installed global Kael prompt when present. "
             "This does not change the native scheduler or existing project installations."
         ),
     )
-    max_parallel.add_argument("value", type=int, metavar="N", help="integer from 1 to 8")
+    max_parallel.add_argument("value", type=int, metavar="N", help="integer from 1 to 20")
     _set_help(max_parallel, max_parallel.description, "olympus config set-max-parallel 2")
     reset = config_commands.add_parser(
         "reset", help="restore inherited global preferences", allow_abbrev=False,
@@ -793,11 +792,13 @@ def load_renderer(source: Path):
     return renderer
 
 
-def model_assignments(renderer, source: Path) -> dict:
+def model_assignments(renderer, source: Path, *, allow_historical_roster: bool = False) -> dict:
     # checked_sources uses tomllib and validates the single canonical registry.
     models, _, _, identities, roles = renderer.checked_sources(source)
-    if len(roles) != 9:
-        raise CLIError(f"Expected nine canonical roles, found {len(roles)}")
+    if (len(roles) != 6 and
+            (not allow_historical_roster
+             or not _is_pinned_historical_roster(renderer, source, models, identities, roles))):
+        raise CLIError(f"Expected six canonical roles, found {len(roles)}")
     rows = []
     for role in sorted(roles):
         resolved = {}
@@ -813,10 +814,47 @@ def model_assignments(renderer, source: Path) -> dict:
     return {"roles": rows}
 
 
-def source_query(source: Path, operation: str, harness: str) -> tuple[dict, list[dict]]:
+# Exact settings identity of the pinned v0.15.5 roster, not a general legacy allowance.
+_PINNED_HISTORICAL_ROSTER = {
+    "atlas": ("Atlas — The Planner", "sol", "openai/gpt-6.2-sol", "high"),
+    "helios": ("Helios — The Optimizer", "sol", "openai/gpt-6.2-sol", "high"),
+    "kael": ("Kael — The Orchestrator", "sol", "openai/gpt-6.2-sol", "high"),
+    "kovan": ("Kovan — The Coder", "luna", "openai/gpt-6-luna", "max"),
+    "nox": ("Nox — The Tester", "luna", "openai/gpt-6-luna", "max"),
+    "talos": ("Talos — The Sentinel", "sol", "openai/gpt-6.2-sol", "high"),
+    "thales": ("Thales — The Sage", "sol", "openai/gpt-6.2-sol", "xhigh"),
+    "vera": ("Vera — The Reviewer", "luna", "openai/gpt-6-luna", "max"),
+    "veyra": ("Veyra — The Explorer", "luna", "openai/gpt-6-luna", "max"),
+}
+
+
+def _is_pinned_historical_roster(renderer, source: Path, models: dict,
+                                identities: dict[str, str], roles: set[str]) -> bool:
+    from . import global_readonly
+
+    if (release_version(source) != global_readonly._HISTORICAL_DOCTOR_VERSION
+            or roles != set(_PINNED_HISTORICAL_ROSTER)):
+        return False
+    try:
+        assignments = {
+            role: (
+                identities[role], models["roles"][role]["family"],
+                *renderer.role_model(models, role),
+            )
+            for role in roles
+        }
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+    return assignments == _PINNED_HISTORICAL_ROSTER
+
+
+def source_query(source: Path, operation: str, harness: str, *,
+                 allow_historical_roster: bool = False) -> tuple[dict, list[dict]]:
     renderer = load_renderer(source)
     try:
-        assignments = model_assignments(renderer, source)
+        assignments = model_assignments(
+            renderer, source, allow_historical_roster=allow_historical_roster,
+        )
         if operation == "models list":
             return assignments, []
         expected = renderer.outputs_for(source, harness)
@@ -834,6 +872,39 @@ def source_query(source: Path, operation: str, harness: str) -> tuple[dict, list
                 "model_availability": "unknown"}, issues
     except (renderer.RenderError, KeyError, TypeError, ValueError, AttributeError) as error:
         raise CLIError(f"Invalid canonical source or renderer input: {error}") from error
+
+
+def _doctor_source_query(source: Path, operation: str, harness: str) -> tuple[dict, list[dict]]:
+    from . import global_readonly
+
+    allow_historical_roster = (
+        release_version(source) == global_readonly._HISTORICAL_DOCTOR_VERSION
+    )
+    return source_query(
+        source, operation, harness, allow_historical_roster=allow_historical_roster,
+    )
+
+
+def _verify_historical_list_installation(source: Path) -> Path | None:
+    from . import global_readonly
+
+    if release_version(source) != global_readonly._HISTORICAL_DOCTOR_VERSION:
+        return None
+    root = global_readonly.resolve_roots(("opencode",))["opencode"]
+    renderer = load_renderer(source)
+    # Validate the compatibility roster before consulting the installed receipt.
+    model_assignments(renderer, source, allow_historical_roster=True)
+    expected = global_readonly._historical_doctor_expected(source, renderer)["opencode"]
+    state, detail, _, exit_code = global_readonly._native_verify(
+        source, root, global_readonly._HISTORICAL_DOCTOR_VERSION,
+        expected=expected, allow_historical_doctor=True,
+    )
+    if state != "verified":
+        raise CLIError(
+            f"Historical global listing requires a verified pinned installation: {detail}",
+            exit_code or 3,
+        )
+    return root
 
 
 def installation_status(source: Path, args, response: dict) -> int:
@@ -1544,13 +1615,28 @@ def _main(argv: list[str] | None = None) -> int:
             from . import user_config
 
             scope, target = user_config.select_scope(source, args.scope, args.target)
-            response["data"] = user_config.config_listing(source, scope, target)
+            historical_root = (
+                _verify_historical_list_installation(source) if scope == "global" else None
+            )
+            listing = user_config.config_listing(source, scope, target)
+            if historical_root is not None:
+                expected_paths = {
+                    row["role"]: str(
+                        (historical_root / "agents" / f"{row['role']}.md").resolve()
+                    )
+                    for row in listing["roles"]
+                }
+                if listing["managed_agent_paths"] != expected_paths:
+                    raise CLIError(
+                        "Global installation root changed during historical list verification.", 3,
+                    )
+            response["data"] = listing
             response["result"] = "ok"
             output(response, as_json)
             return 0
         if args.command == "config" and args.action == "set-max-parallel":
-            if not 1 <= args.value <= 8:
-                raise CLIError("max-parallel must be an integer from 1 to 8.", 2)
+            if not 1 <= args.value <= 20:
+                raise CLIError("max-parallel must be an integer from 1 to 20.", 2)
             from . import user_config
 
             path, applied = user_config.set_max_children(source, args.value)
@@ -1685,7 +1771,7 @@ def _main(argv: list[str] | None = None) -> int:
                 from . import global_readonly
 
                 code = global_readonly.inspect(
-                    source, args, response, source_query=source_query,
+                    source, args, response, source_query=_doctor_source_query,
                     load_renderer=load_renderer, release_version=release_version,
                     assignment_query=model_assignments, operation="doctor",
                 )
@@ -1695,7 +1781,7 @@ def _main(argv: list[str] | None = None) -> int:
                 return code
 
             code = doctor.diagnose(source, args, response, source_version=release_version(source),
-                                   source_query=source_query)
+                                   source_query=_doctor_source_query)
             if user_configuration is not None:
                 response["data"]["user_configuration"] = user_configuration
             output(response, as_json)

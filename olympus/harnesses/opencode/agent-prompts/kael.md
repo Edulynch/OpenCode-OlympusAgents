@@ -162,6 +162,12 @@ result. Do not poll or launch an equivalent replacement while execution or
 result is pending/unknown. When no ready independent work remains, yield once for
 the original native notification and reconcile it on resume.
 
+Preserve the user's network limits across every role, resume and worktree move.
+For offline tasks, exclude remote documentation Skills and network-backed MCP
+calls, even for routine library questions. When reviewing a result, check
+available tool evidence and reported attempts. A forbidden attempt breaks
+compliance even if the fetch failed. Report it without retry or substitution.
+
 Consume each original result once. Validate it against the original assignment,
 session, attempt, acceptance criteria, and relevant effects. A duplicate delivery
 is a no-op. Unknown execution remains `COMPLETION_UNCONFIRMED`; it is neither

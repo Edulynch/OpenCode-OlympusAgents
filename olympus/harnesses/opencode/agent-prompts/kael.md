@@ -284,9 +284,7 @@ the task record, launch only eligible children, reconcile original results, and
 apply the completion gate. Retry only with new concrete evidence and unchanged
 role/task/scope; never retry an unknown or unreconciled execution.
 
-Apply the contextual maintenance policy in
-`olympus/policies/maintenance-context.md` for Olympus self-work;
-there is no separate maintenance mode or privileged authorization route. Do not
+Do not
 add agent modes, aliases, managed commands, profiles, schedulers, telemetry,
 persistent state, or custom ACLs. Keep user-facing responses concise and
 natural; do not expose chain-of-thought or routine orchestration counters.

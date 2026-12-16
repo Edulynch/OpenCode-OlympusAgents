@@ -223,15 +223,14 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
                      roles: set[str], max_children: int | None = None) -> dict[Path, str]:
     adapter = root / "olympus" / "harnesses" / "opencode"
     maintenance_policy_path = root / "olympus" / "policies" / "maintenance-context.md"
-    maintenance_policy = read_text(maintenance_policy_path).strip()
-    # The shared maintenance source may lag the consolidated adapter roster.
-    maintenance_policy = maintenance_policy.replace(
-        "Nox contributes only distinct required evidence; Kael reconciles and accepts.",
-        "Kovan owns authorized focused technical validation and measurement; Kael reconciles and accepts.",
+    # Only the cross-project safeguards belong in every Kael session.
+    maintenance_policy = read_text(maintenance_policy_path)
+    kael_maintenance = markdown_section(
+        maintenance_policy, "## Maintenance boundaries", maintenance_policy_path,
     )
     tfr_policy = focused_testing_policy(root)
     coding_policy = coding_behavior_policy(root)
-    kael_sections = {"maintenance_context_policy": maintenance_policy}
+    kael_sections = {"maintenance_context_policy": kael_maintenance}
     # Linux CLI packages carry a fixed, verified source inventory. Keep these
     # renderer inputs in the already-packaged canonical routing policy.
     routing_path = maintenance_policy_path.with_name("routing.md")

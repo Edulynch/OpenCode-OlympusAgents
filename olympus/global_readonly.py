@@ -117,11 +117,14 @@ def _ensure_linux_directory(path: Path, *, create: bool, mode: int = 0o700) -> t
         if metadata.st_uid == 0 and permissions & 0o022 and not permissions & stat.S_ISVTX:
             raise fail(f"Root-owned global path component is writable by other users: {label}")
         if metadata.st_uid == effective_uid and permissions & 0o022:
-            raise fail(f"User-owned global path component is writable by other users: {label}")
+            raise fail(f"User-owned global path component is writable by other users: {label}; "
+                       "remove group and other write access (chmod go-w) and retry.")
         if final and metadata.st_uid != effective_uid:
             raise fail(f"Global configuration root is not owned by the current user: {label}")
 
     components = path.parts[1:]
+    # Name components by full path so a refusal points at the exact directory.
+    located = [str(Path(path.anchor, *components[:index + 1])) for index in range(len(components))]
     identities: list[tuple[int, int]] = []
     descriptors: list[int] = []
 
@@ -135,7 +138,7 @@ def _ensure_linux_directory(path: Path, *, create: bool, mode: int = 0o700) -> t
                 raise fail("Trusted filesystem anchor changed during global-root traversal.")
             for index, component in enumerate(components[:len(expected) - 1]):
                 before = os.stat(component, dir_fd=current, follow_symlinks=False)
-                check_directory(before, component, final=index == len(components) - 1)
+                check_directory(before, located[index], final=index == len(components) - 1)
                 child = os.open(component, flags, dir_fd=current)
                 try:
                     os.set_inheritable(child, False)
@@ -183,14 +186,14 @@ def _ensure_linux_directory(path: Path, *, create: bool, mode: int = 0o700) -> t
                 except FileExistsError:
                     pass
                 before = os.stat(component, dir_fd=parent_fd, follow_symlinks=False)
-            check_directory(before, component, final=index == len(components) - 1)
+            check_directory(before, located[index], final=index == len(components) - 1)
             child_fd = os.open(component, flags, dir_fd=parent_fd)
             descriptors.append(child_fd)
             os.set_inheritable(child_fd, False)
             opened = os.fstat(child_fd)
             if (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
                 raise fail(f"Global path placement changed while opening: {component}")
-            check_directory(opened, component, final=index == len(components) - 1)
+            check_directory(opened, located[index], final=index == len(components) - 1)
             identities.append((opened.st_dev, opened.st_ino))
             reopen_chain(identities)
 

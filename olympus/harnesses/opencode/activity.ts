@@ -19,6 +19,7 @@ export type InboxEvent = {
   type?: unknown
   data?: {
     sessionID?: unknown
+    info?: Job
     inboxID?: unknown
     item?: { type?: unknown } | null
   } | null
@@ -170,6 +171,15 @@ export function subscribeActivityBoundary(
       if (disposed || !details || typeof details !== "object") return
       const event = details as InboxEvent
       const sessions = source.session.list()
+      if (event.type === "session.agent.selected" && event.data?.sessionID === sessionID) {
+        // A selection can be batched with the next input. Do not carry a
+        // previous agent's inbox correlation or peak into another agent.
+        const next = observeInboxEvent(boundaryState, sessionID, event)
+        boundaryState = { ...next.state, pendingInbox: new Map() }
+        setState(markActivityViewLocal(emptyActivityState()))
+        onChange()
+        return
+      }
       if (event.type === "server.connected") {
         const result = observeInboxEvent(boundaryState, sessionID, event)
         boundaryState = result.state
@@ -188,6 +198,17 @@ export function subscribeActivityBoundary(
       }
       const result = observeInboxEvent(boundaryState, sessionID, event)
       boundaryState = result.state
+      // OpenCode batches events before Solid effects run. Sample the native
+      // store now so a short execution can finish before the next render.
+      const job = event.type === "experimental.job.updated" ? event.data?.info : undefined
+      const childID = job?.kind === "subagent" ? job.childSessionID : job?.sessionID
+      const execution = typeof event.type === "string" && event.type.startsWith("session.execution.")
+      const changedID = execution ? event.data?.sessionID : childID
+      if (changedID && sessions.some((row) => row.id === changedID && row.parentID === sessionID)) {
+        setState(snapshot(sessions).state)
+        onChange()
+        return
+      }
       if (!result.deliveredUserInput) return
       setState(snapshot(sessions, true).state)
       onChange()

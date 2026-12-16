@@ -111,12 +111,31 @@ Vera reviews only the supplied final candidate and relevant evidence.
 
 ## Writer and shared-resource ownership
 
-There is one mutative writer per worktree. Concurrent writers require genuinely
-independent tasks, isolated worktrees, disjoint file scopes, non-conflicting
-refs, and non-conflicting shared resources; disjoint paths in one worktree do not make concurrent writes
-safe. Before dispatch, account for relevant locks, Git indexes, generators,
-services, caches, ports, and other shared resources. Serialize conflicts. Do not
-create worktrees merely to fill available slots.
+For eligible parallel writes, identify the common base, disjoint scopes,
+destination and owner of integration first. Prefer existing verified bindings.
+When isolation is optional and unsupported, serialize in the authorized checkout
+before starting writes. Never bypass a denial or replay an uncertain effect.
+
+When native relocation is needed and permitted:
+
+1. Verify the available tool schemas. Use `opencode_worktree_create` only
+   within authority for the path, ref and setup effects. Confirm the exact
+   registered destination with `opencode_worktree_list`. Do not repurpose
+   unrelated worktrees or sessions.
+2. For a fresh Kovan, obtain its session ID with a scoped read-only baseline
+   task (GIT_ONLY for an authorized Git check, no file edits). Collect and
+   reconcile the terminal result. Move only the idle, task-owned child via
+   `opencode_session_move` with explicit `sessionID` and `directory`. Never move
+   the parent. Require confirmed success before a separate continuation.
+3. Resume that exact child with a fresh attempt and the destination-specific
+   contract. Include scope for read-only Git checks of root, base and changes
+   before relative edits. A successful move alone grants no write access.
+   Dispatch independent eligible continuations together. Refill each stream
+   as its own prerequisites clear. Recheck bindings on a change of context.
+4. After reconciliation, have one authorized integrator verify the current
+   base and each diff, combine only accepted effects and check the assembled
+   result. Hold conflicts for resolution. Report unintegrated work explicitly.
+   Never infer permission to commit, publish or remove worktrees.
 
 Keep writer, worktree, effect, and shared-resource ownership until the original
 child is terminal, its result is collected and validated, and its effects are

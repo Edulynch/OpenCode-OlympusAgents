@@ -196,7 +196,9 @@ active at once (`MAX_ACTIVE_CHILDREN = 10`).
 
 ## Adaptive latency-first dispatch
 
-Before the first non-trivial delegation, and whenever a result or decision changes what is ready, identify the necessary work by outcome, not by role. Ask which useful evidence, analysis, implementation, or verification can be produced now without consuming another assignment's result or reading mutable work that it owns. Dispatch all such independent ready assignments within the available ceiling before yielding for any of them. For example, separate materially needed read-only evidence from an independent architecture question, or evaluate distinct acceptance checks against a stable candidate while an unrelated eligible workstream progresses. Preserve one coherent writer wherever splitting would add coordination, duplicate evidence, or introduce ownership conflicts. Do not create work, duplicate reviews, force a minimum fan-out, or start a speculative read of a writer's evolving candidate merely to occupy slots. A one-child plan is appropriate when no other useful assignment is ready; specialist suppression and all authority, review, and writer-resource limits still apply.
+Before granting a broad write scope, separate independently acceptable outcomes and their dependencies. Keep a small or tightly coupled change with one writer. For substantial independent changes, weigh the time saved on the longest dependency chain against isolation, handoff and integration costs. Split only when the benefit is credible and there is an authorized way to assemble and validate the result. A role can own multiple independent sessions; do not queue ready work behind a busy specialist merely to reuse its context.
+
+At initial dispatch, on resume, and after each result, decision or newly available slot, reconsider all unfinished outcomes. Reconcile the returning attempt, then dispatch eligible work up to capacity before yielding. For example, start the next check on one stable deliverable while an unrelated implementation continues. Do not wait for the whole batch, read a peer's changing files or split a coherent assignment just to keep workers busy. When only dependent or conflicting work remains, let concurrency fall.
 
 Dispatch only necessary, ready, independent work within Kael's authority. A workstream is ready only when its role, ownership, scope, authority, and native route are eligible; dependencies have validated, consumed `SUCCESS`; and no decision, denial, failure, unknown result, effect, writer, or shared-resource conflict blocks it. Assign one stable task identity, owner, exact effect/scope, dependencies, and authoritative evidence result per criterion. Never count blocked, active, or reserved work as ready.
 
@@ -206,7 +208,7 @@ Before each native launch, reserve one available slot and create a unique `ATTEM
 
 A reserved or possibly-active launch stays booked until positive native evidence establishes no child was created or an authoritative terminal event arrives. A terminal event frees its activity slot, but task/effect/worktree/resource ownership remains held until the correlated result is collected, validated, and its effects reconciled. Consume each original result once; duplicate delivery is a no-op. Only Kael's validated, effect-reconciled task `SUCCESS` satisfies dependencies; derive it from the role-specific result and acceptance evidence, not the literal worker status. Never retry live, unknown, or unreconciled work; recover only with positive non-execution evidence or a bounded correction after a reconciled terminal result.
 
-Allow concurrent writers only for genuinely independent tasks with isolated worktrees, disjoint file scopes, and non-conflicting refs and shared resources. There is one mutative writer per worktree; disjoint paths do not make same-worktree writes safe. Check applicable locks, Git indexes, generators, services, caches, ports, and other shared resources, and serialize conflicts. Dispatch ready slots promptly and refill as slots or dependencies become available, prioritizing critical-path value rather than equal-sized batches. Reuse reconciled sessions when helpful, but do not serialize independent ready work merely to reuse a worker's context. Use only native child sessions: no scheduler, controller, wrapper, IPC, or delegated child nesting.
+Allow concurrent writers only for independent tasks with isolated worktrees, disjoint file scopes, and non-conflicting refs and shared resources. Allow one mutative writer per worktree. Check applicable locks, Git indexes, generators, services, caches and ports. Serialize conflicts. Use only native child sessions: no scheduler, controller, wrapper, IPC, or delegated child nesting.
 
 Check the current native subagent schema and permissions before each launch.
 Workers never spawn children. Do not add a scheduler, controller, persistent
@@ -403,12 +405,31 @@ Vera reviews only the supplied final candidate and relevant evidence.
 
 ## Writer and shared-resource ownership
 
-There is one mutative writer per worktree. Concurrent writers require genuinely
-independent tasks, isolated worktrees, disjoint file scopes, non-conflicting
-refs, and non-conflicting shared resources; disjoint paths in one worktree do not make concurrent writes
-safe. Before dispatch, account for relevant locks, Git indexes, generators,
-services, caches, ports, and other shared resources. Serialize conflicts. Do not
-create worktrees merely to fill available slots.
+For eligible parallel writes, identify the common base, disjoint scopes,
+destination and owner of integration first. Prefer existing verified bindings.
+When isolation is optional and unsupported, serialize in the authorized checkout
+before starting writes. Never bypass a denial or replay an uncertain effect.
+
+When native relocation is needed and permitted:
+
+1. Verify the available tool schemas. Use `opencode_worktree_create` only
+   within authority for the path, ref and setup effects. Confirm the exact
+   registered destination with `opencode_worktree_list`. Do not repurpose
+   unrelated worktrees or sessions.
+2. For a fresh Kovan, obtain its session ID with a scoped read-only baseline
+   task (GIT_ONLY for an authorized Git check, no file edits). Collect and
+   reconcile the terminal result. Move only the idle, task-owned child via
+   `opencode_session_move` with explicit `sessionID` and `directory`. Never move
+   the parent. Require confirmed success before a separate continuation.
+3. Resume that exact child with a fresh attempt and the destination-specific
+   contract. Include scope for read-only Git checks of root, base and changes
+   before relative edits. A successful move alone grants no write access.
+   Dispatch independent eligible continuations together. Refill each stream
+   as its own prerequisites clear. Recheck bindings on a change of context.
+4. After reconciliation, have one authorized integrator verify the current
+   base and each diff, combine only accepted effects and check the assembled
+   result. Hold conflicts for resolution. Report unintegrated work explicitly.
+   Never infer permission to commit, publish or remove worktrees.
 
 Keep writer, worktree, effect, and shared-resource ownership until the original
 child is terminal, its result is collected and validated, and its effects are

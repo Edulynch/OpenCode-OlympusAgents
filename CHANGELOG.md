@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## v0.17.5
+
+### Highlights
+
+- Show the activity HUD only for Kael sessions and remove redundant role prefixes from child task labels (#344, #345).
+- Kael can assign independent work to isolated native worktrees when the expected benefit justifies setup and integration. It reassesses ready work as individual results arrive and keeps coupled edits with one writer (#268, #346).
+- Kovan checks the destination before editing after a move. On a confirmed patch context mismatch with no applied changes, it rereads the affected lines and tries one smaller correction.
+- Carry offline constraints through delegation and verification. Check tool attempts separately from functional results.
+
+### Capability limits
+
+- Concurrency depends on the task, native permissions and available isolation. There is no guaranteed speedup. Offline instructions do not enforce network isolation. The four-stream Windows trial used additional project-local tool denials and an external grader.
+
+## Installation
+
+Use the [v0.17.5 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.5/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.17.5 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.5/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.17.5 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+
 ## v0.17.4
 
 ### Highlights

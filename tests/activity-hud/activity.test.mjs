@@ -155,11 +155,74 @@ test("H8 slot is passive and only reads native state", () => {
   assert.doesNotMatch(view, /\b(?:onMouse\w*|onKey\w*|keymap|navigate|interrupt|cancel|setInterval|setTimeout|client\.)\b/)
   assert.match(view, /visibleRows/)
   assert.match(view, /⚡ Olympus · Active \{activity\(\)\.active\} · \{activity\(\)\.state\.attribution === "trusted" \? "Turn" : "View"\} \{activity\(\)\.observed\} · Peak \{activity\(\)\.peak\}/)
-  assert.match(view, /<Show when=\{activity\(\)\.observed > 0 \|\| activity\(\)\.state\.attribution === "trusted"\}>/)
+  assert.match(view, /<Show when=\{activity\(\)\.observed > 0\}>/)
+  assert.match(view, /render\(input\)[^]*?const activity = createMemo\(\(\) => \{[^]*?const sessionID = input\.sessionID/)
   assert.match(view, /activity\(\)\.active > activity\(\)\.visibleRows\.length/)
   assert.match(view, /activity\(\)\.active - activity\(\)\.visibleRows\.length/)
   assert.doesNotMatch(view, /active direct children|direct child sessions observed|view-local, input boundary unknown|since last observed delivered user input/)
   assert.match(view, /● \{child\.agent\} · \{child\.title\}/)
+})
+
+test("OA350 a batch retains the direct execution and job peak even without an intermediate render", () => {
+  let listener
+  let running = []
+  let jobs = []
+  let changes = 0
+  const sessions = [root, child("a", "kovan"), child("b", "kovan"), child("other", "vera", "Check", "elsewhere")]
+  const observer = createActivityObserver("root", {
+    session: { list: () => sessions, status: (id) => status(running)(id) },
+    job: { list: () => jobs },
+    listen(callback) { listener = callback },
+  }, () => { changes++ })
+  const emit = (details) => listener({ details })
+  const counts = () => {
+    const { active, observed, peak } = observer.snapshot()
+    return [active, observed, peak]
+  }
+  emit(inboxEvent("session.inbox.enqueued", "root", "start", 1, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "start", 2))
+  assert.deepEqual(counts(), [0, 0, 0])
+  const before = changes
+  emit({ type: "session.execution.started", data: { sessionID: "other" } })
+  assert.equal(changes, before)
+  running = ["a"]
+  emit({ type: "session.execution.started", data: { sessionID: "a" } })
+  const job = { kind: "subagent", sessionID: "root", childSessionID: "b", status: "running" }
+  jobs = [job]
+  emit({ type: "experimental.job.updated", data: { info: job } })
+  running = []
+  emit({ type: "session.execution.succeeded", data: { sessionID: "a" } })
+  jobs = []
+  emit({ type: "experimental.job.updated", data: { info: { ...job, status: "completed" } } })
+  assert.deepEqual(counts(), [0, 2, 2])
+  assert.equal(observer.snapshot().state.attribution, "trusted")
+  emit(inboxEvent("session.inbox.enqueued", "root", "next", 3, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "next", 4))
+  assert.deepEqual(counts(), [0, 0, 0])
+  observer.dispose()
+})
+
+test("OA350 switching away and back within a batch drops both peak and pending delivery", () => {
+  let listener
+  let agent = "kael"
+  let running = ["a"]
+  const observer = createActivityObserver("root", {
+    session: { list: () => [{ ...root, agent }, child("a", "kovan")], status: (id) => status(running)(id) },
+    listen(callback) { listener = callback },
+  }, () => {})
+  const emit = (details) => listener({ details })
+  assert.equal(observer.snapshot().peak, 1)
+  emit(inboxEvent("session.inbox.enqueued", "root", "old", 1, "user"))
+  running = []
+  for (agent of ["build", "plan", "kael"]) {
+    emit({ type: "session.agent.selected", data: { sessionID: "root", agent } })
+  }
+  emit(inboxEvent("session.inbox.delivered", "root", "old", 5))
+  const view = observer.snapshot()
+  assert.equal(view.observed, 0)
+  assert.equal(view.peak, 0)
+  assert.notEqual(view.state.attribution, "trusted")
+  observer.dispose()
 })
 
 test("OA268 wired listener handles gaps and fresh input, falls back when unavailable, and disposes", () => {

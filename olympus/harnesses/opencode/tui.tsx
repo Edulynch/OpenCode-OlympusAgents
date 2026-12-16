@@ -38,15 +38,17 @@ export default Plugin.define({
     })
     context.ui.slot({
       append: "session.composer.top",
-      render({ sessionID }) {
+      render(input) {
         const activity = createMemo(() => {
+          // OpenCode can reuse a mounted slot and update its input getter.
+          const sessionID = input.sessionID
           const view = viewScope.currentView()
           return view?.sessionID === sessionID
             ? view.activity()
             : activitySnapshot(sessionID, [], () => "idle")
         })
         return (
-          <Show when={activity().observed > 0 || activity().state.attribution === "trusted"}>
+          <Show when={activity().observed > 0}>
             <box flexShrink={0} paddingLeft={1} paddingBottom={1}>
               <text fg={context.theme.text.muted}>⚡ Olympus · Active {activity().active} · {activity().state.attribution === "trusted" ? "Turn" : "View"} {activity().observed} · Peak {activity().peak}{activity().active > activity().visibleRows.length ? ` · +${activity().active - activity().visibleRows.length} more` : ""}</text>
               <For each={activity().visibleRows}>{(child) =>

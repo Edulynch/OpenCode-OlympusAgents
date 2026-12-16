@@ -189,7 +189,7 @@ def _validate_config_value(source: Path, scope: str, path: Path, value: dict, *,
     roles = {row["role"] for row in rows}
     allowed = {"schema_version", "overrides"}
     if scope == "global":
-        allowed.add("orchestration")
+        allowed.update(("orchestration", "extensions"))
     if (not isinstance(value, dict) or type(value.get("schema_version")) is not int
             or value["schema_version"] != 1 or not isinstance(value.get("overrides"), dict)
             or set(value) - allowed or not {"schema_version", "overrides"}.issubset(value)):
@@ -202,6 +202,13 @@ def _validate_config_value(source: Path, scope: str, path: Path, value: dict, *,
             raise UserConfigError(
                 f"Olympus global orchestration must contain only integer max_children from 1 to 20: {path}"
             )
+    if scope == "global" and "extensions" in value:
+        from . import extensions
+
+        try:
+            extensions.denial_rules(source, value["extensions"], roles)
+        except extensions.ExtensionError as error:
+            raise UserConfigError(str(error)) from error
     for role, override in value["overrides"].items():
         if (role not in roles and role not in _RETIRED_ROLE_DEFAULTS
                 or not isinstance(override, dict) or not override or set(override) - {"model", "effort"}):
@@ -278,7 +285,8 @@ def _replace_agent_model(content: bytes, model: str, effort: str, role: str) -> 
 
 
 def _apply_config_to_expected(source: Path, expected: dict[str, bytes], config: dict) -> tuple[str, ...]:
-    rows = {row["role"]: row for row in _canonical_rows(source)}
+    canonical_rows = _canonical_rows(source)
+    rows = {row["role"]: row for row in canonical_rows}
     inactive = []
     for role, override in config["overrides"].items():
         if role in _RETIRED_ROLE_DEFAULTS and role not in rows:
@@ -291,6 +299,12 @@ def _apply_config_to_expected(source: Path, expected: dict[str, bytes], config: 
         if relative not in expected:
             raise UserConfigError(f"The OpenCode renderer does not manage expected agent {role}.")
         expected[relative] = _replace_agent_model(expected[relative], model, effort, role)
+    from . import extensions
+
+    try:
+        extensions.apply_denials(source, expected, config.get("extensions", []), set(rows))
+    except extensions.ExtensionError as error:
+        raise UserConfigError(str(error)) from error
     return tuple(sorted(inactive))
 
 
@@ -340,6 +354,15 @@ def _reset_preferences(source: Path, old: dict, mode: str, role: str | None) -> 
         del new["orchestration"]
         affected.add("kael")
         removed.append("orchestration.max_children")
+    if mode == "all" and "extensions" in new:
+        from . import extensions
+
+        try:
+            affected.update(extensions.affected_roles(source, old["extensions"], set(rows)))
+        except extensions.ExtensionError as error:
+            raise UserConfigError(str(error)) from error
+        removed.extend(f"extension {extension_id}" for extension_id in old["extensions"])
+        del new["extensions"]
     for name, row in rows.items():
         _effective_assignment(source, row, new["overrides"].get(name, {}), {})
     return new, sorted(affected & rows.keys()), removed
@@ -1338,6 +1361,57 @@ def set_max_children(source: Path, value: int) -> tuple[Path, bool]:
     return path.resolve(), installed is not None
 
 
+def _change_extension_config(source: Path, old: dict, extension_id: str, enabled: bool):
+    from . import extensions
+
+    roles = {row["role"] for row in _canonical_rows(source)}
+    try:
+        extensions.denial_rules(source, [extension_id], roles)
+        current = old.get("extensions", [])
+        old_rules = extensions.denial_rules(source, current, roles)
+        if enabled == (extension_id in current):
+            return old, []
+        selected = sorted(set(current) | {extension_id}) if enabled else [
+            item for item in current if item != extension_id
+        ]
+        new_rules = extensions.denial_rules(source, selected, roles)
+    except extensions.ExtensionError as error:
+        raise UserConfigError(str(error)) from error
+    affected = sorted(
+        role for role in old_rules.keys() | new_rules.keys()
+        if old_rules.get(role) != new_rules.get(role)
+    )
+    new = dict(old)
+    if selected:
+        new["extensions"] = selected
+    else:
+        new.pop("extensions", None)
+    return new, affected
+
+
+def set_extension(source: Path, extension_id: str, enabled: bool) -> tuple[Path, bool, bool]:
+    if type(enabled) is not bool:
+        raise UserConfigError("Extension state must be enabled or disabled.")
+    root = _resolve_global_settings_root()
+    _preflight_global_manifest(root)
+    path = config_path()
+    with _locked_global_settings(source, root, path) as (root, lock, verify_locks):
+        old = read_config(source, "global")
+        config, roles = _change_extension_config(source, old, extension_id, enabled)
+        if config == old:
+            return path.resolve(), False, False
+        encoded = (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        installed = _prepare_installed_reset(source, root, config, roles)
+        _commit_override(
+            path, encoded, "global", None, installed, root_check=verify_locks, source=source, lock=lock,
+            change={
+                "kind": "reset", "mode": "extension", "role": None, "roles": roles,
+                "extension_id": extension_id, "enabled": enabled,
+            },
+        )
+    return path.resolve(), installed is not None, True
+
+
 def _prepare_installed_reset(source: Path, root: Path, config: dict, roles: list[str]):
     from . import global_readonly
 
@@ -1444,12 +1518,16 @@ def config_listing(source: Path, scope: str = "global", target: Path | None = No
         "source": "GLOBAL",
         "path": str(global_path),
     }
+    global_extensions = read_config(
+        source, "global", allow_historical_roster=historical_roster,
+    ).get("extensions", [])
     sources.append({"layer": "global override", "path": str(global_path), "exists": global_path.is_file()})
     sources.append({"layer": "canonical default", "path": str(models_path), "exists": models_path.is_file()})
     return {
         "scope": scope, "precedence": (["project override"] if scope == "project" else []) +
         ["global override", "canonical default"],
         "max_parallel": parallel,
+        "global_extensions": global_extensions,
         "sources": sources,
         "opencode_root_state": root_state, "managed_agent_paths": agent_paths,
         "roles": roles,

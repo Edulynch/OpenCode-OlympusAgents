@@ -822,6 +822,128 @@ print("DONE", flush=True)
             entry["sha256"] = hashlib.sha256(content).hexdigest()
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    def test_project_update_validates_but_does_not_inherit_global_engram(self):
+        project = self._create_project()
+        agent = project / ".opencode/agents/kael.md"
+        before = agent.read_bytes()
+        settings = self.appdata / "Olympus/config.json"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        config = {"schema_version": 1, "overrides": {}, "extensions": ["engram"]}
+        settings.write_text(json.dumps(config), encoding="utf-8")
+        result = self._project_update(project)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(before, agent.read_bytes())
+
+        config["extensions"] = ["engram", "engram"]
+        settings.write_text(json.dumps(config), encoding="utf-8")
+        result = self._project_update(project)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("USER_CONFIG_INVALID", result.stdout + result.stderr)
+        self.assertEqual(before, agent.read_bytes())
+
+    def test_global_engram_extension_opt_in_update_removal_and_recovery(self):
+        project = self._create_project()
+        project_kael = project / ".opencode/agents/kael.md"
+        project_kael_before = project_kael.read_bytes()
+        kovan_before = self._agent("kovan").read_bytes()
+        settings = self.appdata / "Olympus/config.json"
+        output = io.StringIO()
+        actions = (
+            "engram_mem_capture_passive", "engram_mem_consolidate", "engram_mem_doctor",
+            "engram_mem_list_projects", "engram_mem_pin", "engram_mem_review",
+            "engram_mem_save_prompt", "engram_mem_session_end", "engram_mem_session_finalize",
+            "engram_mem_session_start", "engram_mem_suggest_topic_key", "engram_mem_unpin",
+        )
+        with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(output):
+            self.assertEqual(
+                0, main(["--source", str(self.source_root), "config", "set-max-parallel", "3"]),
+                output.getvalue(),
+            )
+            self.assertEqual(
+                0, main(["--source", str(self.source_root), "vera", "set-model",
+                         "openai/gpt-6.1-sol", "--scope", "global"]),
+                output.getvalue(),
+            )
+            commit = config_apply_transaction._settings_commit_preferences
+
+            def stop_after_preferences(*args, **kwargs):
+                commit(*args, **kwargs)
+                raise KeyboardInterrupt("fixture process interruption")
+
+            with mock.patch(
+                    "olympus.config_apply_transaction._settings_commit_preferences",
+                    side_effect=stop_after_preferences):
+                with self.assertRaises(KeyboardInterrupt):
+                    user_config.set_extension(self.source_root, "engram", True)
+            self.assertTrue((self.root / config_apply_transaction._SCRATCH).exists())
+            self.assertEqual(
+                0, main([
+                    "--source", str(self.source_root), "config", "recover",
+                    "--scope", "global", "--harness", "opencode",
+                ]),
+                output.getvalue(),
+            )
+            self.assertIn("Recovery: committed_cleanup", output.getvalue())
+
+            preferences = json.loads(settings.read_text(encoding="utf-8"))
+            self.assertEqual(["engram"], preferences["extensions"])
+            self.assertEqual({"max_children": 3}, preferences["orchestration"])
+            self.assertEqual({"model": "openai/gpt-6.1-sol"}, preferences["overrides"]["vera"])
+            kael = self._agent("kael").read_bytes()
+            for action in actions:
+                self.assertIn(f'action: "{action}"'.encode(), kael)
+            self.assertEqual(kovan_before, self._agent("kovan").read_bytes())
+            manifest_entries = {item["path"]: item["sha256"] for item in self._manifest()["managed_files"]}
+            self.assertEqual(
+                hashlib.sha256(kael).hexdigest(), manifest_entries["agents/kael.md"],
+            )
+            self.assertEqual(project_kael_before, project_kael.read_bytes())
+
+            before_repeat = self._global_files()
+            path, installed, changed = user_config.set_extension(self.source_root, "engram", True)
+            self.assertEqual(settings.resolve(), path)
+            self.assertFalse(installed)
+            self.assertFalse(changed)
+            self.assertEqual(before_repeat, self._global_files())
+
+        updated = self._engine(update=True, source_root=self.source_root)
+        self.assertEqual(0, updated.returncode, updated.stdout + updated.stderr)
+        verified = self._verify_global(source_root=self.source_root)
+        self.assertEqual(0, verified.returncode, verified.stdout + verified.stderr)
+        self.assertTrue(all(f'action: "{action}"'.encode() in self._agent("kael").read_bytes()
+                            for action in actions))
+
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            path, installed, changed = user_config.set_extension(self.source_root, "engram", False)
+            self.assertEqual(settings.resolve(), path)
+            self.assertTrue(installed)
+            self.assertTrue(changed)
+            preferences = json.loads(settings.read_text(encoding="utf-8"))
+            self.assertNotIn("extensions", preferences)
+            self.assertEqual({"max_children": 3}, preferences["orchestration"])
+            self.assertEqual({"model": "openai/gpt-6.1-sol"}, preferences["overrides"]["vera"])
+            expected = user_config._global_preference_outputs(self.source_root, preferences)
+            self.assertEqual(expected["agents/kael.md"], self._agent("kael").read_bytes())
+            self.assertEqual(project_kael_before, project_kael.read_bytes())
+
+            user_config.set_extension(self.source_root, "engram", True)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = main([
+                    "--source", str(self.source_root), "config", "reset", "--scope", "global",
+                ])
+            self.assertEqual(0, code, output.getvalue())
+            preferences = json.loads(settings.read_text(encoding="utf-8"))
+            self.assertEqual({"schema_version": 1, "overrides": {}}, preferences)
+            self.assertEqual(project_kael_before, project_kael.read_bytes())
+
+        updated = self._engine(update=True, source_root=self.source_root)
+        self.assertEqual(0, updated.returncode, updated.stdout + updated.stderr)
+        verified = self._verify_global(source_root=self.source_root)
+        self.assertEqual(0, verified.returncode, verified.stdout + verified.stderr)
+        self.assertFalse(any(f'action: "{action}"'.encode() in self._agent("kael").read_bytes()
+                             for action in actions))
+
     def _create_project(self, *, version: str = RELEASE_VERSION) -> Path:
         project = self.sandbox / ("project-" + uuid.uuid4().hex)
         project.mkdir()

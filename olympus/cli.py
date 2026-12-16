@@ -233,6 +233,7 @@ def parser() -> Parser:
     )
     config_list.add_argument("--scope", choices=("project", "global"), help="select scope (default: effective scope)")
     config_list.add_argument("--target", type=Path, help="absolute managed project worktree root; project scope only")
+    config_list.add_argument("--json", action="store_true")
     _set_help(config_list, config_list.description, "olympus config list --scope global")
     max_parallel = config_commands.add_parser(
         "set-max-parallel", help="set the global Kael child ceiling (default: 10; prompt policy only)",
@@ -244,9 +245,21 @@ def parser() -> Parser:
     )
     max_parallel.add_argument("value", type=int, metavar="N", help="integer from 1 to 20")
     _set_help(max_parallel, max_parallel.description, "olympus config set-max-parallel 2")
+    for action, enabled in (("enable-extension", True), ("disable-extension", False)):
+        extension = config_commands.add_parser(
+            action,
+            help=("enable" if enabled else "disable") + " a built-in global permission extension",
+            allow_abbrev=False,
+            description=(
+                ("Enable" if enabled else "Disable")
+                + " one bundled declarative permission extension for the managed global OpenCode installation."
+            ),
+        )
+        extension.add_argument("extension_id", metavar="ID", help="bundled extension ID (for example, engram)")
+        _set_help(extension, extension.description, f"olympus config {action} engram")
     reset = config_commands.add_parser(
         "reset", help="restore inherited global preferences", allow_abbrev=False,
-        description="Remove global model, effort, and orchestration preferences. Requires --scope global.",
+        description="Remove global model, effort, orchestration, and extension preferences. Requires --scope global.",
     )
     _add_reset_options(reset)
     reset.add_argument("--models", action="store_true",
@@ -1126,6 +1139,8 @@ def _emit_human_summary(response: dict) -> None:
         parallel = data.get("max_parallel", {})
         if parallel:
             print(f"Global prompt ceiling: {parallel['max_children']} children (prompt policy; not an effective project setting)")
+        extensions = data.get("global_extensions", [])
+        print("Global permission extensions: " + (", ".join(extensions) if extensions else "none"))
         precedence = data.get("precedence", [])
         if precedence:
             print(f"Precedence: {' > '.join(precedence)}")
@@ -1631,6 +1646,19 @@ def _main(argv: list[str] | None = None) -> int:
                                 "installed_agent_updated": applied}
             response["result"] = "ok"
             output(response, False)
+            return 0
+        if args.command == "config" and args.action in ("enable-extension", "disable-extension"):
+            from . import user_config
+
+            enabled = args.action == "enable-extension"
+            path, installed, changed = user_config.set_extension(source, args.extension_id, enabled)
+            response["data"] = {
+                "extension": args.extension_id, "enabled": enabled, "changed": changed,
+                "scope": "global", "preference_scope": "global", "source": str(path),
+                "installed_agent_updated": installed,
+            }
+            response["result"] = "ok"
+            output(response, as_json)
             return 0
         if reset:
             from . import user_config

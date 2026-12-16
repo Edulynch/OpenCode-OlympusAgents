@@ -337,6 +337,8 @@ olympus kovan set-model openai/gpt-6-luna
 olympus kovan set-effort high
 olympus config list
 olympus config set-max-parallel 2
+olympus config enable-extension engram
+olympus config disable-extension engram
 olympus config reset --scope global
 olympus config reset --models --scope global
 olympus kovan reset-model --scope global
@@ -370,8 +372,9 @@ below do not inherit that rule.
 | `olympus uninstall` | Fixed global OpenCode | `--dry-run` previews; otherwise removes unchanged manifest-owned resources and reverses the still-owned default field. It does not remove the CLI package; use `uv tool uninstall olympusagents` separately. |
 | `olympus <role> set-model <id>` / `set-effort <value>` | Current role IDs: `kael`, `atlas`, `veyra`, `kovan`, `vera`, and `talos`; auto-detects or accepts scope/target | Writes the user override immediately and updates a managed installed OpenCode agent when applicable. Global setters require a safely resolved root and honor the shared lock and pending-recovery controls above. This is not a canonical source edit and has no dry-run flag. |
 | `olympus config set-max-parallel N` | Global user configuration; `N` is an integer from 1 to 20 | Updates the prompt-level concurrency ceiling; default is 10. It does not control the native scheduler, combine separate root sessions into one quota, cancel active children, or update existing project installations implicitly. |
-| `olympus config reset --scope global` | Global OpenCode preferences | Removes all model and effort overrides and the explicit orchestration preference, restoring Core inheritance. |
-| `olympus config reset --models --scope global` | Global OpenCode preferences | Removes all model and effort overrides, including inactive historical entries. Preserves the orchestration preference. |
+| `olympus config enable-extension ID` / `disable-extension ID` | Global OpenCode preferences; currently bundled ID: `engram` | Adds or removes one declarative permission contribution. Updates the managed global agent and manifest receipt together when installed. Extensions are opt-in and global-only; project installations do not inherit them. |
+| `olympus config reset --scope global` | Global OpenCode preferences | Removes all model and effort overrides, the explicit orchestration preference, and enabled extensions, restoring Core inheritance. |
+| `olympus config reset --models --scope global` | Global OpenCode preferences | Removes all model and effort overrides, including inactive historical entries. Preserves orchestration and extension preferences. |
 | `olympus <role> reset-model --scope global` / `reset-effort --scope global` | One current role's global OpenCode preferences | Removes the selected field and validates the resulting model and effort together. An incompatible pair blocks the reset. |
 | `olympus models list`, `olympus agents list` | Canonical source for models; agents list uses auto-detection or explicit scope/target | Read-only lists. `models list` is offline; `agents list` shows effective values and their sources. |
 | `olympus models set-family <family> --opencode <id>` / `olympus agents set-model <role> [--family <family>] [--effort <value>]` (at least one option required) | Canonical checkout selected by `--source`, or this CLI's bundled source | Edits canonical model intent. `--dry-run` previews; omitting it executes the source edit. JSON output for these edits requires `--dry-run`. |

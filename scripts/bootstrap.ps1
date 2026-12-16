@@ -269,14 +269,26 @@ function Apply-OpenCodeProjectOverrides([string]$Repo, [System.Collections.IDict
         $configPath = if ($layerName -eq 'global') { $globalPath } else { $projectPath }
         if (-not (Test-Path -LiteralPath $configPath)) { continue }
         if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) { Fail 'USER_CONFIG_INVALID' "The $layerName Olympus configuration is not a file." }
-        try { $config = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json -AsHashtable -Depth 100 -ErrorAction Stop }
+        try {
+            $configText = [IO.File]::ReadAllText($configPath)
+            $config = $configText | ConvertFrom-Json -AsHashtable -Depth 100 -ErrorAction Stop
+        }
         catch { Fail 'USER_CONFIG_INVALID' "The $layerName Olympus configuration is not valid JSON." }
         $allowedConfigKeys = @('schema_version', 'overrides')
-        if ($layerName -eq 'global') { $allowedConfigKeys += 'orchestration' }
+        if ($layerName -eq 'global') { $allowedConfigKeys += 'orchestration', 'extensions' }
         if ($config -isnot [System.Collections.IDictionary] -or $config.schema_version -ne 1 -or
             $config.overrides -isnot [System.Collections.IDictionary] -or
             @($config.Keys | Where-Object { $_ -cnotin $allowedConfigKeys }).Count -gt 0) {
             Fail 'USER_CONFIG_INVALID' "The $layerName Olympus configuration must use schema_version 1 and an overrides object."
+        }
+        if ($layerName -eq 'global' -and $config.Contains('extensions') -and
+            ($config.extensions -isnot [array] -or $config.extensions.Count)) {
+            $python = if ($env:OLYMPUS_PYTHON) { $env:OLYMPUS_PYTHON } else { 'python' }
+            $exe = Get-Command $python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $exe) { Fail 'PYTHON_UNAVAILABLE' 'Global extensions require Python 3.11+.' }
+            $snapshot = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($configText))
+            $snapshot | & $exe.Source -I -B (Join-Path $SourceRoot 'olympus/extensions.py') validate $configPath 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { Fail 'USER_CONFIG_INVALID' 'Invalid global extension preferences.' }
         }
         if ($layerName -eq 'global' -and $config.Contains('orchestration')) {
             $orchestration = $config['orchestration']

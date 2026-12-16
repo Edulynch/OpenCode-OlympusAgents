@@ -1,0 +1,18 @@
+schema_version = 1
+id = "engram"
+
+[denials]
+kael = [
+  "engram_mem_capture_passive",
+  "engram_mem_consolidate",
+  "engram_mem_doctor",
+  "engram_mem_list_projects",
+  "engram_mem_pin",
+  "engram_mem_review",
+  "engram_mem_save_prompt",
+  "engram_mem_session_end",
+  "engram_mem_session_finalize",
+  "engram_mem_session_start",
+  "engram_mem_suggest_topic_key",
+  "engram_mem_unpin",
+]

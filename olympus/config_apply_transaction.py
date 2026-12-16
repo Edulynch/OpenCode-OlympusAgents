@@ -1839,12 +1839,25 @@ def _settings_validate_record(target: Path, source: Path, lock, record: Any, sco
     elif change.get("kind") == "reset":
         affected = change.get("roles")
         mode = change.get("mode")
-        if (scope != "global" or set(change) != {"kind", "role", "mode", "roles"}
-                or change["role"] != role or not isinstance(affected, list)
-                or any(not isinstance(name, str) or name not in roles for name in affected)
-                or affected != sorted(set(affected))
-                or not ((role is None and mode in ("all", "models"))
-                        or (role is not None and mode in ("model", "effort") and affected == [role]))):
+        if mode == "extension":
+            from . import extensions
+
+            try:
+                extension_roles = extensions.affected_roles(source, [change.get("extension_id")], roles)
+            except extensions.ExtensionError as error:
+                raise TransactionError(f"User-settings extension record is invalid: {error}", 4) from error
+            if (scope != "global"
+                    or set(change) != {"kind", "role", "mode", "roles", "extension_id", "enabled"}
+                    or role is not None or change["role"] is not None
+                    or type(change["enabled"]) is not bool or not isinstance(affected, list)
+                    or affected != list(extension_roles)):
+                raise TransactionError("User-settings extension record is invalid", 4)
+        elif (scope != "global" or set(change) != {"kind", "role", "mode", "roles"}
+              or change["role"] != role or not isinstance(affected, list)
+              or any(not isinstance(name, str) or name not in roles for name in affected)
+              or affected != sorted(set(affected))
+              or not ((role is None and mode in ("all", "models"))
+                      or (role is not None and mode in ("model", "effort") and affected == [role]))):
             raise TransactionError("User-settings reset record is invalid", 4)
     else:
         raise TransactionError("User-settings record has an unsupported operation", 4)
@@ -1902,7 +1915,7 @@ def _settings_validate_record(target: Path, source: Path, lock, record: Any, sco
         }:
             raise TransactionError("User-settings record has an invalid destination entry", 4)
         old_hash, new_hash = entry["old_sha256"], entry["new_sha256"]
-        is_reset = change["kind"] == "reset"
+        is_reset = change["kind"] == "reset" and change.get("mode") != "extension"
         is_preference = index == len(expected_paths) - 1
         if (entry["path"] != expected_paths[index] or entry["path"] in file_map
                 or (old_hash is not None and (not isinstance(old_hash, str) or _HASH.fullmatch(old_hash) is None))
@@ -2013,6 +2026,15 @@ def _settings_changed_config(source: Path, record: dict, old_raw: bytes | None, 
         expected["overrides"][record["role"]] = override
     elif change["kind"] == "max_children":
         expected["orchestration"] = {"max_children": change["value"]}
+    elif change["kind"] == "reset" and change["mode"] == "extension":
+        try:
+            expected, roles = user_config._change_extension_config(
+                source, old_config, change["extension_id"], change["enabled"],
+            )
+        except user_config.UserConfigError as error:
+            raise TransactionError(f"User-settings extension change is invalid: {error}", 4) from error
+        if expected == old_config or roles != change["roles"]:
+            raise TransactionError("User-settings extension record does not describe the exact change", 4)
     else:
         try:
             expected, roles, removed = user_config._reset_preferences(
@@ -2400,6 +2422,10 @@ def _settings_derive_new_agents(source: Path, record: dict, old_config: dict, ne
 def _settings_validate_new_preference(source: Path, record: dict, config: dict) -> None:
     change = record["change"]
     if change["kind"] == "reset":
+        if change["mode"] == "extension":
+            if ((change["extension_id"] in config.get("extensions", [])) != change["enabled"]):
+                raise TransactionError("Committed preferences do not contain the recorded extension state", 4)
+            return
         from . import user_config
 
         try:

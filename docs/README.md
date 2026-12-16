@@ -27,6 +27,7 @@ Issue #91 keeps documentation versioned in this repository. Enabling or publishi
 
 - [Harnesses](HARNESSES.md) — source layout, renderer, generated outputs, and managed installation contract.
 - [Harness capabilities](HARNESS-CAPABILITIES.md) — generated support matrix; edit the [capability source](../olympus/harnesses/capabilities.toml), not the generated page.
+- [Declarative permission extensions](reference/extensions.md) — global opt-in, exact denial contributions, limits, and the supplied #348 fixture comparison.
 
 ## Contributing and project status
 

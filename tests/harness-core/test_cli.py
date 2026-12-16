@@ -565,7 +565,10 @@ class SliceA(unittest.TestCase):
             self.assertEqual(["global"], _completion_candidates(cli, [*route, "--scope"], ""))
             self.assertEqual(["opencode"], _completion_candidates(cli, [*route, "--harness"], ""))
             self.assertNotIn("--target", _completion_candidates(cli, route, "-"))
-        self.assertEqual({"list", "set-max-parallel", "reset", "check", "apply", "recover", "--verbose", "-h", "--help"},
+        self.assertEqual({
+            "list", "set-max-parallel", "enable-extension", "disable-extension",
+            "reset", "check", "apply", "recover", "--verbose", "-h", "--help",
+        },
                          set(_completion_candidates(cli, ["config"], "")))
         self.assertIn("--scope", _completion_candidates(cli, ["config", "list"], ""))
         self.assertIn("--target", _completion_candidates(cli, ["config", "apply", "--json"], ""))
@@ -641,9 +644,31 @@ test ! -e "{sentinel}"
             capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("COMMANDS:list set-max-parallel reset check apply recover", result.stdout)
+        self.assertIn(
+            "COMMANDS:list set-max-parallel enable-extension disable-extension reset check apply recover",
+            result.stdout,
+        )
         self.assertIn("VALUE:project", result.stdout)
         self.assertFalse(sentinel.exists())
+
+    def test_global_config_extension_list_text_json_and_help(self):
+        default = self.json_query("config", "list", "--scope", "global")
+        self.assertEqual([], default["data"]["global_extensions"])
+        user_config.set_extension(self.source, "engram", True)
+
+        text = self.query("config", "list", "--scope", "global")
+        self.assertEqual(0, text.returncode, text.stdout + text.stderr)
+        self.assertIn("Global permission extensions: engram", text.stdout)
+        enabled = self.json_query("config", "list", "--scope", "global")
+        self.assertEqual(["engram"], enabled["data"]["global_extensions"])
+
+        help_result = self.query("config", "--help")
+        self.assertEqual(0, help_result.returncode, help_result.stdout + help_result.stderr)
+        self.assertIn("enable-extension", help_result.stdout)
+        self.assertIn("disable-extension", help_result.stdout)
+        action_help = self.query("config", "enable-extension", "--help")
+        self.assertEqual(0, action_help.returncode, action_help.stdout + action_help.stderr)
+        self.assertIn("bundled extension ID", action_help.stdout)
 
     def test_slice_a_powershell_native_completion(self):
         if os.name != "nt":

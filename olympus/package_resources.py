@@ -23,6 +23,7 @@ _BUNDLED_FILES = (
     "scripts/launch-latest.ps1",
     "scripts/launch-latest.py",
     "opencode.jsonc",
+    "olympus/harnesses/opencode/extensions/engram.toml",
     ".opencode/agents/atlas.md",
     ".opencode/agents/kael.md",
     ".opencode/agents/kovan.md",

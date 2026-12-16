@@ -391,6 +391,22 @@ class CandidateRendererTests(unittest.TestCase):
         self.assertIn("MAX_ACTIVE_CHILDREN = 20", rendered_primaries["kael"])
         self.assertNotIn("MAX_ACTIVE_CHILDREN", rendered_primaries["atlas"])
 
+    def test_dispatch_policy_update_is_scoped_to_kael_at_every_ceiling(self):
+        routing = self.source / "olympus" / "policies" / "routing.md"
+        original = routing.read_text(encoding="utf-8")
+        section = renderer.markdown_section(original, "## Adaptive latency-first dispatch", routing)
+        marker = "fixture-dispatch-policy-update"
+        routing.write_text(original.replace(section, section + "\n\n" + marker, 1), encoding="utf-8")
+        kael = self.source / ".opencode" / "agents" / "kael.md"
+        outputs = renderer.outputs_for(self.source, "opencode")
+        self.assertEqual({path for path, data in outputs.items() if data != self.expected[path]}, {kael})
+        header = self.expected[kael].split("\n---\n", 1)[0]
+        for ceiling in (1, 10, 20):
+            with self.subTest(ceiling=ceiling):
+                rendered = renderer.rendered_kael(self.source, ceiling)
+                self.assertEqual(rendered.count(marker), 1)
+                self.assertEqual(rendered.split("\n---\n", 1)[0], header)
+
     def test_kovan_contract_is_rendered_from_one_source_for_both_roles(self):
         routing_path = self.source / "olympus" / "policies" / "routing.md"
         contract = renderer.markdown_section(

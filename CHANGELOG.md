@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## v0.17.6
+
+### Highlights
+
+- Hide the Olympus activity HUD when Kael has no child sessions. Refresh the counters when switching sessions and when OpenCode batches activity events (#350, #351).
+- Keep the completed turn summary visible after delegated work finishes. Hide it on the next turn without delegation and after submitting a Build or Plan message.
+
+### Capability limits
+
+- OpenCode 2.5.1 keeps agent selection local until submission. A previous Kael summary can remain visible while drafting a Build or Plan message.
+- Returning to a session can show historical children under View. The live turn peak is not persisted across navigation.
+
+## Installation
+
+Use the [v0.17.6 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.6/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.17.6 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.6/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.17.6 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+
 ## v0.17.5
 
 ### Highlights

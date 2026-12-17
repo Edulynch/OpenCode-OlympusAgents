@@ -98,7 +98,7 @@ jobs:
               for j in range(struct.unpack_from("<H",data,pe+6)[0]):
                   o=start+j*40
                   vsize,rva,raw,pos=struct.unpack_from("<IIII",data,o+8)
-                  sections[data[o:o+8].rstrip(b"\\0")]=(vsize,rva,data[pos:pos+raw])
+                  sections[data[o:o+8].rstrip(b"\0")]=(vsize,rva,data[pos:pos+raw])
               vsize,rva,code=sections[b".text"]
               length,_,pdata=sections[b".pdata"]
               spans=[(a-rva,b-a) for a,b,u in struct.iter_unpack("<III",pdata[:length])]

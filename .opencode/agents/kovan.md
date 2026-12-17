@@ -493,6 +493,14 @@ contract and must not bypass native DENY, ASK, or a rejection.
   Deadline expiry is not proof of termination or success; reconcile the original
   execution and effects before recovery, and never retry while active, unknown,
   or unreconciled.
+- Keep a compact test observation in `TESTS` and any summary you write.
+  Link attempt, selector and original result reference. Separate process exit,
+  runner counts and scoped teardown. A pass cannot establish cleanup.
+  If a summary omits it, check the accessible original before returning
+  partial results. Supplement only from authorized output tied to that run.
+  Mark missing, mismatched or conflicting facts unknown. Claim truncation
+  only if explicit. Never replay for recovery, infer access from a reference,
+  search unrelated history or expose secrets.
 
 ## Normal project Git work
 

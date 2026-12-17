@@ -27,6 +27,18 @@ After all required work is terminal, results are collected, validated, and consu
 
 Missing output is not failure. Seek and validate the result from the original execution before deciding recovery. Later observable activity outranks stale metadata. Keep execution ownership distinct from result visibility. If original identity, terminal result, delivery, or outcome remains unknown, stop as `COMPLETION_UNCONFIRMED`; do not replace it.
 
+Carry a compact test observation in the existing handoff or summary when
+available. Bind the attempt, test selector and original result reference to
+separate observations of process exit, runner counts and teardown. A pass alone
+cannot establish cleanup. Preserve the scope of any reported removal.
+
+A summary gap establishes neither truncation nor failure. Before returning
+partial evidence, consult the accessible original result first, then only
+existing output verifiably tied to that run within current authority. A
+reference grants no access. Report truncation only on explicit evidence.
+Keep missing, mismatched or conflicting facts unknown. Never replay a command
+to reconstruct a result, search unrelated history or disclose secrets.
+
 ## No blind retry
 
 Never retry an original operation while it is live, unknown, or unreconciled. Recovery has two distinct paths:

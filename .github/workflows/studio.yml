@@ -1,0 +1,53 @@
+name: Olympus Studio
+on:
+  pull_request:
+    branches: [master, develop]
+    paths: ['studio/**', '.github/workflows/studio.yml', 'olympus/profiles.py', 'olympus/config_apply_transaction.py']
+  push:
+    branches: [master]
+    paths: ['studio/**', '.github/workflows/studio.yml', 'olympus/profiles.py', 'olympus/config_apply_transaction.py']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Studio / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: studio
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Linux webview
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+      - run: python -B -m unittest discover -s tests
+      - run: npm run build
+      - run: npx playwright install chromium --only-shell
+      - run: npm test
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol
+      - run: cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: olympus-studio-${{ runner.os }}
+          path: studio/src-tauri/target/release/olympus-studio${{ runner.os == 'Windows' && '.exe' || '' }}
+          if-no-files-found: error

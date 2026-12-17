@@ -458,6 +458,64 @@ class OpenCodeRuntimeResolverTests(unittest.TestCase):
             ],
         )
 
+    def test_actions_token_is_confined_to_exact_tag_get(self):
+        with (
+            mock.patch.dict(os.environ, OLYMPUS_NATIVE_GITHUB_TOKEN="fixture-only"),
+            mock.patch.object(release.urllib.request, "urlopen",
+                              return_value=FakeResponse(npm_opencode_manifest("2.4.4"))) as npm,
+            mock.patch.object(release.urllib.request, "build_opener") as build,
+            mock.patch.object(release, "write_output") as output,
+            redirect_stdout(io.StringIO()) as logs,
+        ):
+            build.return_value.open.return_value = FakeResponse(opencode_release("v2.4.4"))
+            release.resolve_opencode_runtime_command(argparse.Namespace(actions=True))
+            self.assertNotIn("OLYMPUS_NATIVE_GITHUB_TOKEN", os.environ)
+        npm.assert_called_once()
+        self.assertIsNone(npm.call_args.args[0].get_header("Authorization"))
+        build.return_value.open.assert_called_once()
+        request = build.return_value.open.call_args.args[0]
+        self.assertEqual(request.get_method(), "GET")
+        self.assertEqual(request.full_url,
+                         "https://api.github.com/repos/anomalyco/opencode/releases/tags/v2.4.4")
+        self.assertEqual(request.get_header("Authorization"), "Bearer fixture-only")
+        self.assertNotIn("Authorization", request.headers)
+        self.assertIn("github_auth=actions", logs.getvalue())
+        self.assertNotIn("fixture-only", logs.getvalue() + str(output.call_args))
+        for target in ("https://api.github.com/other", "https://example.org/"):
+            with self.assertRaisesRegex(release.ReleaseError, "OPENCODE_RELEASE_INVALID"):
+                build.call_args.args[0].redirect_request(request, None, 302, "", {}, target)
+
+    def test_actions_rejects_missing_or_invalid_token_before_network(self):
+        for token in ("", "bad token", "bad\nheader"):
+            with (
+                self.subTest(token=token),
+                mock.patch.dict(os.environ, OLYMPUS_NATIVE_GITHUB_TOKEN=token),
+                mock.patch.object(release, "fetch_opencode_runtime") as fetch,
+                self.assertRaisesRegex(release.ReleaseError, "OPENCODE_RUNTIME_TOKEN_INVALID"),
+            ):
+                release.resolve_opencode_runtime_command(argparse.Namespace(actions=True))
+            fetch.assert_not_called()
+
+    def test_tag_403_respects_retry_signals_and_redacts_errors(self):
+        for headers, expected in (
+            ({}, "forbidden without"),
+            ({"X-RateLimit-Remaining": "0", "Retry-After": "9999"}, "retry budget"),
+            ({"Retry-After": "1"}, None),
+        ):
+            error = urllib.error.HTTPError("url", 403, "private detail", headers, None)
+            opener = mock.Mock(side_effect=[error, FakeResponse(opencode_release("v2.4.4"))])
+            with self.subTest(headers=headers), mock.patch.object(release.time, "sleep") as sleep:
+                if expected:
+                    with self.assertRaisesRegex(release.ReleaseError, expected) as caught:
+                        release.fetch_opencode_release_tag("v2.4.4", opener=opener)
+                    self.assertNotIn("private detail", str(caught.exception))
+                    sleep.assert_not_called()
+                    opener.assert_called_once()
+                else:
+                    release.fetch_opencode_release_tag("v2.4.4", opener=opener)
+                    sleep.assert_called_once()
+                    self.assertEqual(opener.call_count, 2)
+
     def test_official_response_routes_reject_alternate_hosts_queries_and_fragments(self):
         manifest = npm_opencode_manifest("2.4.4")
         for url in (
@@ -588,7 +646,10 @@ class OpenCodeRuntimeResolverTests(unittest.TestCase):
     def test_hosted_native_lane_installs_and_asserts_the_same_resolved_version(self):
         workflow = (ROOT / ".github/workflows/native-permission-api.yml").read_text(encoding="utf-8")
         smoke = (ROOT / "tests/global-installer/native-permission-api-smoke.ps1").read_text(encoding="utf-8")
-        self.assertIn("python -B .github/release.py resolve-opencode-runtime", workflow)
+        resolver = workflow.split("        id: resolve_runtime", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("python -B .github/release.py resolve-opencode-runtime --actions", resolver)
+        self.assertIn("OLYMPUS_NATIVE_GITHUB_TOKEN: ${{ github.token }}", resolver)
+        self.assertEqual(workflow.count("OLYMPUS_NATIVE_GITHUB_TOKEN"), 1)
         self.assertIn("steps.resolve_runtime.outputs.version", workflow)
         self.assertIn('npm install --global "@opencode/cli@$env:OPENCODE_RUNTIME_VERSION"', workflow)
         self.assertNotIn("@opencode/cli@latest", workflow)

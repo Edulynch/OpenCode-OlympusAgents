@@ -53,8 +53,10 @@ jobs:
       - name: Resolve stable OpenCode V2 runtime
         id: resolve_runtime
         shell: pwsh
+        env:
+          OLYMPUS_NATIVE_GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python -B .github/release.py resolve-opencode-runtime
+          python -B .github/release.py resolve-opencode-runtime --actions
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install exact resolved OpenCode V2

@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## v0.18.1
+
+### Highlights
+
+- Run OpenCode permission checks, project deadlines and shell cancellation on separate Windows runners so cleanup can verify process ownership independently.
+- Require all three native jobs to confirm the same source, workflow, runtime and run attempt before publication.
+
+### Capability limits
+
+- This patch changes CI and release verification. Agent behavior, models, installer commands and extension defaults remain unchanged.
+- Native checks use isolated fixtures and a local model stub. They do not exercise hosted inference or interactive permission dialogs.
+
+## Installation
+
+Use the [v0.18.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.1/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.18.1 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.18.1 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+
 ## v0.18.0
 
 ### Highlights

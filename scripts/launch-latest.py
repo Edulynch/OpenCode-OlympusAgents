@@ -85,6 +85,7 @@ _STATIC_FILES = (
     "olympus/harnesses/capabilities.toml",
     "olympus/harnesses/opencode/config.jsonc",
     "olympus/harnesses/opencode/extensions/engram.toml",
+    "olympus/harnesses/opencode/extensions/evospec.toml",
     "olympus/harnesses/opencode/activity.ts",
     "olympus/harnesses/opencode/tui.tsx",
     "olympus/harnesses/opencode/worktree-setup.ps1",

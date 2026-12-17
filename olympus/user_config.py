@@ -1401,7 +1401,8 @@ def set_extension(source: Path, extension_id: str, enabled: bool) -> tuple[Path,
         if config == old:
             return path.resolve(), False, False
         encoded = (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-        installed = _prepare_installed_reset(source, root, config, roles)
+        # A turn rule changes only the preference. Use the locked single-file write.
+        installed = _prepare_installed_reset(source, root, config, roles) if roles else None
         _commit_override(
             path, encoded, "global", None, installed, root_check=verify_locks, source=source, lock=lock,
             change={

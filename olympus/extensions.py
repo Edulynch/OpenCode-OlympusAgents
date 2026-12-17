@@ -1,4 +1,4 @@
-"""Load and apply bundled declarative OpenCode permission extensions."""
+"""Load and apply bundled declarative OpenCode extensions."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 import re
 import stat
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -18,7 +19,14 @@ class ExtensionError(ValueError):
     """An extension declaration is missing, unsupported, or conflicts with its target."""
 
 
-def _definition(source: Path, extension_id: str, roles: set[str]) -> dict[str, tuple[str, ...]]:
+@dataclass(frozen=True)
+class _TurnRule:
+    parent: str
+    child: str
+    flag: str
+
+
+def _definition(source: Path, extension_id: str, roles: set[str]) -> dict[str, tuple[str, ...]] | _TurnRule:
     if not isinstance(extension_id, str) or _ID.fullmatch(extension_id) is None:
         raise ExtensionError(f"Invalid Olympus extension ID: {extension_id!r}.")
     directory = source / _EXTENSIONS
@@ -39,9 +47,21 @@ def _definition(source: Path, extension_id: str, roles: set[str]) -> dict[str, t
         raise
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise ExtensionError(f"Cannot read Olympus extension '{extension_id}': {error}") from error
-    if (not isinstance(value, dict) or set(value) != {"schema_version", "id", "denials"}
+    if (not isinstance(value, dict) or set(value) not in (
+            {"schema_version", "id", "denials"}, {"schema_version", "id", "workflow_free"})
             or type(value["schema_version"]) is not int or value["schema_version"] != 1
-            or value["id"] != extension_id or not isinstance(value["denials"], dict)
+            or value["id"] != extension_id):
+        raise ExtensionError(f"Olympus extension '{extension_id}' has an unsupported declaration.")
+    if "workflow_free" in value:
+        rule = value["workflow_free"]
+        if (not isinstance(rule, dict) or set(rule) != {"parent", "child", "flag"}
+                or any(not isinstance(item, str) for item in rule.values())
+                or rule["parent"] not in roles or rule["child"] not in roles
+                or rule["parent"] == rule["child"]
+                or not re.fullmatch(r"[a-z][a-z0-9_]{0,54}_required", rule["flag"])):
+            raise ExtensionError(f"Olympus extension '{extension_id}' has an invalid turn rule.")
+        return _TurnRule(**rule)
+    if (not isinstance(value["denials"], dict)
             or not value["denials"]):
         raise ExtensionError(f"Olympus extension '{extension_id}' has an unsupported declaration.")
     denials: dict[str, tuple[str, ...]] = {}
@@ -57,15 +77,24 @@ def _definition(source: Path, extension_id: str, roles: set[str]) -> dict[str, t
     return denials
 
 
-def denial_rules(source: Path, enabled: list[str], roles: set[str]) -> dict[str, tuple[str, ...]]:
+def _rules(source: Path, enabled: list[str], roles: set[str]):
     if (not isinstance(enabled, list)
             or any(not isinstance(item, str) or _ID.fullmatch(item) is None for item in enabled)
             or len(set(enabled)) != len(enabled)):
         raise ExtensionError("Global extensions must be an array of unique extension IDs.")
     combined: dict[str, list[str]] = {}
     owners: dict[tuple[str, str], str] = {}
+    turns: dict[_TurnRule, str] = {}
     for extension_id in enabled:
-        for role, actions in _definition(source, extension_id, roles).items():
+        definition = _definition(source, extension_id, roles)
+        if isinstance(definition, _TurnRule):
+            if definition in turns:
+                raise ExtensionError(
+                    f"Extensions '{turns[definition]}' and '{extension_id}' both set '{definition.flag}'."
+                )
+            turns[definition] = extension_id
+            continue
+        for role, actions in definition.items():
             for action in actions:
                 key = (role, action)
                 if key in owners:
@@ -75,7 +104,37 @@ def denial_rules(source: Path, enabled: list[str], roles: set[str]) -> dict[str,
                     )
                 owners[key] = extension_id
                 combined.setdefault(role, []).append(action)
-    return {role: tuple(actions) for role, actions in combined.items()}
+    return {role: tuple(actions) for role, actions in combined.items()}, tuple(turns)
+
+
+def denial_rules(source: Path, enabled: list[str], roles: set[str]) -> dict[str, tuple[str, ...]]:
+    return _rules(source, enabled, roles)[0]
+
+
+def child_prompt(parent: dict, child: dict, text: str, *, workflow_required: bool | None = None) -> dict:
+    """Build a fresh plain-text OpenCode prompt for an existing child session.
+
+    Pass session records from the host and a trusted per-assignment decision.
+    Commands and prompts with other metadata should use their normal path.
+    """
+    from . import package_resources, user_config
+
+    body = {"text": text}
+    if workflow_required is not False or not isinstance(text, str) or not text.strip():
+        return body
+    if (not isinstance(parent, dict) or not isinstance(child, dict)
+            or any(not isinstance(s.get("id"), str) or not s["id"].strip() for s in (parent, child))
+            or child["id"] == parent["id"] or child.get("parentID") != parent["id"]):
+        return body
+    source = package_resources.source_root()
+    enabled = user_config.read_config(source).get("extensions", [])
+    if not enabled:
+        return body
+    roles = {row["role"] for row in user_config._canonical_rows(source)}
+    _, rules = _rules(source, enabled, roles)
+    flags = {rule.flag: False for rule in rules
+             if (rule.parent, rule.child) == (parent.get("agent"), child.get("agent"))}
+    return {**body, "metadata": flags} if flags else body
 
 
 def affected_roles(source: Path, enabled: list[str], roles: set[str]) -> tuple[str, ...]:

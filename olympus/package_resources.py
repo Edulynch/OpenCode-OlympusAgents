@@ -24,6 +24,7 @@ _BUNDLED_FILES = (
     "scripts/launch-latest.py",
     "opencode.jsonc",
     "olympus/harnesses/opencode/extensions/engram.toml",
+    "olympus/harnesses/opencode/extensions/evospec.toml",
     ".opencode/agents/atlas.md",
     ".opencode/agents/kael.md",
     ".opencode/agents/kovan.md",

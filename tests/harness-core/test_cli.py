@@ -658,7 +658,7 @@ test ! -e "{sentinel}"
 
         text = self.query("config", "list", "--scope", "global")
         self.assertEqual(0, text.returncode, text.stdout + text.stderr)
-        self.assertIn("Global permission extensions: engram", text.stdout)
+        self.assertIn("Global OpenCode extensions: engram", text.stdout)
         enabled = self.json_query("config", "list", "--scope", "global")
         self.assertEqual(["engram"], enabled["data"]["global_extensions"])
 

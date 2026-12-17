@@ -16,7 +16,14 @@ concurrency:
 
 jobs:
   global-permission-api:
-    name: Global-only ASK/DENY / Windows V2 API
+    name: ${{ matrix.lane }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane:
+          - Global-only ASK/DENY / Windows V2 API
+          - Project deadline C4 / Windows V2 API
+          - Shell cancellation C5 / Windows V2 API
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -67,14 +74,11 @@ jobs:
         id: native_probes
         shell: python
         env:
+          NATIVE_LANE: ${{ matrix.lane }}
           OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}
         run: |
           import os
           import subprocess
-          from concurrent.futures import ThreadPoolExecutor
-
-          for suite in ("test-native-deadline-prototype", "test-shell-deadline"):
-              subprocess.run(["node", f"tests/external-work-ownership/{suite}.mjs"], check=True)
 
           def exercise(mode):
               subprocess.run([
@@ -82,10 +86,18 @@ jobs:
                   "-ExpectedRuntimeVersion", os.environ["OPENCODE_RUNTIME_VERSION"], mode,
               ], check=True)
 
-          exercise("-NativeToolRead")
-          exercise("-NativeDeadline")
-          with ThreadPoolExecutor(max_workers=2) as pool:
-              list(pool.map(exercise, ("-NativeDeadlineC4", "-NativeCancellationC5")))
+          lane = os.environ["NATIVE_LANE"]
+          if lane == "Global-only ASK/DENY / Windows V2 API":
+              subprocess.run(["node", "tests/external-work-ownership/test-native-deadline-prototype.mjs"], check=True)
+              exercise("-NativeToolRead")
+              exercise("-NativeDeadline")
+          elif lane == "Project deadline C4 / Windows V2 API":
+              subprocess.run(["node", "tests/external-work-ownership/test-shell-deadline.mjs"], check=True)
+              exercise("-NativeDeadlineC4")
+          elif lane == "Shell cancellation C5 / Windows V2 API":
+              exercise("-NativeCancellationC5")
+          else:
+              raise SystemExit("Unknown native lane")
 
       - name: Confirm checkout unchanged
         id: verify_clean

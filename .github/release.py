@@ -42,7 +42,11 @@ NATIVE_WORKFLOW_NAME = "Native V2 / Permission API"
 NATIVE_WORKFLOW_REF = (
     f"{REPOSITORY}/{NATIVE_WORKFLOW_PATH}@refs/heads/develop"
 )
-NATIVE_JOB_NAME = "Global-only ASK/DENY / Windows V2 API"
+NATIVE_JOB_NAMES = (
+    "Global-only ASK/DENY / Windows V2 API",
+    "Project deadline C4 / Windows V2 API",
+    "Shell cancellation C5 / Windows V2 API",
+)
 NATIVE_PROOF_PREFIX = "OLYMPUS_NATIVE_V2_PROOF|v2"
 NATIVE_PROOF_MAX_PAGES = 10
 NATIVE_PR_PROOF_WAIT_ATTEMPTS = 20
@@ -1835,6 +1839,16 @@ def _matches_pull_request_association(
     return len(matches) == 1
 
 
+def _native_proof_jobs(jobs: object) -> list[dict]:
+    if (
+        not isinstance(jobs, list) or len(jobs) != len(NATIVE_JOB_NAMES)
+        or any(not isinstance(job, dict) or not isinstance(job.get("name"), str) for job in jobs)
+        or {job["name"] for job in jobs} != set(NATIVE_JOB_NAMES)
+    ):
+        reject("NATIVE_PROOF_JOB_INVALID", "native qualification jobs are missing or ambiguous")
+    return jobs
+
+
 def validate_native_qualification_proof(
     run: object,
     jobs: object,
@@ -1902,78 +1916,75 @@ def validate_native_qualification_proof(
         or run.get("referenced_workflows") not in (None, [])
     ):
         reject("NATIVE_PROOF_RUN_INVALID", "run identity, source, or conclusion is not canonical")
-    if not isinstance(jobs, list) or len(jobs) != 1 or not isinstance(jobs[0], dict):
-        reject("NATIVE_PROOF_JOB_INVALID", "the expected native qualification job is absent or ambiguous")
-    job = jobs[0]
-    if (
-        job.get("name") != NATIVE_JOB_NAME
-        or job.get("workflow_name") not in (None, NATIVE_WORKFLOW_NAME)
-        or type(job.get("run_id")) is not int
-        or job.get("run_id") != run["id"]
-        or type(job.get("run_attempt")) is not int
-        or job.get("run_attempt") != run["run_attempt"]
-        or job.get("head_sha") != expected_head
-        or job.get("head_branch") != expected_branch
-        or job.get("status") != "completed"
-        or job.get("conclusion") != "success"
-        or not isinstance(job.get("steps"), list)
-    ):
-        reject("NATIVE_PROOF_JOB_INVALID", "native qualification job is failed or bound to another run")
+    for job in _native_proof_jobs(jobs):
+        if (
+            job.get("workflow_name") not in (None, NATIVE_WORKFLOW_NAME)
+            or type(job.get("run_id")) is not int
+            or job.get("run_id") != run["id"]
+            or type(job.get("run_attempt")) is not int
+            or job.get("run_attempt") != run["run_attempt"]
+            or job.get("head_sha") != expected_head
+            or job.get("head_branch") != expected_branch
+            or job.get("status") != "completed"
+            or job.get("conclusion") != "success"
+            or not isinstance(job.get("steps"), list)
+        ):
+            reject("NATIVE_PROOF_JOB_INVALID", "native qualification job is failed or bound to another run")
 
-    by_name: dict[str, list[dict]] = {}
-    for step in job["steps"]:
-        if not isinstance(step, dict) or not isinstance(step.get("name"), str):
-            reject("NATIVE_PROOF_STEPS_INVALID", "native qualification steps are malformed")
-        by_name.setdefault(step["name"], []).append(step)
-        if step.get("conclusion") != "success":
-            reject(
-                "NATIVE_PROOF_STEP_INCOMPLETE",
-                f"step {step['name']!r} did not conclude successfully",
-            )
-    for name in NATIVE_REQUIRED_STEPS:
-        if len(by_name.get(name, [])) != 1:
-            reject("NATIVE_PROOF_STEP_MISSING", f"required step {name!r} is absent or ambiguous")
-    marker_names = [
-        name for name in by_name
-        if name.startswith(NATIVE_PROOF_PREFIX + "|")
-    ]
-    expected_marker = _native_proof_marker(
-        source_sha,
-        source_tree,
-        workflow_blob,
-        runtime_version,
-        runtime_tag,
-        runtime_npm_integrity,
-        run["id"],
-        run["run_attempt"],
-    )
-    if len(marker_names) != 1:
-        reject("NATIVE_PROOF_MARKER_INVALID", "structured proof marker is absent or ambiguous")
-    marker = marker_names[0]
-    marker_match = re.fullmatch(
-        r"OLYMPUS_NATIVE_V2_PROOF\|v2"
-        r"\|sha=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
-        r"\|tree=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
-        r"\|workflow=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
-        r"\|runtime=(2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
-        r"\|tag=(v2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
-        r"\|integrity=(sha512-[A-Za-z0-9+/]+={0,2})"
-        r"\|run=([1-9][0-9]*)\|attempt=([1-9][0-9]*)",
-        marker,
-    )
-    if marker_match is None:
-        reject("NATIVE_PROOF_MARKER_INVALID", "structured proof marker has an unknown schema")
-    if (
-        marker_match.group(4) != runtime_version
-        or marker_match.group(5) != runtime_tag
-        or marker_match.group(6) != runtime_npm_integrity
-    ):
-        reject(
-            "OPENCODE_RELEASE_TARGET_STALE",
-            "stable V2 version, tag, or npm integrity changed since native qualification",
+        by_name: dict[str, list[dict]] = {}
+        for step in job["steps"]:
+            if not isinstance(step, dict) or not isinstance(step.get("name"), str):
+                reject("NATIVE_PROOF_STEPS_INVALID", "native qualification steps are malformed")
+            by_name.setdefault(step["name"], []).append(step)
+            if step.get("conclusion") != "success":
+                reject(
+                    "NATIVE_PROOF_STEP_INCOMPLETE",
+                    f"step {step['name']!r} did not conclude successfully",
+                )
+        for name in NATIVE_REQUIRED_STEPS:
+            if len(by_name.get(name, [])) != 1:
+                reject("NATIVE_PROOF_STEP_MISSING", f"required step {name!r} is absent or ambiguous")
+        marker_names = [
+            name for name in by_name
+            if name.startswith(NATIVE_PROOF_PREFIX + "|")
+        ]
+        expected_marker = _native_proof_marker(
+            source_sha,
+            source_tree,
+            workflow_blob,
+            runtime_version,
+            runtime_tag,
+            runtime_npm_integrity,
+            run["id"],
+            run["run_attempt"],
         )
-    if marker != expected_marker or len(by_name[marker]) != 1:
-        reject("NATIVE_PROOF_MARKER_INVALID", "structured proof marker is mismatched")
+        if len(marker_names) != 1:
+            reject("NATIVE_PROOF_MARKER_INVALID", "structured proof marker is absent or ambiguous")
+        marker = marker_names[0]
+        marker_match = re.fullmatch(
+            r"OLYMPUS_NATIVE_V2_PROOF\|v2"
+            r"\|sha=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+            r"\|tree=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+            r"\|workflow=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+            r"\|runtime=(2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+            r"\|tag=(v2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+            r"\|integrity=(sha512-[A-Za-z0-9+/]+={0,2})"
+            r"\|run=([1-9][0-9]*)\|attempt=([1-9][0-9]*)",
+            marker,
+        )
+        if marker_match is None:
+            reject("NATIVE_PROOF_MARKER_INVALID", "structured proof marker has an unknown schema")
+        if (
+            marker_match.group(4) != runtime_version
+            or marker_match.group(5) != runtime_tag
+            or marker_match.group(6) != runtime_npm_integrity
+        ):
+            reject(
+                "OPENCODE_RELEASE_TARGET_STALE",
+                "stable V2 version, tag, or npm integrity changed since native qualification",
+            )
+        if marker != expected_marker or len(by_name[marker]) != 1:
+            reject("NATIVE_PROOF_MARKER_INVALID", "structured proof marker is mismatched")
     return {
         "run_id": str(run["id"]),
         "attempt": str(run["run_attempt"]),
@@ -1987,9 +1998,14 @@ def validate_native_qualification_proof(
 
 
 def _native_marker_runtime_identity(jobs: object) -> tuple[str, str, str]:
-    if not isinstance(jobs, list) or len(jobs) != 1 or not isinstance(jobs[0], dict):
-        reject("NATIVE_PROOF_JOB_INVALID", "the expected native qualification job is absent or ambiguous")
-    steps = jobs[0].get("steps")
+    identities = {_native_job_runtime_identity(job) for job in _native_proof_jobs(jobs)}
+    if len(identities) != 1:
+        reject("NATIVE_PROOF_MARKER_INVALID", "native qualification runtimes disagree")
+    return identities.pop()
+
+
+def _native_job_runtime_identity(job: dict) -> tuple[str, str, str]:
+    steps = job.get("steps")
     if not isinstance(steps, list):
         reject("NATIVE_PROOF_STEPS_INVALID", "native qualification steps are malformed")
     markers = [

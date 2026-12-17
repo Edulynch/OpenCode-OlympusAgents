@@ -266,8 +266,11 @@ function Invoke-CleanupRegressions {
             & $fixture.Stop $Process
         }
     }.GetNewClosure()
-    $result = Invoke-OwnedProcessTreeCleanup $ownedRoot 400 `
-        $ownedSnapshot $fixture.Open $ownedStop $fixture.Wait
+    # This first cold invocation checks identity retention. Use the normal cleanup
+    # budget here. The separate unresponsive descendant fixture tests expiry.
+    $result = Invoke-OwnedProcessTreeCleanup -RootProcess $ownedRoot `
+        -SnapshotProvider $ownedSnapshot -OpenProcessProvider $fixture.Open `
+        -StopProcessProvider $ownedStop -WaitProcessProvider $fixture.Wait
     $ownedChild = $fixture.Processes["36:$childStartTicks"]
     $finalOwnedIdentity = Get-ProcessIdentity $ownedRoot
     $oldPropertyFailure = ''
@@ -281,7 +284,7 @@ function Invoke-CleanupRegressions {
         $ownedChild.HasExited -and $ownedChild.StopCalls -eq 1 -and
         -not $finalOwnedIdentity.ExitTimeKnown -and
         -not [string]::IsNullOrWhiteSpace($oldPropertyFailure)) `
-        'a child proven while its exact parent was live remains safely cleanable after parent ExitTime becomes unavailable'
+        "tracked child cleanup after parent ExitTime loss (success=$($result.Success), count=$($result.ProcessCount), reason=$($result.Reason))"
     $passed.Add('tracked child cleaned after exited parent loses ExitTime') | Out-Null
 
     $unknownRoot = New-ExitTimeGetterFixture 37 1 $rootStart $true $null

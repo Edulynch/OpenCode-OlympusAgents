@@ -1,6 +1,6 @@
 # 🎛️ Elige un perfil para tu equipo
 
-[👥 Ver los seis agentes](../../README.ES.md#the-team) · [🌐 English](model-profiles.md)
+[🧩 Ver los seis agentes](../../README.ES.md#the-team) · [🌐 English](model-profiles.md)
 
 ## 🌐 Olympus Studio Web
 
@@ -109,7 +109,7 @@ olympus config list --scope global
 olympus doctor --scope global
 ```
 
-- 👥 Compara los seis modelos y sus niveles de esfuerzo con la [tabla del equipo](../../README.ES.md#the-team).
+- 🧩 Compara los seis modelos y sus niveles de esfuerzo con la [tabla del equipo](../../README.ES.md#the-team).
 - 🩺 Si ves `doctor: ok`, abre una sesión nueva de OpenCode.
 - 🔧 Si el cambio quedó a medias, corrige el error y repite el bloque o [vuelve a Token Efficient](#efficient).
   Si la CLI indica una recuperación pendiente, sigue la [guía de instalación](../INSTALLATION.md) antes de continuar.

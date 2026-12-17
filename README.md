@@ -11,7 +11,7 @@
 [![Latest release](https://img.shields.io/github/v/release/Edulynch/OpenCode-OlympusAgents?style=flat-square)](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) [![Windows qualified](https://img.shields.io/badge/Windows-qualified-2563eb?style=flat-square)](docs/HARNESSES.md) [![Linux (WSL 2)](https://img.shields.io/badge/Linux-WSL%202-2563eb?style=flat-square)](docs/INSTALLATION.md#linux-sh-entrypoint) [![OpenCode v2.6.3](https://img.shields.io/badge/OpenCode-v2.6.3-2563eb?style=flat-square)](https://github.com/anomalyco/opencode/releases/tag/v2.6.3) [![MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
 **[⚡ Install](#fast-install) · [🎯 First task](#your-first-task) · [🧩 Team](#the-team) ·
-[🧭 Workflows](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guides](#guides)**
+[🌐 Studio Web](#studio-web) · [🧭 Workflows](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guides](#guides)**
 
 </div>
 
@@ -90,7 +90,9 @@ If you ask Kael to fix the API, here’s what you might hear depending on the ou
 - ⚖️ **Balanced** (in testing) combines Astra, Sol, Terra and Luna. It may use more tokens even at
   lower reasoning effort settings.
 
-### 🌐 Olympus Studio Web
+<a id="studio-web"></a>
+
+## 🌐 Olympus Studio Web
 
 🧰 Manage profiles in your browser with Node.js 24+ and npm.
 

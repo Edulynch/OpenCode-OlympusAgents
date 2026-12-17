@@ -5,14 +5,6 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $Repository = 'Edulynch/OpenCode-OlympusAgents'
-$Version = 'v0.15.5'
-$ExpectedReleaseId = 477721641
-$ExpectedTagObject = '8b57a43177a7b58e7440567a124313c0eedb2c55'
-$ExpectedCommit = 'f4a34e89068b5bb1cff5fd370f0bf27ff719f809'
-$ExpectedInstallerSize = 6500
-$ExpectedInstallerSha256 = 'e643a99b2d6d0840abf0f55d160b73aa27196037ccfc26bb55a38d2c216d8370'
-$ExpectedInstallBlob = '340b056c26f3e2761a195cb8c99c9407943ab39b'
-$ExpectedUninstallBlob = '984815353bbb58a898b50abbada62f74b8944bb7'
 $ApiRoot = "https://api.github.com/repos/$Repository"
 $LatestInstallerUrl = "https://github.com/$Repository/releases/latest/download/install-olympus.ps1"
 $Headers = @{
@@ -33,7 +25,7 @@ if ($env:GITHUB_ACTIONS -cne 'true' -or
     [Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
     $env:GITHUB_REPOSITORY -cne $Repository -or
     $env:GITHUB_EVENT_NAME -cne 'pull_request' -or
-    $env:GITHUB_BASE_REF -cne 'develop' -or
+    $env:GITHUB_BASE_REF -cnotin @('develop','master') -or
     -not $env:GITHUB_EVENT_PATH -or
     -not (Test-Path -LiteralPath $env:GITHUB_EVENT_PATH -PathType Leaf)) {
     Block-UnsafeHost 'requires the canonical same-repository pull_request on a GitHub-hosted Windows runner'
@@ -47,23 +39,36 @@ try {
 if ($event.repository.full_name -cne $Repository -or
     $event.pull_request.base.repo.full_name -cne $Repository -or
     $event.pull_request.head.repo.full_name -cne $Repository -or
-    $event.pull_request.base.ref -cne 'develop') {
-    Block-UnsafeHost 'event is not an official same-repository PR to develop'
+    $event.pull_request.base.ref -cne $env:GITHUB_BASE_REF) {
+    Block-UnsafeHost 'event is not an official same-repository PR to a protected branch'
 }
 Write-Output 'PUBLIC_WINDOWS_LIFECYCLE_GUARD: PASS (GitHub-hosted Windows; the User PATH registry is disposable)'
 
+# Only the parent verifier can use this credential. Never pass it to public scripts.
+if ([string]::IsNullOrWhiteSpace($env:OLYMPUS_LIFECYCLE_TOKEN)) {
+    throw 'PUBLIC_METADATA_TOKEN_MISSING'
+}
+$Headers.Authorization = "Bearer $env:OLYMPUS_LIFECYCLE_TOKEN"
+Remove-Item Env:OLYMPUS_LIFECYCLE_TOKEN
+
 function Get-GitHubJson([string]$Uri) {
-    return Invoke-RestMethod -Method Get -Uri $Uri -Headers $Headers -ErrorAction Stop
+    if (-not $Uri.StartsWith("$ApiRoot/", [StringComparison]::Ordinal)) {
+        throw 'PUBLIC_METADATA_ORIGIN_INVALID'
+    }
+    return Invoke-RestMethod -Method Get -Uri $Uri -Headers $Headers -MaximumRedirection 0 -ErrorAction Stop
 }
 
 function Assert-ExpectedRelease($Release) {
     if ([long]$Release.id -ne $ExpectedReleaseId -or
+        $Release.author.login -cne 'github-actions[bot]' -or
+        $Release.target_commitish -cne $ExpectedCommit -or
+        [DateTimeOffset]$Release.published_at -gt [DateTimeOffset]::UtcNow.AddMinutes(5) -or
         $Release.tag_name -cne $Version -or
         $Release.immutable -isnot [bool] -or -not $Release.immutable -or
         $Release.draft -isnot [bool] -or $Release.draft -or
         $Release.prerelease -isnot [bool] -or $Release.prerelease -or
         [string]::IsNullOrWhiteSpace([string]$Release.published_at)) {
-        throw 'PUBLIC_RELEASE_IDENTITY_MISMATCH: latest must be the reviewed immutable v0.15.5 release.'
+        throw 'PUBLIC_RELEASE_IDENTITY_MISMATCH: latest must be the selected immutable stable release.'
     }
     $assets = @($Release.assets | Where-Object { $_.name -ceq 'install-olympus.ps1' })
     if ($assets.Count -ne 1 -or
@@ -132,11 +137,6 @@ function Get-PathEntries([AllowNull()][string]$Value) {
     return $entries
 }
 
-function Normalize-PathEntry([string]$Value) {
-    try { return [IO.Path]::GetFullPath($Value).TrimEnd([char[]]@('\','/')) }
-    catch { return $Value.TrimEnd([char[]]@('\','/')) }
-}
-
 function Test-SequenceEqual([string[]]$Actual, [string[]]$Expected) {
     if ($Actual.Count -ne $Expected.Count) { return $false }
     for ($index = 0; $index -lt $Actual.Count; $index++) {
@@ -145,28 +145,9 @@ function Test-SequenceEqual([string[]]$Actual, [string[]]$Expected) {
     return $true
 }
 
-function Assert-PathAdded([string[]]$Before, [string]$AfterValue, [string]$ManagedBin) {
-    $after = @(Get-PathEntries $AfterValue)
-    $managed = @($after | Where-Object {
-        [string]::Equals((Normalize-PathEntry $_), (Normalize-PathEntry $ManagedBin),
-            [StringComparison]::OrdinalIgnoreCase)
-    })
-    $other = @($after | Where-Object {
-        -not [string]::Equals((Normalize-PathEntry $_), (Normalize-PathEntry $ManagedBin),
-            [StringComparison]::OrdinalIgnoreCase)
-    })
-    if ($managed.Count -ne 1 -or -not (Test-SequenceEqual $other $Before)) {
-        throw 'USER_PATH_INSTALL_MISMATCH: installation must add exactly its managed bin while preserving the controlled fixture entries.'
-    }
-}
-
-function Assert-PathRestored([string[]]$Before, [string]$AfterValue, [string]$ManagedBin) {
-    $after = @(Get-PathEntries $AfterValue)
-    if (@($after | Where-Object {
-            [string]::Equals((Normalize-PathEntry $_), (Normalize-PathEntry $ManagedBin),
-                [StringComparison]::OrdinalIgnoreCase)
-        }).Count -ne 0 -or -not (Test-SequenceEqual $after $Before)) {
-        throw 'USER_PATH_UNINSTALL_MISMATCH: uninstall must remove only its managed entry and preserve the controlled fixture entries.'
+function Assert-UserPathUnchanged {
+    if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $fixtureUserPath) {
+        throw 'USER_PATH_CHANGED: uv lifecycle must preserve the controlled user PATH.'
     }
 }
 
@@ -302,7 +283,7 @@ function Read-And-CheckManifest([string]$ManifestPath, [string]$ConfigRoot) {
         $manifest.installed_version -cne $Version -or
         @($manifest.installed_harnesses).Count -ne 1 -or
         [string]$manifest.installed_harnesses[0] -cne 'opencode') {
-        throw 'PUBLIC_INSTALL_MANIFEST_IDENTITY_MISMATCH: expected global OpenCode v0.15.5.'
+        throw 'PUBLIC_INSTALL_MANIFEST_IDENTITY_MISMATCH: expected selected global OpenCode release.'
     }
     $installedCommit = [string]$manifest.installed_from_commit
     if ($installedCommit -cne $ExpectedCommit -and $installedCommit -cne 'unknown') {
@@ -366,13 +347,27 @@ $environmentNames = @(
     'OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT','OLYMPUS_VERIFYONLY_PROBE',
     'OLYMPUS_VERIFYONLY_CALL_LOG','CODEX_HOME',
     'XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_CACHE_HOME','XDG_STATE_HOME',
-    'PYTHONDONTWRITEBYTECODE'
+    'UV_TOOL_DIR','UV_TOOL_BIN_DIR','UV_CACHE_DIR','PYTHONDONTWRITEBYTECODE'
 )
 
 try {
 try {
     $script:PwshPath = (Get-Command pwsh.exe -CommandType Application -ErrorAction Stop).Source
     $latest = Get-GitHubJson "$ApiRoot/releases/latest"
+    $Version = [string]$latest.tag_name
+    $ExpectedReleaseId = [long]$latest.id
+    $ExpectedCommit = [string]$latest.target_commitish
+    if ($Version -cnotmatch '\Av(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z' -or
+        $ExpectedReleaseId -le 0 -or $ExpectedCommit -cnotmatch '^[0-9a-f]{40}$') {
+        throw 'PUBLIC_RELEASE_IDENTITY_INVALID'
+    }
+    $assets = @($latest.assets | Where-Object name -CEQ 'install-olympus.ps1')
+    if ($assets.Count -ne 1 -or $assets[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$' -or
+        $assets[0].size -le 0 -or $assets[0].size -gt 8MB) {
+        throw 'PUBLIC_INSTALL_ASSET_INVALID'
+    }
+    $ExpectedInstallerSize = $assets[0].size
+    $ExpectedInstallerSha256 = $assets[0].digest.Substring(7)
     $latestAsset = Assert-ExpectedRelease $latest
     $byId = Get-GitHubJson "$ApiRoot/releases/$ExpectedReleaseId"
     $pinnedAsset = Assert-ExpectedRelease $byId
@@ -382,23 +377,23 @@ try {
     }
 
     $tagRef = Get-GitHubJson "$ApiRoot/git/ref/tags/$Version"
-    if ($tagRef.object.type -cne 'tag' -or $tagRef.object.sha -cne $ExpectedTagObject) {
-        throw 'PUBLIC_TAG_NOT_EXPECTED_ANNOTATED_OBJECT: v0.15.5 did not resolve to the reviewed tag object.'
+    $ExpectedTagObject = [string]$tagRef.object.sha
+    if ($tagRef.ref -cne "refs/tags/$Version" -or $tagRef.object.type -cne 'tag' -or
+        $ExpectedTagObject -cnotmatch '^[0-9a-f]{40}$') {
+        throw 'PUBLIC_TAG_NOT_EXPECTED_ANNOTATED_OBJECT'
     }
     $tag = Get-GitHubJson "$ApiRoot/git/tags/$ExpectedTagObject"
-    if ($tag.tag -cne $Version -or $tag.object.type -cne 'commit' -or
-        $tag.object.sha -cne $ExpectedCommit) {
-        throw 'PUBLIC_TAG_PEEL_MISMATCH: annotated v0.15.5 tag did not peel to the reviewed commit.'
+    if ($tag.sha -cne $ExpectedTagObject -or $tag.tag -cne $Version -or
+        $tag.tagger.name -cne 'github-actions[bot]' -or $tag.object.type -cne 'commit' -or
+        $tag.object.sha -cne $ExpectedCommit -or
+        $tag.message -cne "Olympus automatic release`nversion: $Version`ncommit: $ExpectedCommit`n") {
+        throw 'PUBLIC_TAG_PEEL_MISMATCH: annotated tag does not match release identity.'
     }
 
+    $wrapperMetadata = Get-CanonicalFileMetadata 'install-olympus.ps1'
     $installMetadata = Get-CanonicalFileMetadata 'install.ps1'
     $uninstallMetadata = Get-CanonicalFileMetadata 'uninstall-olympus.ps1'
     $versionMetadata = Get-CanonicalFileMetadata '.project-version'
-    if ($installMetadata.sha -cne $ExpectedInstallBlob -or
-        $uninstallMetadata.sha -cne $ExpectedUninstallBlob) {
-        throw 'TAGGED_INSTALLER_BLOB_MISMATCH: canonical v0.15.5 installer source differs from the reviewed objects.'
-    }
-
     if (-not $env:RUNNER_TEMP -or -not [IO.Path]::IsPathFullyQualified($env:RUNNER_TEMP)) {
         throw 'RUNNER_TEMP_INVALID: no absolute GitHub-hosted runner temp is available.'
     }
@@ -418,7 +413,8 @@ try {
         -Headers $RawHeaders -ErrorAction Stop
     $assetBytes = [IO.File]::ReadAllBytes($latestInstallerPath)
     $assetSha = (Get-FileHash -LiteralPath $latestInstallerPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($assetBytes.Length -ne $ExpectedInstallerSize -or $assetSha -cne $ExpectedInstallerSha256) {
+    if ((Get-GitBlobSha1 $assetBytes) -cne $wrapperMetadata.sha -or
+        $assetBytes.Length -ne $ExpectedInstallerSize -or $assetSha -cne $ExpectedInstallerSha256) {
         throw 'PUBLIC_INSTALL_ASSET_MISMATCH: downloaded latest asset differs from the reviewed byte length or SHA-256.'
     }
 
@@ -499,6 +495,9 @@ try {
         XDG_DATA_HOME=(Join-Path $fixtureRoot 'xdg-data')
         XDG_CACHE_HOME=(Join-Path $fixtureRoot 'xdg-cache')
         XDG_STATE_HOME=(Join-Path $fixtureRoot 'xdg-state')
+        UV_TOOL_DIR=(Join-Path $fixtureRoot 'uv-tools')
+        UV_TOOL_BIN_DIR=(Join-Path $fixtureRoot 'uv-bin')
+        UV_CACHE_DIR=(Join-Path $runRoot 'uv-cache')
         PYTHONDONTWRITEBYTECODE='1'
     }
     foreach ($name in $processEnvironment.Keys) {
@@ -513,8 +512,7 @@ try {
         throw 'LIVE_OPENCODE_REFUSED: the deterministic fixture is not first on process PATH.'
     }
 
-    $cliRoot = Join-Path $localAppData 'Programs/Olympus'
-    $cliBin = Join-Path $cliRoot 'bin'
+    $cli = Join-Path $env:UV_TOOL_BIN_DIR 'olympus.exe'
     $pathSentinelBins = @(
         (Join-Path $fixtureRoot 'user-path-sentinels/one/bin'),
         (Join-Path $fixtureRoot 'user-path-sentinels/two/bin')
@@ -568,6 +566,9 @@ try {
         Pop-Location
     }
 
+    $cliVersion = & $cli version
+    if ($LASTEXITCODE -ne 0 -or $cliVersion -cne "olympus $Version") { throw 'PUBLIC_UV_VERSION_MISMATCH' }
+    Write-Output "PUBLIC_UV_VERSION: PASS $cliVersion"
     $installed = Read-And-CheckManifest $globalManifestPath $configRoot
     $installedConfig = [IO.File]::ReadAllText($userConfigPath) | ConvertFrom-Json -Depth 20
     if ($installedConfig.default_agent -cne 'kael' -or
@@ -575,7 +576,7 @@ try {
         @($installed.Manifest.managed_files | Where-Object { $_.path -ceq 'opencode.jsonc' }).Count -ne 0) {
         throw 'PUBLIC_INSTALL_USER_CONFIG_MISMATCH: install did not preserve ownership of the sentinel config.'
     }
-    Assert-PathAdded $fixtureUserPathEntries ([Environment]::GetEnvironmentVariable('Path', 'User')) $cliBin
+    Assert-UserPathUnchanged
     if ([Environment]::GetEnvironmentVariable('Path', 'Machine') -cne $originalMachinePath) {
         throw 'MACHINE_PATH_CHANGED: public install must never change machine PATH.'
     }
@@ -616,7 +617,7 @@ try {
         $installedAgain.Manifest.installed_version -cne $installed.Manifest.installed_version) {
         throw 'PUBLIC_INSTALL_MANIFEST_CHANGED: manifest identity drifted during VerifyOnly.'
     }
-    Assert-PathAdded $fixtureUserPathEntries ([Environment]::GetEnvironmentVariable('Path', 'User')) $cliBin
+    Assert-UserPathUnchanged
     Write-Output "PUBLIC_VERIFY_ONLY: PASS version=$Version read_only=true live_opencode_calls=0"
 
     $latestBeforeUninstall = Get-GitHubJson "$ApiRoot/releases/latest"
@@ -643,7 +644,7 @@ if ($installAttempted -and $null -eq $failure) {
             @($uninstallResult.Lines | Where-Object {
                 $_ -match "(?m)^OLYMPUS_RELEASE_EXECUTED: tag=$([regex]::Escape($Version)) exit_code=0$"
             }).Count -ne 1) {
-            throw 'PUBLIC_UNINSTALL_ROUTE_MISMATCH: public uninstaller did not execute the expected v0.15.5 route.'
+            throw 'PUBLIC_UNINSTALL_ROUTE_MISMATCH: public uninstaller did not execute the selected release route.'
         }
         $latestAfterUninstall = Get-GitHubJson "$ApiRoot/releases/latest"
         [void](Assert-ExpectedRelease $latestAfterUninstall)
@@ -663,7 +664,10 @@ if ($installAttempted -and $null -eq $failure) {
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($sentinelPath)) -cne $originalSentinel) {
             throw 'PUBLIC_UNINSTALL_USER_DATA_CHANGED: sentinel config or binary bytes were not preserved.'
         }
-        Assert-PathRestored $fixtureUserPathEntries ([Environment]::GetEnvironmentVariable('Path', 'User')) $cliBin
+        Assert-UserPathUnchanged
+        if ((Test-Path -LiteralPath $cli) -or (Test-Path -LiteralPath (Join-Path $env:UV_TOOL_DIR 'olympusagents'))) {
+            throw 'PUBLIC_UV_UNINSTALL_INCOMPLETE'
+        }
         if ([Environment]::GetEnvironmentVariable('Path', 'Machine') -cne $originalMachinePath) {
             throw 'MACHINE_PATH_CHANGED: public uninstall changed machine PATH.'
         }

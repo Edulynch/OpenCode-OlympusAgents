@@ -916,7 +916,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         with self.assertRaises(global_readonly.GlobalFault):
             global_readonly._verify_linux_directory(target, (identity[0], identity[1] + 1))
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux directory-permission checks require Linux.")
+    @unittest.skipUnless(sys.platform.startswith("linux") and os.geteuid() != 0, "Requires a non-root Linux user.")
     def test_group_writable_root_is_named_by_full_path_with_fix(self):
         self.root.mkdir()
         self.root.chmod(0o775)
@@ -924,10 +924,45 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
             global_readonly._ensure_linux_directory(self.root, create=False)
         self.assertEqual("unsafe_global_root", raised.exception.reason)
         self.assertIn(f"writable by other users: {self.root};", str(raised.exception))
+        self.assertIn("for your use only", str(raised.exception))
         self.assertIn("chmod go-w", str(raised.exception))
         with self.assertRaisesRegex(global_install.GlobalInstallError, re.escape(str(self.root))):
             global_install.install(ROOT, version="local", commit="fixture-local")
         self.assertEqual([], list(self.root.iterdir()))
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and os.geteuid() != 0, "Requires a non-root Linux user.")
+    def test_writable_parent_is_named_without_suggesting_permission_changes(self):
+        parent = self.sandbox / "shared"
+        parent.mkdir()
+        parent.chmod(0o775)
+        target = parent / "opencode"
+        with self.assertRaises(global_readonly.GlobalFault) as raised:
+            global_readonly._ensure_linux_directory(target, create=True)
+        self.assertEqual("unsafe_global_root", raised.exception.reason)
+        self.assertIn(str(parent), str(raised.exception))
+        self.assertNotIn("chmod", str(raised.exception))
+        self.assertFalse(target.exists())
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and os.geteuid() != 0, "Requires a non-root Linux user.")
+    def test_shared_root_never_suggests_chmod(self):
+        self.root.mkdir()
+        for mode in (0o1777, 0o2775):
+            with self.subTest(mode=oct(mode)):
+                self.root.chmod(mode)
+                with self.assertRaises(global_readonly.GlobalFault) as raised:
+                    global_readonly._ensure_linux_directory(self.root, create=False)
+                self.assertIn(str(self.root), str(raised.exception))
+                self.assertNotIn("chmod", str(raised.exception))
+                self.assertEqual(mode, stat.S_IMODE(self.root.stat().st_mode))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux directory-permission checks require Linux.")
+    def test_root_user_never_gets_chmod_advice_for_shared_tmp(self):
+        shared = os.stat_result((stat.S_IFDIR | 0o1777, 1, 1, 1, 0, 0, 0, 0, 0, 0))
+        with mock.patch.object(os, "geteuid", return_value=0), mock.patch.object(os, "stat", return_value=shared):
+            with self.assertRaises(global_readonly.GlobalFault) as raised:
+                global_readonly._ensure_linux_directory(Path("/tmp"), create=False)
+        self.assertIn("/tmp", str(raised.exception))
+        self.assertNotIn("chmod", str(raised.exception))
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "Global setter root checks require Linux.")
     def test_global_setters_use_the_secure_root_helper_on_fixture_only_paths(self):

@@ -117,8 +117,10 @@ def _ensure_linux_directory(path: Path, *, create: bool, mode: int = 0o700) -> t
         if metadata.st_uid == 0 and permissions & 0o022 and not permissions & stat.S_ISVTX:
             raise fail(f"Root-owned global path component is writable by other users: {label}")
         if metadata.st_uid == effective_uid and permissions & 0o022:
-            raise fail(f"User-owned global path component is writable by other users: {label}; "
-                       "remove group and other write access (chmod go-w) and retry.")
+            detail = f"User-owned global path component is writable by other users: {label}"
+            if final and effective_uid != 0 and not permissions & (stat.S_ISVTX | stat.S_ISGID):
+                detail += "; if this directory is for your use only, remove group and other write access (chmod go-w) and retry."
+            raise fail(detail)
         if final and metadata.st_uid != effective_uid:
             raise fail(f"Global configuration root is not owned by the current user: {label}")
 

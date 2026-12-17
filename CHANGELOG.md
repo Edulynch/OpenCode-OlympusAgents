@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## v0.18.3
+
+### Highlights
+
+- Compare Token Efficient and Balanced in the [English](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.3/docs/guide/model-profiles.md) and [Spanish](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.3/docs/guide/perfiles-de-modelos.md) guides. Both include commands for switching profiles while keeping your extensions.
+- Valid draft pull requests now wait for review. The promotion check ignores outdated commits and reads the current pull request state.
+- Authenticated promotion and release requests now reject redirects. The Windows installation test selects the latest immutable release and verifies its tag, installer, CLI version and cleanup.
+
+### Capability limits
+
+- Balanced remains in testing. This patch leaves the default profile and installed configuration unchanged.
+- The Windows lifecycle test uses a simulated OpenCode host. Native V2 permission checks run separately.
+
+## Installation
+
+For Fast Install and Fast Uninstall, follow the [v0.18.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.3/docs/INSTALLATION.md). For an existing uv installation, install the v0.18.3 tag and run `olympus install` to refresh global resources.
+
+## Verify installation
+
+For read-only verification, confirm `olympus version` reports `v0.18.3` and run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.18.2
 
 ### Highlights

@@ -8,7 +8,7 @@
 
 🌐 **English · [Español](README.ES.md)**
 
-[![Latest release](https://img.shields.io/github/v/release/Edulynch/OpenCode-OlympusAgents?style=flat-square)](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) [![Windows qualified](https://img.shields.io/badge/Windows-qualified-2563eb?style=flat-square)](docs/HARNESSES.md) [![Linux (WSL 2)](https://img.shields.io/badge/Linux-WSL%202-2563eb?style=flat-square)](docs/INSTALLATION.md#linux-sh-entrypoint) [![OpenCode v2.6.1](https://img.shields.io/badge/OpenCode-v2.6.1-2563eb?style=flat-square)](https://github.com/anomalyco/opencode/releases/tag/v2.6.1) [![MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/Edulynch/OpenCode-OlympusAgents?style=flat-square)](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) [![Windows qualified](https://img.shields.io/badge/Windows-qualified-2563eb?style=flat-square)](docs/HARNESSES.md) [![Linux (WSL 2)](https://img.shields.io/badge/Linux-WSL%202-2563eb?style=flat-square)](docs/INSTALLATION.md#linux-sh-entrypoint) [![OpenCode v2.6.3](https://img.shields.io/badge/OpenCode-v2.6.3-2563eb?style=flat-square)](https://github.com/anomalyco/opencode/releases/tag/v2.6.3) [![MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
 **[⚡ Install](#fast-install) · [🎯 First task](#your-first-task) · [🧩 Team](#the-team) ·
 [🧭 Workflows](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guides](#guides)**
@@ -84,6 +84,9 @@ If you ask Kael to fix the API, here’s what you might hear depending on the ou
 | **🛡️ Talos** | Sentinel | Assesses security risks. | gpt-6.2-sol · high | gpt-6.1-terra · medium |
 
 [🎛️ Choose a profile and copy the commands →](docs/guide/model-profiles.md)
+
+🌐 **Studio Web Preview** lets you try profiles in your browser with `olympus profiles --web --sandbox`.
+Use `olympus profiles --web` to review and apply changes to your team. Requires Node.js 24+ and npm.
 
 - ⚡ **Token Efficient** uses Luna for exploration, implementation and review.
   It’s the [default profile](olympus/core/models.toml).

@@ -32,6 +32,13 @@ stop that route and report the tool and observed outcome to Kael.
 
 - Use repository-relative source targets without traversal. Native edit
   permissions protect listed paths; shell is not a path sandbox.
+  Before the first build write and again before copying, check the full
+  ancestor chain to the filesystem root, including ancestors above the
+  workspace. Guard the mutation on successful checks in the same command
+  where possible. A later audit cannot substitute for this precondition.
+  For Windows ancestor checks, walk DirectoryInfo.Parent to null with a
+  finite bound. Keep drive roots intact (C:\ differs from drive-relative C:).
+  Stop on repeated paths or unresolved links.
 - After a session move, verify the native default location and Git root,
   expected base and local changes under the new task's scope before editing.
   Read the target by relative path. Stop on a mismatch or missing proof.
@@ -77,6 +84,12 @@ stop that route and report the tool and observed outcome to Kael.
 - If a source target escapes the repository, stop and report the containment
   blocker. Do not build a custom resolver. For a contained, otherwise eligible
   operation outside its assigned scope, return NEED_AUTHORITY before acting.
+- For scoped generated artifacts use direct input or an authorized native
+  shell file copy, never a text patch or a workaround for a denied action.
+  Report the resolved endpoints and integrity evidence. Separate preflight
+  blockers and missing prerequisites from tool attempts, process exit and
+  remote receipt or acceptance. Include the smallest next step, redact
+  credentials and leave unsupported outcomes unknown.
 - Report permission observability separately from the tool attempt and result.
   In `ACCEPTANCE`, include distinct fields:
   `TOOL_ATTEMPT: ATTEMPTED | NOT_ATTEMPTED`, `TOOL_EXECUTION: PENDING | SUCCESS |

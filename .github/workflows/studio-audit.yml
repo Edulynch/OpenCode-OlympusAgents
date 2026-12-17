@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
+        os: [windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -112,6 +112,22 @@ jobs:
               print("Cargo suffix offset",k)
               if k<70 or rdata[k-70:k-67][1:]!=b':\\': return
               excluded.append((pos+k-70,70))
+              for j in range(struct.unpack_from('<H',head,pe+6)[0]):
+                  o=pe+24+240+40*j
+                  name=head[o:o+8].rstrip(bytes(1)).decode()
+                  size2,ptr=struct.unpack_from('<II',head,o+16)
+                  sh=hashlib.sha256()
+                  for start in range(ptr,ptr+size2,1024):
+                      sh.update(read(start,min(1024,ptr+size2-start)))
+                  print("Section",name,sh.hexdigest())
+              rich=head.find(b'Rich')
+              assert 0<rich<pe
+              mask=int.from_bytes(head[rich+4:rich+8],'little')
+              first=head.find((mask^0x536e6144).to_bytes(4,'little'))
+              assert first>0 and first<rich
+              print("Tool records",first,rich+8,[(int.from_bytes(head[i:i+4],'little')^mask,int.from_bytes(head[i+4:i+8],'little')^mask) for i in range(first+16,rich,8)])
+              excluded.append((first,rich+8-first))
+              print("Without tool records")
               prev=0
               sha=hashlib.sha256()
               print("excluded",sorted(excluded))

@@ -8,6 +8,8 @@ import {
   Copy,
   Ellipsis,
   Layers,
+  Monitor,
+  Moon,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -15,6 +17,7 @@ import {
   Scale,
   ShieldCheck,
   SlidersHorizontal,
+  Sun,
   Users,
   X,
   Zap,
@@ -37,6 +40,50 @@ const dialogs = {
   discard: 'Cambios sin guardar',
   update: 'Actualizar OlympusAgents',
   reload: 'Recargar perfiles',
+}
+
+const themes = [
+  ['system', 'Sistema', Monitor],
+  ['light', 'Claro', Sun],
+  ['dark', 'Oscuro', Moon],
+] as const
+type Theme = (typeof themes)[number][0]
+const themeKey = 'olympus-studio-theme'
+
+function initialTheme(): Theme {
+  try {
+    const saved = localStorage.getItem(themeKey)
+    if (saved === 'dark' || saved === 'light') return saved
+  } catch {
+    // Storage may be disabled in the browser.
+  }
+  return 'system'
+}
+
+const startupTheme = initialTheme()
+document.documentElement.dataset.theme = startupTheme
+
+function ThemePicker() {
+  const [theme, setTheme] = useState(startupTheme)
+  function choose(value: Theme) {
+    document.documentElement.dataset.theme = value
+    setTheme(value)
+    try {
+      localStorage.setItem(themeKey, value)
+    } catch {
+      // Keep the choice for the current view.
+    }
+  }
+  return (
+    <div className="themes" role="group" aria-label="Tema">
+      {themes.map(([value, label, Icon]) => (
+        <button key={value} type="button" title={label} aria-label={label}
+          aria-pressed={theme === value} onClick={() => choose(value)}>
+          <Icon aria-hidden="true" />
+        </button>
+      ))}
+    </div>
+  )
 }
 
 function App() {
@@ -296,8 +343,7 @@ function App() {
       </aside>
       <section inert={!!busy}>
         <header>
-          <SlidersHorizontal />
-          Perfiles <span>/</span>
+          <span className="crumb"><SlidersHorizontal /> Perfiles /</span>
           <b className="truncate">{title(selection)}</b>
           <strong>OlympusAgents {release?.installed || state.installed}</strong>
           {sandbox ? <small className="gray">Sin conexión</small> : <>
@@ -326,6 +372,7 @@ function App() {
             {available ? 'Ver actualización' : 'Buscar actualizaciones'}
           </button>
           </>}
+          <ThemePicker />
         </header>
         <div className="top">
           <h1 className="truncate" title={title(selection)}>

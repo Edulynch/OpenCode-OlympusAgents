@@ -562,10 +562,7 @@ jobs:
                   "Check source candidate before native qualification",
                   "Resolve stable OpenCode V2 runtime",
                   "Install exact resolved OpenCode V2",
-                  "Exercise isolated native permission API and denied read",
-                  "Exercise deadline hook contract and native shell experiment",
-                  "Exercise production C4 deadline hook in an isolated native project",
-                  "Exercise exact native C5 shell job cancellation",
+                  "Exercise isolated permission API, denied read, shell deadlines and cancellation",
                   "Confirm checkout unchanged",
                   "Prepare reusable native qualification marker",
               )
@@ -1687,10 +1684,7 @@ jobs:
                   "Check source candidate before native qualification",
                   "Resolve stable OpenCode V2 runtime",
                   "Install exact resolved OpenCode V2",
-                  "Exercise isolated native permission API and denied read",
-                  "Exercise deadline hook contract and native shell experiment",
-                  "Exercise production C4 deadline hook in an isolated native project",
-                  "Exercise exact native C5 shell job cancellation",
+                  "Exercise isolated permission API, denied read, shell deadlines and cancellation",
                   "Confirm checkout unchanged",
                   "Prepare reusable native qualification marker",
               )

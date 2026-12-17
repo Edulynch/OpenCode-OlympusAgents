@@ -107,7 +107,8 @@ def _ensure_linux_directory(path: Path, *, create: bool, mode: int = 0o700) -> t
     def fail(detail: str) -> GlobalFault:
         return GlobalFault("unsafe_global_root", detail)
 
-    def check_directory(metadata: os.stat_result, label: str, *, final: bool = False) -> None:
+    def check_directory(metadata: os.stat_result, label: str, *, final: bool = False,
+                        parent: int | None = None) -> None:
         if (not stat.S_ISDIR(metadata.st_mode)
                 or getattr(metadata, "st_file_attributes", 0) & _REPARSE):
             raise fail(f"Global path component is not a plain directory: {label}")
@@ -118,9 +119,15 @@ def _ensure_linux_directory(path: Path, *, create: bool, mode: int = 0o700) -> t
             raise fail(f"Root-owned global path component is writable by other users: {label}")
         if metadata.st_uid == effective_uid and permissions & 0o022:
             detail = f"User-owned global path component is writable by other users: {label}"
-            if final and effective_uid != 0 and not permissions & (stat.S_ISVTX | stat.S_ISGID):
-                detail += "; if this directory is for your use only, remove group and other write access (chmod go-w) and retry."
-            raise fail(detail)
+            if not final or effective_uid == 0:
+                raise fail(detail)
+            if parent is not None and not permissions & (stat.S_ISVTX | stat.S_ISGID):
+                # A plain 0775 leaf can also be a shared directory. Check its already-open parent.
+                container = os.fstat(parent)
+                if container.st_uid == effective_uid and not container.st_mode & 0o077:
+                    raise fail(detail + "; if this directory is for your use only, remove group and other "
+                               "write access (chmod go-w) and retry.")
+            raise fail(detail + "; choose a private configuration directory without group or other write access.")
         if final and metadata.st_uid != effective_uid:
             raise fail(f"Global configuration root is not owned by the current user: {label}")
 
@@ -140,7 +147,7 @@ def _ensure_linux_directory(path: Path, *, create: bool, mode: int = 0o700) -> t
                 raise fail("Trusted filesystem anchor changed during global-root traversal.")
             for index, component in enumerate(components[:len(expected) - 1]):
                 before = os.stat(component, dir_fd=current, follow_symlinks=False)
-                check_directory(before, located[index], final=index == len(components) - 1)
+                check_directory(before, located[index], final=index == len(components) - 1, parent=current)
                 child = os.open(component, flags, dir_fd=current)
                 try:
                     os.set_inheritable(child, False)
@@ -188,19 +195,19 @@ def _ensure_linux_directory(path: Path, *, create: bool, mode: int = 0o700) -> t
                 except FileExistsError:
                     pass
                 before = os.stat(component, dir_fd=parent_fd, follow_symlinks=False)
-            check_directory(before, located[index], final=index == len(components) - 1)
+            check_directory(before, located[index], final=index == len(components) - 1, parent=parent_fd)
             child_fd = os.open(component, flags, dir_fd=parent_fd)
             descriptors.append(child_fd)
             os.set_inheritable(child_fd, False)
             opened = os.fstat(child_fd)
             if (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
                 raise fail(f"Global path placement changed while opening: {component}")
-            check_directory(opened, located[index], final=index == len(components) - 1)
+            check_directory(opened, located[index], final=index == len(components) - 1, parent=parent_fd)
             identities.append((opened.st_dev, opened.st_ino))
             reopen_chain(identities)
 
         final_metadata = os.fstat(descriptors[-1])
-        check_directory(final_metadata, str(path), final=True)
+        check_directory(final_metadata, str(path), final=True, parent=descriptors[-2])
         final_identity = (final_metadata.st_dev, final_metadata.st_ino)
         if final_identity != identities[-1]:
             raise fail("Global configuration root changed before handoff.")

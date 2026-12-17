@@ -945,23 +945,29 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
 
     @unittest.skipUnless(sys.platform.startswith("linux") and os.geteuid() != 0, "Requires a non-root Linux user.")
     def test_shared_root_never_suggests_chmod(self):
-        self.root.mkdir()
-        for mode in (0o1777, 0o2775):
-            with self.subTest(mode=oct(mode)):
-                self.root.chmod(mode)
+        parent = self.sandbox / "config"
+        target = parent / "opencode"
+        target.mkdir(parents=True)
+        for parent_mode, mode in ((0o700, 0o1777), (0o700, 0o2775), (0o755, 0o775)):
+            with self.subTest(parent_mode=oct(parent_mode), mode=oct(mode)):
+                parent.chmod(parent_mode)
+                target.chmod(mode)
                 with self.assertRaises(global_readonly.GlobalFault) as raised:
-                    global_readonly._ensure_linux_directory(self.root, create=False)
-                self.assertIn(str(self.root), str(raised.exception))
+                    global_readonly._ensure_linux_directory(target, create=False)
+                self.assertIn(str(target), str(raised.exception))
                 self.assertNotIn("chmod", str(raised.exception))
-                self.assertEqual(mode, stat.S_IMODE(self.root.stat().st_mode))
+                self.assertEqual(mode, stat.S_IMODE(target.stat().st_mode))
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux directory-permission checks require Linux.")
     def test_root_user_never_gets_chmod_advice_for_shared_tmp(self):
         shared = os.stat_result((stat.S_IFDIR | 0o1777, 1, 1, 1, 0, 0, 0, 0, 0, 0))
-        with mock.patch.object(os, "geteuid", return_value=0), mock.patch.object(os, "stat", return_value=shared):
+        target = Path("/") / self.sandbox.name
+        with (mock.patch.object(global_readonly, "_root", return_value=target),
+              mock.patch.object(os, "geteuid", return_value=0),
+              mock.patch.object(os, "stat", return_value=shared)):
             with self.assertRaises(global_readonly.GlobalFault) as raised:
-                global_readonly._ensure_linux_directory(Path("/tmp"), create=False)
-        self.assertIn("/tmp", str(raised.exception))
+                global_readonly._ensure_linux_directory(target, create=False)
+        self.assertIn(str(target), str(raised.exception))
         self.assertNotIn("chmod", str(raised.exception))
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "Global setter root checks require Linux.")

@@ -46,9 +46,3 @@ jobs:
       - run: npm test
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol
       - run: cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-        with:
-          name: olympus-studio-${{ runner.os }}
-          path: studio/src-tauri/target/release/olympus-studio${{ runner.os == 'Windows' && '.exe' || '' }}
-          if-no-files-found: error

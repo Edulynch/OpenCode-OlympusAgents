@@ -82,8 +82,9 @@ jobs:
                   "-ExpectedRuntimeVersion", os.environ["OPENCODE_RUNTIME_VERSION"], mode,
               ], check=True)
 
+          exercise("-NativeToolRead")
+          exercise("-NativeDeadline")
           with ThreadPoolExecutor(max_workers=2) as pool:
-              list(pool.map(exercise, ("-NativeToolRead", "-NativeDeadline")))
               list(pool.map(exercise, ("-NativeDeadlineC4", "-NativeCancellationC5")))
 
       - name: Confirm checkout unchanged

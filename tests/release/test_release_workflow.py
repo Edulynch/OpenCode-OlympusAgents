@@ -5268,6 +5268,23 @@ class PromotionGuardEventPathTests(unittest.TestCase):
                         exec(compile(extract_promotion_guard_script(), "promotion-guard.yml", "exec"), {})
                     urlopen.assert_not_called()
 
+    def test_superseded_head_cannot_post_a_status(self) -> None:
+        script = extract_promotion_guard_script()
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "event.json"
+            path.write_text(json.dumps({
+                "number": 7, "pull_request": {"head": {"sha": "a" * 40}},
+            }), encoding="utf-8")
+            env = {"GITHUB_EVENT_PATH": str(path), "GITHUB_TOKEN": "offline-test-token"}
+            current = {"number": 7, "head": {"sha": "b" * 40}}
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch("urllib.request.urlopen") as send:
+                send.side_effect = [io.BytesIO(json.dumps(current).encode())]
+                with self.assertRaises(SystemExit) as stopped:
+                    exec(script, {})
+                self.assertEqual(stopped.exception.code, 0)
+                send.assert_called_once()
+                self.assertEqual(send.call_args.args[0].get_method(), "GET")
+
     def test_guard_accepts_valid_same_repository_nonmaster_refs(self):
         script = extract_promotion_guard_script()
         for head_ref, draft, expected_state in (

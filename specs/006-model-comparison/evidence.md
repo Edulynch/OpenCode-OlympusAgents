@@ -76,10 +76,13 @@ and D/E records. The normalized briefs differed only in checkout and worktree
 paths. The common grader was byte-identical. All 30 discovered assignments
 matched the profile plans. Agent instructions, permissions, modes and tools
 matched across profiles. The original session reports verified active models,
-variants and both worktree bindings without warnings. The local session
-database no longer returned those roots. The archived root events independently
-confirmed six dispatches and all four Kael counters per profile. Kovan usage
-relies on the original session aggregation. All ten role estimates recomputed.
+variants and both worktree bindings without warnings. The archived root
+events confirmed six dispatches and all four Kael counters per profile.
+A follow-up audit for #268 corrected the original lookup against the older
+session table. OpenCode's `session_v2` contained all five roots and ten
+children. Their model variants, aggregate role counters, tool failures and
+retry counts matched the saved reports. All ten estimates matched within one millionth of a credit.
+The stored E Kael estimate is 4.888237 for an exact 4.8882375.
 
 Each saved patch matched the concatenated worktree diffs. The integrated
 files matched their owners byte for byte. All changed the same six paths:

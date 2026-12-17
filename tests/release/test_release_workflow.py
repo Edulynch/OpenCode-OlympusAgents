@@ -5496,6 +5496,8 @@ class WorkflowBoundaryTests(unittest.TestCase):
                     if failure:
                         with self.assertRaisesRegex(RuntimeError, failure):
                             exec(script, {})
+                        if failure in modes[:2]:
+                            self.assertEqual(run.call_count, 3 + modes.index(failure))
                     else:
                         exec(script, {})
                         calls = [call.args[0] for call in run.call_args_list]
@@ -5503,7 +5505,7 @@ class WorkflowBoundaryTests(unittest.TestCase):
                             ["node", "tests/external-work-ownership/test-native-deadline-prototype.mjs"],
                             ["node", "tests/external-work-ownership/test-shell-deadline.mjs"],
                         ])
-                        self.assertCountEqual([args[-1] for args in calls[2:4]], modes[:2])
+                        self.assertEqual([args[-1] for args in calls[2:4]], modes[:2])
                         self.assertCountEqual([args[-1] for args in calls[4:]], modes[2:])
                         for args in calls[2:]:
                             self.assertEqual(args[:-1], [

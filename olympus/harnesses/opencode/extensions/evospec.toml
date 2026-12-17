@@ -1,0 +1,8 @@
+schema_version = 1
+id = "evospec"
+
+# OpenCode prompt API with EvoSpec #207. Only for a fully scoped evidence turn.
+[workflow_free]
+parent = "kael"
+child = "veyra"
+flag = "evospec_continuity_required"

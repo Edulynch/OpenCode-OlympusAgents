@@ -841,6 +841,19 @@ print("DONE", flush=True)
         self.assertIn("USER_CONFIG_INVALID", result.stdout + result.stderr)
         self.assertEqual(before, agent.read_bytes())
 
+    def test_turn_only_extension_reset_leaves_managed_profile_unchanged(self):
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            baseline = self._global_files()
+            _, updated, changed = user_config.set_extension(self.source_root, "evospec", True)
+            self.assertTrue(changed)
+            self.assertFalse(updated)
+            self.assertEqual(baseline, self._global_files())
+            self.assertEqual([], user_config.reset_global(self.source_root, "models", None))
+            self.assertEqual(["evospec"], user_config.read_config(self.source_root)["extensions"])
+            self.assertEqual(["extension evospec"], user_config.reset_global(self.source_root, "all", None))
+            self.assertNotIn("extensions", user_config.read_config(self.source_root))
+            self.assertEqual(baseline, self._global_files())
+
     def test_global_engram_extension_opt_in_update_removal_and_recovery(self):
         project = self._create_project()
         project_kael = project / ".opencode/agents/kael.md"
@@ -905,6 +918,14 @@ print("DONE", flush=True)
             self.assertFalse(installed)
             self.assertFalse(changed)
             self.assertEqual(before_repeat, self._global_files())
+
+            for enabled in (True, False):
+                _, agent_updated, changed = user_config.set_extension(self.source_root, "evospec", enabled)
+                self.assertTrue(changed)
+                self.assertFalse(agent_updated)
+                self.assertEqual(before_repeat, self._global_files())
+                self.assertEqual(["engram", "evospec"] if enabled else ["engram"],
+                                 user_config.read_config(self.source_root)["extensions"])
 
         updated = self._engine(update=True, source_root=self.source_root)
         self.assertEqual(0, updated.returncode, updated.stdout + updated.stderr)

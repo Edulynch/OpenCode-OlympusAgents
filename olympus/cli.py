@@ -248,11 +248,11 @@ def parser() -> Parser:
     for action, enabled in (("enable-extension", True), ("disable-extension", False)):
         extension = config_commands.add_parser(
             action,
-            help=("enable" if enabled else "disable") + " a built-in global permission extension",
+            help=("enable" if enabled else "disable") + " a built-in global OpenCode extension",
             allow_abbrev=False,
             description=(
                 ("Enable" if enabled else "Disable")
-                + " one bundled declarative permission extension for the managed global OpenCode installation."
+                + " one bundled declarative OpenCode extension."
             ),
         )
         extension.add_argument("extension_id", metavar="ID", help="bundled extension ID (for example, engram)")
@@ -1140,7 +1140,7 @@ def _emit_human_summary(response: dict) -> None:
         if parallel:
             print(f"Global prompt ceiling: {parallel['max_children']} children (prompt policy; not an effective project setting)")
         extensions = data.get("global_extensions", [])
-        print("Global permission extensions: " + (", ".join(extensions) if extensions else "none"))
+        print("Global OpenCode extensions: " + (", ".join(extensions) if extensions else "none"))
         precedence = data.get("precedence", [])
         if precedence:
             print(f"Precedence: {' > '.join(precedence)}")

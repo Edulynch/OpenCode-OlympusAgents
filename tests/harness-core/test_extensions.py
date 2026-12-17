@@ -1,4 +1,4 @@
-"""Offline tests for bundled declarative permission extensions."""
+"""Offline tests for bundled declarative extensions."""
 
 from __future__ import annotations
 
@@ -95,6 +95,51 @@ class DeclarativeExtensions(unittest.TestCase):
         self.assertEqual(unchanged, empty)
         with self.assertRaisesRegex(extensions.ExtensionError, "Cannot read Olympus extension"):
             extensions.denial_rules(self.source, ["missing"], {"kael"})
+
+    def test_child_prompt_requires_explicit_scope_on_each_matching_turn(self):
+        parent = {"id": "p", "agent": "kael"}
+        child = {"id": "c", "agent": "veyra", "parentID": "p"}
+        text = "evospec_continuity_required: false"
+        plain = {"text": text}
+        marked = {**plain, "metadata": {"evospec_continuity_required": False}}
+        root = self.source / "profile"
+        root.mkdir()
+        with mock.patch.dict(os.environ, {
+            "OPENCODE_CONFIG_DIR": str(root),
+            "OLYMPUS_CONFIG_FILE": str(self.source / "Olympus/config.json"),
+        }):
+            def build(scope=False, p=parent, c=child):
+                return extensions.child_prompt(p, c, text, workflow_required=scope)
+
+            self.assertEqual(plain, build())
+            user_config.set_extension(ROOT, "evospec", True)
+            self.assertEqual(marked, build())
+            self.assertEqual(plain, extensions.child_prompt(parent, child, text))
+            for scope in (None, True, "false", 0, [], {}):
+                self.assertEqual(plain, build(scope))
+            for change in ({"agent": "kovan"}, {"parentID": "other"}, {"parentID": None},
+                           {"id": "p"}, {"id": ""}, {"agent": None}):
+                self.assertEqual(plain, build(c={**child, **change}))
+            self.assertEqual(plain, build(p={**parent, "agent": "atlas"}))
+            self.assertEqual(plain, build(p={}, c={}))
+            user_config.set_extension(ROOT, "engram", True)
+            self.assertEqual(marked, build())
+            user_config.set_extension(ROOT, "evospec", False)
+            self.assertEqual(plain, build())
+            self.assertEqual(["engram"], user_config.read_config(ROOT)["extensions"])
+
+    def test_turn_rule_validation_and_conflicts(self):
+        roles = {"kael", "veyra"}
+        template = (ROOT / "olympus/harnesses/opencode/extensions/evospec.toml").read_text(encoding="utf-8")
+        for name in ("alpha", "beta"):
+            (self.directory / f"{name}.toml").write_text(template.replace('"evospec"', f'"{name}"'))
+        with self.assertRaisesRegex(extensions.ExtensionError, "both set"):
+            extensions.denial_rules(self.source, ["alpha", "beta"], roles)
+        for invalid in (template.replace("veyra", "unknown"), template.replace("_required", "_command"),
+                        template + 'extra = true', template + '[denials]'):
+            (self.directory / "evospec.toml").write_text(invalid)
+            with self.assertRaises(extensions.ExtensionError):
+                extensions.denial_rules(self.source, ["evospec"], roles)
 
     def test_synthetic_extensions_compose_and_can_be_removed_independently(self):
         self.write_extension("alpha", {"kael": ["alpha_action"], "kovan": ["alpha_tool"]})

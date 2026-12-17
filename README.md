@@ -10,9 +10,38 @@
 
 [![Latest release](https://img.shields.io/github/v/release/Edulynch/OpenCode-OlympusAgents?style=flat-square)](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) [![Windows qualified](https://img.shields.io/badge/Windows-qualified-2563eb?style=flat-square)](docs/HARNESSES.md) [![Linux (WSL 2)](https://img.shields.io/badge/Linux-WSL%202-2563eb?style=flat-square)](docs/INSTALLATION.md#linux-sh-entrypoint) [![OpenCode v2.5.1](https://img.shields.io/badge/OpenCode-v2.5.1-2563eb?style=flat-square)](https://github.com/anomalyco/opencode/releases/tag/v2.5.1) [![MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
-**[⚡ Install](#fast-install) · [🎯 Try it](#your-first-task) · [🧩 Team](#the-team) · [🧭 Workflows](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guides](#guides)**
+**[⚡ Install or update](#fast-install) ·
+[🎯 Your First Task](#your-first-task) ·
+[🧩 Meet the team](#the-team)**<br>
+**[🧭 Ordinary Workflows](#task-parallelism) ·
+[🛠️ Olympus CLI](#portable-cli) ·
+[📚 Guides](#guides)**
 
 </div>
+
+<a id="fast-install"></a>
+
+## ⚡ Install or update
+
+📦 **You’ll need** OpenCode V2, Python 3.11+, Git and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+On Windows, you’ll also need PowerShell 7 (`pwsh`).
+
+🔄 **Already using Olympus?** Install the [latest stable release][latest] with the same two commands.
+Your custom profile and enabled extensions carry over.
+
+📌 Replace `v0.17.0` with a published, immutable tag (`vX.Y.Z`).
+
+```sh
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.17.0
+olympus install
+```
+
+✅ Check with `olympus version` and `olympus doctor --scope global`.
+
+💡 `olympus update` shows the installation command when a newer release is available. Installation is
+global and OpenCode-only for your user. Kael is the default agent on first install.
+
+[📖 Before v0.17.0](docs/INSTALLATION.md#install-a-specific-version)
 
 <a id="your-first-task"></a>
 
@@ -42,30 +71,6 @@ If you ask Kael to fix the API, here’s what you might hear depending on the ou
 | ✅ Fixed | The API works again. All 14 tests passed. |
 | 🚧 Blocked | Can you start the local database? |
 | 🧪 Unverified | The live API check is still pending. |
-
-<a id="fast-install"></a>
-
-## ⚡ Install or update
-
-📦 **You’ll need** OpenCode V2, Python 3.11+, Git and [uv](https://docs.astral.sh/uv/getting-started/installation/).
-On Windows, you’ll also need PowerShell 7 (`pwsh`).
-
-🔄 **Already using Olympus?** Install the [latest stable release][latest] with the same two commands.
-Your custom profile and enabled extensions carry over.
-
-📌 Replace `v0.17.0` with a published, immutable tag (`vX.Y.Z`).
-
-```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.17.0
-olympus install
-```
-
-✅ Check with `olympus version` and `olympus doctor --scope global`.
-
-💡 `olympus update` shows the installation command when a newer release is available. Installation is
-global and OpenCode-only for your user. Kael is the default agent on first install.
-
-[📖 Before v0.17.0](docs/INSTALLATION.md#install-a-specific-version)
 
 <a id="the-team"></a>
 

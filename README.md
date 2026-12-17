@@ -85,13 +85,18 @@ If you ask Kael to fix the API, here’s what you might hear depending on the ou
 
 [🎛️ Choose a profile and copy the commands →](docs/guide/model-profiles.md)
 
-🌐 **Studio Web Preview** lets you try profiles in your browser with `olympus profiles --web --sandbox`.
-Use `olympus profiles --web` to review and apply changes to your team. Requires Node.js 24+ and npm.
-
 - ⚡ **Token Efficient** uses Luna for exploration, implementation and review.
   It’s the [default profile](olympus/core/models.toml).
 - ⚖️ **Balanced** (in testing) combines Astra, Sol, Terra and Luna. It may use more tokens even at
   lower reasoning effort settings.
+
+### 🌐 Olympus Studio Web
+
+🧰 Manage profiles in your browser with Node.js 24+ and npm.
+
+- 🧪 `olympus profiles --web --sandbox` opens a temporary session without changing your team.
+- 🌍 `olympus profiles --web` lets you save profiles and review changes before applying them.
+- 🌙 On the main branch, choose **Sistema**, **Claro** or **Oscuro** in the top right.
 
 <a id="extensions"></a>
 

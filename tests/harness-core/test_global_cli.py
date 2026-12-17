@@ -292,7 +292,7 @@ class GlobalPreferenceResetChecks:
         return project
 
     @models_catalog.warning_scope()
-    def test_desktop_profile_switch_and_rollback(self):
+    def test_studio_profile_switch_and_rollback(self):
         from olympus import profiles
 
         source = self._reset_source()

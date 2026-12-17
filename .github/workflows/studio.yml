@@ -2,17 +2,17 @@ name: Olympus Studio
 on:
   pull_request:
     branches: [master, develop]
-    paths: ['studio/**', '.github/workflows/studio.yml', 'olympus/studio_*.py', 'olympus/profiles.py', 'olympus/config_apply_transaction.py']
+    paths: ['studio/**', '.github/workflows/studio.yml', 'olympus/studio_*.py', 'olympus/cli.py', 'olympus/profiles.py', 'olympus/config_apply_transaction.py']
   push:
     branches: [master]
-    paths: ['studio/**', '.github/workflows/studio.yml', 'olympus/studio_*.py', 'olympus/profiles.py', 'olympus/config_apply_transaction.py']
+    paths: ['studio/**', '.github/workflows/studio.yml', 'olympus/studio_*.py', 'olympus/cli.py', 'olympus/profiles.py', 'olympus/config_apply_transaction.py']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  desktop:
+  web:
     name: Studio / ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -34,15 +34,8 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Linux webview
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: python -B -m unittest discover -s tests
       - run: npm run build
       - run: npx playwright install chromium --only-shell
       - run: npm test
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol
-      - run: cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol

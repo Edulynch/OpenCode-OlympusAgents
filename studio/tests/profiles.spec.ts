@@ -1,67 +1,65 @@
 import { test, expect } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    const pair = (id: string, effort: string) => ({ model: 'openai/gpt-' + id, effort })
-    const balanced = {
-      kael: pair('6.3-astra', 'medium'),
-      atlas: pair('6.2-sol', 'medium'),
-      kovan: pair('6.1-terra', 'medium'),
-      veyra: pair('6-luna', 'low'),
-      vera: pair('6.2-sol', 'high'),
-      talos: pair('6.1-terra', 'medium'),
+  const pair = (id: string, effort: string) => ({ model: 'openai/gpt-' + id, effort })
+  const balanced = {
+    kael: pair('6.3-astra', 'medium'),
+    atlas: pair('6.2-sol', 'medium'),
+    kovan: pair('6.1-terra', 'medium'),
+    veyra: pair('6-luna', 'low'),
+    vera: pair('6.2-sol', 'high'),
+    talos: pair('6.1-terra', 'medium'),
+  }
+  const luna = pair('6-luna', 'max')
+  const saved: Record<string, typeof balanced> = {
+    Desarrollo: { ...balanced, kovan: luna },
+    'Revisión de código': { ...balanced, vera: luna },
+  }
+  const state = {
+    templates: { 'Token Efficient': { ...balanced, kovan: luna, vera: luna }, Balanced: balanced },
+    saved,
+    current: balanced,
+    installed: 'v0.18.4',
+    extensions: ['engram', 'evospec'],
+    limit: 10,
+    revision: 'test',
+  }
+  const models = Object.fromEntries(
+    Object.values(balanced).map(({ model }) => [
+      model,
+      ['low', 'medium', 'high', 'max', ...(model.endsWith('astra') ? ['persistent'] : [])],
+    ]),
+  )
+  await page.route('**/api', async route => {
+    const r = route.request().postDataJSON()
+    function respond() {
+      switch (r.action) {
+        case 'check':
+          return new URL(page.url()).search
+            ? { installed: 'v0.18.3', status: 'available', latest: 'v0.18.4', notes: 'Novedades' }
+            : { installed: 'v0.18.4', status: 'current' }
+        case 'catalog':
+          return { models, live: true }
+        case 'validate':
+          return []
+        case 'save':
+          if (r.replace) delete saved[r.replace]
+          saved[r.name] = r.team
+          break
+        case 'delete':
+          delete saved[r.name]
+          break
+        case 'apply':
+          state.current = r.team
+          break
+        case 'load':
+          break
+        default:
+          throw new Error('Unexpected write')
+      }
+      return state
     }
-    const luna = pair('6-luna', 'max')
-    const saved: Record<string, typeof balanced> = {
-      Desarrollo: { ...balanced, kovan: luna },
-      'Revisión de código': { ...balanced, vera: luna },
-    }
-    const state = {
-      templates: { 'Token Efficient': { ...balanced, kovan: luna, vera: luna }, Balanced: balanced },
-      saved,
-      current: balanced,
-      installed: 'v0.18.4',
-      extensions: ['engram', 'evospec'],
-      limit: 10,
-      revision: 'test',
-    }
-    const models = Object.fromEntries(
-      Object.values(balanced).map(({ model }) => [
-        model,
-        ['low', 'medium', 'high', 'max', ...(model.endsWith('astra') ? ['persistent'] : [])],
-      ]),
-    )
-    Object.assign(window, {
-      __TAURI_INTERNALS__: {
-        invoke: async (_: string, { request: r }: any) => {
-          switch (r.action) {
-            case 'check':
-              return location.search
-                ? { installed: 'v0.18.3', status: 'available', latest: 'v0.18.4', notes: 'Novedades' }
-                : { installed: 'v0.18.4', status: 'current' }
-            case 'catalog':
-              return { models, live: true }
-            case 'validate':
-              return []
-            case 'save':
-              if (r.replace) delete saved[r.replace]
-              saved[r.name] = r.team
-              break
-            case 'delete':
-              delete saved[r.name]
-              break
-            case 'apply':
-              state.current = r.team
-              break
-            case 'load':
-              break
-            default:
-              throw new Error('Unexpected write')
-          }
-          return structuredClone(state)
-        },
-      },
-    })
+    await route.fulfill({ json: { data: respond() } })
   })
 })
 test('preview, cancel, apply and restore', async ({ page }) => {
@@ -96,10 +94,11 @@ test('save, rename and delete a copy', async ({ page }) => {
   await page.getByText('Confirmar eliminación').click()
   await expect(page.getByText('Prueba')).toHaveCount(0)
 })
-test('updates require explicit approval', async ({ page }) => {
+test('release notes direct users to the terminal', async ({ page }) => {
   await page.goto('/?outdated')
   await page.getByText('Ver actualización').click()
   await expect(page.getByText('Novedades')).toBeVisible()
+  await expect(page.getByText('Actualiza OlympusAgents desde la terminal.')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByText('v0.18.4 disponible')).toBeVisible()
 })

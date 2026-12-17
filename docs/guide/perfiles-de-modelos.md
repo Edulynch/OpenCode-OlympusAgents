@@ -27,24 +27,22 @@ olympus profiles --web
 privado en la terminal. No lo compartas. Pulsa **Cerrar sesión web** o Ctrl+C para detener el servidor.
 Si solo cierras la pestaña, el servidor se detiene a los 30 minutos de la última solicitud.
 
-## 🖥️ Olympus Studio · aplicación de escritorio opcional
+## 🌙 Apariencia y perfiles
 
-🧪 **Vista previa.** GitHub Actions compila y prueba Studio para Windows y Linux.
-Todavía no hay ejecutables para descargar. Ya puedes [usar la terminal](#terminal).
+🌓 En la rama principal, `olympus profiles` abre Studio Web y `olympus profiles --sandbox` inicia una prueba.
+En v0.19.0 usa los comandos con `--web` de arriba. Esa versión todavía no incluye el selector de temas.
 
-1. 🧰 Si ya tienes una copia de confianza, necesitas Python 3.11+, Olympus y OpenCode en el `PATH`.
-   Windows usa WebView2. Linux requiere un escritorio y WebKitGTK 4.1.
-2. 🚀 Abre el ejecutable. Si la ayuda de tu CLI incluye `profiles`, añade el ejecutable al
-   `PATH` para abrirlo con `olympus profiles`.
-3. 💾 Usa **Crear perfil** para guardar tu equipo global o **Duplicar** para copiar una plantilla.
+Elige **Sistema**, **Claro** u **Oscuro** en el encabezado. Cambiar de tema conserva las ediciones.
+El navegador recuerda tu elección al recargar. Si cambia el puerto, Studio vuelve al tema del sistema.
+
+1. 💾 Usa **Crear perfil** para guardar tu equipo global o **Duplicar** para copiar una plantilla.
    **Guardar cambios** modifica tu copia. El menú **…** permite renombrarla o eliminarla.
-4. 🔍 **Revisar y aplicar** muestra las diferencias. Confirma para cambiar los seis agentes.
+2. 🔍 **Revisar y aplicar** muestra las diferencias. Confirma para cambiar los seis agentes.
    **Restaurar** recupera el equipo anterior durante esta sesión. Abre una sesión nueva de OpenCode.
 
 Studio guarda los perfiles en `profiles.json` junto a tus preferencias globales.
 Al aplicar un perfil se fijan los modelos y variantes. Los ajustes de cada proyecto tienen prioridad.
 Studio consulta las versiones en GitHub y los modelos en OpenCode sin enviar mensajes a los modelos.
-Actualizar requiere confirmación y una CLI gestionada por uv. También puedes usar la terminal.
 
 <a id="terminal"></a>
 

@@ -1,5 +1,3 @@
-import { invoke } from '@tauri-apps/api/core'
-
 export const agents = {
   kael: ['Kael', 'Orquestador', 691, 201, 142],
   atlas: ['Atlas', 'Planificador', 1003, 220, 140],
@@ -28,16 +26,14 @@ export type Release = {
   latest?: string
   notes?: string
 }
-export const preview = document.documentElement.dataset.preview
-export const sandbox = preview === 'sandbox'
-if (preview && location.hash) {
+export const sandbox = document.documentElement.dataset.preview === 'sandbox'
+if (location.hash) {
   sessionStorage.setItem('studio-token', location.hash.slice(1))
   history.replaceState(null, '', '/')
 }
 
 export async function rpc<T>(action: string, payload: object = {}): Promise<T> {
   const request = { action, ...payload }
-  if (!preview) return invoke<T>('studio', { request })
   const response = await fetch('/api', {
     method: 'POST',
     mode: 'same-origin',

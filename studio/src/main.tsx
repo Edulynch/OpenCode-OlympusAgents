@@ -22,7 +22,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { activeName, agents, differences, displayModel, roles, rpc, preview, sandbox } from './api'
+import { activeName, agents, differences, displayModel, roles, rpc, sandbox } from './api'
 import type { Catalog, Library, Pair, Release, Role, Team } from './api'
 import logo from '../logo.svg'
 import './style.css'
@@ -38,7 +38,7 @@ const dialogs = {
   apply: 'Revisar cambios',
   restore: 'Restaurar configuración anterior',
   discard: 'Cambios sin guardar',
-  update: 'Actualizar OlympusAgents',
+  update: 'Actualización disponible',
   reload: 'Recargar perfiles',
 }
 
@@ -198,23 +198,6 @@ function App() {
       open(kind)
     })
   }
-  function update() {
-    void task('Actualizando OlympusAgents…', async () => {
-      try {
-        const result = await rpc<Release>('update', {
-          installed: release!.installed,
-          latest: release!.latest,
-        })
-        setRelease(result)
-        open()
-        setNotice('Actualización verificada. Abre una sesión nueva de OpenCode.')
-      } catch (e) {
-        open()
-        await check()
-        throw e
-      }
-    })
-  }
   if (!state || !draft || !library)
     return (
       <div className="splash">
@@ -291,15 +274,13 @@ function App() {
         <div className="brand">
           <img src={logo} alt="" />
           <div>
-            Olympus<small>{preview ? 'STUDIO · WEB' : 'STUDIO'}</small>
+            Olympus<small>STUDIO · WEB</small>
           </div>
         </div>
-        {preview && (
-          <div className={sandbox ? 'mode demo' : 'mode'}>
-            <b>{sandbox ? 'Sandbox · Temporal' : 'Modo real · Global'}</b>
-            <span>{sandbox ? 'Los cambios se borran al cerrar el servidor.' : 'Aplicar cambia tu equipo de OpenCode.'}</span>
-          </div>
-        )}
+        <div className={sandbox ? 'mode demo' : 'mode'}>
+          <b>{sandbox ? 'Sandbox · Temporal' : 'Modo real · Global'}</b>
+          <span>{sandbox ? 'Los cambios se borran al cerrar el servidor.' : 'Aplicar cambia tu equipo de OpenCode.'}</span>
+        </div>
         <button className="create" onClick={() => open('new')}>
           <Plus />
           Crear perfil
@@ -332,14 +313,14 @@ function App() {
             Límite de {state.limit} agentes
           </p>
         </div>}
-        {preview && <button className="end-session" onClick={() => {
+        <button className="end-session" onClick={() => {
           if (dirty && !window.confirm('¿Descartar los cambios sin guardar y cerrar la sesión?')) return
           void task('Cerrando…', async () => {
             await rpc('close')
             sessionStorage.removeItem('studio-token')
             setClosed(true)
           })
-        }}>Cerrar sesión web</button>}
+        }}>Cerrar sesión web</button>
       </aside>
       <section inert={!!busy}>
         <header>
@@ -597,15 +578,7 @@ function App() {
                   {release?.installed} → {release?.latest}
                 </p>
                 <pre>{release?.notes}</pre>
-                {preview ? <p>La vista web solo consulta versiones. Actualiza desde la terminal.</p> : <>
-                <p>
-                  Actualizará la CLI global y sus recursos con uv. Conserva tus perfiles. Cierra las
-                  sesiones de OpenCode antes de continuar.
-                </p>
-                <button className="primary" onClick={update}>
-                  Actualizar y verificar
-                </button>
-                </>}
+                <p>Actualiza OlympusAgents desde la terminal.</p>
               </>
             )}
             {busy && <p role="status">{busy}</p>}

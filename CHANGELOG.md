@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Olympus Studio now opens in your browser by default with `olympus profiles`. Use `--sandbox` to try profiles.
+- Choose System, Light or Dark in the header without losing edits. Studio checks for updates from the browser.
+
 ## v0.19.0
 
 ### Highlights
@@ -13,7 +16,7 @@
 ### Capability limits
 
 - The optional web client requires Node.js 24+ and npm. It prepares React locally and may download dependencies. It listens only on loopback. Keep the session link private and stop the server with **Cerrar sesión web** or Ctrl+C.
-- Web Preview checks for updates without installing them. The desktop launcher requires a separate application. This release includes no Tauri executables.
+- Web Preview checks for updates without installing them.
 
 ## Installation
 

@@ -88,13 +88,18 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 
 [🎛️ Elige un perfil y copia los comandos →](docs/guide/perfiles-de-modelos.md)
 
-🌐 **Studio Web Preview** te permite probar perfiles en el navegador con `olympus profiles --web --sandbox`.
-Usa `olympus profiles --web` para revisar y aplicar cambios en tu equipo. Requiere Node.js 24+ y npm.
-
 - ⚡ **Token Efficient** usa Luna para explorar, implementar y revisar cambios.
   Es el [perfil predeterminado](olympus/core/models.toml).
 - ⚖️ **Equilibrado** (en pruebas) combina Astra, Sol, Terra y Luna. Puede consumir más tokens incluso
   con menos esfuerzo de razonamiento.
+
+### 🌐 Olympus Studio Web
+
+🧰 Gestiona los perfiles en tu navegador con Node.js 24+ y npm.
+
+- 🧪 `olympus profiles --web --sandbox` abre una sesión temporal sin cambiar tu equipo.
+- 🌍 `olympus profiles --web` permite guardar perfiles y revisar los cambios antes de aplicarlos.
+- 🌙 En la rama principal, elige **Sistema**, **Claro** u **Oscuro** arriba a la derecha.
 
 <a id="extensions"></a>
 

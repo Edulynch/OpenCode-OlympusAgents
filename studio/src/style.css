@@ -92,6 +92,31 @@ aside {
   display: flex;
   flex-direction: column;
 }
+.end-session {
+  margin-top: 14px;
+  background: transparent;
+  border: 1px solid #ffffff42;
+  color: #e9efff;
+}
+.mode {
+  display: grid;
+  gap: 5px;
+  padding: 12px 14px;
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #dceaff;
+  border-left: 3px solid #88b9ff;
+  background: #ffffff0d;
+  border-radius: 5px;
+}
+.mode.demo {
+  border-color: #53e4bf;
+  color: #c3ffec;
+}
+.mode span {
+  color: #cedaf0;
+}
 .brand {
   font-weight: 650;
   font-size: 22px;

@@ -7,9 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / "studio")]
-import bridge
-from olympus import profiles, user_config
+sys.path.insert(0, str(ROOT))
+from olympus import profiles, studio_bridge as bridge, user_config
 
 
 class Desktop(unittest.TestCase):

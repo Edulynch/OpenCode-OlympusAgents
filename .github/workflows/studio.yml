@@ -2,10 +2,10 @@ name: Olympus Studio
 on:
   pull_request:
     branches: [master, develop]
-    paths: ['studio/**', '.github/workflows/studio.yml', 'olympus/profiles.py', 'olympus/config_apply_transaction.py']
+    paths: ['studio/**', '.github/workflows/studio.yml', 'olympus/studio_*.py', 'olympus/profiles.py', 'olympus/config_apply_transaction.py']
   push:
     branches: [master]
-    paths: ['studio/**', '.github/workflows/studio.yml', 'olympus/profiles.py', 'olympus/config_apply_transaction.py']
+    paths: ['studio/**', '.github/workflows/studio.yml', 'olympus/studio_*.py', 'olympus/profiles.py', 'olympus/config_apply_transaction.py']
   workflow_dispatch:
 
 permissions:

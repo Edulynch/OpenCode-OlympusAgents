@@ -14,7 +14,7 @@ try:
         with zipfile.ZipFile(io.BytesIO(stream.read(size))) as core:
             core.extractall(folder)
         sys.path.insert(0, folder)
-        import bridge
+        from olympus import studio_bridge as bridge
         from olympus.models_catalog import warning_scope
         with warning_scope():
             data = bridge.dispatch(Path(folder), json.loads(stream.read().decode("utf-8")))

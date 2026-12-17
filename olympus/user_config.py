@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tomllib
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from . import models_catalog
@@ -30,6 +31,17 @@ _PREFERENCE_LOCK_NAME = ".olympus-user-config.lock"
 _FILE_ID_INFO_CLASS = 18
 _CONFIG_LIMIT = 2_000_000
 _UNSET = object()
+_preview_home: ContextVar[Path | None] = ContextVar("olympus_preview_home", default=None)
+
+
+@contextmanager
+def preview_home(folder: Path):
+    """Keep a sandbox request's library and model cache out of global preferences."""
+    token = _preview_home.set(folder.resolve(strict=True))
+    try:
+        yield
+    finally:
+        _preview_home.reset(token)
 
 
 class AtomicWriteUnconfirmed(OSError):
@@ -43,6 +55,8 @@ def config_path(scope: str = "global", target: Path | None = None) -> Path:
         return target / _PROJECT_CONFIG
     if scope != "global":
         raise UserConfigError(f"Unsupported configuration scope: {scope}")
+    if (preview := _preview_home.get()) is not None:
+        return preview / "config.json"
     explicit = os.environ.get("OLYMPUS_CONFIG_FILE")
     if explicit:
         path = Path(explicit)

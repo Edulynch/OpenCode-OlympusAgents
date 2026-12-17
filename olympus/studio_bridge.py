@@ -1,4 +1,4 @@
-"""Private desktop operations. No user-supplied command lines, paths or download URLs."""
+"""Shared Studio operations. No user-supplied command lines, paths or download URLs."""
 import hashlib
 import json
 import os
@@ -67,7 +67,7 @@ def update(request):
 def catalog(source):
     try:
         result = {}
-        for model in json.loads(run("opencode", "api", "GET", "/api/model"))["data"]:
+        for model in json.loads(run("opencode", "api", "GET", "/api/model", timeout=30))["data"]:
             if not model.get("enabled"):
                 continue
             key = f"{model['providerID']}/{model['id']}"
@@ -78,6 +78,10 @@ def catalog(source):
             return {"models": result, "live": True}
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         pass
+    return offline_catalog(source)
+
+
+def offline_catalog(source):
     models = models_catalog.select_catalog(source)[1]["models"]
     result = {key: list(info["efforts"]) for key, info in models.items()
               if info["tool_call"] and info["reasoning"] and info["efforts"]}
@@ -89,6 +93,15 @@ def catalog(source):
 
 def revision(library):
     return hashlib.sha256(library.raw or b"").hexdigest()
+
+
+def edit_library(library, request):
+    if request["revision"] != revision(library):
+        raise ValueError("Otra ventana modificó los perfiles. Recarga antes de continuar.")
+    if request["action"] == "save":
+        library.save(request["name"], request["team"], replace=request.get("replace"))
+    elif request["action"] == "delete":
+        library.delete(request["name"])
 
 
 def dispatch(source, request):
@@ -107,13 +120,9 @@ def dispatch(source, request):
         raise ValueError("Operación de Studio desconocida.")
     installed = version()
     library = profiles.Library(source)
-    if op != "load" and request["revision"] != revision(library):
-        raise ValueError("Otra ventana modificó los perfiles. Recarga antes de continuar.")
-    if op == "save":
-        library.save(request["name"], request["team"], replace=request.get("replace"))
-    elif op == "delete":
-        library.delete(request["name"])
-    elif op == "apply":
+    if op != "load":
+        edit_library(library, request)
+    if op == "apply":
         profiles.apply(source, request["team"], request["previous"])
     preferences = user_config.read_config(source)
     return {"templates": profiles.templates(source), "saved": library.saved,

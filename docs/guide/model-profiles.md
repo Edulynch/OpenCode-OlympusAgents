@@ -1,6 +1,6 @@
 # 🎛️ Choose a profile for your team
 
-[👥 Meet the six agents](../../README.md#the-team) · [🌐 Español](perfiles-de-modelos.md)
+[🧩 Meet the six agents](../../README.md#the-team) · [🌐 Español](perfiles-de-modelos.md)
 
 ## 🌐 Olympus Studio Web
 
@@ -109,7 +109,7 @@ olympus config list --scope global
 olympus doctor --scope global
 ```
 
-- 👥 Compare all six models and effort levels with the [team table](../../README.md#the-team).
+- 🧩 Compare all six models and effort levels with the [team table](../../README.md#the-team).
 - 🩺 When you see `doctor: ok`, open a new OpenCode session.
 - 🔧 If the switch stops midway, fix the error and repeat the block or [return to Token Efficient](#efficient).
   If the CLI reports pending recovery, follow the [installation guide](../INSTALLATION.md) before continuing.

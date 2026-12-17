@@ -10,8 +10,8 @@
 
 [![Última versión](https://img.shields.io/github/v/release/Edulynch/OpenCode-OlympusAgents?style=flat-square)](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) [![Windows validado](https://img.shields.io/badge/Windows-validado-2563eb?style=flat-square)](docs/HARNESSES.md) [![Linux (WSL 2)](https://img.shields.io/badge/Linux-WSL%202-2563eb?style=flat-square)](docs/INSTALLATION.md#linux-sh-entrypoint) [![OpenCode v2.6.3](https://img.shields.io/badge/OpenCode-v2.6.3-2563eb?style=flat-square)](https://github.com/anomalyco/opencode/releases/tag/v2.6.3) [![Licencia MIT](https://img.shields.io/badge/Licencia-MIT-f59e0b?style=flat-square)](LICENSE)
 
-**[⚡ Instala](#fast-install) · [🎯 Primera tarea](#your-first-task) · [👥 Equipo](#the-team) ·
-[🧭 Flujos](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guías](#guides)**
+**[⚡ Instala](#fast-install) · [🎯 Primera tarea](#your-first-task) · [🧩 Equipo](#the-team) ·
+[🌐 Studio Web](#studio-web) · [🧭 Flujos](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guías](#guides)**
 
 </div>
 
@@ -73,7 +73,7 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 
 <a id="the-team"></a>
 
-## 👥 Conoce al equipo
+## 🧩 Conoce al equipo
 
 🧭 **Kael** coordina la ejecución con cuatro especialistas. 🗺️ **Atlas** prepara un plan de solo lectura sin delegar.
 
@@ -93,7 +93,9 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 - ⚖️ **Equilibrado** (en pruebas) combina Astra, Sol, Terra y Luna. Puede consumir más tokens incluso
   con menos esfuerzo de razonamiento.
 
-### 🌐 Olympus Studio Web
+<a id="studio-web"></a>
+
+## 🌐 Olympus Studio Web
 
 🧰 Gestiona los perfiles en tu navegador con Node.js 24+ y npm.
 

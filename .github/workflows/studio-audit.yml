@@ -1,0 +1,112 @@
+name: Studio isolation 392
+on:
+  push:
+    branches: [verify/studio-392-4a0c50e]
+    paths: ['.github/workflows/studio-audit.yml']
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Studio / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: studio
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: 4a0c50eb72e9d2152b4d4e012cbe454b2aaa04a0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Linux webview
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+      - run: python -B -m unittest discover -s tests
+      - run: npm run build
+      - run: npx playwright install chromium --only-shell
+      - run: npm test
+      - name: Verify checkout and Rust
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = 4a0c50eb72e9d2152b4d4e012cbe454b2aaa04a0
+          rustup toolchain install 1.100.1 --profile minimal
+          rustc +1.100.1 -Vv
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - name: Locked desktop build
+        run: cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol
+      - name: Inspect helper and Studio
+        if: '!cancelled()'
+        shell: python
+        run: |
+          import hashlib, pathlib, struct, os
+          root=pathlib.Path("src-tauri/target/release")
+          ext=".exe" if os.name=="nt" else ""
+          helpers=list((root/"build").glob("tauri-runtime/*/out/build_script_build"+ext))
+          helpers+=list((root/"build").glob("tauri-runtime-*/build-script-build"+ext))
+          assert helpers, "missing helper"
+          for path in helpers+[root/("olympus-studio"+ext)]:
+              data=path.read_bytes()
+              print(path,len(data),hashlib.sha256(data).hexdigest())
+              if not ext or path.name.startswith("olympus"): continue
+              pe=struct.unpack_from("<I", data,60)[0]
+              start=pe+24+struct.unpack_from("<H",data,pe+20)[0]
+              for i in range(struct.unpack_from("<H",data,pe+6)[0]):
+                  offset=start+i*40
+                  if data[offset:offset+8].rstrip(b"\0")==b".text":
+                      size,pos=struct.unpack_from("<II",data,offset+16)
+                      digest=hashlib.sha256(data[pos:pos+size]).hexdigest()
+                      print("PE .text",size,digest,"local match:",digest=="9c60da7f7f5337f8f18af936a98db37bfc42c871dc00adac0006452fd820b782")
+                      break
+              else: raise ValueError("missing .text")
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol
+      - name: Scan Windows executables on runner
+        if: runner.os == 'Windows' && !cancelled()
+        shell: pwsh
+        run: |
+          $root = Resolve-Path src-tauri/target/release
+          $files = @(Get-ChildItem "$root/build/tauri-runtime/*/out/build_script_build.exe") + @(Get-Item "$root/olympus-studio.exe")
+          if ($files.Count -lt 2) { throw "Missing scan targets" }
+          $mp = Get-MpComputerStatus -ErrorAction SilentlyContinue
+          if ($mp.AntivirusEnabled -and $mp.AntivirusSignatureVersion) {
+            $mp | Select-Object AntivirusSignatureVersion,AntivirusSignatureLastUpdated
+            foreach ($file in $files) {
+              Write-Host "Scanning $file"
+              & "$env:ProgramFiles/Windows Defender/MpCmdRun.exe" -Scan -ScanType 3 -File $file.FullName -DisableRemediation
+              if ($LASTEXITCODE -ne 0) { throw "Defender exit $LASTEXITCODE" }
+            }
+          } else {
+            Set-Location $env:RUNNER_TEMP
+            Invoke-WebRequest 'https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.5.5/clamav-1.5.5.win.x64.zip' -OutFile clam.zip
+            if ((Get-FileHash clam.zip).Hash -ne '90169f5e551010bfbd0208b50d9b2fa8988ef396cccbd46b0cc8cae03e22a4a4') { throw 'Invalid archive' }
+            Expand-Archive clam.zip clam
+            Set-Location (Get-ChildItem clam -Filter freshclam.exe -Recurse).Directory.FullName
+            New-Item -ItemType Directory db
+            "DatabaseMirror database.clamav.net" | Set-Content freshclam.conf -Encoding ascii
+            ./freshclam.exe --config-file=freshclam.conf --datadir=db
+            if ($LASTEXITCODE) { throw 'No signatures' }
+            ./clamscan.exe -d db @($files.FullName)
+            if ($LASTEXITCODE) { throw 'Scan failed' }
+          }
+      - name: Scan Linux executables on runner
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -s /var/lib/clamav/daily.cvd
+          clamscan src-tauri/target/release/build/tauri-runtime/*/out/build_script_build src-tauri/target/release/olympus-studio

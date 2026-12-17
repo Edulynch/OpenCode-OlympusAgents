@@ -58,5 +58,12 @@ function Get-OlympusModelsCatalog([string]$SourceRoot) {
     } catch {
         # A missing, unusable or malformed cache is never an installation blocker.
     }
+    # Mirror models_catalog.py for OpenCode variants, without writing to the cache.
+    foreach ($id in @('openai/gpt-6.3-astra', 'openai/gpt-6.3-astra-fast')) {
+        $entry = $script:OlympusModelsCatalog.models[$id]
+        if ($null -ne $entry -and 'persistent' -cnotin $entry.efforts) {
+            $entry.efforts = @($entry.efforts) + 'persistent'
+        }
+    }
     return ,$script:OlympusModelsCatalog
 }

@@ -456,6 +456,19 @@ create a backup.
 
 `olympus <agent> set-model` accepts a syntactically valid `provider/model-id`. Known models are validated against explicit tool-call and reasoning-effort data from [Models.dev](https://models.dev). Newer or custom IDs absent from the local catalog remain allowed, with a compatibility warning. Warnings are deduplicated per command.
 
+#### 🎯 Optional OpenCode variant
+
+OpenCode lists `persistent` for `openai/gpt-6.3-astra` and `openai/gpt-6.3-astra-fast`.
+Olympus accepts this variant even when Models.dev lists efforts only up to `max`.
+If the model ID is missing from the catalog, the usual unverified-model warning still applies.
+
+For a role already using either model, opt in explicitly with `olympus kael set-effort persistent --scope global`
+(replace `kael` with your role). This writes the selected role's override immediately.
+Before switching to a model without this variant, choose a shared effort such as `high`.
+Neither bundled profile selects `persistent` by default.
+
+#### Catalog updates
+
 Olympus keeps a per-user catalog cache (`models-dev-cache.json` alongside the global Olympus configuration, shared across projects). Doctor, install, and role model/effort setters attempt a refresh when the cache is missing, is at least 24 hours old, or lacks a model being validated. Only one automatic attempt is made per command. If Models.dev is unavailable or returns invalid data, the last valid cache is retained; when no valid cache exists, the bundled snapshot remains the offline fallback. Direct PowerShell verification reads the same cache without contacting the network. Explicit historical source diagnostics retain their own bundled catalog and do not refresh the cache.
 
 To force a refresh without updating OlympusAgents:

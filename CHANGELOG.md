@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## v0.18.0
+
+### Highlights
+
+- Manage optional Engram and EvoSpec integrations with `olympus config enable-extension` and `disable-extension`. Both start disabled. See the [extension guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.0/docs/reference/extensions.md) for setup and scope.
+- Kael reassesses independent work as results arrive. Kael and Kovan now have clearer guidance for bounded tasks, preserving test outcomes and checking local documentation before external lookups.
+- Windows CI runs independent shell probes concurrently and distributes CLI lifecycle checks across five runners.
+
+### Capability limits
+
+- Engram restrictions apply to managed global Kael permissions. EvoSpec continuity filtering requires a compatible prompt API client and adapter. OpenCode 2.5.1's built-in delegation forwards only text.
+- Agent guidance does not guarantee parallel execution or lower costs. Model and effort defaults are unchanged.
+
+## Installation
+
+Use the [v0.18.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.0/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.18.0 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.18.0 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+
 ## v0.17.6
 
 ### Highlights

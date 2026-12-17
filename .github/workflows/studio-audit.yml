@@ -151,6 +151,29 @@ jobs:
               print("Debug fields",[(struct.unpack_from('<III',read(i,28),12)) for i in range(dbg,dbg+84,28)])
               print("CodeView age",struct.unpack('<I',read(cv+20,4))[0])
               print("Linker features",struct.unpack('<IIIII',read(116140,20)))
+              def filepos(rva):
+                  return rva-va+pos
+              start,count=struct.unpack_from('<II',head,pe+24+112+8)
+              hints=[]
+              for offset in range(filepos(start),filepos(start)+count,20):
+                  lookup,t,chain,name,iat=struct.unpack('<IIIII',read(offset,20))
+                  if not name:break
+                  dll=read(filepos(name),128).split(bytes(1))[0].decode()
+                  for i in range(1024):
+                      value=struct.unpack('<Q',read(filepos(lookup)+i*8,8))[0]
+                      if not value:break
+                      if value>>63:continue
+                      o=filepos(value)
+                      hint=struct.unpack('<H',read(o,2))[0]
+                      fn=read(o+2,160).split(bytes(1))[0].decode()
+                      hints.append((o,hint,dll,fn))
+              print("Imports",len(hints))
+              for o,hint,dll,fn in hints:
+                  print("Hint",o,hint,dll,fn)
+                  excluded.append((o,2))
+              for lib in os.environ.get("LIB","").split(";"):
+                  path=pathlib.Path(lib)/"kernel32.lib"
+                  if path.is_file():print("SDK kernel32.lib",path,hashlib.sha256(path.read_bytes()).hexdigest())
               prev=0
               sha=hashlib.sha256()
               print("excluded",sorted(excluded))

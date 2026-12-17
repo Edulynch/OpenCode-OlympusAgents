@@ -5297,8 +5297,10 @@ class PromotionGuardEventPathTests(unittest.TestCase):
                     sha = "a" * 40
                     event_path.write_text(
                         json.dumps({
+                            "number": 10,
                             "repository": {"full_name": release.REPOSITORY},
                             "pull_request": {
+                                "number": 10,
                                 "state": "open",
                                 "draft": draft,
                                 "base": {
@@ -5325,6 +5327,10 @@ class PromotionGuardEventPathTests(unittest.TestCase):
 
                     def fake_urlopen(request, timeout):
                         parsed = urllib.parse.urlparse(request.full_url)
+                        if request.get_method() == "GET":
+                            self.assertEqual(parsed.path, f"/repos/{release.REPOSITORY}/pulls/10")
+                            live = json.loads(event_path.read_text(encoding="utf-8"))["pull_request"]
+                            return io.BytesIO(json.dumps(live).encode())
                         payload = json.loads(request.data)
                         posted.append((parsed.path, payload))
                         self.assertEqual(
@@ -5448,7 +5454,8 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertRegex(text, r"permissions:\s*\{\}")
         self.assertIn("statuses: write", text)
         self.assertNotIn("contents:", text)
-        self.assertNotIn("pull-requests:", text)
+        self.assertIn("pull-requests: read", text)
+        self.assertIn("group: promotion-source-${{ github.event.number }}", text)
         self.assertIn('"context": "Promotion source"', text)
         self.assertIn('event_path = os.environ.get("GITHUB_EVENT_PATH")', text)
         self.assertNotIn("github.event_path", text)

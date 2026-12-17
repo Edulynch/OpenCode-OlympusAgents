@@ -50,7 +50,8 @@ or the uv-distribution candidate.
    valid canonical non-`master` source branches → `master` (including
    `develop`). Valid drafts post a pending status without failing the job.
    Marking a PR ready for review revalidates its head. Converting it back to
-   draft restores pending. Invalid sources still fail in either state.
+   draft restores pending. Runs serialize per PR, read current PR metadata and
+   ignore superseded heads. Invalid sources still fail in either state.
    If the live ruleset still requires this status, retain it while
    its applicability and GitHub Actions source attribution are verified. If it
    must be replaced or removed, first establish and hosted-verify equivalent

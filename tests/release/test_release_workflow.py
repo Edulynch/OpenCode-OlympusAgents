@@ -593,9 +593,8 @@ class OpenCodeRuntimeResolverTests(unittest.TestCase):
         self.assertIn('npm install --global "@opencode/cli@$env:OPENCODE_RUNTIME_VERSION"', workflow)
         self.assertNotIn("@opencode/cli@latest", workflow)
         self.assertNotIn("npm view @opencode/cli", smoke)
-        self.assertIn("-ExpectedRuntimeVersion $env:OPENCODE_RUNTIME_VERSION -NativeToolRead", workflow)
         self.assertIn("OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}",
-                      workflow.split("        id: native_shell", 1)[1].split("        run:", 1)[0])
+                      workflow.split("        id: native_probes", 1)[1].split("        run:", 1)[0])
         self.assertIn('$opencode -cne "opencode v$ExpectedRuntimeVersion"', smoke)
         self.assertIn('$serverCommand = "& $opencodeCommandLiteral serve', smoke)
         self.assertIn("git -C $SourceRoot rev-parse HEAD", smoke)
@@ -5466,11 +5465,11 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("verify-public-install.ps1", text)
         self.assertIn("PUBLIC_INSTALL_LIFECYCLE: PENDING", (ROOT / ".github/release.py").read_text(encoding="utf-8"))
 
-    def test_native_shell_proof_requires_every_isolated_mode(self):
+    def test_native_probes_proof_requires_every_isolated_mode(self):
         workflow = (ROOT / ".github/workflows/native-permission-api.yml").read_text(encoding="utf-8")
-        step = workflow.split("        id: native_shell\n", 1)[1].split("      - name:", 1)[0]
+        step = workflow.split("        id: native_probes\n", 1)[1].split("      - name:", 1)[0]
         script = textwrap.dedent(step.split("        run: |\n", 1)[1])
-        modes = ["-NativeDeadline", "-NativeDeadlineC4", "-NativeCancellationC5"]
+        modes = ["-NativeToolRead", "-NativeDeadline", "-NativeDeadlineC4", "-NativeCancellationC5"]
         with mock.patch.dict(os.environ, OPENCODE_RUNTIME_VERSION="2.5.1"):
             for failure in [None, *modes]:
                 with self.subTest(failure=failure), mock.patch("subprocess.run") as run:
@@ -5490,9 +5489,14 @@ class WorkflowBoundaryTests(unittest.TestCase):
                             ["node", "tests/external-work-ownership/test-native-deadline-prototype.mjs"],
                             ["node", "tests/external-work-ownership/test-shell-deadline.mjs"],
                         ])
-                        self.assertCountEqual([args[-1] for args in calls if args[0] == "pwsh"], modes)
+                        self.assertCountEqual([args[-1] for args in calls[2:4]], modes[:2])
+                        self.assertCountEqual([args[-1] for args in calls[4:]], modes[2:])
                         for args in calls[2:]:
-                            self.assertEqual(args[-3:-1], ["-ExpectedRuntimeVersion", "2.5.1"])
+                            self.assertEqual(args[:-1], [
+                                "pwsh", "-NoProfile", "-File",
+                                "./tests/global-installer/native-permission-api-smoke.ps1",
+                                "-ExpectedRuntimeVersion", "2.5.1",
+                            ])
 
     def test_native_proof_marker_and_release_consumers_are_exact_and_nonprivileged(self):
         native = (ROOT / ".github/workflows/native-permission-api.yml").read_text(encoding="utf-8")
@@ -5502,7 +5506,7 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("github.event_name == 'workflow_dispatch'", native)
         self.assertIn("github.ref == 'refs/heads/develop'", native)
         self.assertIn("GITHUB_WORKFLOW_REF -cne $expectedWorkflowRef", native)
-        self.assertIn("steps.native_shell.conclusion", native)
+        self.assertIn("steps.native_probes.conclusion", native)
         self.assertIn("steps.verify_clean.conclusion", native)
         self.assertIn("workflow=$workflowBlob", native)
         for output in (

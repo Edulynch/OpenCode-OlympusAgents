@@ -205,6 +205,15 @@ rehearsal, not release authorization or an installability claim.
 
 ### OpenCode V2 release compatibility proof
 
+Native V2 reads npm metadata anonymously. Only the runtime resolution step
+passes the read-only Actions token to the resolver for the exact OpenCode
+release tag on api.github.com. This avoids the shared anonymous GitHub quota.
+The authenticated request refuses redirects and never falls back to anonymous
+access. A 403 without a retry or quota signal fails immediately. When GitHub
+signals throttling, the resolver retries only within its existing time budget.
+If another attempt is needed, rerun the entire Native V2 workflow so all three
+lanes share the same attempt.
+
 For a pending product-version change, first merge the candidate source to
 canonical `develop`, then manually dispatch **Native V2 / Permission API** from
 `develop`. The reusable proof is emitted only for that exact

@@ -277,9 +277,13 @@ def _request_public_json(url: str, purpose: str, *, opener=None):
             )
             if transient and retry(delay, attempt):
                 continue
+            detail = ""
+            if status == 403:
+                detail = (" (rate limit or retry signaled, retry budget unavailable)" if transient
+                          else " (forbidden without rate-limit or retry signal)")
             reject(
                 "OPENCODE_RUNTIME_NETWORK_ERROR",
-                f"{purpose} returned HTTP {status}",
+                f"{purpose} returned HTTP {status}{detail}",
             )
         except (urllib.error.URLError, TimeoutError, OSError):
             if retry(_public_retry_delay(None, attempt - 1), attempt):
@@ -305,11 +309,27 @@ def _validate_opencode_npm_url(url: str) -> None:
         reject("OPENCODE_NPM_MANIFEST_INVALID", "npm latest response left the exact official package route")
 
 
-def fetch_opencode_release_tag(tag: str, *, opener=None) -> dict:
+class _NoTagRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        reject("OPENCODE_RELEASE_INVALID", "authenticated OpenCode tag lookup refused a redirect")
+
+
+def fetch_opencode_release_tag(tag: str, *, opener=None, tag_token: str | None = None) -> dict:
     if not isinstance(tag, str) or OPENCODE_STABLE_V2_VERSION.fullmatch(tag) is None:
         reject("OPENCODE_RELEASE_INVALID", "requested OpenCode release tag is not stable v2.X.Y")
     route = f"{OPENCODE_RELEASE_ROUTE}/{urllib.parse.quote(tag, safe='')}"
     url = f"https://api.github.com{route}"
+    if tag_token is not None:
+        # This opener is local to the validated tag GET. Never install it globally.
+        client = urllib.request.build_opener(_NoTagRedirect())
+
+        def open_tag(request, *, timeout):
+            if request.full_url != url or request.get_method() != "GET":
+                reject("OPENCODE_RELEASE_INVALID", "unexpected authenticated OpenCode tag request")
+            request.add_unredirected_header("Authorization", f"Bearer {tag_token}")
+            return client.open(request, timeout=timeout)
+
+        opener = open_tag
     payload, _, final_url = _request_public_json(
         url, f"OpenCode release {tag}", opener=opener
     )
@@ -343,10 +363,10 @@ def fetch_opencode_npm_latest(*, opener=None) -> dict:
     return payload
 
 
-def fetch_opencode_runtime(*, opener=None) -> dict[str, str]:
+def fetch_opencode_runtime(*, opener=None, tag_token: str | None = None) -> dict[str, str]:
     npm_manifest = fetch_opencode_npm_latest(opener=opener)
     version, _ = _opencode_npm_identity(npm_manifest)
-    release = fetch_opencode_release_tag(f"v{version}", opener=opener)
+    release = fetch_opencode_release_tag(f"v{version}", opener=opener, tag_token=tag_token)
     return resolve_opencode_runtime(release, npm_manifest)
 
 
@@ -755,13 +775,18 @@ def _public_canonical_ref_sha(branch: str, *, opener=None) -> str:
     return sha
 
 
-def resolve_opencode_runtime_command(_: argparse.Namespace) -> None:
-    resolved = fetch_opencode_runtime()
+def resolve_opencode_runtime_command(args: argparse.Namespace) -> None:
+    token = None
+    if args.actions:
+        token = os.environ.pop("OLYMPUS_NATIVE_GITHUB_TOKEN", "")
+        if not token or not token.isascii() or not token.isprintable() or " " in token:
+            reject("OPENCODE_RUNTIME_TOKEN_INVALID", "Native V2 requires a valid Actions token")
+    resolved = fetch_opencode_runtime(tag_token=token)
     write_output(resolved)
     print(
         f"OPENCODE_RUNTIME_RESOLVED: tag={resolved['tag']} "
         f"version={resolved['version']} package={OPENCODE_NPM_PACKAGE} "
-        f"integrity={resolved['npm_integrity']}"
+        f"integrity={resolved['npm_integrity']} github_auth={'actions' if token else 'anonymous'}"
     )
 
 
@@ -3355,6 +3380,7 @@ def main() -> int:
     hosted_parser = subparsers.add_parser("qualify-hosted-readonly")
     hosted_parser.set_defaults(function=qualify_hosted_readonly)
     opencode_runtime_parser = subparsers.add_parser("resolve-opencode-runtime")
+    opencode_runtime_parser.add_argument("--actions", action="store_true")
     opencode_runtime_parser.set_defaults(function=resolve_opencode_runtime_command)
     opencode_compatibility_parser = subparsers.add_parser(
         "verify-opencode-release-compatibility"

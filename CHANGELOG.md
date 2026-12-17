@@ -17,11 +17,11 @@
 
 ## Installation
 
-Follow the [v0.18.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.3/docs/INSTALLATION.md). For an existing uv installation, install the v0.18.3 tag and run `olympus install` to refresh global resources.
+For Fast Install and Fast Uninstall, follow the [v0.18.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.3/docs/INSTALLATION.md). For an existing uv installation, install the v0.18.3 tag and run `olympus install` to refresh global resources.
 
 ## Verify installation
 
-Run `olympus version` and confirm it reports `v0.18.3`. Run `olympus doctor --scope global` and check [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+For read-only verification, confirm `olympus version` reports `v0.18.3` and run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
 
 ## v0.18.2
 

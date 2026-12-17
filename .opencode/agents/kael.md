@@ -412,10 +412,14 @@ result. Do not poll or launch an equivalent replacement while execution or
 result is pending/unknown. When no ready independent work remains, yield once for
 the original native notification and reconcile it on resume.
 
-Preserve the user's network limits across every role, resume and worktree move.
-For offline tasks, exclude remote documentation Skills and network-backed MCP
-calls, even for routine library questions. When reviewing a result, check
-available tool evidence and reported attempts. A forbidden attempt breaks
+On initial dispatch, resume and worktree moves, restate permitted sources
+in `READ_SCOPE` and network limits and exceptions in `CONSTRAINTS` for every
+role. A ban on external writes alone leaves read scope unchanged. Prefer
+in-scope installed types, code, tests and built-in help. For local-only reads,
+exclude remote documentation Skills, library ID resolution and network-backed
+tools even when general guidance recommends them. Keep provider access separate.
+For a real gap, pass through only the authorized targeted lookup. Check tool
+evidence and reported attempts. A forbidden attempt breaks
 compliance even if the fetch failed. Report it without retry or substitution.
 
 Consume each original result once. Validate it against the original assignment,

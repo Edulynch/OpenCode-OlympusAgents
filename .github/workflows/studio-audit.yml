@@ -128,6 +128,29 @@ jobs:
               print("Tool records",first,rich+8,[(int.from_bytes(head[i:i+4],'little')^mask,int.from_bytes(head[i+4:i+8],'little')^mask) for i in range(first+16,rich,8)])
               excluded.append((first,rich+8-first))
               print("Without tool records")
+              assert (size,pos,dbg)==(137728,94720,115680)
+              for label,start,end in [('headers',0,1024),('rdata',pos,pos+36864)]:
+                  parts=[]
+                  cursor=start
+                  for a,count in sorted(excluded):
+                      if start<=a<end:
+                          parts.extend((read(cursor,a-cursor),bytes(count)))
+                          cursor=a+count
+                  parts.append(read(cursor,end-cursor))
+                  region=b''.join(parts)
+                  assert len(region)==end-start
+                  print("Region",label,hashlib.sha256(region).hexdigest())
+                  for stride in (128,127,131):
+                      def batch(tag,groups):
+                          for ix in range(0,len(groups),48):
+                              print("Blocks",label,stride,tag,ix,','.join(hashlib.sha256(v).hexdigest()[:24] for v in groups[ix:ix+48]))
+                      batch('row',[region[i:i+stride] for i in range(0,len(region),stride)])
+                      if label=='rdata':
+                          batch('col',[region[i::stride] for i in range(stride)])
+              print("Header checksum",struct.unpack_from('<I',head,pe+24+64)[0])
+              print("Debug fields",[(struct.unpack_from('<III',read(i,28),12)) for i in range(dbg,dbg+84,28)])
+              print("CodeView age",struct.unpack('<I',read(cv+20,4))[0])
+              print("Linker features",struct.unpack('<IIIII',read(116140,20)))
               prev=0
               sha=hashlib.sha256()
               print("excluded",sorted(excluded))

@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025]
+        os: [windows-2022, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: 4a0c50eb72e9d2152b4d4e012cbe454b2aaa04a0
+          ref: b1b0519dedb0a0b6cb9e9939ddd1e945fe482a1b
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
@@ -43,7 +43,7 @@ jobs:
       - name: Verify checkout and Rust
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = 4a0c50eb72e9d2152b4d4e012cbe454b2aaa04a0
+          test "$(git rev-parse HEAD)" = b1b0519dedb0a0b6cb9e9939ddd1e945fe482a1b
           rustup toolchain install 1.100.1 --profile minimal
           rustc +1.100.1 -Vv
           echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
@@ -66,12 +66,15 @@ jobs:
           with tempfile.TemporaryDirectory() as folder:
               base=pathlib.Path(folder)
               print(base,base.resolve(),base.resolve().is_relative_to(base))
-      - name: Use canonical runner path for native test
+      - name: Identify build tools without changing TEMP
         shell: pwsh
         run: |
-          (Get-Item $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER).VersionInfo.FileVersion
-          $full=python -c "from pathlib import Path; import tempfile; print(Path(tempfile.gettempdir()).resolve())"
-          "TMP=$full","TEMP=$full","TMPDIR=$full" | Out-File -Append $env:GITHUB_ENV -Encoding utf8
+          $link = Get-Item $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER
+          $link.VersionInfo.FileVersion
+          $link.DirectoryName | Out-File -Append $env:GITHUB_PATH -Encoding utf8
+          foreach ($file in @($link.FullName) + ($env:LIB.Split(';') | Where-Object { $_ } | ForEach-Object { "$_\libcmt.lib","$_\libucrt.lib" } | Where-Object { Test-Path $_ })) {
+            Write-Host "$file $((Get-FileHash $file).Hash)"
+          }
       - name: Locked desktop build
         run: cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol
       - name: Inspect helper and Studio
@@ -90,6 +93,18 @@ jobs:
               if not ext or path.name.startswith("olympus"): continue
               pe=struct.unpack_from("<I", data,60)[0]
               start=pe+24+struct.unpack_from("<H",data,pe+20)[0]
+              print("PE linker",*data[pe+26:pe+28])
+              sections={}
+              for j in range(struct.unpack_from("<H",data,pe+6)[0]):
+                  o=start+j*40
+                  vsize,rva,raw,pos=struct.unpack_from("<IIII",data,o+8)
+                  sections[data[o:o+8].rstrip(b"\\0")]=(vsize,rva,data[pos:pos+raw])
+              vsize,rva,code=sections[b".text"]
+              length,_,pdata=sections[b".pdata"]
+              spans=[(a-rva,b-a) for a,b,u in struct.iter_unpack("<III",pdata[:length])]
+              print("Virtual size",vsize,"runtime entries",len(spans))
+              print("Function sizes",",".join(str(n) for _,n in spans))
+              print("Function digests",",".join(hashlib.sha256(code[a:a+n]).hexdigest()[:16] for a,n in spans))
               for i in range(struct.unpack_from("<H",data,pe+6)[0]):
                   offset=start+i*40
                   if data[offset:offset+8].rstrip(b"\0")==b".text":
@@ -128,11 +143,3 @@ jobs:
             ./clamscan.exe -d db @($files.FullName)
             if ($LASTEXITCODE) { throw 'Scan failed' }
           }
-      - name: Scan Linux executables on runner
-        if: runner.os == 'Linux' && !cancelled()
-        run: |
-          sudo apt-get install -y clamav
-          sudo systemctl stop clamav-freshclam || true
-          sudo freshclam || test -s /var/lib/clamav/daily.cvd
-          clamscan src-tauri/target/release/build/tauri-runtime/*/out/build_script_build src-tauri/target/release/olympus-studio
-

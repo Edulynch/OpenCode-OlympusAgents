@@ -97,9 +97,9 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 
 🧰 Gestiona los perfiles en tu navegador con Node.js 24+ y npm.
 
-- 🧪 `olympus profiles --web --sandbox` abre una sesión temporal sin cambiar tu equipo.
-- 🌍 `olympus profiles --web` permite guardar perfiles y revisar los cambios antes de aplicarlos.
-- 🌙 En la rama principal, elige **Sistema**, **Claro** u **Oscuro** arriba a la derecha.
+- 🧪 `olympus profiles --sandbox` abre una sesión temporal sin cambiar tu equipo.
+- 🌍 `olympus profiles` permite guardar perfiles y revisar los cambios antes de aplicarlos.
+- 🌙 Elige **Sistema**, **Claro** u **Oscuro** arriba a la derecha.
 
 <a id="extensions"></a>
 

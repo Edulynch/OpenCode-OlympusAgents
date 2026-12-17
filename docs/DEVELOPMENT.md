@@ -345,20 +345,23 @@ separate lifecycle evidence is complete; never point executable installation
 sources at `master` or `develop`.
 
 The [`public Windows lifecycle workflow`](../.github/workflows/public-windows-lifecycle.yml)
-runs only for same-repository PRs to `develop` that change this workflow or
-`tests/release/verify-windows-public-lifecycle.ps1`. It uses a GitHub-hosted
-`windows-2025` VM, a read-only checkout token, the verified public
-`install-olympus.ps1` asset, the exact tagged `install.ps1 -VerifyOnly`, and
-the tagged public uninstaller. The script independently checks immutable
-release metadata, the annotated tag object and peeled commit, the asset
-SHA-256/size, and GitHub's canonical blob for the tagged installer before
-executing those files. Its `PUBLIC_WINDOWS_LIFECYCLE: PASS` output is the
-hosted acceptance result; local guard/static checks do not establish it.
+runs for same-repository PRs to `develop` or `master` that change that workflow or
+`tests/release/verify-windows-public-lifecycle.ps1`. On a disposable Windows
+runner it pins the latest stable, immutable release by ID, checks its annotated
+tag against the target commit and verifies the public installer against the
+release digest and the Git blob. A change to the selected release during the
+test fails verification.
 
-The exact tagged public installer exercised by this lifecycle workflow changes
-the disposable runner account's user PATH as its normal behavior. This
-release-specific evidence does not establish behavior for the uv-managed
-local-source candidate described below, which does not edit PATH. All other
+Only the parent verifier uses the read-only token for repository API calls.
+It rejects redirects and removes the token from the environment before running
+any downloaded script. Public downloads and the published installers run
+without credentials. Authenticated release clients and writers also refuse
+redirects, including those to another path on the same host.
+
+The test installs into isolated uv directories, checks `olympus version`,
+runs the tagged `install.ps1 -VerifyOnly` and verifies that uninstall removes
+the CLI and managed files while preserving user data and PATH. Look for
+`PUBLIC_WINDOWS_LIFECYCLE: PASS` in the hosted log. All other
 profile/config/CLI roots and an OpenCode config sentinel are fixture-isolated;
 the existing deterministic OpenCode stub is used, with no live OpenCode, model,
 provider, or agent evidence. A `.git`-less public

@@ -2424,6 +2424,7 @@ class HostedReadOnlyQualificationTests(unittest.TestCase):
         with (
             mock.patch.dict(os.environ, self.env() if env is None else env, clear=True),
             mock.patch("urllib.request.urlopen", side_effect=self.fake_urlopen),
+            mock.patch("urllib.request.build_opener", return_value=mock.Mock(open=self.fake_urlopen)),
             redirect_stdout(output),
         ):
             release.qualify_hosted_readonly(argparse.Namespace())
@@ -2438,6 +2439,7 @@ class HostedReadOnlyQualificationTests(unittest.TestCase):
         with (
             mock.patch.dict(os.environ, self.env(), clear=True),
             mock.patch("urllib.request.urlopen", side_effect=self.fake_urlopen),
+            mock.patch("urllib.request.build_opener", return_value=mock.Mock(open=self.fake_urlopen)),
             redirect_stdout(output),
         ):
             with self.assertRaisesRegex(release.ReleaseError, reason):
@@ -2609,6 +2611,7 @@ class HostedReadOnlyQualificationTests(unittest.TestCase):
         with (
             mock.patch.dict(os.environ, self.env(), clear=True),
             mock.patch("urllib.request.urlopen", side_effect=self.fake_urlopen),
+            mock.patch("urllib.request.build_opener", return_value=mock.Mock(open=self.fake_urlopen)),
             redirect_stdout(output),
         ):
             with self.assertRaisesRegex(
@@ -3783,7 +3786,7 @@ class PreTagReleaseConflictTests(unittest.TestCase):
         }
         with mock.patch.dict(os.environ, env), mock.patch(
             "urllib.request.urlopen", side_effect=fake_urlopen
-        ):
+        ), mock.patch("urllib.request.build_opener", return_value=mock.Mock(open=fake_urlopen)):
             with self.assertRaisesRegex(SystemExit, "RELEASE_WITHOUT_TAG"):
                 exec(compile(extract_tag_guard_script(), "release.yml:tag-guard", "exec"), {})
 
@@ -3847,6 +3850,7 @@ class PreTagReleaseConflictTests(unittest.TestCase):
         with (
             mock.patch.dict(os.environ, env),
             mock.patch("urllib.request.urlopen", side_effect=fake_urlopen),
+            mock.patch("urllib.request.build_opener", return_value=mock.Mock(open=fake_urlopen)),
             mock.patch("signal.SIGALRM", FakeSignalTimer.SIGALRM, create=True),
             mock.patch("signal.ITIMER_REAL", FakeSignalTimer.ITIMER_REAL, create=True),
             mock.patch("signal.getsignal", side_effect=timer.getsignal, create=True),
@@ -4253,6 +4257,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             with (
                 mock.patch.dict(os.environ, env, clear=True),
                 mock.patch("urllib.request.urlopen", side_effect=fake_open),
+                mock.patch("urllib.request.build_opener", return_value=mock.Mock(open=fake_open)),
                 mock.patch("signal.SIGALRM", FakeSignalTimer.SIGALRM, create=True),
                 mock.patch("signal.ITIMER_REAL", FakeSignalTimer.ITIMER_REAL, create=True),
                 mock.patch(
@@ -5156,6 +5161,7 @@ class TagDraftDiscoveryTests(unittest.TestCase):
         with (
             mock.patch.dict(os.environ, env, clear=True),
             mock.patch("urllib.request.urlopen", side_effect=fake_urlopen),
+            mock.patch("urllib.request.build_opener", return_value=mock.Mock(open=fake_urlopen)),
             redirect_stdout(io.StringIO()),
         ):
             with self.assertRaisesRegex(SystemExit, "RELEASE_STATE_CONFLICT"):
@@ -5236,7 +5242,7 @@ class PromotionGuardEventPathTests(unittest.TestCase):
             }
             with (
                 mock.patch.dict(os.environ, env, clear=True),
-                mock.patch("urllib.request.urlopen") as urlopen,
+                mock.patch("urllib.request.build_opener") as urlopen,
                 redirect_stdout(output),
             ):
                 with self.assertRaisesRegex(SystemExit, "PROMOTION_HEAD_SHA_INVALID"):
@@ -5261,7 +5267,7 @@ class PromotionGuardEventPathTests(unittest.TestCase):
                 with (
                     self.subTest(reason=reason),
                     mock.patch.dict(os.environ, env, clear=True),
-                    mock.patch("urllib.request.urlopen") as urlopen,
+                    mock.patch("urllib.request.build_opener") as urlopen,
                     redirect_stdout(io.StringIO()),
                 ):
                     with self.assertRaisesRegex(SystemExit, reason):
@@ -5277,7 +5283,8 @@ class PromotionGuardEventPathTests(unittest.TestCase):
             }), encoding="utf-8")
             env = {"GITHUB_EVENT_PATH": str(path), "GITHUB_TOKEN": "offline-test-token"}
             current = {"number": 7, "head": {"sha": "b" * 40}}
-            with mock.patch.dict(os.environ, env, clear=True), mock.patch("urllib.request.urlopen") as send:
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch("urllib.request.build_opener") as opener:
+                send = opener.return_value.open
                 send.side_effect = [io.BytesIO(json.dumps(current).encode())]
                 with self.assertRaises(SystemExit) as stopped:
                     exec(script, {})
@@ -5360,7 +5367,7 @@ class PromotionGuardEventPathTests(unittest.TestCase):
 
                     with (
                         mock.patch.dict(os.environ, env, clear=True),
-                        mock.patch("urllib.request.urlopen", side_effect=fake_urlopen),
+                        mock.patch("urllib.request.build_opener", return_value=mock.Mock(open=fake_urlopen)),
                         redirect_stdout(io.StringIO()),
                     ):
                         if expected_state in ("success", "pending"):
@@ -5658,6 +5665,71 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertNotIn("actions: read", qualification)
         self.assertNotIn("contents: write", qualification)
         self.assertIn("NATIVE_WORKFLOW_ID = 413329232", (ROOT / ".github/release.py").read_text(encoding="utf-8"))
+
+    def test_authenticated_clients_and_writers_never_follow_redirects(self):
+        repo = release.REPOSITORY
+        root = f"https://api.github.com/repos/{repo}"
+        token = "offline-test-token"
+        clients = {
+            "candidate": lambda: release.GitHub(token, repo).get("/releases/latest"),
+            "qualification": lambda: release.ReadOnlyGitHub(token).get("/releases/latest"),
+        }
+        for name in ("tag", "draft", "publish"):
+            tree = ast.parse(extract_release_job_script(name))
+            helpers = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                       and node.name in ("open_authenticated", "open_api")]
+            scope = {"repo": repo, "urllib": urllib, "os": os, "re": re}
+            exec(compile(ast.Module(body=helpers, type_ignores=[]), "writer", "exec"), scope)
+            url = root + "/releases"
+            if name == "draft":
+                url = f"https://uploads.github.com/repos/{repo}/releases/42/assets?name=install-olympus.sh"
+            clients[name] = lambda api=scope["open_api"], url=url: api(
+                urllib.request.Request(url, data=b"fixture", method="POST"), 10
+            )
+            with self.assertRaisesRegex(SystemExit, "GITHUB_API_ROUTE_INVALID"):
+                scope["open_api"](urllib.request.Request("https://example.invalid/repos/" + repo + "/"), 10)
+
+        tree = ast.parse(extract_promotion_guard_script())
+        helpers = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))]
+        guard = {"urllib": urllib, "os": os}
+        exec(compile(ast.Module(body=helpers, type_ignores=[]), "promotion", "exec"), guard)
+        clients["promotion"] = lambda: guard["open_api"](urllib.request.Request(root + "/pulls/1"))
+
+        for name, call in clients.items():
+            for location in (root + "/other", "https://example.invalid/redirect"):
+                with self.subTest(client=name, location=location), mock.patch.dict(
+                    os.environ, GITHUB_TOKEN=token
+                ), mock.patch("urllib.request.HTTPSHandler.https_open") as send:
+                    response = urllib.response.addinfourl(
+                        io.BytesIO(b""), {"location": location}, root, 302
+                    )
+                    response.msg = "Found"
+                    send.return_value = response
+                    with self.assertRaisesRegex((release.ReleaseError, SystemExit), "(GITHUB|PROMOTION)_API_REDIRECT"):
+                        call()
+                    send.assert_called_once()
+                    request = send.call_args.args[0]
+                    self.assertEqual(request.get_header("Authorization"), "Bearer " + token)
+                    self.assertNotIn("Authorization", request.headers)
+
+    def test_windows_lifecycle_uses_current_release_and_scoped_token(self):
+        workflow = (ROOT / ".github/workflows/public-windows-lifecycle.yml").read_text(encoding="utf-8")
+        script = (ROOT / "tests/release/verify-windows-public-lifecycle.ps1").read_text(encoding="utf-8")
+        self.assertIn("contents: read", workflow)
+        self.assertNotIn(": write", workflow)
+        self.assertIn("OLYMPUS_LIFECYCLE_TOKEN: ${{ github.token }}", workflow)
+        self.assertNotRegex(script, r"v\d+\.\d+\.\d+")
+        self.assertIn("$Version = [string]$latest.tag_name", script)
+        self.assertIn("$ExpectedCommit = [string]$latest.target_commitish", script)
+        self.assertIn("$tag.object.sha -cne $ExpectedCommit", script)
+        self.assertIn("Get-GitBlobSha1 $assetBytes", script)
+        self.assertIn("-Headers $Headers -MaximumRedirection 0", script)
+        self.assertIn('StartsWith("$ApiRoot/", [StringComparison]::Ordinal)', script)
+        self.assertLess(script.index("Remove-Item Env:OLYMPUS_LIFECYCLE_TOKEN"),
+                        script.index("Invoke-ChildPwsh $latestInstallerPath"))
+        self.assertNotIn("$RawHeaders.Authorization", script)
+        self.assertIn("PUBLIC_UV_VERSION_MISMATCH", script)
+        self.assertIn("PUBLIC_UV_UNINSTALL_INCOMPLETE", script)
 
     def test_writer_proof_token_is_repository_bound_and_not_redirected(self):
         for name in ("tag", "draft", "publish"):

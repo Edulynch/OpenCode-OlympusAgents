@@ -33,6 +33,14 @@ jobs:
           import urllib.error
           import urllib.request
 
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  raise SystemExit("PROMOTION_API_REDIRECT")
+
+          def open_api(request):
+              request.add_unredirected_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN']}")
+              return urllib.request.build_opener(NoRedirect()).open(request, timeout=20)
+
           repository = "Edulynch/OpenCode-OlympusAgents"
           print(f"PROMOTION_WORKFLOW_REF: {os.environ.get('GITHUB_WORKFLOW_REF') or 'unavailable'}")
           event_path = os.environ.get("GITHUB_EVENT_PATH")
@@ -51,9 +59,8 @@ jobs:
               raise SystemExit("PROMOTION_NUMBER_INVALID")
           request = urllib.request.Request(
               f"https://api.github.com/repos/{repository}/pulls/{number}",
-              headers={"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"},
           )
-          with urllib.request.urlopen(request, timeout=20) as response:
+          with open_api(request) as response:
               pr = json.load(response)
           if pr.get("number") != number:
               raise SystemExit("PROMOTION_NUMBER_MISMATCH")
@@ -107,14 +114,13 @@ jobs:
               method="POST",
               headers={
                   "Accept": "application/vnd.github+json",
-                  "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
                   "Content-Type": "application/json",
                   "User-Agent": "Olympus-promotion-source-guard",
                   "X-GitHub-Api-Version": "2022-11-28",
               },
           )
           try:
-              with urllib.request.urlopen(request, timeout=20) as response:
+              with open_api(request) as response:
                   if response.status != 201:
                       raise SystemExit("PROMOTION_STATUS_WRITE_FAILED")
           except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError):

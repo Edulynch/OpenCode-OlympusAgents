@@ -2,6 +2,29 @@
 
 [👥 Ver los seis agentes](../../README.ES.md#the-team) · [🌐 English](model-profiles.md)
 
+## 🖥️ Olympus Studio · aplicación de escritorio opcional
+
+🧪 **Vista previa.** GitHub Actions compila y prueba Studio para Windows y Linux.
+Todavía no hay ejecutables para descargar. Ya puedes [usar la terminal](#terminal).
+
+1. 🧰 Si ya tienes una copia de confianza, necesitas Python 3.11+, Olympus y OpenCode en el `PATH`.
+   Windows usa WebView2. Linux requiere un escritorio y WebKitGTK 4.1.
+2. 🚀 Abre el ejecutable. Si la ayuda de tu CLI incluye `profiles`, añade el ejecutable al
+   `PATH` para abrirlo con `olympus profiles`.
+3. 💾 Usa **Crear perfil** para guardar tu equipo global o **Duplicar** para copiar una plantilla.
+   **Guardar cambios** modifica tu copia. El menú **…** permite renombrarla o eliminarla.
+4. 🔍 **Revisar y aplicar** muestra las diferencias. Confirma para cambiar los seis agentes.
+   **Restaurar** recupera el equipo anterior durante esta sesión. Abre una sesión nueva de OpenCode.
+
+Studio guarda los perfiles en `profiles.json` junto a tus preferencias globales.
+Al aplicar un perfil se fijan los modelos y variantes. Los ajustes de cada proyecto tienen prioridad.
+Studio consulta las versiones en GitHub y los modelos en OpenCode sin enviar mensajes a los modelos.
+Actualizar requiere confirmación y una CLI gestionada por uv. También puedes usar la terminal.
+
+<a id="terminal"></a>
+
+## ⌨️ Terminal
+
 ¿Ya tienes [Olympus instalado](../../README.ES.md#fast-install)? Elige **un solo perfil** y copia su
 bloque en la terminal.
 

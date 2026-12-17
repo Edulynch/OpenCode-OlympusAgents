@@ -45,7 +45,7 @@ class RootParser(Parser):
     def format_help(self) -> str:
         return (
             self.format_usage() + "\n"
-            "Olympus global CLI. Manage your OpenCode installation and team.\n"
+            "Olympus global CLI. Manage OpenCode or run olympus profiles for Studio.\n"
             "\n"
             "Examples:\n"
             "  olympus version                Show the release version\n"
@@ -93,6 +93,11 @@ def parser() -> Parser:
     root.add_argument("--json", action="store_true", help="emit version data as JSON (with --version)")
     root.add_argument("--verbose", action="store_true", help="show technical response details")
     commands = root.add_subparsers(dest="command", parser_class=Parser)
+    profiles = commands.add_parser(
+        "profiles", help="open the desktop profile manager", allow_abbrev=False,
+        description="Save, edit and apply global model profiles in a desktop window. Requires olympus-studio on PATH.",
+    )
+    _set_help(profiles, profiles.description, "olympus profiles")
     help_command = commands.add_parser(
         "help", help="show the command map and examples", allow_abbrev=False,
         description="Show common commands and how to find detailed command help. No files are changed.",
@@ -657,6 +662,11 @@ def _unique_json_pairs(pairs):
 
 
 def latest_published_version(*, opener=None) -> str | None:
+    release = latest_release(opener=opener)
+    return release["tag_name"] if release else None
+
+
+def latest_release(*, opener=None) -> dict | None:
     """Read one bounded official latest-release response; failures are unavailable."""
     request = Request(
         _LATEST_RELEASE_URL,
@@ -704,7 +714,7 @@ def latest_published_version(*, opener=None) -> str | None:
         if (published.tzinfo is None or published.utcoffset() is None
                 or published > dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)):
             return None
-        return version
+        return metadata
     except (HTTPError, URLError, TimeoutError, OSError, http.client.HTTPException,
             ValueError, TypeError, OverflowError, RecursionError):
         return None
@@ -1600,6 +1610,20 @@ def _main(argv: list[str] | None = None) -> int:
             response["context"]["source_edit"] = "unconfirmed; not repaired"
         if args.command == "help":
             print(cli_parser.format_help(), end="")
+            return 0
+        if args.command == "profiles":
+            if args.json:
+                raise CLIError("The desktop profile manager does not support --json.", 2)
+            import shutil
+            import subprocess
+
+            if args.source is not None:
+                raise CLIError("Studio manages the installed global team. Omit --source.", 2)
+            executable = shutil.which("olympus-studio")
+            if not executable:
+                raise CLIError("Install the optional Olympus Studio executable on PATH. "
+                               "See docs/guide/model-profiles.md.", 1)
+            subprocess.Popen([executable], cwd=Path.home())
             return 0
         if args.command == "completion":
             print(_COMPLETION_POWERSHELL if args.shell == "powershell" else _COMPLETION_BASH)

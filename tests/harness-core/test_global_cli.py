@@ -291,6 +291,44 @@ class GlobalPreferenceResetChecks:
         (project / ".opencode/orchestrator-install.json").write_text(json.dumps(project_manifest), encoding="utf-8")
         return project
 
+    @models_catalog.warning_scope()
+    def test_desktop_profile_switch_and_rollback(self):
+        from olympus import profiles
+
+        source = self._reset_source()
+        builtins = profiles.templates(source)
+        original = profiles.current(source)
+        self.assertEqual(original, builtins[profiles.EFFICIENT])
+        balanced = builtins[profiles.BALANCED]
+        self.assertTrue(profiles.apply(source, balanced, original))
+        self.assertEqual(profiles.current(source), balanced)
+        self.assertFalse(profiles.apply(source, balanced, balanced))
+        self._reset_cli(source, "config", "enable-extension", "engram")
+        self._reset_cli(source, "config", "enable-extension", "evospec")
+        self._reset_cli(source, "config", "set-max-parallel", "4")
+        before = self._reset_snapshot(self.root)
+        config = user_config.config_path()
+        raw = config.read_bytes()
+        publish = config_apply_transaction._settings_publish
+        calls = []
+
+        def fail_second(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise OSError("profile interrupted")
+            return publish(*args, **kwargs)
+
+        with mock.patch.object(config_apply_transaction, "_settings_publish", side_effect=fail_second):
+            with self.assertRaisesRegex(ValueError, "rollback was confirmed"):
+                profiles.apply(source, original, balanced)
+        self.assertEqual(before, self._reset_snapshot(self.root))
+        self.assertEqual(config.read_bytes(), raw)
+        self.assertTrue(profiles.apply(source, original, balanced))
+        self.assertEqual(profiles.current(source), original)
+        for key in ("extensions", "orchestration"):
+            self.assertEqual(json.loads(raw)[key], user_config.read_config(source)[key])
+        self._reset_cli(source, "doctor", "--scope", "global")
+
     def test_global_reset_routes_restore_inheritance_and_preserve_project(self):
         source = self._reset_source()
         settings = user_config.config_path()

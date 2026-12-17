@@ -1839,7 +1839,18 @@ def _settings_validate_record(target: Path, source: Path, lock, record: Any, sco
     elif change.get("kind") == "reset":
         affected = change.get("roles")
         mode = change.get("mode")
-        if mode == "extension":
+        if mode == "profile":
+            if (scope != "global" or role is not None or change.get("role") is not None
+                    or set(change) != {"kind", "role", "mode", "roles", "assignments"}
+                    or affected != sorted(roles)):
+                raise TransactionError("Invalid global profile destinations", 4)
+            from . import profiles
+
+            try:
+                profiles.validate(source, change["assignments"])
+            except ValueError as error:
+                raise TransactionError(f"Invalid profile assignments: {error}", 4) from error
+        elif mode == "extension":
             from . import extensions
 
             try:
@@ -1920,7 +1931,7 @@ def _settings_validate_record(target: Path, source: Path, lock, record: Any, sco
         if (entry["path"] != expected_paths[index] or entry["path"] in file_map
                 or (old_hash is not None and (not isinstance(old_hash, str) or _HASH.fullmatch(old_hash) is None))
                 or not isinstance(new_hash, str) or _HASH.fullmatch(new_hash) is None
-                or (old_hash is None and (is_reset or not is_preference))
+                or (old_hash is None and (not is_preference or is_reset and change["mode"] != "profile"))
                 or (index < len(agent_paths)
                     and old_hash == new_hash and change["kind"] not in ("max_children", "reset"))
                 or (index == len(agent_paths) and old_hash == new_hash and not is_reset)
@@ -2026,6 +2037,8 @@ def _settings_changed_config(source: Path, record: dict, old_raw: bytes | None, 
         expected["overrides"][record["role"]] = override
     elif change["kind"] == "max_children":
         expected["orchestration"] = {"max_children": change["value"]}
+    elif change["kind"] == "reset" and change["mode"] == "profile":
+        expected["overrides"].update(change["assignments"])
     elif change["kind"] == "reset" and change["mode"] == "extension":
         try:
             expected, roles = user_config._change_extension_config(
@@ -2422,6 +2435,10 @@ def _settings_derive_new_agents(source: Path, record: dict, old_config: dict, ne
 def _settings_validate_new_preference(source: Path, record: dict, config: dict) -> None:
     change = record["change"]
     if change["kind"] == "reset":
+        if change["mode"] == "profile":
+            if any(config["overrides"].get(role) != pair for role, pair in change["assignments"].items()):
+                raise TransactionError("Committed profile does not match the selected assignments", 4)
+            return
         if change["mode"] == "extension":
             if ((change["extension_id"] in config.get("extensions", [])) != change["enabled"]):
                 raise TransactionError("Committed preferences do not contain the recorded extension state", 4)

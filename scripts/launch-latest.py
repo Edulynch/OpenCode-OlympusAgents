@@ -66,6 +66,7 @@ _PYTHON_FILES = (
     "olympus/model_edit.py",
     "olympus/models_catalog.py",
     "olympus/package_resources.py",
+    "olympus/profiles.py",
     "olympus/project_version.py",
     "olympus/source_edit.py",
     "olympus/user_config.py",

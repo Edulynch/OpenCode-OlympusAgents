@@ -1,4 +1,4 @@
-"""Offline profile library and desktop boundary checks."""
+"""Offline profile library and web operation checks."""
 import os
 import sys
 import tempfile
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 from olympus import profiles, studio_bridge as bridge, user_config
 
 
-class Desktop(unittest.TestCase):
+class StudioOperations(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -75,25 +75,15 @@ class Desktop(unittest.TestCase):
             self.call("load")
         self.assertEqual(path.read_bytes(), b'{"schema_version":1,"profiles":{},"profiles":{}}')
 
-    def test_refresh_cannot_install_an_unreviewed_version(self):
+    def test_version_check_never_installs_updates(self):
         with patch.object(bridge.cli, "latest_release", return_value=None):
             self.assertEqual(self.call("check")["status"], "offline")
         with patch.object(bridge.cli, "latest_release", return_value={"tag_name": "v0.18.6"}), \
                 patch.object(bridge, "run") as run:
             self.assertEqual(self.call("check")["status"], "available")
             with self.assertRaises(ValueError):
-                self.call("update", installed="v0.18.4", latest="v0.18.5")
+                self.call("update", installed="v0.18.4", latest="v0.18.6")
             run.assert_not_called()
-
-    def test_update_rechecks_version_installs_resources_and_verifies(self):
-        with patch.object(bridge, "version", side_effect=["v0.18.4", "v0.18.5", "v0.18.5"]), \
-                patch.object(bridge.cli, "latest_release", return_value={"tag_name": "v0.18.5"}), \
-                patch.object(Path, "samefile", return_value=True), patch.object(bridge, "run", return_value="bin") as run:
-            result = self.call("update", installed="v0.18.4", latest="v0.18.5")
-            self.assertEqual(result["status"], "current")
-            self.assertEqual([c.args for c in run.call_args_list][-3:], [
-                ("uv", "tool", "install", f"git+{bridge.REPOSITORY}@v0.18.5"),
-                ("olympus", "install"), ("olympus", "doctor", "--scope", "global")])
 
     def test_opencode_catalog_filters_disabled_models(self):
         with patch.object(bridge, "run", return_value='{"data":[{"enabled":false},{"enabled":true,'

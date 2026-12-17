@@ -1,67 +1,65 @@
 import { test, expect } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    const pair = (id: string, effort: string) => ({ model: 'openai/gpt-' + id, effort })
-    const balanced = {
-      kael: pair('6.3-astra', 'medium'),
-      atlas: pair('6.2-sol', 'medium'),
-      kovan: pair('6.1-terra', 'medium'),
-      veyra: pair('6-luna', 'low'),
-      vera: pair('6.2-sol', 'high'),
-      talos: pair('6.1-terra', 'medium'),
+  const pair = (id: string, effort: string) => ({ model: 'openai/gpt-' + id, effort })
+  const balanced = {
+    kael: pair('6.3-astra', 'medium'),
+    atlas: pair('6.2-sol', 'medium'),
+    kovan: pair('6.1-terra', 'medium'),
+    veyra: pair('6-luna', 'low'),
+    vera: pair('6.2-sol', 'high'),
+    talos: pair('6.1-terra', 'medium'),
+  }
+  const luna = pair('6-luna', 'max')
+  const saved: Record<string, typeof balanced> = {
+    Desarrollo: { ...balanced, kovan: luna },
+    'Revisión de código': { ...balanced, vera: luna },
+  }
+  const state = {
+    templates: { 'Token Efficient': { ...balanced, kovan: luna, vera: luna }, Balanced: balanced },
+    saved,
+    current: balanced,
+    installed: 'v0.18.4',
+    extensions: ['engram', 'evospec'],
+    limit: 10,
+    revision: 'test',
+  }
+  const models = Object.fromEntries(
+    Object.values(balanced).map(({ model }) => [
+      model,
+      ['low', 'medium', 'high', 'max', ...(model.endsWith('astra') ? ['persistent'] : [])],
+    ]),
+  )
+  await page.route('**/api', async route => {
+    const r = route.request().postDataJSON()
+    function respond() {
+      switch (r.action) {
+        case 'check':
+          return new URL(page.url()).search
+            ? { installed: 'v0.18.3', status: 'available', latest: 'v0.18.4', notes: 'Novedades' }
+            : { installed: 'v0.18.4', status: 'current' }
+        case 'catalog':
+          return { models, live: true }
+        case 'validate':
+          return []
+        case 'save':
+          if (r.replace) delete saved[r.replace]
+          saved[r.name] = r.team
+          break
+        case 'delete':
+          delete saved[r.name]
+          break
+        case 'apply':
+          state.current = r.team
+          break
+        case 'load':
+          break
+        default:
+          throw new Error('Unexpected write')
+      }
+      return state
     }
-    const luna = pair('6-luna', 'max')
-    const saved: Record<string, typeof balanced> = {
-      Desarrollo: { ...balanced, kovan: luna },
-      'Revisión de código': { ...balanced, vera: luna },
-    }
-    const state = {
-      templates: { 'Token Efficient': { ...balanced, kovan: luna, vera: luna }, Balanced: balanced },
-      saved,
-      current: balanced,
-      installed: 'v0.18.4',
-      extensions: ['engram', 'evospec'],
-      limit: 10,
-      revision: 'test',
-    }
-    const models = Object.fromEntries(
-      Object.values(balanced).map(({ model }) => [
-        model,
-        ['low', 'medium', 'high', 'max', ...(model.endsWith('astra') ? ['persistent'] : [])],
-      ]),
-    )
-    Object.assign(window, {
-      __TAURI_INTERNALS__: {
-        invoke: async (_: string, { request: r }: any) => {
-          switch (r.action) {
-            case 'check':
-              return location.search
-                ? { installed: 'v0.18.3', status: 'available', latest: 'v0.18.4', notes: 'Novedades' }
-                : { installed: 'v0.18.4', status: 'current' }
-            case 'catalog':
-              return { models, live: true }
-            case 'validate':
-              return []
-            case 'save':
-              if (r.replace) delete saved[r.replace]
-              saved[r.name] = r.team
-              break
-            case 'delete':
-              delete saved[r.name]
-              break
-            case 'apply':
-              state.current = r.team
-              break
-            case 'load':
-              break
-            default:
-              throw new Error('Unexpected write')
-          }
-          return structuredClone(state)
-        },
-      },
-    })
+    await route.fulfill({ json: { data: respond() } })
   })
 })
 test('preview, cancel, apply and restore', async ({ page }) => {
@@ -96,10 +94,38 @@ test('save, rename and delete a copy', async ({ page }) => {
   await page.getByText('Confirmar eliminación').click()
   await expect(page.getByText('Prueba')).toHaveCount(0)
 })
-test('updates require explicit approval', async ({ page }) => {
+test('release notes direct users to the terminal', async ({ page }) => {
   await page.goto('/?outdated')
   await page.getByText('Ver actualización').click()
   await expect(page.getByText('Novedades')).toBeVisible()
+  await expect(page.getByText('Actualiza OlympusAgents desde la terminal.')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByText('v0.18.4 disponible')).toBeVisible()
+})
+
+test('theme follows the system or an explicit choice without resetting edits', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/')
+  const palette = page.getByRole('group', { name: 'Tema' })
+  const pick = (name: string) => palette.getByRole('button', { name })
+  const model = page.getByLabel('Kael razonamiento')
+  await expect(pick('Sistema')).toHaveAttribute('aria-pressed', 'true')
+  await expect(model).toHaveCSS('background-color', 'rgb(28, 31, 35)')
+  await model.selectOption('persistent')
+  await pick('Claro').click()
+  await expect(model).toHaveCSS('background-color', 'rgb(238, 244, 255)')
+  await expect(model).toHaveValue('persistent')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await pick('Oscuro').click()
+  await expect(model).toHaveValue('persistent')
+  await page.getByText('Guardar como…').click()
+  await expect(page.getByRole('dialog')).toHaveCSS('background-color', 'rgb(28, 31, 35)')
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await expect(pick('Oscuro')).toHaveAttribute('aria-pressed', 'true')
+  await page.setViewportSize({ width: 915, height: 720 })
+  await expect(page.locator('header')).toBeVisible()
+  expect(await page.locator('header').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await pick('Sistema').click()
+  await expect(model).toHaveCSS('background-color', 'rgb(255, 255, 255)')
 })

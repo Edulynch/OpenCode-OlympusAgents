@@ -27,24 +27,22 @@ olympus profiles --web
 Keep it private. Choose **Cerrar sesión web** or press Ctrl+C to stop the server.
 Closing a tab alone leaves the server running for up to 30 minutes after the last request.
 
-## 🖥️ Olympus Studio · optional desktop app
+## 🌙 Appearance and profiles
 
-🧪 **Preview.** GitHub Actions builds and tests Studio for Windows and Linux.
-Executables are not available for download. You can [use the terminal](#terminal) today.
+🌓 On the main branch, `olympus profiles` opens Studio Web and `olympus profiles --sandbox` starts a trial.
+On v0.19.0 use the commands with `--web` above. That version predates the theme picker.
 
-1. 🧰 If you already have a trusted build, keep Python 3.11+, Olympus and OpenCode on `PATH`.
-   Windows uses WebView2. Linux needs a desktop session and WebKitGTK 4.1.
-2. 🚀 Open the executable. With a CLI that lists `profiles` in its help, put the executable on
-   `PATH` to launch it with `olympus profiles`.
-3. 💾 Use **Crear perfil** to snapshot your global team or **Duplicar** to copy a template.
+Choose **Sistema** (system), **Claro** (light) or **Oscuro** (dark) in the header. Your edits stay in place.
+The browser remembers the theme on reload. A new port starts with the system theme.
+
+1. 💾 Use **Crear perfil** to snapshot your global team or **Duplicar** to copy a template.
    **Guardar cambios** edits your saved copy. The **…** menu lets you rename or delete it.
-4. 🔍 **Revisar y aplicar** shows the differences. Confirm to apply all six assignments.
+2. 🔍 **Revisar y aplicar** shows the differences. Confirm to apply all six assignments.
    **Restaurar** recalls the last active team during this session. Start a new OpenCode session.
 
 Studio is in Spanish. It stores named profiles in `profiles.json` beside your global preferences.
 Applying a profile writes explicit models and variants. Project overrides keep priority.
 Studio checks GitHub for OlympusAgents updates and reads OpenCode's model list without sending prompts.
-Updating requires confirmation and a uv-managed CLI. Use the commands below for terminal-only use.
 
 <a id="terminal"></a>
 

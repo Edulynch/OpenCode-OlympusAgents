@@ -1,14 +1,11 @@
-"""Shared Studio operations. No user-supplied command lines, paths or download URLs."""
+"""Studio Web operations. No user-supplied command lines, paths or download URLs."""
 import hashlib
 import json
 import os
 import shutil
 import subprocess
-from pathlib import Path
 
 from olympus import cli, models_catalog, profiles, user_config
-
-REPOSITORY = "https://github.com/Edulynch/OpenCode-OlympusAgents.git"
 
 
 def run(program, *args, timeout=15):
@@ -41,27 +38,6 @@ def check():
     tag = latest["tag_name"]
     status = "available" if cli._version_parts(tag) > cli._version_parts(installed) else "current"
     return {"installed": installed, "status": status, "latest": tag, "notes": latest.get("body") or ""}
-
-
-def update(request):
-    state = check()
-    if (state["status"] != "available" or state["latest"] != request["latest"]
-            or state["installed"] != request["installed"]):
-        raise ValueError("La versión cambió. Vuelve a buscar actualizaciones.")
-    tool = Path(run("uv", "tool", "dir", "--bin").strip()) / ("olympus.exe" if os.name == "nt" else "olympus")
-    if not tool.samefile(shutil.which("olympus")):
-        raise ValueError("Olympus no pertenece a la instalación de uv seleccionada.")
-    run("olympus", "doctor", "--scope", "global", timeout=60)
-    try:
-        run("uv", "tool", "install", f"git+{REPOSITORY}@{state['latest']}", timeout=240)
-        if version() != state["latest"]:
-            raise ValueError("La versión instalada no coincide.")
-        run("olympus", "install", timeout=180)
-        run("olympus", "doctor", "--scope", "global", timeout=60)
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        raise ValueError("Comprueba la actualización con olympus version, olympus install "
-                         "y olympus doctor --scope global.") from exc
-    return check()
 
 
 def catalog(source):
@@ -112,8 +88,6 @@ def dispatch(source, request):
         return catalog(source)
     if op == "check":
         return check()
-    if op == "update":
-        return update(request)
     if op == "validate":
         return profiles.validate(source, request["team"])
     if op not in {"save", "delete", "apply", "load"}:

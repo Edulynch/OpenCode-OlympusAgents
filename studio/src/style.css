@@ -2,12 +2,20 @@
   box-sizing: border-box;
 }
 :root {
+  color-scheme: light dark;
+  --surface: light-dark(white, #1c1f23);
   font:
     15px 'Segoe UI',
     system-ui,
     sans-serif;
-  color: #182842;
-  background: #f5f7fc;
+  color: light-dark(#182842, #e7ebf1);
+  background: light-dark(#f5f7fc, #181a1c);
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
 }
 body {
   margin: 0;
@@ -65,15 +73,15 @@ button {
   padding: 0 15px;
   height: 41px;
   border-radius: 9px;
-  border: 1px solid #d6deea;
-  background: white;
+  border: 1px solid light-dark(#d6deea, #405064);
+  background: var(--surface);
   font-size: 14px;
   font-weight: 600;
   justify-content: center;
 }
 button:hover:enabled {
-  background: #edf3ff;
-  border-color: #abc7ff;
+  background: light-dark(#edf3ff, #29374b);
+  border-color: light-dark(#abc7ff, #628dcc);
 }
 .primary {
   background: #255ae7;
@@ -168,6 +176,7 @@ h3 {
   font-weight: 400;
 }
 .item:hover:enabled,
+.end-session:hover:enabled,
 .create:hover:enabled {
   background: #223d6b;
 }
@@ -218,15 +227,39 @@ section {
 }
 header {
   min-height: 62px;
-  border-bottom: 1px solid #dfe5ee;
+  border-bottom: 1px solid light-dark(#dfe5ee, #313d4d);
   font-size: 14px;
-  color: #65738a;
+  color: light-dark(#65738a, #b0bbca);
   gap: 13px;
   white-space: nowrap;
 }
+.crumb,
+.themes {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.themes {
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid light-dark(#d6deea, #405064);
+  border-radius: 10px;
+}
+.themes button {
+  height: 28px;
+  width: 30px;
+  padding: 0;
+  border-radius: 6px;
+  border-color: transparent;
+}
+.themes button[aria-pressed='true'] {
+  background: light-dark(#e6edff, #294779);
+  color: light-dark(#1845bb, #dceaff);
+}
 header b,
 header strong {
-  color: #182842;
+  color: light-dark(#182842, #e7ebf1);
 }
 header strong {
   margin-left: auto;
@@ -237,8 +270,8 @@ header small,
   font-size: 12px;
   padding: 5px 10px;
   border-radius: 6px;
-  color: #385cb6;
-  background: #e6edff;
+  color: light-dark(#385cb6, #9cc4ff);
+  background: light-dark(#e6edff, #213654);
   font-weight: 600;
   white-space: nowrap;
   gap: 5px;
@@ -247,26 +280,26 @@ header small {
   border-radius: 20px;
 }
 .ok {
-  color: #08775d;
-  background: #def6eb;
+  color: light-dark(#08775d, #68e5c1);
+  background: light-dark(#def6eb, #103c32);
 }
 .gray {
-  color: #536782;
-  background: #e6ebf4;
+  color: light-dark(#536782, #c1cddd);
+  background: light-dark(#e6ebf4, #313d4d);
 }
 .amber,
 .warn {
-  color: #8a5100;
-  background: #fff0cc;
+  color: light-dark(#8a5100, #ffd791);
+  background: light-dark(#fff0cc, #493519);
 }
 .link {
   background: none;
   border: 0;
-  border-left: 1px solid #d6dfef;
+  border-left: 1px solid light-dark(#d6dfef, #374558);
   border-radius: 0;
   height: 28px;
   padding: 3px 0 3px 15px;
-  color: #2458d5;
+  color: light-dark(#2458d5, #83b8ff);
   font-size: 13px;
   gap: 7px;
 }
@@ -287,7 +320,7 @@ h1 {
   margin: 24px 0 8px;
 }
 .text {
-  color: #5f7089;
+  color: light-dark(#5f7089, #b5bfce);
   font-size: 14px;
 }
 .spacer {
@@ -296,8 +329,8 @@ h1 {
 .card {
   margin: 22px 0 18px;
   overflow: hidden;
-  background: white;
-  border: 1px solid #dce3ee;
+  background: var(--surface);
+  border: 1px solid light-dark(#dce3ee, #344152);
   border-radius: 14px;
   box-shadow: 0 3px 8px #18315006;
 }
@@ -308,12 +341,12 @@ h1 {
   gap: 22px;
   padding: 0 23px;
   height: clamp(53px, 8.5vh, 82px);
-  border-top: 1px solid #e9edf3;
+  border-top: 1px solid light-dark(#e9edf3, #313d4d);
 }
 .head {
   height: 42px;
-  color: #63728a;
-  background: #fafbfe;
+  color: light-dark(#63728a, #b5c1d1);
+  background: light-dark(#fafbfe, #21262d);
   letter-spacing: 1.15px;
   border: 0;
 }
@@ -325,7 +358,7 @@ h1 {
   box-shadow: inset 0 0 0 1px #1227511c;
 }
 .agent b + div {
-  color: #687993;
+  color: light-dark(#687993, #acb8ca);
   font-size: 12px;
   margin-top: 2px;
 }
@@ -337,9 +370,9 @@ input {
   height: 38px;
   padding: 0 12px;
   border-radius: 7px;
-  border: 1px solid #dce3ec;
+  border: 1px solid light-dark(#dce3ec, #46566a);
   font-size: 14px;
-  background: white;
+  background: var(--surface);
   width: 100%;
 }
 select {
@@ -351,34 +384,34 @@ select {
   position: absolute;
   top: 10px;
   right: 12px;
-  color: #73839c;
+  color: light-dark(#73839c, #afbdce);
   pointer-events: none;
 }
 .diff select {
-  background: #eef4ff;
-  border-color: #abc7ff;
-  color: #1845bb;
+  background: light-dark(#eef4ff, #203451);
+  border-color: light-dark(#abc7ff, #628dcc);
+  color: light-dark(#1845bb, #aecfff);
 }
 .info {
-  color: #50627e;
+  color: light-dark(#50627e, #bac5d6);
   font-size: 13px;
   gap: 8px;
 }
 .info b {
-  color: #315dbe;
+  color: light-dark(#315dbe, #83b8ff);
 }
 .info b:before {
   content: '';
   display: inline-block;
   width: 7px;
   height: 7px;
-  background: #2660eb;
+  background: light-dark(#2660eb, #669aff);
   border-radius: 50%;
   margin-right: 8px;
 }
 footer {
   margin-top: 22px;
-  border-top: 1px solid #dce3ee;
+  border-top: 1px solid light-dark(#dce3ee, #344152);
   padding-top: 20px;
   flex-wrap: wrap;
 }
@@ -386,6 +419,7 @@ footer button {
   height: 43px;
 }
 dialog {
+  background: var(--surface);
   border: 0;
   border-radius: 16px;
   padding: 25px;
@@ -409,7 +443,7 @@ h2 {
 dialog p,
 pre {
   font-size: 14px;
-  color: #526581;
+  color: light-dark(#526581, #becadd);
   line-height: 1.55;
   margin: 16px 0;
 }
@@ -429,11 +463,11 @@ dialog input {
   margin-top: 20px;
 }
 .danger {
-  color: #bd2039;
+  color: light-dark(#bd2039, #ff97a6);
   margin-right: auto;
 }
 .change {
-  border-top: 1px solid #e6ebf4;
+  border-top: 1px solid light-dark(#e6ebf4, #313d4d);
   padding: 8px 0;
   font-size: 14px;
 }
@@ -449,12 +483,12 @@ dialog input {
   font-size: 14px;
 }
 [role='alert'] {
-  background: #ffedf0;
-  color: #992337;
+  background: light-dark(#ffedf0, #4c222e);
+  color: light-dark(#992337, #ffb0bf);
 }
 [role='status'] {
-  background: #def6eb;
-  color: #08775d;
+  background: light-dark(#def6eb, #103c32);
+  color: light-dark(#08775d, #68e5c1);
 }
 .progress {
   position: fixed;
@@ -482,6 +516,12 @@ dialog,
   width: 70px;
 }
 @media (max-width: 1060px) {
+  header {
+    gap: 7px;
+  }
+  .crumb {
+    display: none;
+  }
   .row {
     padding: 0 15px;
     gap: 14px;

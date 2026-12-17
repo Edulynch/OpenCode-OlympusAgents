@@ -94,11 +94,11 @@ def parser() -> Parser:
     root.add_argument("--verbose", action="store_true", help="show technical response details")
     commands = root.add_subparsers(dest="command", parser_class=Parser)
     profiles = commands.add_parser(
-        "profiles", help="open Studio on the desktop or in a browser", allow_abbrev=False,
-        description="Manage model profiles. Desktop requires olympus-studio on PATH.",
+        "profiles", help="open Olympus Studio in your browser", allow_abbrev=False,
+        description="Manage model profiles in your browser on loopback. Requires Node.js 24+ and npm.",
     )
-    profiles.add_argument("--web", action="store_true", help="open Web Preview on loopback (Node.js and npm)")
-    profiles.add_argument("--sandbox", action="store_true", help="use disposable profiles with --web")
+    profiles.add_argument("--web", action="store_true", help="open Studio in your browser (default)")
+    profiles.add_argument("--sandbox", action="store_true", help="use disposable profiles without changing OpenCode")
     profiles.add_argument("--no-browser", action="store_true", help="print the private web link instead of opening it")
     _set_help(profiles, profiles.description, "olympus profiles --web --sandbox")
     help_command = commands.add_parser(
@@ -1617,22 +1617,10 @@ def _main(argv: list[str] | None = None) -> int:
         if args.command == "profiles":
             if args.json:
                 raise CLIError("Studio does not support --json.", 2)
-            import shutil
-            import subprocess
-
             if args.source is not None:
                 raise CLIError("Studio manages the installed global team. Omit --source.", 2)
-            if args.web:
-                from . import studio_web
-                return studio_web.launch(source, sandbox=args.sandbox, browser=not args.no_browser)
-            if args.sandbox or args.no_browser:
-                raise CLIError("--sandbox and --no-browser require --web.", 2)
-            executable = shutil.which("olympus-studio")
-            if not executable:
-                raise CLIError("Install the optional Olympus Studio executable on PATH. "
-                               "See docs/guide/model-profiles.md.", 1)
-            subprocess.Popen([executable], cwd=Path.home())
-            return 0
+            from . import studio_web
+            return studio_web.launch(source, sandbox=args.sandbox, browser=not args.no_browser)
         if args.command == "completion":
             print(_COMPLETION_POWERSHELL if args.shell == "powershell" else _COMPLETION_BASH)
             return 0

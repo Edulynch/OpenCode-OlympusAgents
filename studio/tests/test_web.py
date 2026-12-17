@@ -108,8 +108,8 @@ class WebTests(unittest.TestCase):
             result = self.request({"action": "validate", "team": {}}, status=422)
         self.assertNotIn(b"private-location", result)
 
-    def test_flags_require_web(self):
-        with patch.object(studio_web, "launch") as launch:
-            for option in ("--sandbox", "--no-browser"):
-                self.assertEqual(cli.main(["profiles", option]), 2)
-            launch.assert_not_called()
+    def test_profiles_always_launches_web(self):
+        for flags in ([], ["--web"], ["--sandbox"], ["--no-browser"], ["--web", "--sandbox", "--no-browser"]):
+            with self.subTest(flags=flags), patch.object(studio_web, "launch", return_value=0) as launch:
+                self.assertEqual(cli.main(["profiles", *flags]), 0)
+                launch.assert_called_once_with(ROOT, sandbox="--sandbox" in flags, browser="--no-browser" not in flags)

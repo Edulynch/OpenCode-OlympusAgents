@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## v0.18.4
+
+### Highlights
+
+- You can now select `persistent` for GPT-6.3 Astra and Astra Fast in OpenCode. If Kael already uses either model, run `olympus kael set-effort persistent --scope global` to opt in for Kael only.
+- The CLI and Windows installer preserve the variant across updates even when Models.dev lists efforts only up to `max`. The CLI keeps the source column aligned for longer variant names.
+
+### Capability limits
+
+- Token Efficient and Balanced keep their existing settings. Upgrading leaves your model and effort overrides in place.
+- OpenCode and your provider determine variant availability. Olympus validates configuration without checking account access or quota.
+
+## Installation
+
+For Fast Install and Fast Uninstall, follow the [v0.18.4 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.4/docs/INSTALLATION.md). For an existing uv installation, install the v0.18.4 tag and run `olympus install` to refresh global resources.
+
+## Verify installation
+
+For read-only verification, confirm `olympus version` reports `v0.18.4` and run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.4/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.18.3
 
 ### Highlights

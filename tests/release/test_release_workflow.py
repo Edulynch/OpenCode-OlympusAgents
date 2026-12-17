@@ -645,7 +645,6 @@ def native_proof_fixture(
     )
     steps.append({"name": marker, "conclusion": "success"})
     job = {
-        "name": release.NATIVE_JOB_NAME,
         "workflow_name": "Native V2 / Permission API",
         "run_id": run_id,
         "run_attempt": attempt,
@@ -655,7 +654,7 @@ def native_proof_fixture(
         "conclusion": "success",
         "steps": steps,
     }
-    return run, [job], {
+    return run, [dict(job, name=name) for name in release.NATIVE_JOB_NAMES], {
         "source_sha": source_sha,
         "source_tree": source_tree,
         "workflow_blob": workflow_blob,
@@ -764,9 +763,8 @@ class ReleasePreparationNativeProofTests(unittest.TestCase):
                 "head": {"ref": self.preparation["head_ref"], "sha": self.preparation["head_sha"], "repo": repo},
             }],
         )
-        self.jobs[0].update(
-            head_sha=self.preparation["head_sha"], head_branch=self.preparation["head_ref"]
-        )
+        for job in self.jobs:
+            job.update(head_sha=self.preparation["head_sha"], head_branch=self.preparation["head_ref"])
 
     def validate(self, run=None, jobs=None, **updates):
         return release.validate_native_qualification_proof(
@@ -796,7 +794,7 @@ class ReleasePreparationNativeProofTests(unittest.TestCase):
         bad = [dict(step) for step in self.jobs[0]["steps"]]
         bad[0]["conclusion"] = "skipped"
         with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_STEP_INCOMPLETE"):
-            self.validate(jobs=[{**self.jobs[0], "steps": bad}])
+            self.validate(jobs=[{**self.jobs[0], "steps": bad}, *self.jobs[1:]])
 
     def test_discovery_waits_only_for_matching_pr_and_rechecks_latest_attempt(self):
         pending = {**self.run, "status": "in_progress", "conclusion": None}
@@ -1239,7 +1237,8 @@ class NativeQualificationProofTests(unittest.TestCase):
                 "head": {"ref": branch, "sha": head_sha, "repo": repo},
             }],
         )
-        jobs[0].update(head_sha=head_sha)
+        for job in jobs:
+            job.update(head_sha=head_sha)
         promotion_pr = {
             "number": 42,
             "base_sha": "e" * 40,
@@ -1354,20 +1353,29 @@ class NativeQualificationProofTests(unittest.TestCase):
                 self.run, self.jobs, **self.expected, attempt=3
             )
 
+    def test_native_lanes_require_complete_matching_attempt_and_source(self):
+        self.validate(jobs=list(reversed(self.jobs)))
+        for jobs in (self.jobs[:-1], [*self.jobs[:-1], self.jobs[0]]):
+            with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_JOB_INVALID"):
+                self.validate(jobs=jobs)
+        for change in ({"run_attempt": 99}, {"head_sha": "9" * 40}, {"conclusion": "failure"}):
+            with self.subTest(change=change), self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_JOB_INVALID"):
+                self.validate(jobs=[*self.jobs[:-1], {**self.jobs[-1], **change}])
+
     def test_missing_ambiguous_failed_or_skipped_required_steps_do_not_pass(self):
         job = self.jobs[0]
         missing_job = {**job, "steps": job["steps"][:-2]}
         with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_STEP_MISSING"):
-            self.validate(jobs=[missing_job])
+            self.validate(jobs=[missing_job, *self.jobs[1:]])
 
         failed_steps = [dict(step) for step in job["steps"]]
         failed_steps[0]["conclusion"] = "skipped"
         with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_STEP_INCOMPLETE"):
-            self.validate(jobs=[{**job, "steps": failed_steps}])
+            self.validate(jobs=[{**job, "steps": failed_steps}, *self.jobs[1:]])
 
         duplicate_steps = [*job["steps"], dict(job["steps"][0])]
         with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_STEP_MISSING"):
-            self.validate(jobs=[{**job, "steps": duplicate_steps}])
+            self.validate(jobs=[{**job, "steps": duplicate_steps}, *self.jobs[1:]])
 
         with self.assertRaisesRegex(release.ReleaseError, "NATIVE_PROOF_JOB_INVALID"):
             self.validate(jobs=[job, dict(job)])
@@ -1378,7 +1386,7 @@ class NativeQualificationProofTests(unittest.TestCase):
             "workflow_runs": {"total_count": 1, "workflow_runs": [run]},
             "commit": {"sha": expected["source_sha"], "tree": {"sha": expected["source_tree"]}},
             "workflow": {"type": "file", "sha": expected["workflow_blob"]},
-            "jobs": {"total_count": 1, "jobs": jobs},
+            "jobs": {"total_count": len(jobs), "jobs": jobs},
         }
         requests = []
 
@@ -4755,7 +4763,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             "|runtime=2.4.4|tag=v2.4.4|",
             "|runtime=2.4.5|tag=v2.4.5|",
         )
-        self.proof_jobs_override = [{**proof_jobs[0], "steps": steps}]
+        self.proof_jobs_override = [*proof_jobs[:-1], {**proof_jobs[-1], "steps": steps}]
         api = FakeDraftApi(
             self.version, self.sha, self.body, self.contents,
             existing_release=self.make_draft(assets=assets),
@@ -4787,7 +4795,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
             event="push",
             branch="master",
         )
-        self.proof_jobs_override = [proof_jobs[0], dict(proof_jobs[0])]
+        self.proof_jobs_override = [*proof_jobs[:-1], dict(proof_jobs[0])]
         api = FakeDraftApi(
             self.version, self.sha, self.body, self.contents,
             existing_release=self.make_draft(assets=assets),
@@ -4800,7 +4808,7 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
 
         steps = [dict(step) for step in proof_jobs[0]["steps"]]
         steps[0]["conclusion"] = "failure"
-        self.proof_jobs_override = [{**proof_jobs[0], "steps": steps}]
+        self.proof_jobs_override = [*proof_jobs[:-1], {**proof_jobs[-1], "steps": steps}]
         api = FakeDraftApi(
             self.version, self.sha, self.body, self.contents,
             existing_release=self.make_draft(assets=assets),
@@ -5478,41 +5486,37 @@ class WorkflowBoundaryTests(unittest.TestCase):
                     and any(isinstance(t, ast.Name) and t.id == "required" for t in node.targets)
                 ]
                 self.assertEqual(contracts, [steps])
+                names = [
+                    ast.literal_eval(node.value) for node in ast.walk(tree)
+                    if isinstance(node, ast.Assign)
+                    and any(isinstance(t, ast.Name) and t.id == "native_names" for t in node.targets)
+                ]
+                self.assertEqual(names, [release.NATIVE_JOB_NAMES])
 
     def test_native_probes_proof_requires_every_isolated_mode(self):
         workflow = (ROOT / ".github/workflows/native-permission-api.yml").read_text(encoding="utf-8")
         step = workflow.split("        id: native_probes\n", 1)[1].split("      - name:", 1)[0]
         script = textwrap.dedent(step.split("        run: |\n", 1)[1])
-        modes = ["-NativeToolRead", "-NativeDeadline", "-NativeDeadlineC4", "-NativeCancellationC5"]
-        with mock.patch.dict(os.environ, OPENCODE_RUNTIME_VERSION="2.5.1"):
-            for failure in [None, *modes]:
-                with self.subTest(failure=failure), mock.patch("subprocess.run") as run:
-                    def invoke(args, *, check):
-                        self.assertTrue(check)
-                        if args[-1] == failure:
-                            raise RuntimeError(failure)
-
-                    run.side_effect = invoke
-                    if failure:
-                        with self.assertRaisesRegex(RuntimeError, failure):
+        self.assertIn("NATIVE_LANE: ${{ matrix.lane }}", step)
+        lanes = tuple(re.findall(r"^          - (.+)$", workflow, re.MULTILINE))
+        self.assertEqual(lanes, release.NATIVE_JOB_NAMES)
+        smoke = ["pwsh", "-NoProfile", "-File", "./tests/global-installer/native-permission-api-smoke.ps1",
+                 "-ExpectedRuntimeVersion", "2.5.1"]
+        commands = [
+            [["node", "tests/external-work-ownership/test-native-deadline-prototype.mjs"],
+             [*smoke, "-NativeToolRead"], [*smoke, "-NativeDeadline"]],
+            [["node", "tests/external-work-ownership/test-shell-deadline.mjs"], [*smoke, "-NativeDeadlineC4"]],
+            [[*smoke, "-NativeCancellationC5"]],
+        ]
+        for lane, expected in zip(lanes, commands, strict=True):
+            with self.subTest(lane=lane), mock.patch.dict(os.environ, NATIVE_LANE=lane, OPENCODE_RUNTIME_VERSION="2.5.1"):
+                with mock.patch("subprocess.run") as run:
+                    exec(script, {})
+                    self.assertEqual(run.call_args_list, [mock.call(args, check=True) for args in expected])
+                for index in range(len(expected)):
+                    with mock.patch("subprocess.run", side_effect=[None] * index + [RuntimeError("failed")]):
+                        with self.assertRaisesRegex(RuntimeError, "failed"):
                             exec(script, {})
-                        if failure in modes[:2]:
-                            self.assertEqual(run.call_count, 3 + modes.index(failure))
-                    else:
-                        exec(script, {})
-                        calls = [call.args[0] for call in run.call_args_list]
-                        self.assertEqual(calls[:2], [
-                            ["node", "tests/external-work-ownership/test-native-deadline-prototype.mjs"],
-                            ["node", "tests/external-work-ownership/test-shell-deadline.mjs"],
-                        ])
-                        self.assertEqual([args[-1] for args in calls[2:4]], modes[:2])
-                        self.assertCountEqual([args[-1] for args in calls[4:]], modes[2:])
-                        for args in calls[2:]:
-                            self.assertEqual(args[:-1], [
-                                "pwsh", "-NoProfile", "-File",
-                                "./tests/global-installer/native-permission-api-smoke.ps1",
-                                "-ExpectedRuntimeVersion", "2.5.1",
-                            ])
 
     def test_native_proof_marker_and_release_consumers_are_exact_and_nonprivileged(self):
         native = (ROOT / ".github/workflows/native-permission-api.yml").read_text(encoding="utf-8")

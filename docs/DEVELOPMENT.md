@@ -266,9 +266,12 @@ integrity before protected writes, rather than repeatedly scanning the upstream
 GitHub release history. Immediately before publication, the publisher repeats the
 exact proof, current-master, immutable-state, and npm runtime checks. The proof lookup
 uses the fixed canonical workflow ID/path and official public REST API without
-an Actions/Checks token permission. It requires the successful native job and
-each required step; missing, skipped, partial, failed, ambiguous, stale, or
-wrong-runtime evidence blocks. A candidate PR status, display name, or
+an Actions/Checks token permission. Three Windows jobs isolate permission and C2 checks,
+the C4 project deadline, and C5 shell cancellation. Each must pass every required
+step and report the same source, workflow, runtime and attempt. This prevents
+one test's process cleanup from inspecting another test's live descendants.
+If a retry is needed, rerun the **entire Native V2 workflow** so all three jobs
+produce proof for the same attempt. Partial or mixed attempts block publication. A candidate PR status, display name, or
 caller-supplied run ID alone is not proof.
 
 If candidate preparation finds a newer stable V2 target, or the npm latest
@@ -835,7 +838,7 @@ retained as evidence, not executed as current contract tests by these profiles.
 | [`Read-only and integrated CLI coverage / Linux`](../.github/workflows/fast.yml) | Read-only CLI without TOML Kit, followed by integrated CLI tests in a dedicated environment. |
 | [`Project manifest, writer-lock, and CLI safety`](../.github/workflows/fast.yml) | Shared Python manifest and lock tests on Windows and Linux. Windows retains PowerShell-specific coverage; Linux checks the POSIX launcher, global install, packaged CLI, and release routing without PowerShell. No macOS runner. |
 | [`Secret and link gates`](../.github/workflows/secrets.yml) | Secret scanning and documentation links on Windows and Linux. |
-| [`Global-only ASK/DENY / Windows V2 API`](../.github/workflows/native-permission-api.yml) | Real OpenCode V2 permission handling with a local model stub. The assertion rejects ASK through the API; it does not test the interactive permission UI or a hosted model. A canonical release preparation PR emits PR-scoped proof; only a successful canonical `workflow_dispatch` on `develop` emits reusable promotion/publication proof. |
+| [`Native V2 / Permission API`](../.github/workflows/native-permission-api.yml) | Three Windows runners exercise real OpenCode V2 with local model stubs. The permission check rejects ASK through the API. It does not cover interactive UI or hosted inference. PR proof is scoped to the candidate. Publication requires the matching master push proof. |
 | `Release qualification / Windows (mocked)` | Read-only full release qualification of the exact PR merge candidate on promotion and release-preparation PRs; required through the FAST aggregate. The separate manual hosted preparation also checks current native proof for a version-changing develop candidate. No tag, draft, publication, provider inference, or live permission evidence from the mocked lane. |
 | [`Promotion source`](../.github/workflows/promotion-guard.yml) | Base-owned PR metadata check that writes a distinct status to the exact PR head. Hosted source-app attribution and ruleset association still require platform verification. |
 | [`Release / immutable master promotion`](../.github/workflows/release.yml) | Opt-in exact-SHA provenance, read-only candidate/tag qualification, isolated tag/draft/publish jobs, and public metadata/asset-byte checks. Real public installer lifecycle remains a separate pending gate. |

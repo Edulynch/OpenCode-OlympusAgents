@@ -525,100 +525,104 @@ jobs:
                   or run.get("referenced_workflows") not in (None, [])
               ):
                   raise SystemExit("NATIVE_PROOF_RUN_INVALID")
+              native_names = (
+                  "Global-only ASK/DENY / Windows V2 API",
+                  "Project deadline C4 / Windows V2 API",
+                  "Shell cancellation C5 / Windows V2 API",
+              )
               if (
-                  not isinstance(jobs, dict)
-                  or type(jobs.get("total_count")) is not int
-                  or jobs.get("total_count") != 1
+                  not isinstance(jobs, dict) or type(jobs.get("total_count")) is not int
+                  or jobs["total_count"] != len(native_names)
                   or not isinstance(jobs.get("jobs"), list)
-                  or len(jobs["jobs"]) != 1
+                  or len(jobs["jobs"]) != len(native_names)
+                  or any(not isinstance(job, dict) or not isinstance(job.get("name"), str) for job in jobs["jobs"])
+                  or {job["name"] for job in jobs["jobs"]} != set(native_names)
               ):
                   raise SystemExit("NATIVE_PROOF_JOB_INVALID")
-              job = jobs["jobs"][0]
-              if (
-                  not isinstance(job, dict)
-                  or job.get("name") != "Global-only ASK/DENY / Windows V2 API"
-                  or job.get("workflow_name") != "Native V2 / Permission API"
-                  or type(job.get("run_id")) is not int
-                  or job.get("run_id") != proof_run_id
-                  or type(job.get("run_attempt")) is not int
-                  or job.get("run_attempt") != proof_attempt
-                  or job.get("head_sha") != proof_source_sha
-                  or job.get("head_branch") != "master"
-                  or job.get("status") != "completed"
-                  or job.get("conclusion") != "success"
-                  or not isinstance(job.get("steps"), list)
-              ):
-                  raise SystemExit("NATIVE_PROOF_JOB_INVALID")
-              by_name = {}
-              for step in job["steps"]:
-                  if not isinstance(step, dict) or not isinstance(step.get("name"), str):
-                      raise SystemExit("NATIVE_PROOF_STEPS_INVALID")
-                  by_name.setdefault(step["name"], []).append(step)
-                  if step.get("conclusion") != "success":
-                      raise SystemExit("NATIVE_PROOF_STEP_INCOMPLETE")
-              required = (
-                  "Checkout without credentials",
-                  "Verify exact candidate checkout",
-                  "Check source candidate before native qualification",
-                  "Resolve stable OpenCode V2 runtime",
-                  "Install exact resolved OpenCode V2",
-                  "Exercise isolated permission API, denied read, shell deadlines and cancellation",
-                  "Confirm checkout unchanged",
-                  "Prepare reusable native qualification marker",
-              )
-              if any(len(by_name.get(name, [])) != 1 for name in required):
-                  raise SystemExit("NATIVE_PROOF_STEP_MISSING")
-              marker_names = [
-                  name for name in by_name
-                  if name.startswith("OLYMPUS_NATIVE_V2_PROOF|")
-              ]
-              if len(marker_names) != 1:
-                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
-              marker = marker_names[0]
-              marker_match = re.fullmatch(
-                  r"OLYMPUS_NATIVE_V2_PROOF\|v2"
-                  r"\|sha=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
-                  r"\|tree=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
-                  r"\|workflow=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
-                  r"\|runtime=(2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
-                  r"\|tag=(v2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
-                  r"\|integrity=(sha512-[A-Za-z0-9+/]+={0,2})"
-                  r"\|run=([1-9][0-9]*)\|attempt=([1-9][0-9]*)",
-                  marker,
-              )
-              if marker_match is None:
-                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
-              if (
-                  marker_match.group(4) != runtime_version
-                  or marker_match.group(5) != runtime_tag
-                  or marker_match.group(6) != runtime_integrity
-              ):
-                  raise SystemExit("OPENCODE_RELEASE_TARGET_STALE")
-              if (
-                  marker_match.group(1) != proof_source_sha
-                  or marker_match.group(2) != proof_source_tree
-                  or marker_match.group(3) != proof_workflow_blob
-              ):
-                  raise SystemExit("NATIVE_PROOF_SOURCE_MISMATCH")
-              if (
-                  marker_match.group(7) != proof_run_id_text
-                  or marker_match.group(8) != proof_attempt_text
-                  or len(by_name[marker]) != 1
-              ):
-                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
-              marker_integrity = marker_match.group(6)
-              try:
-                  marker_digest = base64.b64decode(
-                      marker_integrity.removeprefix("sha512-"), validate=True
+              for job in jobs["jobs"]:
+                  if (
+                      job.get("workflow_name") != "Native V2 / Permission API"
+                      or type(job.get("run_id")) is not int
+                      or job.get("run_id") != proof_run_id
+                      or type(job.get("run_attempt")) is not int
+                      or job.get("run_attempt") != proof_attempt
+                      or job.get("head_sha") != proof_source_sha
+                      or job.get("head_branch") != "master"
+                      or job.get("status") != "completed"
+                      or job.get("conclusion") != "success"
+                      or not isinstance(job.get("steps"), list)
+                  ):
+                      raise SystemExit("NATIVE_PROOF_JOB_INVALID")
+                  by_name = {}
+                  for step in job["steps"]:
+                      if not isinstance(step, dict) or not isinstance(step.get("name"), str):
+                          raise SystemExit("NATIVE_PROOF_STEPS_INVALID")
+                      by_name.setdefault(step["name"], []).append(step)
+                      if step.get("conclusion") != "success":
+                          raise SystemExit("NATIVE_PROOF_STEP_INCOMPLETE")
+                  required = (
+                      "Checkout without credentials",
+                      "Verify exact candidate checkout",
+                      "Check source candidate before native qualification",
+                      "Resolve stable OpenCode V2 runtime",
+                      "Install exact resolved OpenCode V2",
+                      "Exercise isolated permission API, denied read, shell deadlines and cancellation",
+                      "Confirm checkout unchanged",
+                      "Prepare reusable native qualification marker",
                   )
-              except (ValueError, TypeError):
-                  marker_digest = b""
-              if (
-                  len(marker_digest) != 64
-                  or base64.b64encode(marker_digest).decode("ascii")
-                  != marker_integrity.removeprefix("sha512-")
-              ):
-                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+                  if any(len(by_name.get(name, [])) != 1 for name in required):
+                      raise SystemExit("NATIVE_PROOF_STEP_MISSING")
+                  marker_names = [
+                      name for name in by_name
+                      if name.startswith("OLYMPUS_NATIVE_V2_PROOF|")
+                  ]
+                  if len(marker_names) != 1:
+                      raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+                  marker = marker_names[0]
+                  marker_match = re.fullmatch(
+                      r"OLYMPUS_NATIVE_V2_PROOF\|v2"
+                      r"\|sha=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                      r"\|tree=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                      r"\|workflow=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                      r"\|runtime=(2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+                      r"\|tag=(v2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+                      r"\|integrity=(sha512-[A-Za-z0-9+/]+={0,2})"
+                      r"\|run=([1-9][0-9]*)\|attempt=([1-9][0-9]*)",
+                      marker,
+                  )
+                  if marker_match is None:
+                      raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+                  if (
+                      marker_match.group(4) != runtime_version
+                      or marker_match.group(5) != runtime_tag
+                      or marker_match.group(6) != runtime_integrity
+                  ):
+                      raise SystemExit("OPENCODE_RELEASE_TARGET_STALE")
+                  if (
+                      marker_match.group(1) != proof_source_sha
+                      or marker_match.group(2) != proof_source_tree
+                      or marker_match.group(3) != proof_workflow_blob
+                  ):
+                      raise SystemExit("NATIVE_PROOF_SOURCE_MISMATCH")
+                  if (
+                      marker_match.group(7) != proof_run_id_text
+                      or marker_match.group(8) != proof_attempt_text
+                      or len(by_name[marker]) != 1
+                  ):
+                      raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+                  marker_integrity = marker_match.group(6)
+                  try:
+                      marker_digest = base64.b64decode(
+                          marker_integrity.removeprefix("sha512-"), validate=True
+                      )
+                  except (ValueError, TypeError):
+                      marker_digest = b""
+                  if (
+                      len(marker_digest) != 64
+                      or base64.b64encode(marker_digest).decode("ascii")
+                      != marker_integrity.removeprefix("sha512-")
+                  ):
+                      raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
               source_commit_path = (
                   f"/repos/{repo}/git/commits/"
                   f"{urllib.parse.quote(proof_source_sha, safe='')}"
@@ -1652,92 +1656,99 @@ jobs:
                   or run.get("referenced_workflows") not in (None, [])
               ):
                   raise SystemExit("NATIVE_PROOF_RUN_INVALID")
+              native_names = (
+                  "Global-only ASK/DENY / Windows V2 API",
+                  "Project deadline C4 / Windows V2 API",
+                  "Shell cancellation C5 / Windows V2 API",
+              )
               if (
                   not isinstance(jobs, dict) or type(jobs.get("total_count")) is not int
-                  or jobs.get("total_count") != 1 or not isinstance(jobs.get("jobs"), list)
-                  or len(jobs["jobs"]) != 1
+                  or jobs["total_count"] != len(native_names)
+                  or not isinstance(jobs.get("jobs"), list)
+                  or len(jobs["jobs"]) != len(native_names)
+                  or any(not isinstance(job, dict) or not isinstance(job.get("name"), str) for job in jobs["jobs"])
+                  or {job["name"] for job in jobs["jobs"]} != set(native_names)
               ):
                   raise SystemExit("NATIVE_PROOF_JOB_INVALID")
-              job = jobs["jobs"][0]
-              if (
-                  job.get("name") != "Global-only ASK/DENY / Windows V2 API"
-                  or job.get("workflow_name") != "Native V2 / Permission API"
-                  or type(job.get("run_id")) is not int
-                  or job.get("run_id") != proof_run_id
-                  or type(job.get("run_attempt")) is not int
-                  or job.get("run_attempt") != proof_attempt
-                  or job.get("head_sha") != proof_source_sha or job.get("head_branch") != "master"
-                  or job.get("status") != "completed" or job.get("conclusion") != "success"
-                  or not isinstance(job.get("steps"), list)
-              ):
-                  raise SystemExit("NATIVE_PROOF_JOB_INVALID")
-              by_name = {}
-              for step in job["steps"]:
-                  if not isinstance(step, dict) or not isinstance(step.get("name"), str):
-                      raise SystemExit("NATIVE_PROOF_STEPS_INVALID")
-                  by_name.setdefault(step["name"], []).append(step)
-                  if step.get("conclusion") != "success":
-                      raise SystemExit("NATIVE_PROOF_STEP_INCOMPLETE")
-              required = (
-                  "Checkout without credentials",
-                  "Verify exact candidate checkout",
-                  "Check source candidate before native qualification",
-                  "Resolve stable OpenCode V2 runtime",
-                  "Install exact resolved OpenCode V2",
-                  "Exercise isolated permission API, denied read, shell deadlines and cancellation",
-                  "Confirm checkout unchanged",
-                  "Prepare reusable native qualification marker",
-              )
-              if any(len(by_name.get(name, [])) != 1 for name in required):
-                  raise SystemExit("NATIVE_PROOF_STEP_MISSING")
-              marker_names = [
-                  name for name in by_name
-                  if name.startswith("OLYMPUS_NATIVE_V2_PROOF|")
-              ]
-              if len(marker_names) != 1:
-                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
-              marker = marker_names[0]
-              marker_match = re.fullmatch(
-                  r"OLYMPUS_NATIVE_V2_PROOF\|v2"
-                  r"\|sha=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
-                  r"\|tree=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
-                  r"\|workflow=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
-                  r"\|runtime=(2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
-                  r"\|tag=(v2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
-                  r"\|integrity=(sha512-[A-Za-z0-9+/]+={0,2})"
-                  r"\|run=([1-9][0-9]*)\|attempt=([1-9][0-9]*)",
-                  marker,
-              )
-              if marker_match is None:
-                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
-              if (
-                  marker_match.group(4) != runtime_version
-                  or marker_match.group(5) != runtime_tag
-                  or marker_match.group(6) != runtime_integrity
-              ):
-                  raise SystemExit("OPENCODE_RELEASE_TARGET_STALE")
-              marker_integrity = marker_match.group(6)
-              try:
-                  marker_digest = base64.b64decode(
-                      marker_integrity.removeprefix("sha512-"), validate=True
+              for job in jobs["jobs"]:
+                  if (
+                      job.get("workflow_name") != "Native V2 / Permission API"
+                      or type(job.get("run_id")) is not int
+                      or job.get("run_id") != proof_run_id
+                      or type(job.get("run_attempt")) is not int
+                      or job.get("run_attempt") != proof_attempt
+                      or job.get("head_sha") != proof_source_sha or job.get("head_branch") != "master"
+                      or job.get("status") != "completed" or job.get("conclusion") != "success"
+                      or not isinstance(job.get("steps"), list)
+                  ):
+                      raise SystemExit("NATIVE_PROOF_JOB_INVALID")
+                  by_name = {}
+                  for step in job["steps"]:
+                      if not isinstance(step, dict) or not isinstance(step.get("name"), str):
+                          raise SystemExit("NATIVE_PROOF_STEPS_INVALID")
+                      by_name.setdefault(step["name"], []).append(step)
+                      if step.get("conclusion") != "success":
+                          raise SystemExit("NATIVE_PROOF_STEP_INCOMPLETE")
+                  required = (
+                      "Checkout without credentials",
+                      "Verify exact candidate checkout",
+                      "Check source candidate before native qualification",
+                      "Resolve stable OpenCode V2 runtime",
+                      "Install exact resolved OpenCode V2",
+                      "Exercise isolated permission API, denied read, shell deadlines and cancellation",
+                      "Confirm checkout unchanged",
+                      "Prepare reusable native qualification marker",
                   )
-              except (ValueError, TypeError):
-                  marker_digest = b""
-              if (
-                  len(marker_digest) != 64
-                  or base64.b64encode(marker_digest).decode("ascii")
-                  != marker_integrity.removeprefix("sha512-")
-              ):
-                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
-              expected_marker = (
-                  f"OLYMPUS_NATIVE_V2_PROOF|v2|sha={proof_source_sha}"
-                  f"|tree={proof_source_tree}|workflow={proof_workflow_blob}"
-                  f"|runtime={runtime_version}|tag={runtime_tag}"
-                  f"|integrity={runtime_integrity}|run={proof_run_id}"
-                  f"|attempt={proof_attempt}"
-              )
-              if marker != expected_marker or len(by_name.get(marker, [])) != 1:
-                  raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+                  if any(len(by_name.get(name, [])) != 1 for name in required):
+                      raise SystemExit("NATIVE_PROOF_STEP_MISSING")
+                  marker_names = [
+                      name for name in by_name
+                      if name.startswith("OLYMPUS_NATIVE_V2_PROOF|")
+                  ]
+                  if len(marker_names) != 1:
+                      raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+                  marker = marker_names[0]
+                  marker_match = re.fullmatch(
+                      r"OLYMPUS_NATIVE_V2_PROOF\|v2"
+                      r"\|sha=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                      r"\|tree=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                      r"\|workflow=((?:[0-9a-f]{40}|[0-9a-f]{64}))"
+                      r"\|runtime=(2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+                      r"\|tag=(v2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+                      r"\|integrity=(sha512-[A-Za-z0-9+/]+={0,2})"
+                      r"\|run=([1-9][0-9]*)\|attempt=([1-9][0-9]*)",
+                      marker,
+                  )
+                  if marker_match is None:
+                      raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+                  if (
+                      marker_match.group(4) != runtime_version
+                      or marker_match.group(5) != runtime_tag
+                      or marker_match.group(6) != runtime_integrity
+                  ):
+                      raise SystemExit("OPENCODE_RELEASE_TARGET_STALE")
+                  marker_integrity = marker_match.group(6)
+                  try:
+                      marker_digest = base64.b64decode(
+                          marker_integrity.removeprefix("sha512-"), validate=True
+                      )
+                  except (ValueError, TypeError):
+                      marker_digest = b""
+                  if (
+                      len(marker_digest) != 64
+                      or base64.b64encode(marker_digest).decode("ascii")
+                      != marker_integrity.removeprefix("sha512-")
+                  ):
+                      raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
+                  expected_marker = (
+                      f"OLYMPUS_NATIVE_V2_PROOF|v2|sha={proof_source_sha}"
+                      f"|tree={proof_source_tree}|workflow={proof_workflow_blob}"
+                      f"|runtime={runtime_version}|tag={runtime_tag}"
+                      f"|integrity={runtime_integrity}|run={proof_run_id}"
+                      f"|attempt={proof_attempt}"
+                  )
+                  if marker != expected_marker or len(by_name.get(marker, [])) != 1:
+                      raise SystemExit("NATIVE_PROOF_MARKER_INVALID")
           def recheck_native_proof():
               run_path = f"/repos/{repo}/actions/runs/{proof_run_id}"
               run_url = "https://api.github.com" + run_path

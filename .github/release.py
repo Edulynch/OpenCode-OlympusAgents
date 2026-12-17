@@ -1403,6 +1403,21 @@ def extract_release_notes(changelog: str, version: str) -> str:
     return section.rstrip() + "\n"
 
 
+class _NoApiRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        reject("GITHUB_API_REDIRECT", "authenticated GitHub requests must not redirect")
+
+
+def _open_repository_api(request, token):
+    target = urllib.parse.urlsplit(request.full_url)
+    if (target.scheme != "https" or target.netloc != "api.github.com"
+            or not target.path.casefold().startswith(f"/repos/{REPOSITORY}/".casefold())
+            or target.fragment or ".." in target.path.split("/")):
+        reject("GITHUB_API_PATH_INVALID", "expected the canonical repository API")
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
+    return urllib.request.build_opener(_NoApiRedirect()).open(request, timeout=30)
+
+
 class GitHub:
     def __init__(self, token: str, repository: str):
         self.token = token
@@ -1417,14 +1432,13 @@ class GitHub:
             method=method,
             headers={
                 "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {self.token}",
                 "User-Agent": "Olympus-release-workflow",
                 "X-GitHub-Api-Version": "2022-11-28",
                 **({"Content-Type": "application/json"} if data is not None else {}),
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with _open_repository_api(request, self.token) as response:
                 payload = response.read()
                 if not payload:
                     return response.status, None
@@ -1459,13 +1473,12 @@ class ReadOnlyGitHub:
             method="GET",
             headers={
                 "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {self.token}",
                 "User-Agent": "Olympus-release-read-only-qualification",
                 "X-GitHub-Api-Version": "2022-11-28",
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with _open_repository_api(request, self.token) as response:
                 payload = response.read()
                 return json.loads(payload) if payload else None
         except urllib.error.HTTPError as error:

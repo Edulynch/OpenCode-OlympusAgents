@@ -48,11 +48,11 @@ def load_tests(loader, standard_tests, pattern):
     shard = os.environ.get("OLYMPUS_GLOBAL_CLI_SHARD")
     if shard is None:
         return standard_tests
-    if shard not in {"1", "2", "3"}:
-        raise ValueError(f"OLYMPUS_GLOBAL_CLI_SHARD must be 1, 2, or 3; got {shard!r}")
+    if shard not in {"1", "2", "3", "4", "5"}:
+        raise ValueError(f"OLYMPUS_GLOBAL_CLI_SHARD must be 1 through 5; got {shard!r}")
 
     tests = sorted(_iter_tests(standard_tests), key=lambda test: test.id())
-    selected = [test for index, test in enumerate(tests) if index % 3 == int(shard) - 1]
+    selected = [test for index, test in enumerate(tests) if index % 5 == int(shard) - 1]
     if not selected:
         raise ValueError(f"OLYMPUS_GLOBAL_CLI_SHARD={shard} selected no tests")
     return loader.suiteClass(selected)

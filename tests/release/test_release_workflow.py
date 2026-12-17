@@ -5465,6 +5465,20 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("verify-public-install.ps1", text)
         self.assertIn("PUBLIC_INSTALL_LIFECYCLE: PENDING", (ROOT / ".github/release.py").read_text(encoding="utf-8"))
 
+    def test_native_workflow_steps_match_candidate_and_every_writer(self):
+        native = (ROOT / ".github/workflows/native-permission-api.yml").read_text(encoding="utf-8")
+        steps = tuple(re.findall(r"^      - name: (?!\$)(.+)$", native, re.MULTILINE))
+        self.assertEqual(steps, release.NATIVE_REQUIRED_STEPS)
+        for writer in ("tag", "draft", "publish"):
+            with self.subTest(writer=writer):
+                tree = ast.parse(extract_release_job_script(writer))
+                contracts = [
+                    ast.literal_eval(node.value) for node in ast.walk(tree)
+                    if isinstance(node, ast.Assign) and isinstance(node.value, ast.Tuple)
+                    and any(isinstance(t, ast.Name) and t.id == "required" for t in node.targets)
+                ]
+                self.assertEqual(contracts, [steps])
+
     def test_native_probes_proof_requires_every_isolated_mode(self):
         workflow = (ROOT / ".github/workflows/native-permission-api.yml").read_text(encoding="utf-8")
         step = workflow.split("        id: native_probes\n", 1)[1].split("      - name:", 1)[0]

@@ -19,7 +19,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { activeName, agents, differences, displayModel, roles, rpc } from './api'
+import { activeName, agents, differences, displayModel, roles, rpc, preview, sandbox } from './api'
 import type { Catalog, Library, Pair, Release, Role, Team } from './api'
 import logo from '../logo.svg'
 import './style.css'
@@ -40,6 +40,7 @@ const dialogs = {
 }
 
 function App() {
+  const [closed, setClosed] = useState(false)
   const [state, setState] = useState<Library>()
   const [catalog, setCatalog] = useState<Catalog>()
   const [release, setRelease] = useState<Release>()
@@ -118,13 +119,14 @@ function App() {
       setState(data)
       select(activeName(data), data)
       setUndo(undefined)
-      void check()
+      if (!sandbox) void check()
       void rpc<Catalog>('catalog')
         .then(setCatalog)
         .catch((e) => setError(message(e)))
     })
   }
   useEffect(load, [])
+  if (closed) return <p role="status">Sesión cerrada. Ya puedes cerrar esta pestaña.</p>
   function mutate(action: string, params: object, selected: string, success: string) {
     void task(action === 'apply' ? 'Aplicando perfil…' : 'Guardando…', async () => {
       const data = await rpc<Library>(action, { ...params, revision: state!.revision })
@@ -242,9 +244,15 @@ function App() {
         <div className="brand">
           <img src={logo} alt="" />
           <div>
-            Olympus<small>STUDIO</small>
+            Olympus<small>{preview ? 'STUDIO · WEB' : 'STUDIO'}</small>
           </div>
         </div>
+        {preview && (
+          <div className={sandbox ? 'mode demo' : 'mode'}>
+            <b>{sandbox ? 'Sandbox · Temporal' : 'Modo real · Global'}</b>
+            <span>{sandbox ? 'Los cambios se borran al cerrar el servidor.' : 'Aplicar cambia tu equipo de OpenCode.'}</span>
+          </div>
+        )}
         <button className="create" onClick={() => open('new')}>
           <Plus />
           Crear perfil
@@ -264,7 +272,7 @@ function App() {
             <p className="empty">Guarda una copia del equipo para personalizarla.</p>
           )}
         </nav>
-        <div className="base">
+        {!sandbox && <div className="base">
           <b>Configuración global</b>
           {['engram', 'evospec'].map((id, i) => (
             <p key={id}>
@@ -276,7 +284,15 @@ function App() {
             <Users />
             Límite de {state.limit} agentes
           </p>
-        </div>
+        </div>}
+        {preview && <button className="end-session" onClick={() => {
+          if (dirty && !window.confirm('¿Descartar los cambios sin guardar y cerrar la sesión?')) return
+          void task('Cerrando…', async () => {
+            await rpc('close')
+            sessionStorage.removeItem('studio-token')
+            setClosed(true)
+          })
+        }}>Cerrar sesión web</button>}
       </aside>
       <section inert={!!busy}>
         <header>
@@ -284,6 +300,7 @@ function App() {
           Perfiles <span>/</span>
           <b className="truncate">{title(selection)}</b>
           <strong>OlympusAgents {release?.installed || state.installed}</strong>
+          {sandbox ? <small className="gray">Sin conexión</small> : <>
           <small
             className={available ? 'amber' : checking || release?.status !== 'current' ? 'gray' : 'ok'}
           >
@@ -308,13 +325,14 @@ function App() {
             <RefreshCw />
             {available ? 'Ver actualización' : 'Buscar actualizaciones'}
           </button>
+          </>}
         </header>
         <div className="top">
           <h1 className="truncate" title={title(selection)}>
             {title(selection)}
             {dirty && ' *'}
           </h1>
-          <small>{saved ? 'Personalizado' : selection === 'Current' ? 'Global' : 'Plantilla'}</small>
+          <small>{saved ? 'Personalizado' : selection === 'Current' ? (sandbox ? 'Temporal' : 'Global') : 'Plantilla'}</small>
           <div className="spacer" />
           <button
             aria-label="Recargar perfiles"
@@ -334,7 +352,7 @@ function App() {
           )}
         </div>
         <p className="text">
-          {catalog
+            {sandbox ? 'Catálogo incluido. Prueba los perfiles sin modificar OpenCode.' : catalog
             ? catalog.live
               ? 'Elige el modelo y el nivel de razonamiento de cada agente.'
               : 'Catálogo local. No se pudo consultar OpenCode. Verifica la disponibilidad antes de aplicar.'
@@ -495,8 +513,8 @@ function App() {
             {(dialog === 'apply' || dialog === 'restore') && (
               <>
                 <p>
-                  Se actualizará el equipo global. Los proyectos con ajustes propios conservan su
-                  prioridad.
+                  {sandbox ? 'Solo cambiará el equipo temporal. Tu configuración global se conserva.'
+                    : 'Se actualizará el equipo global. Los proyectos con ajustes propios conservan su prioridad.'}
                 </p>
                 {changes.map(({ role, key, from, to }) => (
                   <div key={role + key} className="change">
@@ -517,7 +535,7 @@ function App() {
                         'apply',
                         { team: target, previous: state.current },
                         '',
-                        'Equipo actualizado. Abre una sesión nueva de OpenCode.',
+                        sandbox ? 'Equipo temporal actualizado.' : 'Equipo actualizado. Abre una sesión nueva de OpenCode.',
                       )
                     }
                   >
@@ -532,6 +550,7 @@ function App() {
                   {release?.installed} → {release?.latest}
                 </p>
                 <pre>{release?.notes}</pre>
+                {preview ? <p>La vista web solo consulta versiones. Actualiza desde la terminal.</p> : <>
                 <p>
                   Actualizará la CLI global y sus recursos con uv. Conserva tus perfiles. Cierra las
                   sesiones de OpenCode antes de continuar.
@@ -539,6 +558,7 @@ function App() {
                 <button className="primary" onClick={update}>
                   Actualizar y verificar
                 </button>
+                </>}
               </>
             )}
             {busy && <p role="status">{busy}</p>}

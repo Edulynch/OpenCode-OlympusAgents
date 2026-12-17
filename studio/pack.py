@@ -8,7 +8,7 @@ root = Path(__file__).resolve().parents[1]
 files = runpy.run_path(str(root / "scripts/launch-latest.py"))["_PACKAGE_FILES"]
 with ZipFile(sys.argv[1], "w", compression=ZIP_DEFLATED) as archive:
     for name in sorted(files):
+        if name.startswith(("studio/", "docs/")) or name == "olympus/studio_web.py":
+            continue
         print(f"cargo:rerun-if-changed=../../{name}")
         archive.write(root / name, name)
-    print("cargo:rerun-if-changed=../bridge.py")
-    archive.write(root / "studio/bridge.py", "bridge.py")

@@ -2,6 +2,31 @@
 
 [👥 Ver los seis agentes](../../README.ES.md#the-team) · [🌐 English](model-profiles.md)
 
+## 🌐 Olympus Studio · Web Preview
+
+🧰 Necesitas Python 3.11+, Node.js 24+ y npm. Comprueba que `olympus profiles --help` incluya `--web`.
+Desde este repositorio puedes sustituir `olympus` por `python -m olympus`.
+Studio prepara React en tu equipo. Si faltan dependencias, npm las descarga en una carpeta temporal.
+
+🧪 **Prueba primero.** Usa el catálogo incluido para guardar, aplicar y restaurar perfiles temporales.
+Al cerrar el servidor se descartan. Tu equipo instalado queda intacto.
+
+```sh
+olympus profiles --web --sandbox
+```
+
+🌍 **Usa tu equipo global.** Necesitas Olympus y OpenCode en el PATH. Guardar un perfil modifica tu
+biblioteca. Revisa los cambios y confirma **Aplicar al equipo** para cambiar las asignaciones activas.
+La vista web consulta las actualizaciones disponibles, pero no las instala.
+
+```sh
+olympus profiles --web
+```
+
+🔒 El navegador se abre en un puerto aleatorio de tu equipo. Añade `--no-browser` para ver el enlace
+privado en la terminal. No lo compartas. Pulsa **Cerrar sesión web** o Ctrl+C para detener el servidor.
+Si solo cierras la pestaña, el servidor se detiene a los 30 minutos de la última solicitud.
+
 ## 🖥️ Olympus Studio · aplicación de escritorio opcional
 
 🧪 **Vista previa.** GitHub Actions compila y prueba Studio para Windows y Linux.

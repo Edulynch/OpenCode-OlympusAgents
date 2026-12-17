@@ -1,4 +1,6 @@
 include .project-version README.md LICENSE install.ps1
+include studio/package.json studio/package-lock.json studio/index.html studio/logo.svg studio/tsconfig.json
+include studio/src/api.ts studio/src/main.tsx studio/src/style.css docs/assets/olympus-cover.png
 include scripts/bootstrap.ps1 scripts/global-install.ps1
 include scripts/retired-preferences.ps1 scripts/target-writer-lock.ps1 scripts/model-catalog.ps1
 include scripts/render_harnesses.py scripts/olympus_cli.py scripts/olympus

@@ -2,6 +2,31 @@
 
 [👥 Meet the six agents](../../README.md#the-team) · [🌐 Español](perfiles-de-modelos.md)
 
+## 🌐 Olympus Studio · Web Preview
+
+🧰 Use Python 3.11+, Node.js 24+ and npm. Check for `--web` in `olympus profiles --help`.
+From this repository you can use `python -m olympus` in place of `olympus`.
+Studio prepares React locally. When dependencies are missing, npm downloads them to a temporary folder.
+
+🧪 **Try it first.** Use the bundled catalog to save, apply and restore temporary profiles.
+Closing the server discards them. Your installed team stays unchanged.
+
+```sh
+olympus profiles --web --sandbox
+```
+
+🌍 **Use your global team.** Keep Olympus and OpenCode on your PATH. Saving a profile updates your
+library. Review the changes and confirm **Aplicar al equipo** to change the active assignments.
+The web preview checks for updates but cannot install them.
+
+```sh
+olympus profiles --web
+```
+
+🔒 The browser opens on a random loopback port. Add `--no-browser` to print a private link instead.
+Keep it private. Choose **Cerrar sesión web** or press Ctrl+C to stop the server.
+Closing a tab alone leaves the server running for up to 30 minutes after the last request.
+
 ## 🖥️ Olympus Studio · optional desktop app
 
 🧪 **Preview.** GitHub Actions builds and tests Studio for Windows and Linux.

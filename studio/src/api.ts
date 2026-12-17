@@ -28,8 +28,31 @@ export type Release = {
   latest?: string
   notes?: string
 }
-export function rpc<T>(action: string, payload: object = {}) {
-  return invoke<T>('studio', { request: { action, ...payload } })
+export const preview = document.documentElement.dataset.preview
+export const sandbox = preview === 'sandbox'
+if (preview && location.hash) {
+  sessionStorage.setItem('studio-token', location.hash.slice(1))
+  history.replaceState(null, '', '/')
+}
+
+export async function rpc<T>(action: string, payload: object = {}): Promise<T> {
+  const request = { action, ...payload }
+  if (!preview) return invoke<T>('studio', { request })
+  const response = await fetch('/api', {
+    method: 'POST',
+    mode: 'same-origin',
+    redirect: 'error',
+    credentials: 'omit',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + sessionStorage.getItem('studio-token'),
+    },
+    body: JSON.stringify(request),
+  })
+  if (response.status === 403) throw new Error('Abre el enlace privado de la sesión de Studio.')
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(result.error || 'Solicitud no válida.')
+  return result.data
 }
 export function differences(a: Team, b: Team) {
   return roles.flatMap((role) =>

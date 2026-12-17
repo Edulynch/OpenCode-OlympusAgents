@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## v0.19.0
+
+### Highlights
+
+- Try Olympus Studio Web Preview with `olympus profiles --web --sandbox`. Save, rename, apply and restore temporary profiles without changing your OpenCode team.
+- Run `olympus profiles --web` to manage saved profiles, compare model and reasoning changes for all six agents, and confirm before applying them. Existing overrides, extensions and the parallelism limit are preserved during upgrades.
+- See your installed version, check for updates and browse model variants from OpenCode. Read the [English guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.0/docs/guide/model-profiles.md) or [guía en español](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.0/docs/guide/perfiles-de-modelos.md).
+
+### Capability limits
+
+- The optional web client requires Node.js 24+ and npm. It prepares React locally and may download dependencies. It listens only on loopback. Keep the session link private and stop the server with **Cerrar sesión web** or Ctrl+C.
+- Web Preview checks for updates without installing them. The desktop launcher requires a separate application. This release includes no Tauri executables.
+
+## Installation
+
+For Fast Install and Fast Uninstall, follow the [v0.19.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.0/docs/INSTALLATION.md). For an existing uv installation, install the v0.19.0 tag and run `olympus install` to refresh global resources.
+
+## Verify installation
+
+For read-only verification, confirm `olympus version` reports `v0.19.0` and run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.18.4
 
 ### Highlights

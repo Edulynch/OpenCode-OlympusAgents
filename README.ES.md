@@ -88,6 +88,9 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 
 [🎛️ Elige un perfil y copia los comandos →](docs/guide/perfiles-de-modelos.md)
 
+🌐 **Studio Web Preview** te permite probar perfiles en el navegador con `olympus profiles --web --sandbox`.
+Usa `olympus profiles --web` para revisar y aplicar cambios en tu equipo. Requiere Node.js 24+ y npm.
+
 - ⚡ **Token Efficient** usa Luna para explorar, implementar y revisar cambios.
   Es el [perfil predeterminado](olympus/core/models.toml).
 - ⚖️ **Equilibrado** (en pruebas) combina Astra, Sol, Terra y Luna. Puede consumir más tokens incluso

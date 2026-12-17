@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## v0.18.2
+
+### Highlights
+
+- On Linux, when the global installer refuses a directory because other users can write to it, the error now shows the full path of the affected directory, including a parent directory. Thanks to [Han Ming](https://github.com/hanming5) for [#349](https://github.com/Edulynch/OpenCode-OlympusAgents/pull/349).
+- The installer suggests `chmod go-w` only for a non-root user's final directory under a private parent they own, with neither the sticky nor setgid bit on the directory. Use that advice only for a directory intended for your exclusive use.
+
+### Capability limits
+
+- The installer still rejects unsafe permissions and never changes them automatically. For shared paths, choose a private configuration directory. The diagnostic does not suggest changing permissions on ancestors or when running as root.
+
+## Installation
+
+Use the [v0.18.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.2/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.18.2 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.18.2 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+
 ## v0.18.1
 
 ### Highlights

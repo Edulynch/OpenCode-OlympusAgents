@@ -5270,24 +5270,28 @@ class PromotionGuardEventPathTests(unittest.TestCase):
 
     def test_guard_accepts_valid_same_repository_nonmaster_refs(self):
         script = extract_promotion_guard_script()
-        for head_ref, expected_state in (
-            ("develop", "success"),
-            ("feature/release-admission", "success"),
-            ("fix/release-guard", "success"),
-            ("release/v1.2.3", "success"),
-            ("develop/topic", "success"),
-            ("topic/without-prefix-policy", "success"),
-            ("Develop", "success"),
-            ("master", "failure"),
-            ("", "failure"),
-            (None, "failure"),
-            ("feature/", "failure"),
-            ("fix/ ", "failure"),
-            ("release//candidate", "failure"),
-            ("bad..name", "failure"),
-            ("refs/heads/topic", "success"),
+        for head_ref, draft, expected_state in (
+            ("develop", True, "pending"),
+            ("develop", False, "success"),
+            ("develop", True, "pending"),
+            ("master", True, "failure"),
+            ("develop", None, "failure"),
+            ("feature/release-admission", False, "success"),
+            ("fix/release-guard", False, "success"),
+            ("release/v1.2.3", False, "success"),
+            ("develop/topic", False, "success"),
+            ("topic/without-prefix-policy", False, "success"),
+            ("Develop", False, "success"),
+            ("master", False, "failure"),
+            ("", False, "failure"),
+            (None, False, "failure"),
+            ("feature/", False, "failure"),
+            ("fix/ ", False, "failure"),
+            ("release//candidate", False, "failure"),
+            ("bad..name", False, "failure"),
+            ("refs/heads/topic", False, "success"),
         ):
-            with self.subTest(head_ref=head_ref):
+            with self.subTest(head_ref=head_ref, draft=draft):
                 with tempfile.TemporaryDirectory() as temp:
                     event_path = Path(temp) / "event.json"
                     sha = "a" * 40
@@ -5296,7 +5300,7 @@ class PromotionGuardEventPathTests(unittest.TestCase):
                             "repository": {"full_name": release.REPOSITORY},
                             "pull_request": {
                                 "state": "open",
-                                "draft": False,
+                                "draft": draft,
                                 "base": {
                                     "ref": "master",
                                     "repo": {"full_name": release.REPOSITORY},
@@ -5336,7 +5340,7 @@ class PromotionGuardEventPathTests(unittest.TestCase):
                         mock.patch("urllib.request.urlopen", side_effect=fake_urlopen),
                         redirect_stdout(io.StringIO()),
                     ):
-                        if expected_state == "success":
+                        if expected_state in ("success", "pending"):
                             exec(compile(script, "promotion-guard.yml", "exec"), {})
                         else:
                             with self.assertRaisesRegex(SystemExit, "PROMOTION_SOURCE_INVALID"):

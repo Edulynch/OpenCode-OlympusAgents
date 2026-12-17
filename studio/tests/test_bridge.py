@@ -27,6 +27,23 @@ class Desktop(unittest.TestCase):
     def call(self, action, **params):
         return bridge.dispatch(ROOT, dict(action=action, **params))
 
+    def test_resolved_renderer_stays_inside_aliased_source(self):
+        team = self.call("load")["current"]
+        alias = ROOT / "studio" / ".."
+        self.assertEqual(bridge.dispatch(alias, {"action": "validate", "team": team}), [])
+
+    def test_renderer_outside_source_is_still_rejected(self):
+        scripts = self.folder / "scripts"
+        scripts.mkdir()
+        try:
+            (scripts / "render_harnesses.py").symlink_to(ROOT / "scripts" / "render_harnesses.py")
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Creating symlinks requires Windows privileges")
+            raise
+        with self.assertRaisesRegex(bridge.cli.CLIError, "Renderer escapes trusted source"):
+            bridge.dispatch(self.folder, {"action": "validate", "team": self.call("load")["current"]})
+
     def test_profiles_are_separate_protected_and_concurrency_checked(self):
         first = self.call("load")
         self.assertFalse(list(self.folder.iterdir()))

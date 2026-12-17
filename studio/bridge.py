@@ -92,6 +92,8 @@ def revision(library):
 
 
 def dispatch(source, request):
+    # Windows TEMP can use an 8.3 alias while Core resolves the renderer to its long path.
+    source = source.resolve(strict=True)
     op = request["action"]
     if op == "catalog":
         return catalog(source)

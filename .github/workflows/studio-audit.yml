@@ -75,6 +75,14 @@ jobs:
           foreach ($file in @($link.FullName) + ($env:LIB.Split(';') | Where-Object { $_ } | ForEach-Object { "$_\libcmt.lib","$_\libucrt.lib" } | Where-Object { Test-Path $_ })) {
             Write-Host "$file $((Get-FileHash $file).Hash)"
           }
+      - name: Control Cargo registry path length
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'cargo-'
+          if ($prefix.Length -gt 70) { throw "Path too long" }
+          $homeDir = $prefix.PadRight(70,'x')
+          New-Item -ItemType Directory $homeDir
+          "CARGO_HOME=$homeDir" | Out-File -Append $env:GITHUB_ENV -Encoding utf8
       - name: Locked desktop build
         run: cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol
       - name: Inspect helper and Studio
@@ -82,6 +90,37 @@ jobs:
         shell: python
         run: |
           import hashlib, pathlib, struct, os
+          def compare(size,read):
+              import hashlib,struct
+              head=read(0,1024)
+              pe=struct.unpack_from('<I',head,60)[0]
+              s=pe+24+240+40
+              _,va,_,pos=struct.unpack_from('<IIII',head,s+8)
+              dbg,n=struct.unpack_from('<II',head,pe+24+112+48)
+              dbg=dbg-va+pos
+              excluded=[(pe+8,4)]
+              for off in range(dbg,dbg+n,28):
+                  entry=read(off,28)
+                  excluded.append((off+4,4))
+                  if struct.unpack_from('<I',entry,12)[0]==2:
+                      cv=struct.unpack_from('<I',entry,24)[0]
+                      assert read(cv,4)==b'RSDS'
+                      excluded.append((cv+4,16))
+              suffix=br'\registry\src\index.crates.io-1949cf8c6b5b557f\tauri-runtime-2.13.1\build.rs'
+              rdata=read(pos,dbg-pos)
+              k=rdata.find(suffix)
+              print("Cargo suffix offset",k)
+              if k<70 or rdata[k-70:k-67][1:]!=b':\\': return
+              excluded.append((pos+k-70,70))
+              prev=0
+              sha=hashlib.sha256()
+              print("excluded",sorted(excluded))
+              for offset,n in sorted(excluded)+[(size,0)]:
+                  assert prev<=offset
+                  for start in range(prev,offset,1024):
+                      sha.update(read(start,min(1024,offset-start)))
+                  prev=offset+n
+              print("Remaining SHA256",sha.hexdigest())
           root=pathlib.Path("src-tauri/target/release")
           ext=".exe" if os.name=="nt" else ""
           helpers=list((root/"build").glob("tauri-runtime/*/out/build_script_build"+ext))
@@ -93,6 +132,7 @@ jobs:
               if not ext or path.name.startswith("olympus"): continue
               pe=struct.unpack_from("<I", data,60)[0]
               start=pe+24+struct.unpack_from("<H",data,pe+20)[0]
+              compare(len(data),lambda a,n:data[a:a+n])
               print("PE linker",*data[pe+26:pe+28])
               sections={}
               for j in range(struct.unpack_from("<H",data,pe+6)[0]):

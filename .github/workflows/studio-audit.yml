@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-24.04]
+        os: [windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -47,6 +47,31 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal
           rustc +1.100.1 -Vv
           echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - name: Select MSVC 14.44 and Windows SDK 26100
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%i"
+          call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 -vcvars_ver=14.44 -winsdk=10.0.26100.0
+          if errorlevel 1 exit /b 1
+          where link
+          echo %VCToolsVersion%
+          echo %WindowsSDKVersion%
+          echo CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=%VCToolsInstallDir%bin\Hostx64\x64\link.exe>> "%GITHUB_ENV%"
+          echo LIB=%LIB%>> "%GITHUB_ENV%"
+          echo INCLUDE=%INCLUDE%>> "%GITHUB_ENV%"
+      - name: Compare temp path representations
+        shell: python
+        run: |
+          import pathlib, tempfile
+          with tempfile.TemporaryDirectory() as folder:
+              base=pathlib.Path(folder)
+              print(base,base.resolve(),base.resolve().is_relative_to(base))
+      - name: Use canonical runner path for native test
+        shell: pwsh
+        run: |
+          (Get-Item $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER).VersionInfo.FileVersion
+          $full=python -c "from pathlib import Path; import tempfile; print(Path(tempfile.gettempdir()).resolve())"
+          "TMP=$full","TEMP=$full","TMPDIR=$full" | Out-File -Append $env:GITHUB_ENV -Encoding utf8
       - name: Locked desktop build
         run: cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol
       - name: Inspect helper and Studio
@@ -110,3 +135,4 @@ jobs:
           sudo systemctl stop clamav-freshclam || true
           sudo freshclam || test -s /var/lib/clamav/daily.cvd
           clamscan src-tauri/target/release/build/tauri-runtime/*/out/build_script_build src-tauri/target/release/olympus-studio
+

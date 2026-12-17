@@ -2,7 +2,7 @@
 
 [👥 Meet the six agents](../../README.md#the-team) · [🌐 Español](perfiles-de-modelos.md)
 
-## 🌐 Olympus Studio · Web Preview
+## 🌐 Olympus Studio Web
 
 🧰 Use Python 3.11+, Node.js 24+ and npm. Check for `--web` in `olympus profiles --help`.
 From this repository you can use `python -m olympus` in place of `olympus`.
@@ -12,7 +12,7 @@ Studio prepares React locally. When dependencies are missing, npm downloads them
 Closing the server discards them. Your installed team stays unchanged.
 
 ```sh
-olympus profiles --web --sandbox
+olympus profiles --sandbox
 ```
 
 🌍 **Use your global team.** Keep Olympus and OpenCode on your PATH. Saving a profile updates your
@@ -20,7 +20,7 @@ library. Review the changes and confirm **Aplicar al equipo** to change the acti
 The web preview checks for updates but cannot install them.
 
 ```sh
-olympus profiles --web
+olympus profiles
 ```
 
 🔒 The browser opens on a random loopback port. Add `--no-browser` to print a private link instead.
@@ -29,8 +29,7 @@ Closing a tab alone leaves the server running for up to 30 minutes after the las
 
 ## 🌙 Appearance and profiles
 
-🌓 On the main branch, `olympus profiles` opens Studio Web and `olympus profiles --sandbox` starts a trial.
-On v0.19.0 use the commands with `--web` above. That version predates the theme picker.
+🌓 Starting with v0.19.1, Studio opens in your browser by default. You can still add `--web`.
 
 Choose **Sistema** (system), **Claro** (light) or **Oscuro** (dark) in the header. Your edits stay in place.
 The browser remembers the theme on reload. A new port starts with the system theme.

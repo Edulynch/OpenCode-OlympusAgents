@@ -2,8 +2,26 @@
 
 ## [Unreleased]
 
-- Olympus Studio now opens in your browser by default with `olympus profiles`. Use `--sandbox` to try profiles.
-- Choose System, Light or Dark in the header without losing edits. Studio checks for updates from the browser.
+## v0.19.1
+
+### Highlights
+
+- Olympus Studio Web opens in your browser with `olympus profiles`. Try `olympus profiles --sandbox` to experiment with temporary profiles. Both commands still accept `--web`.
+- Choose **Sistema** (system), **Claro** (light) or **Oscuro** (dark mode) in the header without losing unsaved changes. The theme survives a reload. A new browser port starts with the system theme.
+- Studio now runs entirely in your browser and a local Python process. Review all six assignments before applying a profile. See the [English guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.1/docs/guide/model-profiles.md) or [guía en español](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.1/docs/guide/perfiles-de-modelos.md).
+
+### Capability limits
+
+- Studio requires Node.js 24+ and npm and may download dependencies. Keep the local session link private. Choose **Cerrar sesión web** or press Ctrl+C to stop the server.
+- Studio displays release notes. Install updates from your terminal. Upgrades preserve profile settings, extensions and the parallelism limit.
+
+## Installation
+
+For Fast Install and Fast Uninstall, follow the [v0.19.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.1/docs/INSTALLATION.md). For an existing uv installation, install the v0.19.1 tag and run `olympus install` to refresh global resources.
+
+## Verify installation
+
+For read-only verification, confirm `olympus version` reports `v0.19.1` and run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
 
 ## v0.19.0
 

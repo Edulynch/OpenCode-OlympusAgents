@@ -2,7 +2,7 @@
 
 [👥 Ver los seis agentes](../../README.ES.md#the-team) · [🌐 English](model-profiles.md)
 
-## 🌐 Olympus Studio · Web Preview
+## 🌐 Olympus Studio Web
 
 🧰 Necesitas Python 3.11+, Node.js 24+ y npm. Comprueba que `olympus profiles --help` incluya `--web`.
 Desde este repositorio puedes sustituir `olympus` por `python -m olympus`.
@@ -12,7 +12,7 @@ Studio prepara React en tu equipo. Si faltan dependencias, npm las descarga en u
 Al cerrar el servidor se descartan. Tu equipo instalado queda intacto.
 
 ```sh
-olympus profiles --web --sandbox
+olympus profiles --sandbox
 ```
 
 🌍 **Usa tu equipo global.** Necesitas Olympus y OpenCode en el PATH. Guardar un perfil modifica tu
@@ -20,7 +20,7 @@ biblioteca. Revisa los cambios y confirma **Aplicar al equipo** para cambiar las
 La vista web consulta las actualizaciones disponibles, pero no las instala.
 
 ```sh
-olympus profiles --web
+olympus profiles
 ```
 
 🔒 El navegador se abre en un puerto aleatorio de tu equipo. Añade `--no-browser` para ver el enlace
@@ -29,8 +29,7 @@ Si solo cierras la pestaña, el servidor se detiene a los 30 minutos de la últi
 
 ## 🌙 Apariencia y perfiles
 
-🌓 En la rama principal, `olympus profiles` abre Studio Web y `olympus profiles --sandbox` inicia una prueba.
-En v0.19.0 usa los comandos con `--web` de arriba. Esa versión todavía no incluye el selector de temas.
+🌓 Desde v0.19.1, Studio se abre en el navegador de forma predeterminada. `--web` sigue disponible.
 
 Elige **Sistema**, **Claro** u **Oscuro** en el encabezado. Cambiar de tema conserva las ediciones.
 El navegador recuerda tu elección al recargar. Si cambia el puerto, Studio vuelve al tema del sistema.

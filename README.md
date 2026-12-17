@@ -94,9 +94,9 @@ If you ask Kael to fix the API, here’s what you might hear depending on the ou
 
 🧰 Manage profiles in your browser with Node.js 24+ and npm.
 
-- 🧪 `olympus profiles --web --sandbox` opens a temporary session without changing your team.
-- 🌍 `olympus profiles --web` lets you save profiles and review changes before applying them.
-- 🌙 On the main branch, choose **Sistema**, **Claro** or **Oscuro** in the top right.
+- 🧪 `olympus profiles --sandbox` opens a temporary session without changing your team.
+- 🌍 `olympus profiles` lets you save profiles and review changes before applying them.
+- 🌙 Choose **Sistema**, **Claro** or **Oscuro** in the top right.
 
 <a id="extensions"></a>
 

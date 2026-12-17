@@ -78,6 +78,14 @@ def _render_project_source(source: Path) -> None:
         path.write_bytes(content.encode("utf-8"))
 
 
+def _catalog_payload(*ids, provider="fixture", **capabilities):
+    return json.dumps({provider: {"models": {
+        model: {"id": model, "tool_call": True, "reasoning": True, **capabilities,
+                "reasoning_options": [{"type": "effort", "values": ["high"]}]}
+        for model in ids
+    }}}).encode("utf-8")
+
+
 class RuntimeCatalogRefresh(unittest.TestCase):
     """Deterministic refresh coverage; no account access or real user configuration."""
 
@@ -93,17 +101,32 @@ class RuntimeCatalogRefresh(unittest.TestCase):
         self.addCleanup(environment.stop)
         self.now = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=1)
 
-    def raw(self, *ids):
-        return json.dumps({"fixture": {"models": {
-            model: {"id": model, "tool_call": True, "reasoning": True,
-                    "reasoning_options": [{"type": "effort", "values": ["high"]}]}
-            for model in ids
-        }}}).encode("utf-8")
-
     def capture(self, *ids, age=dt.timedelta(0)):
-        with mock.patch.object(models_catalog, "_download", return_value=self.raw(*ids)), \
+        with mock.patch.object(models_catalog, "_download", return_value=_catalog_payload(*ids)), \
                 mock.patch.object(models_catalog, "_now", return_value=self.now - age):
             return models_catalog.refresh_catalog()[0]
+
+    def test_persistent_is_an_exact_opencode_variant_without_catalog_mutation(self):
+        ids = ("gpt-6.3-astra", "gpt-6.3-astra-fast", "gpt-6.2-astra", "gpt-6-luna")
+        raw = _catalog_payload(*ids, provider="openai")
+        with mock.patch.object(models_catalog, "_download", return_value=raw):
+            path = models_catalog.refresh_catalog()[0]
+        before = path.read_bytes()
+        for name in ids[:2]:
+            model = f"openai/{name}"
+            self.assertIn("persistent", models_catalog.validate_assignment(model, "persistent", SOURCE_ROOT)["efforts"])
+            with self.assertRaisesRegex(models_catalog.CatalogError, "does not declare"):
+                models_catalog.validate_assignment(model, "Persistent", SOURCE_ROOT)
+        for name in ids[2:]:
+            with self.assertRaisesRegex(models_catalog.CatalogError, "does not declare"):
+                models_catalog.validate_assignment(f"openai/{name}", "persistent", SOURCE_ROOT)
+        self.assertEqual(before, path.read_bytes())
+        for capability in ("tool_call", "reasoning"):
+            blocked = _catalog_payload(*ids, provider="openai", **{capability: False})
+            with mock.patch.object(models_catalog, "_download", return_value=blocked):
+                models_catalog.refresh_catalog()
+            with self.assertRaisesRegex(models_catalog.CatalogError, "support"):
+                models_catalog.validate_assignment("openai/gpt-6.3-astra", "persistent", SOURCE_ROOT)
 
     def test_missing_cache_refresh_and_exact_ttl(self):
         for age, expected in [(None, 1), (dt.timedelta(hours=23, minutes=59), 0), (dt.timedelta(hours=24), 1)]:
@@ -112,7 +135,7 @@ class RuntimeCatalogRefresh(unittest.TestCase):
                 if age is not None:
                     self.capture("known", age=age)
                 with mock.patch.object(models_catalog, "_now", return_value=self.now), \
-                        mock.patch.object(models_catalog, "_download", return_value=self.raw("known")) as fetch, \
+                        mock.patch.object(models_catalog, "_download", return_value=_catalog_payload("known")) as fetch, \
                         models_catalog.warning_scope():
                     models_catalog.enable_lazy_refresh()
                     for _ in range(2):
@@ -121,7 +144,7 @@ class RuntimeCatalogRefresh(unittest.TestCase):
 
     def test_fresh_cache_unknown_triggers_one_refresh_and_new_model_is_recognized(self):
         self.capture("known")
-        with mock.patch.object(models_catalog, "_download", return_value=self.raw("known", "new")) as fetch, \
+        with mock.patch.object(models_catalog, "_download", return_value=_catalog_payload("known", "new")) as fetch, \
                 models_catalog.warning_scope():
             models_catalog.enable_lazy_refresh()
             self.assertTrue(models_catalog.validate_assignment("fixture/new", "high", SOURCE_ROOT)["tool_call"])
@@ -165,7 +188,7 @@ class RuntimeCatalogRefresh(unittest.TestCase):
         path = self.capture("known")
         before = read_project_version(SOURCE_ROOT)
         stdout = io.StringIO()
-        with mock.patch.object(models_catalog, "_download", return_value=self.raw("new")) as fetch, contextlib.redirect_stdout(stdout):
+        with mock.patch.object(models_catalog, "_download", return_value=_catalog_payload("new")) as fetch, contextlib.redirect_stdout(stdout):
             self.assertEqual(0, main(["model", "refresh", "--json"]))
         payload = json.loads(stdout.getvalue())
         self.assertEqual("model refresh", payload["operation"])
@@ -187,7 +210,7 @@ class RuntimeCatalogRefresh(unittest.TestCase):
 
         from olympus import install_routing
 
-        with mock.patch.object(models_catalog, "_download", return_value=self.raw("known", "new")) as fetch, \
+        with mock.patch.object(models_catalog, "_download", return_value=_catalog_payload("known", "new")) as fetch, \
                 mock.patch.object(install_routing, "run", side_effect=run):
             self.assertEqual(0, main(["--source", str(SOURCE_ROOT), "install", "--dry-run"]))
         self.assertEqual(1, fetch.call_count)
@@ -1065,6 +1088,23 @@ print("DONE", flush=True)
         self.assertIn("compatibility are unverified", warnings.getvalue())
         with self.assertRaisesRegex(models_catalog.CatalogError, "does not declare"):
             models_catalog.validate_assignment("openai/gpt-6.1-sol", "none", ROOT)
+
+    def test_persistent_override_survives_offline_windows_update(self):
+        # Disposable metadata and rendered agents only. No model invocation.
+        ids = ("gpt-6.3-astra", "gpt-6.3-astra-fast")
+        raw = _catalog_payload(*ids, provider="openai")
+        with mock.patch.dict(os.environ, {"OLYMPUS_DISABLE_MODELS_FETCH": ""}), \
+                mock.patch.object(models_catalog, "_download", return_value=raw):
+            cache = models_catalog.refresh_catalog()[0]
+        before = cache.read_bytes()
+        for role, name in zip(("kael", "atlas"), ids):
+            self._reset_cli(ROOT, role, "set-model", f"openai/{name}", "--scope", "global")
+            self._reset_cli(ROOT, role, "set-effort", "persistent", "--scope", "global")
+        updated = self._engine(update=True)
+        self.assertEqual(0, updated.returncode, updated.stdout + updated.stderr)
+        for role, name in zip(("kael", "atlas"), ids):
+            self.assertIn(f'openai/{name}#persistent"', self._agent(role).read_text(encoding="utf-8"))
+        self.assertEqual(before, cache.read_bytes())
 
     def test_custom_model_override_warns_and_persists_without_provider_probe(self):
         # Unknown-but-well-formed models are the user's choice, not an access check.

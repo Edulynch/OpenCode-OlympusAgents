@@ -198,13 +198,13 @@ def parser() -> Parser:
             ),
         )
         model.add_argument("model_id", help="exact provider/model-id, for example openai/gpt-6-luna")
-        effort = role_commands.add_parser("set-effort", help="set a catalog-declared reasoning effort", allow_abbrev=False,
+        effort = role_commands.add_parser("set-effort", help="set a reasoning effort or OpenCode variant", allow_abbrev=False,
                                           description=(
                                               f"Write the {role} effort override to Olympus user configuration. "
                                               "Scope defaults to the effective project or global config; "
                                               "project scope needs --target."
                                           ))
-        effort.add_argument("effort", help="effort declared for this model by Models.dev")
+        effort.add_argument("effort", help="supported reasoning effort or OpenCode variant for this model")
         for scoped in (model, effort):
             scoped.add_argument("--scope", choices=("project", "global"), help="select scope (default: effective scope)")
             scoped.add_argument("--target", type=Path, help="absolute managed project worktree root; project scope only")
@@ -984,7 +984,8 @@ def _emit_assignments(rows: list[dict]) -> None:
         return
     models = [row.get("model") or row["models"]["opencode"] for row in rows]
     width = max(len("MODEL"), *(len(model) for model in models))
-    print(f"  {'AGENT':<8}  {'MODEL':<{width}}  {'EFFORT':<6}  SOURCE")
+    effort_width = max(len("EFFORT"), *(len(row["effort"]) for row in rows))
+    print(f"  {'AGENT':<8}  {'MODEL':<{width}}  {'EFFORT':<{effort_width}}  SOURCE")
     for row, model in zip(rows, models):
         if "model_source" in row:
             source = _source_label(row["model_source"])
@@ -993,7 +994,7 @@ def _emit_assignments(rows: list[dict]) -> None:
                 source += f"; effort: {effort_source}"
         else:
             source = row["family"]
-        print(f"  {row['role']:<8}  {model:<{width}}  {row['effort']:<6}  {source}")
+        print(f"  {row['role']:<8}  {model:<{width}}  {row['effort']:<{effort_width}}  {source}")
 
 
 _DOCTOR_GUIDANCE = {

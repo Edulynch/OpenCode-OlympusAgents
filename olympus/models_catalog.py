@@ -25,6 +25,9 @@ class CatalogError(ValueError):
 
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*/[A-Za-z0-9][A-Za-z0-9._:/-]*\Z")
 _EFFORT = re.compile(r"[A-Za-z][A-Za-z0-9_-]*\Z")
+# OpenCode variant IDs can differ from Models.dev reasoning efforts.
+# Keep exact IDs aligned with scripts/model-catalog.ps1.
+_PERSISTENT_MODELS = {"openai/gpt-6.3-astra", "openai/gpt-6.3-astra-fast"}
 _MODELS_URL = "https://models.dev/api.json"
 _CACHE_NAME = "models-dev-cache.json"
 _CACHE_TTL = dt.timedelta(hours=24)
@@ -304,6 +307,9 @@ def validate_assignment(model_id: str, effort: str, source: Path, *, warn_unveri
     if model.get("reasoning") is not True:
         raise CatalogError(f"{model_id} does not declare reasoning support in Models.dev.")
     efforts = model.get("efforts")
+    if model_id in _PERSISTENT_MODELS and isinstance(efforts, list) and "persistent" not in efforts:
+        efforts = [*efforts, "persistent"]
+        model = {**model, "efforts": efforts}
     if not isinstance(efforts, list) or effort not in efforts:
         declared = ", ".join(efforts) if isinstance(efforts, list) and efforts else "none"
         raise CatalogError(f"{model_id} does not declare reasoning effort '{effort}'; declared efforts: {declared}.")

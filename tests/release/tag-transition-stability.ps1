@@ -36,13 +36,12 @@ function Get-PowerShellStatements([string]$Markdown) {
 
 function Test-ReadmeCommands([string]$Readme, [string]$Version, [string]$Language = 'en') {
     try {
-        $installTitle = if ($Language -eq 'es') { '⚡ Instala o actualiza' } else { 'Fast Install' }
+        $installTitle = if ($Language -eq 'es') { '⚡ Instala o actualiza' } else { '⚡ Install or update' }
         $uninstallTitle = if ($Language -eq 'es') { '🗑️ Desinstala' } else { 'Fast Uninstall' }
-        $specificTitle = if ($Language -eq 'es') { '📌 Instala una versión específica' } else { 'Install a specific version' }
         $expected = @()
         $sourceUrl = 'git+https://github.com/Edulynch/OpenCode-OlympusAgents'
         $installPattern = '\Auv tool install ' + [regex]::Escape($sourceUrl) + '@(?<tag>v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))\z'
-        foreach ($title in @($installTitle, $specificTitle, $uninstallTitle)) {
+        foreach ($title in @($installTitle, $uninstallTitle)) {
             $section = [regex]::Matches($Readme, '(?ms)^## ' + [regex]::Escape($title) + '[ \t]*\r?\n(?<body>.*?)(?=^## |\z)')
             if ($section.Count -ne 1) { return $false }
             $statements = @(Get-PowerShellStatements $section[0].Groups['body'].Value)
@@ -53,8 +52,10 @@ function Test-ReadmeCommands([string]$Readme, [string]$Version, [string]$Languag
                 $match = [regex]::Match($first, $installPattern)
                 if (-not $match.Success -or $second -cne 'olympus install') { return $false }
                 if ([version]($match.Groups['tag'].Value.Substring(1)) -gt [version]($Version.Substring(1))) { return $false }
-            } elseif ($title -ceq $specificTitle) {
-                if ($first -cne "uv tool install $sourceUrl@vX.Y.Z" -or $second -cne 'olympus install') { return $false }
+                # The single install example and the inline version hint must agree.
+                $tag = [regex]::Escape($match.Groups['tag'].Value)
+                $hint = '(?m)^📌 [^\r\n]*`' + $tag + '`[^\r\n]*`vX\.Y\.Z`'
+                if ($section[0].Groups['body'].Value -cnotmatch $hint) { return $false }
             } elseif ($first -cne 'olympus uninstall' -or $second -cne 'uv tool uninstall olympusagents') {
                 return $false
             }
@@ -63,7 +64,7 @@ function Test-ReadmeCommands([string]$Readme, [string]$Version, [string]$Languag
         $fastHeadings = if ($Language -eq 'es') {
             [regex]::Matches($Readme, '(?m)^## (?:⚡ Instala o actualiza|🗑️ Desinstala)[ \t]*\r?$').Count
         } else {
-            [regex]::Matches($Readme, '(?m)^## Fast ').Count
+            [regex]::Matches($Readme, '(?m)^## (?:⚡ Install or update|Fast )').Count
         }
         if ($fastHeadings -ne 2) { return $false }
         # Shell-neutral lifecycle examples are shared by PowerShell and sh.
@@ -278,7 +279,7 @@ foreach ($tagState in @('PRE_TAG','SIMULATED_POST_TAG')) {
     Write-Output "${tagState}_SEMANTIC_VALIDATION: PASS"
 }
 $uvInstall = [regex]::Match($docs['README.md'], '(?m)^uv tool install git\+https://github\.com/Edulynch/OpenCode-OlympusAgents@v[0-9]+\.[0-9]+\.[0-9]+(?=\r?$)').Value
-$uvPinned = 'uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@vX.Y.Z'
+$versionHint = '`vX.Y.Z`'
 if (-not $uvInstall) { throw 'REGRESSION_UV_INSTALL_EXAMPLE_MISSING' }
 foreach ($replacement in @(
     'uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@master',
@@ -332,20 +333,16 @@ Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 $bad = $docs.Clone()
 $bad['README.md'] += "`n## Alternative`n" + '```sh' + "`n$uvInstall`n" + '```'
 Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
-foreach ($replacement in @(
-    $uvPinned.Replace('@vX.Y.Z', '@master'),
-    $uvPinned.Replace('@vX.Y.Z', '@latest'),
-    $uvPinned.Replace('@vX.Y.Z', ''),
-    $uvPinned.Replace('@vX.Y.Z', "@$version"),
-    '# missing pinned install'
-)) {
+foreach ($readme in @('README.md', 'README.ES.md')) {
+    foreach ($replacement in @('`master`', '`latest`', '', $version, '# missing version hint')) {
+        $bad = $docs.Clone()
+        $bad[$readme] = $bad[$readme].Replace($versionHint, $replacement)
+        Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
+    }
     $bad = $docs.Clone()
-    $bad['README.md'] = $bad['README.md'].Replace($uvPinned, $replacement)
+    $bad[$readme] = $bad[$readme].Replace(('`' + $uvInstall.Split('@')[-1] + '`'), '`v0.0.1`')
     Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 }
-$bad = $docs.Clone()
-$bad['README.ES.md'] = $bad['README.ES.md'].Replace($uvPinned, $uvPinned.Replace('@vX.Y.Z', '@master'))
-Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 $bad = $docs.Clone()
 $bad['.project-version'] = 'v9.9.9'
 Assert-Rejected $bad $version 'DOC_ACTIVE_RELEASE_IDENTITY_MISMATCH'

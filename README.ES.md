@@ -24,86 +24,118 @@ Después de [instalar Olympus](#fast-install), abre OpenCode en tu proyecto y di
 
 > 🐛 **Corrige:** Averigua por qué falla esta API, corrige la causa y ejecuta las pruebas relevantes.
 
-**🧭 Empieza con Kael.** Se encarga de sumar especialistas cuando aportan algo. No tienes que elegir un agente para cada paso.
+**🧭 Empieza con Kael.** Se encarga de sumar especialistas cuando aportan algo. No tienes que elegir
+un agente para cada paso.
 
-Kael conserva la evidencia de validación aplicable durante la implementación, los pull requests, CI y las etapas de publicación, así que no hace falta repetir pruebas solo porque cambió la etapa. Si queda un criterio de aceptación sin validar, solicita la comprobación mínima necesaria; las revisiones y los controles de publicación obligatorios siguen vigentes.
+Kael conserva la evidencia de validación aplicable durante la implementación, los pull requests, CI
+y las etapas de publicación, así que no hace falta repetir pruebas solo porque cambió la etapa.
+Si queda un criterio de aceptación sin validar, solicita la comprobación mínima necesaria; las revisiones
+y los controles de publicación obligatorios siguen vigentes.
 
-Para una tarea normal, describe el resultado a Kael; no necesitas un comando slash de Olympus ni forzar trabajo paralelo.
+Para una tarea normal, describe el resultado a Kael; no necesitas un comando slash de Olympus ni forzar
+trabajo paralelo.
+
+### 💬 ¿Qué te dirá Kael?
+
+Si le pides que corrija la API, podrías recibir mensajes como estos según el resultado.
+
+| Estado | Ejemplo de respuesta |
+| --- | --- |
+| 🔎 En curso | Kovan reproduce el error de la API. |
+| ✅ Resuelto | La API funciona. Pasaron las 14 pruebas. |
+| 🚧 Bloqueado | ¿Puedes iniciar la base de datos local? |
+| 🧪 Sin verificar | Falta probar la API con el servicio real. |
 
 <a id="fast-install"></a>
 
 ## ⚡ Instala o actualiza
 
-**Requisitos:** OpenCode V2, Python 3.11+, Git y [uv](https://docs.astral.sh/uv/getting-started/installation/). En Windows, las operaciones sobre recursos también requieren PowerShell 7 (`pwsh`). Los mismos comandos funcionan en Windows y Linux.
+📦 **Necesitas** OpenCode V2, Python 3.11+, Git y [uv](https://docs.astral.sh/uv/getting-started/installation/).
+En Windows también necesitas PowerShell 7 (`pwsh`).
 
-Elige un tag de las [versiones estables publicadas](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest). Desde v0.17.0, instala el paquete CLI seleccionado y después los recursos globales. El ejemplo usa v0.17.0; comprueba que el tag esté publicado antes de ejecutarlo:
+🔄 **¿Ya usas Olympus?** Instala la [última versión estable][latest] con los mismos dos comandos.
+Conservas tu perfil personalizado y las extensiones activadas.
+
+📌 Cambia `v0.17.0` por la versión publicada que prefieras (`vX.Y.Z`).
 
 ```sh
 uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.17.0
 olympus install
 ```
 
-Comprueba que el directorio indicado por `uv tool dir --bin` esté en PATH y que se seleccione el ejecutable de uv antes de gestionar los recursos. Verifica con `olympus version` y `olympus doctor --scope global`.
+✅ Verifica con `olympus version` y `olympus doctor --scope global`.
 
-🛡️ **Alcance:** la instalación es **global para tu usuario y solo para OpenCode**. Las operaciones sobre recursos usan los archivos incluidos en el paquete CLI, y configuran a Kael como agente global predeterminado. El paquete CLI y los recursos se administran por separado.
+💡 `olympus update` te muestra el comando de instalación si hay una versión nueva. Olympus se instala
+solo en OpenCode, de forma global para tu usuario. Kael es el agente inicial.
 
-**¿Actualizas desde v0.15.5 o anterior?** Conserva el CLI operativo hasta verificar el ejecutable de uv. La transición real desde la distribución anterior solo se ha cualificado en Linux. Consulta la [guía de transición](docs/INSTALLATION.md#one-time-linux-cli-transition-from-v0155) y las [indicaciones para el ejecutable en Windows](docs/INSTALLATION.md#advanced-install-from-a-local-source-checkout).
-
-## 📌 Instala una versión específica
-
-Elige un tag inmutable más reciente y verificado y sustituye `vX.Y.Z`. Para actualizar el CLI y los recursos globales:
-
-```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@vX.Y.Z
-olympus install
-```
-
-Con el nuevo ciclo de vida, el tag fija el CLI y sus recursos incluidos. Ejecuta `olympus update` para consultar una versión estable posterior y obtener el comando de uv. Las versiones anteriores conservan sus comandos originales; consulta la [guía avanzada](docs/INSTALLATION.md#install-a-specific-version). `@latest` no es un selector de releases de GitHub. Un tag fijo no selecciona automáticamente versiones posteriores.
+[📖 Antes de v0.17.0](docs/INSTALLATION.md#install-a-specific-version)
 
 <a id="the-team"></a>
 
 ## 👥 Conoce al equipo
 
-| Primario | Responsabilidad |
-| --- | --- |
-| 🧭 **Kael — The Orchestrator** | Decide y coordina la ejecución, reconcilia la evidencia, evalúa la aceptación y cierra la tarea. Consulta directamente los archivos del proyecto dentro del alcance autorizado. Delega en Kovan las ediciones, los comandos de shell y Git y las pruebas. |
-| 🗺️ **Atlas — The Planner** | Primario independiente de análisis y planificación de solo lectura. Entrega un plan acotado a Kael; no ejecuta ni acepta el trabajo. |
+🧭 **Kael** coordina la ejecución con cuatro especialistas. 🗺️ **Atlas** prepara un plan de solo lectura sin delegar.
 
-**Los cuatro especialistas de Kael**
+| Agente | Rol | Tarea | ⚡ Token Efficient | ⚖️ Equilibrado |
+| --- | --- | --- | --- | --- |
+| **🧭 Kael** | Orquestador | Coordina y valida la entrega. | gpt-6.2-sol · high | gpt-6.3-astra · medium |
+| **🗺️ Atlas** | Planificador | Prepara un plan de solo lectura. | gpt-6.2-sol · high | gpt-6.2-sol · medium |
+| **🔎 Veyra** | Explorador | Busca código y documentación. | gpt-6-luna · max | gpt-6-luna · low |
+| **💻 Kovan** | Desarrollador | Implementa y ejecuta pruebas. | gpt-6-luna · max | gpt-6.1-terra · medium |
+| **⚖️ Vera** | Revisora | Detecta errores y regresiones. | gpt-6-luna · max | gpt-6.2-sol · high |
+| **🛡️ Talos** | Centinela | Evalúa riesgos de seguridad. | gpt-6.2-sol · high | gpt-6.1-terra · medium |
 
-| Agente | Cuándo te ayuda |
-| --- | --- |
-| 🔎 **Veyra — The Explorer** | Encuentra código, documentación y evidencia relevante. |
-| 💻 **Kovan — The Developer** | Investiga, implementa cambios acotados y ejecuta comprobaciones enfocadas. |
-| ⚖️ **Vera — The Reviewer** | Revisa cambios de forma independiente para detectar errores y regresiones. |
-| 🛡️ **Talos — The Sentinel** | Diagnostica fallas de seguridad y evalúa su impacto. |
+[🎛️ Elige un perfil y copia los comandos →](docs/guide/perfiles-de-modelos.md)
 
-Atlas es un primario independiente de solo lectura y nunca inicia agentes hijos. Los seis IDs estables son `kael`, `atlas`, `kovan`, `veyra`, `vera` y `talos`.
+- ⚡ **Token Efficient** usa Luna para explorar, implementar y revisar cambios.
+  Es el [perfil predeterminado](olympus/core/models.toml).
+- ⚖️ **Equilibrado** (en pruebas) combina Astra, Sol, Terra y Luna. Puede consumir más tokens incluso
+  con menos esfuerzo de razonamiento.
 
-## 💬 Actualizaciones claras
+<a id="extensions"></a>
 
-Empieza por lo que ocurrió. Nombra quién actuó, el resultado y la evidencia
-relevante; si hay un bloqueo, indica la condición y un siguiente paso útil. Las
-respuestas simples deben sonar naturales: estos ejemplos no son una plantilla
-obligatoria.
+<a id="project-compatibility"></a>
 
-| Caso | Antes | Mejor |
+## 🔌 Compatibilidad con otros proyectos
+
+¿Ya usas Engram o EvoSpec? Activa la opción correspondiente en Olympus. Ambas vienen desactivadas y
+requieren que instales el proyecto por separado.
+
+| Proyecto | Uso | Compatibilidad |
 | --- | --- | --- |
-| Directa | «Voy a revisarlo». | «La API rechaza solicitudes sin `X-Request-ID`; las válidas devuelven `200`.» |
-| En curso | «Sigo con ello». | «EN CURSO — Kovan ejecuta la prueba enfocada de la API; resumiré el resultado cuando termine». |
-| Completada | «Listo». | «COMPLETADA — Kovan superó la suite enfocada de la API (14/14 pruebas); no queda trabajo solicitado». |
-| Bloqueada | «No se pudo completar». | «BLOQUEADA — no hay una base de datos local, así que Kovan no puede ejecutar la comprobación de migración. Iníciala y vuelve a ejecutar `pytest tests/test_migration.py`.» |
-| No ejecutada | «Todas las comprobaciones pasaron». | «NO EJECUTADA — omití la comprobación opcional en vivo porque no había un servicio disponible; las pruebas unitarias sí pasaron». |
+| 🧠 [Engram][engram] | Memoria | Kael puede buscar y leer recuerdos. |
+| 📋 [EvoSpec][evo] | Requisitos | Veyra puede omitir consultas de estado. |
 
-🧠 **Modelos predeterminados:** los roles Sol usan GPT‑6.2 Sol. Los roles Luna y los modelos que elegiste explícitamente no cambian. [Configuración de modelos (en inglés) →](docs/INSTALLATION.md#olympus-cli)
+🧠 **Engram** restringe 12 acciones de memoria del agente global Kael. Un cliente compatible decide
+cuándo Veyra puede omitir una consulta de EvoSpec.
+
+💡 **Para EvoSpec** necesitas el adaptador del proyecto y un cliente que envíe metadatos.
+Las delegaciones nativas de OpenCode 2.5.1 solo envían texto.
+
+🎛️ Ejecuta la línea del proyecto que uses y comprueba el resultado con el último comando en
+`Global OpenCode extensions`.
+
+```sh
+olympus config enable-extension engram
+olympus config enable-extension evospec
+olympus config list --scope global
+```
+
+[📖 Configura cada integración](docs/reference/extensions.md)
 
 <a id="task-parallelism"></a>
 
 ## 🧭 Flujos de trabajo normales
 
-Describe el resultado a Kael en lenguaje natural. Elige el flujo mínimo útil y adapta el trabajo paralelo a las tareas independientes que ya están listas; Atlas es de solo lectura y no inicia agentes hijos. Olympus no ofrece comandos slash para tareas.
+Describe el resultado a Kael en lenguaje natural. Elige el flujo mínimo útil y adapta el trabajo
+paralelo a las tareas independientes que ya están listas; Atlas es de solo lectura y no inicia agentes
+hijos. Olympus no ofrece comandos slash para tareas.
 
-El límite de instrucciones predeterminado de Kael es de 10 agentes hijos directos por sesión principal y puede configurarse entre 1 y 20. Es un límite, no una meta ni una garantía del scheduler nativo. Una solicitud explícita de optimización aún requiere aprobar cualquier dirección no resuelta y aportar evidencia medida de antes/después, delta, objetivo y corrección. [Detalles del flujo (en inglés) →](docs/WORKFLOWS.md#ordinary-workflows)
+El límite de instrucciones predeterminado de Kael es de 10 agentes hijos directos por sesión principal
+y puede configurarse entre 1 y 20. Es un límite, no una meta ni una garantía del scheduler nativo.
+Una solicitud explícita de optimización aún requiere aprobar cualquier dirección no resuelta y aportar
+evidencia medida de antes/después, delta, objetivo y corrección.
+[Detalles del flujo (en inglés) →](docs/WORKFLOWS.md#ordinary-workflows)
 
 <a id="portable-cli"></a>
 
@@ -111,14 +143,26 @@ El límite de instrucciones predeterminado de Kael es de 10 agentes hijos direct
 
 | Comando | Para qué sirve |
 | --- | --- |
-| `olympus --help` | Consulta los comandos más usados y sus ejemplos. |
-| `olympus update` | Consulta una versión posterior e imprime el comando de uv con tag fijo, sin cambios. |
-| `olympus install` | Instala o actualiza los recursos globales desde el paquete CLI actual. |
-| `olympus agents list` | Consulta los modelos y el nivel de razonamiento de los agentes. |
-| `olympus config set-max-parallel 10` | Configura el límite predeterminado de Kael; el rango es de 1–20 agentes hijos directos por sesión principal. |
-| `olympus doctor --scope global` | Revisa la instalación global sin modificarla. |
+| `olympus --help` | Muestra la ayuda. |
+| `olympus update` | Consulta la última versión estable. |
+| `olympus install` | Actualiza los recursos globales. |
+| `olympus agents list` | Muestra modelos y esfuerzo. |
+| `olympus config set-max-parallel 10` | Fija el límite de agentes (1–20). |
+| `olympus doctor --scope global` | Verifica la instalación global. |
 
-🔍 **¿Necesitas más detalles?** Prueba `olympus update --help` para ver la ayuda del comando o agrega `--verbose` para ver qué se ejecutó. Para automatizar, usa `--json` en los comandos que lo admiten. [Todos los comandos y opciones avanzadas (en inglés) →](docs/INSTALLATION.md#olympus-cli)
+🔍 **¿Necesitas más detalles?** Prueba `olympus update --help` para ver la ayuda del comando o agrega
+`--verbose` para ver qué se ejecutó. Para automatizar, usa `--json` en los comandos que lo admiten.
+[📖 Más opciones →](docs/INSTALLATION.md#olympus-cli)
+
+<a id="troubleshooting"></a>
+
+## 🩺 Solución de problemas
+
+### ¿La terminal no reconoce `olympus`?
+
+1. Ejecuta `uv tool dir --bin` para localizar la carpeta de ejecutables.
+2. Añade esa carpeta al `PATH` de tu usuario y abre otra terminal.
+3. Ejecuta `olympus version`. Si faltó el segundo paso de instalación, ejecuta `olympus install`.
 
 <a id="fast-uninstall"></a>
 
@@ -129,7 +173,10 @@ olympus uninstall
 uv tool uninstall olympusagents
 ```
 
-El primer comando elimina únicamente los recursos globales de OpenCode administrados por Olympus que no se hayan modificado. Ejecuta el segundo tras eliminar los recursos correctamente para quitar el paquete CLI administrado por uv. La eliminación del paquete por sí sola no toca los recursos de OpenCode. [Detalles de desinstalación (en inglés) →](docs/INSTALLATION.md)
+El primer comando elimina únicamente los recursos globales de OpenCode administrados por Olympus que
+no se hayan modificado. Ejecuta el segundo tras eliminar los recursos correctamente para quitar el
+paquete CLI administrado por uv. La eliminación del paquete por sí sola no toca los recursos de OpenCode.
+[Detalles de desinstalación (en inglés) →](docs/INSTALLATION.md)
 
 <a id="guides"></a>
 
@@ -137,23 +184,32 @@ El primer comando elimina únicamente los recursos globales de OpenCode administ
 
 La documentación técnica está en inglés.
 
-| Tema | Dónde encontrarlo |
-| --- | --- |
-| ⚡ **Instalación y desinstalación** | [Alcance, opciones y solución de problemas](docs/INSTALLATION.md) |
-| 🎯 **Cómo usar Olympus** | [Comandos y ejemplos](docs/WORKFLOWS.md) |
-| 🛠️ **CLI** | [Configuración y diagnósticos](docs/INSTALLATION.md#olympus-cli) |
-| 🧩 **Soporte de OpenCode** | [Funciones compatibles y sus límites](docs/HARNESS-CAPABILITIES.md) |
-| 🛡️ **Seguridad** | [Reporta un problema de seguridad](SECURITY.md) |
-| 🧑‍💻 **Contribuye** | [Desarrollo](docs/DEVELOPMENT.md) · [Hoja de ruta](docs/ROADMAP.md) · [Árboles de trabajo](docs/WORKTREES.md) |
-| 📦 **Versiones** | [Última versión estable](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) · [Todas las versiones](https://github.com/Edulynch/OpenCode-OlympusAgents/releases) · [Registro de cambios](CHANGELOG.md) |
-| 📖 **Toda la documentación** | [Índice de guías](docs/README.md) · [Licencia](LICENSE) |
+- ⚡ [Instalación y desinstalación](docs/INSTALLATION.md)
+- 🎯 [Flujos de trabajo](docs/WORKFLOWS.md)
+- 🛠️ [Comandos y opciones](docs/INSTALLATION.md#olympus-cli)
+- 🧩 [Compatibilidad con OpenCode](docs/HARNESS-CAPABILITIES.md)
+- 🛡️ [Reporta un problema de seguridad](SECURITY.md)
+- 🧑‍💻 [Desarrollo](docs/DEVELOPMENT.md) · [Hoja de ruta](docs/ROADMAP.md)
+- 🌳 [Árboles de trabajo](docs/WORKTREES.md)
+- 📦 [Versiones][releases] · [Cambios](CHANGELOG.md) · [Última][latest]
+- 📖 [Índice de guías](docs/README.md) · [Licencia](LICENSE)
 
 ## 🔗 Menciones
 
-- [XERJ Corpus Hub](https://hub.xerj.org/corpus/edulynch--opencode-olympusagents) — un catálogo de proyectos de código abierto que da más contexto a las herramientas de IA.
+- [XERJ Corpus Hub][xerj] — un catálogo de proyectos de código abierto que da más contexto a las herramientas de IA.
 
 ## ⚖️ Uso y responsabilidad
 
-Los agentes pueden modificar archivos y ejecutar comandos según los permisos que les concedas. Empieza en una rama de prueba, comprueba que los permisos correspondan a la tarea y revisa los cambios propuestos antes de aplicarlos o integrarlos. Ejecuta las comprobaciones pertinentes y confirma los resultados antes de confiar en ellos.
+Los agentes pueden modificar archivos y ejecutar comandos según los permisos que les concedas.
+Empieza en una rama de prueba, comprueba que los permisos correspondan a la tarea y revisa los cambios
+propuestos antes de aplicarlos o integrarlos. Ejecuta las comprobaciones pertinentes y confirma los
+resultados antes de confiar en ellos.
 
-Olympus se proporciona «tal cual», sin garantías. Consulta la [licencia MIT](LICENSE) para conocer los términos completos, incluida la limitación de responsabilidad.
+Olympus se proporciona «tal cual», sin garantías. Consulta la [licencia MIT](LICENSE) para conocer
+los términos completos, incluida la limitación de responsabilidad.
+
+[engram]: https://github.com/Gentleman-Programming/engram
+[evo]: https://github.com/Edulynch/OpenCode-EvoSpec
+[latest]: https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest
+[releases]: https://github.com/Edulynch/OpenCode-OlympusAgents/releases
+[xerj]: https://hub.xerj.org/corpus/edulynch--opencode-olympusagents

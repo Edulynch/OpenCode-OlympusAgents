@@ -20,6 +20,8 @@ Issue #91 keeps documentation versioned in this repository. Enabling or publishi
 ## User guides
 
 - [Installation](INSTALLATION.md) — install and remove Olympus, check requirements, and troubleshoot.
+- 🎛️ [Model profiles](guide/model-profiles.md) ·
+  [Perfiles de modelos](guide/perfiles-de-modelos.md)
 - [Workflows](WORKFLOWS.md) — use Olympus commands and follow task examples.
 - [Worktrees](WORKTREES.md) — set up Olympus in an OpenCode Git worktree.
 

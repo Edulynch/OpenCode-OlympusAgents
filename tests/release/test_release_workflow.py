@@ -5270,33 +5270,39 @@ class PromotionGuardEventPathTests(unittest.TestCase):
 
     def test_guard_accepts_valid_same_repository_nonmaster_refs(self):
         script = extract_promotion_guard_script()
-        for head_ref, expected_state in (
-            ("develop", "success"),
-            ("feature/release-admission", "success"),
-            ("fix/release-guard", "success"),
-            ("release/v1.2.3", "success"),
-            ("develop/topic", "success"),
-            ("topic/without-prefix-policy", "success"),
-            ("Develop", "success"),
-            ("master", "failure"),
-            ("", "failure"),
-            (None, "failure"),
-            ("feature/", "failure"),
-            ("fix/ ", "failure"),
-            ("release//candidate", "failure"),
-            ("bad..name", "failure"),
-            ("refs/heads/topic", "success"),
+        for head_ref, draft, expected_state in (
+            ("develop", True, "pending"),
+            ("develop", False, "success"),
+            ("develop", True, "pending"),
+            ("master", True, "failure"),
+            ("develop", None, "failure"),
+            ("feature/release-admission", False, "success"),
+            ("fix/release-guard", False, "success"),
+            ("release/v1.2.3", False, "success"),
+            ("develop/topic", False, "success"),
+            ("topic/without-prefix-policy", False, "success"),
+            ("Develop", False, "success"),
+            ("master", False, "failure"),
+            ("", False, "failure"),
+            (None, False, "failure"),
+            ("feature/", False, "failure"),
+            ("fix/ ", False, "failure"),
+            ("release//candidate", False, "failure"),
+            ("bad..name", False, "failure"),
+            ("refs/heads/topic", False, "success"),
         ):
-            with self.subTest(head_ref=head_ref):
+            with self.subTest(head_ref=head_ref, draft=draft):
                 with tempfile.TemporaryDirectory() as temp:
                     event_path = Path(temp) / "event.json"
                     sha = "a" * 40
                     event_path.write_text(
                         json.dumps({
+                            "number": 10,
                             "repository": {"full_name": release.REPOSITORY},
                             "pull_request": {
+                                "number": 10,
                                 "state": "open",
-                                "draft": False,
+                                "draft": draft,
                                 "base": {
                                     "ref": "master",
                                     "repo": {"full_name": release.REPOSITORY},
@@ -5321,6 +5327,10 @@ class PromotionGuardEventPathTests(unittest.TestCase):
 
                     def fake_urlopen(request, timeout):
                         parsed = urllib.parse.urlparse(request.full_url)
+                        if request.get_method() == "GET":
+                            self.assertEqual(parsed.path, f"/repos/{release.REPOSITORY}/pulls/10")
+                            live = json.loads(event_path.read_text(encoding="utf-8"))["pull_request"]
+                            return io.BytesIO(json.dumps(live).encode())
                         payload = json.loads(request.data)
                         posted.append((parsed.path, payload))
                         self.assertEqual(
@@ -5336,7 +5346,7 @@ class PromotionGuardEventPathTests(unittest.TestCase):
                         mock.patch("urllib.request.urlopen", side_effect=fake_urlopen),
                         redirect_stdout(io.StringIO()),
                     ):
-                        if expected_state == "success":
+                        if expected_state in ("success", "pending"):
                             exec(compile(script, "promotion-guard.yml", "exec"), {})
                         else:
                             with self.assertRaisesRegex(SystemExit, "PROMOTION_SOURCE_INVALID"):
@@ -5444,7 +5454,8 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertRegex(text, r"permissions:\s*\{\}")
         self.assertIn("statuses: write", text)
         self.assertNotIn("contents:", text)
-        self.assertNotIn("pull-requests:", text)
+        self.assertIn("pull-requests: read", text)
+        self.assertIn("group: promotion-source-${{ github.event.number }}", text)
         self.assertIn('"context": "Promotion source"', text)
         self.assertIn('event_path = os.environ.get("GITHUB_EVENT_PATH")', text)
         self.assertNotIn("github.event_path", text)

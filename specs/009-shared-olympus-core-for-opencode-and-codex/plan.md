@@ -39,6 +39,17 @@ inference, installation or publication.
 records a 5924-byte guide and 11 or 12 scripted requests, down from 16.
 Real token savings remain unknown. T006 stays blocked after attempt 1.
 
+#### Offline budget qualification
+
+At 13146ff measure full local provider payloads for both delivery patterns with a
+local tokenizer. Calibrate against recorded real first requests, retain cache and
+reasoning, and separate estimates from observed usage. Test sensitivity to extra
+waits and longer replies. No inference, installation changes or T006 retry.
+
+[Offline estimates](pilot-410.md#offline-budget-qualification) put inclusive input
+at 124472 together or 136658 split. Neither establishes fit under 120000.
+Output remains sensitive to reasoning. Keep T006 blocked and AC09 pending.
+
 #### Six-role offline validation
 
 [Native six-role record](pilot-410.md#six-native-roles-with-a-scripted-provider) at 62c6b4b

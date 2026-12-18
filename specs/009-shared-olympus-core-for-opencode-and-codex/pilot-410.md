@@ -102,6 +102,78 @@ At 11 requests the 120000 input threshold allows about 10909 inclusive tokens
 per request on average, at 12 it allows 10000. Real savings and budget fit
 remain unknown. No inference, user installation changes or new T006 attempt.
 
+## Offline budget qualification
+
+2026-12-18, candidate 13146ff, pinned Windows CLI above, synthetic team exercise.
+No real sampling, credentials, changes to the installation or new T006 attempt.
+**Budget fit unverified.** Both central estimates exceed the inclusive input cap.
+The prior last-response exception applied only to the spent attempt.
+
+| Role | Calls together / split | Input together | Input split |
+| --- | ---: | ---: | ---: |
+| Kael | 5 / 6 | 61437 | 73629 |
+| Atlas | 1 / 1 | 10545 | 10545 |
+| Veyra | 1 / 1 | 10390 | 10390 |
+| Talos | 1 / 1 | 10440 | 10440 |
+| Kovan | 2 / 2 | 21206 | 21201 |
+| Vera | 1 / 1 | 10454 | 10453 |
+| Total | 11 / 12 | 124472 | 136658 |
+
+| Input sensitivity, cap 120000 | Together | Split |
+| --- | ---: | ---: |
+| Full compact JSON payloads including transport metadata | 135854 | 148882 |
+| Serialized input arrays including tools, messages and history | 128818 | 141170 |
+| Additional tools within those arrays | 50003 | 54701 |
+| Calibrated estimate with original exercise length | 124472 | 136658 |
+| Input before final Kael response | 111120 | 123184 |
+| Short fixture prompt instead | 122982 | 134888 |
+| Short prompt and half the estimated history growth | 119789 | 131113 |
+| Original length plus 100 tokens per specialist result carried into later Kael calls | 125872 | 138158 |
+
+In the split sequence Vera crosses the threshold before Kael's closing request.
+The table projects all calls without censoring them at the threshold. Even the
+optimistic joint case leaves only 211 tokens. To break even in the central split
+case, remove 16658 inclusive input tokens, about 1389 per request on average.
+Investigate repeated tool definitions and message envelopes without weakening
+binding, isolation or closure checks. Tool JSON size is not a guaranteed saving.
+
+### Method and limits
+
+Use the same local setup as above with Node and locally resolvable tiktoken 1.0.22.
+The optional estimator reads the scripted exchange through stdin and prints only
+aggregates and numeric traces. No package installation or network lookup is needed.
+
+```powershell
+$probe = "specs/009-shared-olympus-core-for-opencode-and-codex/native_identity_410.py"
+python3.12 -B $probe --editor team --estimate
+python3.12 -B $probe --editor team --estimate --split
+```
+
+The local o200k_base tokenizer is a proxy. Count every request, including cached
+prefixes. The complete guide appeared in all six roles. Subtract its measured
+reduction (3059 to 1162 tokens) from the first observed live input for each of
+Kael, Atlas, Veyra and Talos. Add each later request's serialized input growth
+over its role's first call. For Kovan and Vera use serialized input plus the median
+difference between the three observed specialists' adjusted first inputs and
+their simulated inputs (minus 522 together, minus 508 split). The shorter exercise
+subtracts 404 minus the fixture prompt size (106 or 109) per Kael request.
+
+The synthetic flag exercise differs from the original policy task. Historical
+child messages are not reconstructed. Native identifiers vary on each run.
+Serialization, server framing, actual model tokenization, reasoning and the
+number of calls can all change. Sensitivity cases are not confidence bounds.
+
+| Output sensitivity, cap 6000 including reasoning | Together | Split |
+| --- | ---: | ---: |
+| Serialized simulated reply items | 1646 | 1718 |
+| Plus 277 reasoning tokens every call | 4693 | 5042 |
+| Plus 500 reasoning tokens every call instead | 7146 | 7718 |
+
+277 was Talos's observed reasoning count, not a ceiling. With those simulated
+items, average headroom for hidden reasoning is 395 or 356 tokens per call.
+Neither output fit nor a five-minute real completion is established offline.
+Both scripted cases verified the edit and closure of all five children.
+
 ## Baseline
 
 - OlympusAgents `143c3635030244bc580375f00a10abde5f44c731` from a Git archive.

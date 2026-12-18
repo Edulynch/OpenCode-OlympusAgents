@@ -12,8 +12,9 @@ names = ["parent", "atlas", "kovan", "forged"]
 if attached:
     names += [*interrupts, "cancel", "stale", "deadline", "after-write"]
 split = "--split" in sys.argv[1:]
-args = [a for a in sys.argv[1:] if a not in ("--editor", "--split")]
-assert not split or (attached and args == ["team"])
+estimate = "--estimate" in sys.argv[1:]
+args = [a for a in sys.argv[1:] if a not in ("--editor", "--split", "--estimate")]
+assert not (split or estimate) or (attached and args == ["team"])
 if not args:
     import subprocess
 
@@ -273,6 +274,7 @@ if attached:
 
 
 requests = []
+replies = {}
 requests_lock = threading.Lock()
 
 
@@ -338,6 +340,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "content": [{"type": "output_text", "text": "fixture complete"}],
             }
         items = item if isinstance(item, list) else [item]
+        if estimate:
+            with requests_lock:
+                replies[num] = items
         events = [
             {"type": "response.created", "response": {"id": f"resp_{num}"}},
             *(
@@ -769,6 +774,15 @@ try:
             if data["reasoning"]["effort"] == "medium"
         )
     print(case, decisions, len(requests), "local requests", flush=True)
+    if estimate:
+        subprocess.run(
+            ["node", str(Path(__file__).with_name("estimate_410.cjs"))],
+            input=json.dumps(dict(
+                requests=requests, replies=replies, guide=guide, guides=team.guides, prompt=prompt,
+            )),
+            text=True,
+            check=True,
+        )
 
 finally:
     p.stdin.close()

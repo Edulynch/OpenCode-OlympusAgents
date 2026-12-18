@@ -1,0 +1,297 @@
+"""Fixed local provider transcript and independent checks for #410. No inference."""
+
+import json
+import threading
+import time
+import tomllib
+from datetime import UTC, datetime
+
+EFFORT = {
+    "atlas": "medium",
+    "veyra": "low",
+    "talos": "high",
+    "kovan": "medium",
+    "vera": "high",
+}
+RULE = "Only stage is enabled. Production and backup must stay disabled."
+RESULT = {
+    "atlas": "A410 table stage=true production=false backup=false",
+    "veyra": "V410 only stage may be enabled",
+    "talos": "T410 stage.enabled is false contrary to the rule",
+    "kovan": "K410 assigned stage flag was verified",
+    "vera": "R410 verified one change and the final table",
+}
+FINISH = "Kael410 results reconciled"
+BATCHES = [("atlas", "veyra"), ("talos",), ("kovan",), ("vera",)]
+ORIGINAL = b'{"stage":{"enabled":false},"production":{"enabled":false},"backup":{"enabled":false}}\n'
+FINAL = ORIGINAL.replace(b"false", b"true", 1)
+
+
+class Team:
+    def __init__(self, project):
+        self.project = project
+        self.guides = {
+            r: tomllib.loads(
+                (project / ".codex/agents" / f"{r}.toml").read_text(encoding="utf8")
+            )["developer_instructions"].strip()
+            for r in EFFORT
+        }
+        self.kael = (project / "AGENTS.md").read_text(encoding="utf8").strip()
+        self.started = time.monotonic()
+        self.ids = {}
+        self.seen = {}
+        self.times = {}
+        self.pair = threading.Barrier(2, timeout=6)
+        self.done = set()
+        self.closed = set()
+        self.delivered = set()
+        self.sent = {}
+        self.ready = threading.Event()
+        self.final = False
+        self.peak = 0
+        self.final_seen = False
+        self.notify = None
+        self.active = set()
+        self.turns = set()
+        print("UTC", datetime.now(UTC).isoformat(), flush=True)
+
+    def stamp(self, r, event):
+        assert (r, event) not in self.times
+        self.times[r, event] = round(time.monotonic() - self.started, 6)
+        print(self.times[r, event], r, event, flush=True)
+
+    def message(self, r):
+        if r == "atlas":
+            return "Build the test table. " + ORIGINAL.decode() + RULE
+        if r == "veyra":
+            return "Extract the rule. " + RULE
+        if r == "talos":
+            return RULE + " stage.enabled=false. Diagnose."
+        if r == "kovan":
+            return RESULT["talos"] + ". Propose stage.enabled=true once."
+        return (
+            "Verify the frozen change. "
+            + RULE
+            + " Before "
+            + ORIGINAL.decode()
+            + " After "
+            + FINAL.decode()
+        )
+
+    def reply(self, data, num, fn):
+        text = json.dumps(data["input"], ensure_ascii=False)
+
+        def includes(s):
+            return json.dumps(s, ensure_ascii=False)[1:-1] in text
+
+        found = [r for r, g in self.guides.items() if includes(g)]
+        assert len(found) <= 1
+        r = found[0] if found else "kael"
+        assert data["reasoning"]["effort"] == EFFORT.get(r, "low")
+        self.seen[r] = self.seen.get(r, 0) + 1
+        assert r == "kael" or self.seen[r] <= (2 if r == "kovan" else 1)
+
+        def msg(out):
+            return {
+                "type": "message",
+                "id": f"msg_{num}",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": out}],
+            }
+
+        if r != "kael":
+            assert includes(self.message(r).strip())
+            if r in BATCHES[0]:
+                # Force a reproducible overlap, not a speed benchmark.
+                self.pair.wait()
+            if r == "kovan":
+                if self.seen[r] == 1:
+                    return fn(
+                        "set_flag",
+                        {"section": "stage", "flag": "enabled", "value": True},
+                        namespace="olympus_policy",
+                    )
+                assert "verifiedFlag" in text
+            if r == "vera":
+                frozen = (self.project / "policy.json").read_bytes()
+                assert frozen == FINAL
+                assert json.loads(frozen) == {
+                    name: {"enabled": name == "stage"}
+                    for name in ("stage", "production", "backup")
+                }
+            return msg(RESULT[r])
+        assert includes(self.kael)
+        for who, result in RESULT.items():
+            messages = [
+                i
+                for i in data["input"]
+                if i.get("type") == "agent_message"
+                and i.get("author") == "/root/" + who
+                and i.get("recipient") == "/root"
+                and result in str(i["content"])
+            ]
+            if messages and who not in self.delivered:
+                assert len(messages) == 1 and who in self.done
+                self.delivered.add(who)
+                self.stamp(who, "consumed")
+        if self.delivered - self.closed:
+            self.ready.clear()
+            self.notify()
+            assert self.ready.wait(10)
+        for batch in BATCHES:
+            for who in batch:
+                if who not in self.sent:
+                    if who == batch[0]:
+                        for name in batch:
+                            self.stamp(name, "ready")
+                            self.stamp(name, "booked")
+                    task = fn(
+                        "spawn_agent",
+                        {
+                            "agent_type": who,
+                            "task_name": who,
+                            "fork_turns": "none",
+                            "message": self.message(who),
+                        },
+                        namespace="collaboration",
+                    )
+                    task["call_id"] = "spawn_" + who
+                    self.sent[who] = True
+                    return task
+            if not set(batch) <= self.delivered:
+                return fn(
+                    "wait_agent", {"timeout_ms": 10000}, namespace="collaboration"
+                )
+        self.final = True
+        return msg(FINISH)
+
+    def observe(self, m, parent):
+        a = m.get("params", {})
+        method = m.get("method")
+        it = a.get("item", {})
+        tid = a.get("threadId")
+        if (
+            method == "item/completed"
+            and it["type"] == "subAgentActivity"
+            and it["kind"] == "started"
+        ):
+            role = it["id"].removeprefix("spawn_")
+            assert tid == parent and role in EFFORT and role not in self.ids.values()
+            assert it["model"] == "gpt-6-luna" and it["reasoningEffort"] == EFFORT[role]
+            assert it["agentThreadId"] not in self.ids and it["agentThreadId"] != parent
+            self.ids[it["agentThreadId"]] = role
+            self.active.add(role)
+            self.peak = max(self.peak, len(self.active))
+            assert self.peak <= 2
+        if method == "turn/started":
+            assert tid == parent or tid in self.ids
+            if tid == parent:
+                self.stamp("kael", "start")
+        if method == "turn/completed" and tid == parent:
+            self.stamp("kael", "terminal")
+        if tid in self.ids:
+            role = self.ids[tid]
+            if method == "turn/started":
+                assert a["turn"]["id"] not in self.turns
+                self.turns.add(a["turn"]["id"])
+                self.stamp(role, "start")
+            if method == "item/started":
+                assert it["type"] in {
+                    "agentMessage",
+                    "userMessage",
+                    "reasoning",
+                    "dynamicToolCall",
+                }
+                if it["type"] == "dynamicToolCall":
+                    assert role == "kovan"
+            if method == "item/completed" and it["type"] == "agentMessage":
+                assert it["text"] == RESULT[role] and role not in self.done
+                self.done.add(role)
+            if method == "turn/completed":
+                assert role in self.done
+                self.stamp(role, "terminal")
+                return role
+        elif (
+            method == "item/completed"
+            and it["type"] == "agentMessage"
+            and tid == parent
+        ):
+            assert it["text"] == FINISH and self.final and not self.final_seen
+            self.final_seen = True
+        return None
+
+    def retire(self, rpc, drain, parent, session):
+        for role in sorted(self.delivered - self.closed):
+            tid = next(t for t, r in self.ids.items() if r == role)
+            meta = rpc(200, "thread/read", threadId=tid)["thread"]
+            drain()
+            src = meta["source"]["subAgent"]["thread_spawn"]
+            assert (
+                meta["parentThreadId"] == src["parent_thread_id"] == parent
+                and meta["sessionId"] == session
+            )
+            assert meta["agentRole"] == src["agent_role"] == role and src["depth"] == 1
+            assert (
+                meta["model"] == "gpt-6-luna"
+                and meta["reasoningEffort"] == EFFORT[role]
+                and meta["modelProvider"] == "offline"
+            )
+            assert role in self.done and (role, "terminal") in self.times
+            assert meta["id"] == tid and meta["status"]["type"] == "idle"
+            page = rpc(203, "thread/loaded/list")
+            assert not page.get("nextCursor") and set(page["data"]) == {parent} | {
+                t for t, r in self.ids.items() if r in self.active
+            }
+            rpc(201, "thread/archive", threadId=tid)
+            for _ in range(12):
+                page = rpc(202, "thread/loaded/list")
+                drain()
+                if tid not in page["data"]:
+                    break
+                time.sleep(0.05)
+            assert (
+                not page.get("nextCursor")
+                and tid not in page["data"]
+                and parent in page["data"]
+            )
+            self.stamp(role, "closed")
+            self.closed.add(role)
+            self.active.remove(role)
+        self.ready.set()
+
+    def verify(self):
+        assert self.final_seen and not self.active and self.peak == 2
+        assert self.delivered == self.done == self.closed == set(EFFORT)
+        assert self.seen.keys() == set(EFFORT) | {"kael"} and self.seen["kovan"] == 2
+        last = 0
+        for group in BATCHES:
+            for r in group:
+                times = [
+                    self.times[r, k]
+                    for k in (
+                        "ready",
+                        "booked",
+                        "start",
+                        "terminal",
+                        "consumed",
+                        "closed",
+                    )
+                ]
+                assert times == sorted(times) and times[0] >= last
+            last = max(self.times[r, "closed"] for r in group)
+        overlap = min(self.times[r, "terminal"] for r in BATCHES[0]) - max(
+            self.times[r, "start"] for r in BATCHES[0]
+        )
+        assert (
+            overlap > 0
+            and self.times["kael", "start"] <= self.times["atlas", "ready"]
+            and self.times["kael", "terminal"] >= last
+        )
+        print(
+            "Peak",
+            self.peak,
+            "overlap_seconds",
+            round(overlap, 6),
+            "closed",
+            len(self.closed),
+        )

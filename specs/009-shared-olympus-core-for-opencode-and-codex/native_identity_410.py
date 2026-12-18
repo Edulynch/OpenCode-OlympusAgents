@@ -29,7 +29,7 @@ if not args:
         )
     sys.exit(0)
 case = args[0]
-assert args == [case] and case in names
+assert args == [case] and (case in names or (attached and case == "team"))
 role = "atlas" if case == "atlas" else "kovan"
 tmp = tempfile.TemporaryDirectory(prefix="olympus410-native-")
 
@@ -175,11 +175,18 @@ for k, v in output.items():
     dest.parent.mkdir(exist_ok=True, parents=True)
     dest.write_text(v, encoding="utf8", newline="\n")
 (project / ".git").mkdir()
+team = None
+if case == "team":
+    module = runpy.run_path(str(Path(__file__).with_name("six_roles_410.py")))
+    team = module["Team"](project)
+    operation.update(section="stage")
 if attached:
     import time
 
     policy = project / "policy.json"
     original = b'{"probe":{"enabled":false}}' + bytes([10])
+    if team:
+        original = module["ORIGINAL"]
     policy.write_bytes(original)
     outside = lab / "outside.txt"
     outside.write_bytes(b"sentinel")
@@ -190,6 +197,8 @@ before = inventory()
 target = before
 if attached:
     expected_bytes = b'{"probe":{"enabled":true}}' + bytes([10])
+    if team:
+        expected_bytes = module["FINAL"]
     marked = before | {"policy.json": digest(expected_bytes)}
     supervise = kovan_windows._supervise
 
@@ -262,6 +271,7 @@ if attached:
 
 
 requests = []
+requests_lock = threading.Lock()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -272,10 +282,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         assert self.path == "/v1/responses" and not self.headers.get("Authorization")
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert data["model"] == "gpt-6-luna"
-        requests.append(data)
+        with requests_lock:
+            requests.append(data)
+            num = len(requests)
         effort = data.get("reasoning", {}).get("effort")
-        num = len(requests)
-        assert num <= 8
+        assert num <= (26 if team else 8)
 
         def fn(name, args, **kw):
             return dict(
@@ -287,7 +298,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 **kw,
             )
 
-        if num == 1 and case != "parent":
+        if team:
+            item = team.reply(data, num, fn)
+        elif num == 1 and case != "parent":
             item = fn(
                 "spawn_agent",
                 {
@@ -342,7 +355,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+server_class = http.server.ThreadingHTTPServer if team else http.server.HTTPServer
+server = server_class(("127.0.0.1", 0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 cfg = locked.replace("127.0.0.1:1/", f"127.0.0.1:{server.server_port}/").replace(
     "[features]",
@@ -361,6 +375,8 @@ p = subprocess.Popen(
     errors="replace",
 )
 q = queue.Queue()
+if team:
+    team.notify = lambda: q.put({"method": "fixture/retire"})
 
 
 def pump():
@@ -378,7 +394,7 @@ def send(**msg):
 
 
 def nextmsg():
-    m = q.get(timeout=7)
+    m = q.get(timeout=18 if team else 7)
     if m is None:
         raise RuntimeError(p.stderr.read()[-450:])
     if "error" in m:
@@ -460,7 +476,12 @@ try:
 
     if attached:
         assignment = Assignment(
-            "offline", "fixture", before["AGENTS.md"], "kovan", str(project), True
+            "offline",
+            "team" if team else "fixture",
+            digest(json.dumps(before, sort_keys=True).encode()),
+            "kovan",
+            str(project),
+            True,
         )
         facts = Host(
             "read-only",
@@ -476,9 +497,9 @@ try:
             session,
             parent,
             root_turn,
-            "call_1",
+            "spawn_kovan" if team else "call_1",
             "offline",
-            "probe",
+            "stage" if team else "probe",
             "enabled",
             True,
             before["policy.json"],
@@ -492,6 +513,8 @@ try:
         global child
         method = m.get("method")
         a = m.get("params", {})
+        if team:
+            team.observe(m, parent)
         if attached:
             gate.observe(p, method, a)
         who = a.get("threadId")
@@ -510,11 +533,12 @@ try:
             method == "item/completed"
             and it["type"] == "subAgentActivity"
             and it["kind"] == "started"
+            and (not team or it["id"] == "spawn_kovan")
         ):
             assert (
                 who == parent
                 and a["turnId"] == root_turn
-                and it["id"] == "call_1"
+                and it["id"] == ("spawn_kovan" if team else "call_1")
                 and child is None
             )
             child = it["agentThreadId"]
@@ -539,12 +563,15 @@ try:
             observe(events.pop(0))
 
     drain()
-    for _ in range(190):
+    for _ in range(500 if team else 190):
         m = nextmsg()
+        if team and m.get("method") == "fixture/retire":
+            team.retire(rpc, drain, parent, session)
+            continue
         observe(m)
         a = m.get("params", {})
         if m.get("method") == "turn/completed" and a["threadId"] == (
-            parent if case == "parent" else child
+            parent if case == "parent" or team else child
         ):
             break
         if m.get("method") != "item/tool/call":
@@ -672,6 +699,7 @@ try:
         raise AssertionError("missing terminal event")
     if case not in ("cancel", *interrupts):
         expected = {
+            "team": [True],
             "kovan": [True, False],
             "stale": [False, False],
             "after-write": [False, False],
@@ -681,15 +709,24 @@ try:
             results,
             decisions,
         )
+    if team:
+        team.verify()
+        remaining = rpc(204, "thread/loaded/list")
+        assert (
+            not remaining.get("nextCursor")
+            and remaining["data"] == [parent]
+            and not live
+        )
+        assert inventory() == marked and policy.read_bytes() == module["FINAL"]
     if attached:
         assert len(launches) == int(
-            case in ("kovan", "deadline", "after-write", "stale", *interrupts)
+            case in ("team", "kovan", "deadline", "after-write", "stale", *interrupts)
         )
         assert receipt.exists() == (bool(launches) or case == "cancel")
         if receipt.exists():
             prior = receipt.read_bytes()
             assert gate.owner.read_bytes() == prior
-            if case == "kovan":
+            if case in ("kovan", "team"):
                 assert gate.status == "TERMINAL"
                 gate.reconcile(assignment, effects_verified=True, reviewed=True)
                 assert not gate.owner.exists() and receipt.read_bytes() == prior

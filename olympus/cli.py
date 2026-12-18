@@ -54,7 +54,7 @@ class RootParser(Parser):
             "  olympus doctor --scope global  Check your global installation\n"
             "\n"
             "More commands:\n"
-            "  install, uninstall          Manage global OpenCode resources\n"
+            "  install, uninstall          Manage global OpenCode resources. See olympus codex --help.\n"
             "  agents, models, config      View or configure models and settings\n"
             "  status, completion, help    Read metadata, set up completion, or see help\n"
             "  olympus veyra set-effort high  Change an agent's reasoning effort\n"
@@ -93,6 +93,14 @@ def parser() -> Parser:
     root.add_argument("--json", action="store_true", help="emit version data as JSON (with --version)")
     root.add_argument("--verbose", action="store_true", help="show technical response details")
     commands = root.add_subparsers(dest="command", parser_class=Parser)
+    codex = commands.add_parser("codex", allow_abbrev=False, help="Experimental Codex project only")
+    _set_help(codex, "Offline Codex project operations. Preview changes unless --execute is supplied.",
+              "olympus codex install --target PROJECT --host HOST.toml")
+    codex.add_argument("action", choices=("install", "update", "rollback", "uninstall", "doctor", "profiles"))
+    codex.add_argument("--target", type=Path, required=True, help="absolute disposable project directory")
+    codex.add_argument("--host", type=Path, help="offline Experimental host TOML for rendering and diagnosis")
+    codex.add_argument("--execute", action="store_true", help="apply the previewed project operation")
+    codex.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     profiles = commands.add_parser(
         "profiles", help="open Olympus Studio in your browser", allow_abbrev=False,
         description="Manage model profiles in your browser on loopback. Requires Node.js 24+ and npm.",
@@ -1585,6 +1593,15 @@ def _main(argv: list[str] | None = None) -> int:
         if args.command == "help" and args.source is None:
             print(cli_parser.format_help(), end="")
             return 0
+        if args.command == "codex":
+            from .harnesses.codex import project
+            for flag in ("--target", "--source", "--host"):
+                if sum(item.split("=", 1)[0] == flag for item in arguments) > 1:
+                    raise CLIError(f"Repeated {flag} is ambiguous.", 2)
+            if args.execute and args.action in ("doctor", "profiles"):
+                raise CLIError("Doctor and profiles are read-only.", 2)
+            source = source_root(args.source)
+            return project.run(args, source, load_renderer(source))
         if operation in ("version", "update"):
             selected = source_root(args.source) if args.source is not None else None
             query = _version_result if operation == "version" else _update_result

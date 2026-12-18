@@ -510,6 +510,7 @@ jobs:
           python -B -c 'import sys; assert sys.version_info >= (3, 11)'
           sh -n scripts/olympus
           test -x scripts/olympus
+          python -B -m unittest discover -s tests/harness-core -p test_renderer_project.py -v
           python -B -m unittest discover -s tests/harness-core -p test_cli.py -k slice_a -v
           test -x scripts/olympus
 

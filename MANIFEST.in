@@ -6,7 +6,7 @@ include scripts/retired-preferences.ps1 scripts/target-writer-lock.ps1 scripts/m
 include scripts/render_harnesses.py scripts/olympus_cli.py scripts/olympus
 include scripts/launch-latest.ps1 scripts/launch-latest.py
 recursive-include olympus *.md *.toml *.json *.jsonc *.ts *.tsx *.ps1
-include olympus/harnesses/codex/qualification.py
+include olympus/harnesses/codex/qualification.py olympus/harnesses/codex/project.py
 include opencode.jsonc
 include .opencode/agents/atlas.md .opencode/agents/kael.md
 include .opencode/agents/kovan.md .opencode/agents/talos.md

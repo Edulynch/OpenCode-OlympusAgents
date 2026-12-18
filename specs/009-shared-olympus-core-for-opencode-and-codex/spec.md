@@ -94,6 +94,8 @@ Non-goals include restoring retired roles, automatic review, a scheduler,
    rollback and removal with existing and modified files in disposable homes.
    Conflicting unmanaged content is preserved. Repeated operations leave the
    other adapter and user configuration intact.
+  <!-- evospec-check: review "Review reversible project Codex CLI tests and
+   offline doctor evidence" -->
 - <a name="C-46d959869fdf457abee01459c508daf9"></a>
    The #409 integration reviewer records neither, either and both Engram and
    EvoSpec configurations. Preserve legitimate status reads without implicit

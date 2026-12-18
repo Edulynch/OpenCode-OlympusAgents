@@ -80,3 +80,29 @@ distinguish static, simulated and blocked checks.
 Effective client restrictions remain partial. Both native pilots remain blocked.
 No model calls, host permission changes, personal installations or real child
 sessions. EvoSpec recorded T003 and both evidence reports for human review.
+
+## #408 · Reversible offline project CLI
+
+Implementation `f8f6d7eafb5009165fe94476cf046a13c529984a` against master
+`09f4f5e87373d3159222f2a38df136a8a0ff5273`. See the
+[project CLI guide](../../docs/HARNESSES.md#reversible-codex-project-cli).
+
+- AC07. Seven local Windows tests in `tests/harness-core/test_renderer_project.py`
+  used synthetic homes and paths with spaces and non-ASCII characters. Preview,
+  repeat installation, profile inspection, doctor, update, verified rollback and
+  repeat uninstall preserved unrelated content. Edited and unowned files,
+  tampered ownership, linked paths and global targets blocked writes.
+- Injecting a failure on the fourth publication reversed the first three
+  changes during install, update and uninstall. The snapshots compare names,
+  directories and file bytes. They do not qualify crash recovery or hostile
+  concurrent filesystem mutation.
+- An extracted local wheel ran install, doctor, profiles, update and uninstall
+  in a fresh temporary home without installation. The project ended empty.
+  Existing CLI Slice A cases were run separately on Windows because restoring
+  the shared test environment dropped an empty Git configuration variable.
+- FAST on Windows picks up the renderer test pattern. The Linux read-only and
+  integrated CLI job runs the same project suite explicitly. Hosted outcomes
+  belong to the PR. No real client, inference, credentials or user installation.
+
+EvoSpec T004 and AC07 were reported for human review. Runtime activation and
+effective containment remain unverified. No global or combined adapter install.

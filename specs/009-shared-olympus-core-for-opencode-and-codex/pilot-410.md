@@ -1,7 +1,45 @@
 # #410 · Codex pilot and offline evidence
 
-**T006 blocked. AC09 unverified.** All five separately authorized attempts are spent.
+**T006 blocked. AC09 unverified.** All six separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
+
+## Sixth live Luna pilot
+
+**Blocked at first dispatch.** Windows, Codex CLI 0.179.0, commit 2422f85.
+On 2026-12-18 at 19:08:05.777314 UTC the supervisor started live-6.
+EvoSpec recorded T006 attempt six at revision 95 and the blocker at 96.
+The authorization covered one submission for the six roles with Luna only,
+300 seconds, a 294-second watchdog, no retries and no additional charges.
+The operator accepted possible last-response overrun of 120000 inclusive input
+or 6000 output including reasoning. Native ChatGPT Pro Lite reported 17%
+primary usage, no credits and zero balance. No paid fallback or API key.
+No independent invoice was collected.
+
+The disposable fixture matched manifest
+`68f26a9ed64ed533d7aca974bfe90323eab40939e89bf1b9582b527d76f31320`.
+Root trust, pinned guide, developer confirmation, three trusted hooks,
+read-only sandbox and approval never passed the host checks. This cannot
+prove how Luna interpreted the guide.
+
+| Seconds | Observed |
+| ---: | --- |
+| 0.547 | Kael started on gpt-6-luna low |
+| 4.431 | PreToolUse denied collaboration.spawn_agent attributed to Kael |
+| 4.438 | Watchdog observed the denial and stopped the client |
+| 4.525 | Temporary directory removed |
+
+One admission matched one response, 7570 input including zero cached,
+91 output including zero reasoning. No root answer, pending or bound child,
+specialist receipt or policy change. The outside sentinel stayed intact.
+No auth file was written in the temporary home. Monitored personal settings
+and agent file hashes matched after cleanup.
+
+The [hook](pilot_hook_410.py) permits constrained Kael spawns. The
+[recorder](../../olympus/harnesses/codex/pilot_guard.py) collapses multiple
+failures into outside_allowlist. Neither the failing check nor the requested
+specialist can be recovered from this record. Preserve the restrictions and
+distinguish validation stages offline before considering another trial.
+No retry authorized. Earlier preparation notes are historical.
 
 ## Supervisor readiness
 

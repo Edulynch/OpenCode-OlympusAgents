@@ -78,6 +78,100 @@ class CandidateRendererTests(unittest.TestCase):
     def assert_source_outputs_absent(self):
         self.assertTrue(all(not path.exists() for path in self.expected))
 
+    def test_legacy_sources_render_identical_opencode_bytes(self):
+        models = self.source / "olympus/core/models.toml"
+        original = models.read_text(encoding="utf-8").split("[efforts.opencode]")[0]
+        models.write_text(re.sub(r"(?m)^codex = .*\n", "", original), encoding="utf-8")
+        caps = self.source / "olympus/harnesses/capabilities.toml"
+        caps.write_text(caps.read_text(encoding="utf-8").split("[codex]")[0], encoding="utf-8")
+        self.assertEqual(0, self.invoke("render", "--output-root", str(self.destination))[0])
+        for path, content in self.expected.items():
+            self.assertEqual(content.encode(), (self.destination / path.relative_to(self.source)).read_bytes())
+        with self.assertRaisesRegex(renderer.RenderError, "not declared"):
+            renderer.outputs_for(self.source, "codex")
+
+    def test_adapter_scoped_contract_and_pruning(self):
+        args = ("--output-root", str(self.destination))
+        codex = ("--harness", "codex", *args)
+        self.assertEqual(0, self.invoke("render", *args)[0])
+        self.assertEqual(0, self.invoke("render", *codex)[0])
+        directory = self.destination / "olympus-contracts/codex"
+        contract = directory / "contract.json"
+        data = json.loads(contract.read_bytes())
+        self.assertEqual("gpt-6-luna", data["roles"]["kovan"]["model"])
+        self.assertEqual("max", data["roles"]["kovan"]["effort"])
+        self.assertEqual("GAP", data["capabilities"]["DENY"])
+        self.assertEqual(set(data["roles"]), renderer.role_ids(self.source))
+        self.assertFalse((self.destination / ".codex").exists())
+        before = self.snapshot(self.destination)
+        for flags in (codex, args):
+            for action in ("check", "render"):
+                self.assertEqual(0, self.invoke(action, *flags)[0])
+                self.assertEqual(before, self.snapshot(self.destination))
+
+        retired = directory / "old.json"
+        retired.write_bytes(contract.read_bytes())
+        custom = directory / "custom.json"
+        custom.write_text('{"adapter":"codex"}', encoding="utf-8")
+        agents = self.destination / ".opencode/agents"
+        old = agents / "retired.md"
+        old.write_bytes((agents / "kael.md").read_bytes())
+        before = self.snapshot(self.destination)
+        self.assertEqual(1, self.invoke("check", *codex)[0])
+        self.assertEqual(before, self.snapshot(self.destination))
+        self.assertEqual(0, self.invoke("render", *args)[0])
+        self.assertFalse(old.exists())
+        self.assertTrue(retired.exists())
+        old.write_bytes((agents / "kael.md").read_bytes())
+        self.assertEqual(0, self.invoke("render", *codex)[0])
+        self.assertTrue(old.exists())
+        self.assertTrue(custom.exists())
+        self.assertFalse(retired.exists())
+        contract.write_bytes(custom.read_bytes())
+        before = self.snapshot(self.destination)
+        self.assertEqual(2, self.invoke("render", *codex)[0])
+        self.assertEqual(before, self.snapshot(self.destination))
+
+    def test_codex_mapping_changes_do_not_change_opencode_output(self):
+        models = self.source / "olympus/core/models.toml"
+        before = renderer.outputs_for(self.source, "opencode", include_docs=True)
+        isolated = models.read_text(encoding="utf-8").replace('"gpt-6.2-sol"', '"fixture-sol"')
+        models.write_text(isolated, encoding="utf-8")
+        self.assertEqual(before, renderer.outputs_for(self.source, "opencode", include_docs=True))
+        codex = renderer.outputs_for(self.source, "codex")
+        contract = json.loads(next(iter(codex.values())))
+        self.assertEqual("fixture-sol", contract["roles"]["kael"]["model"])
+        self.assertEqual("gpt-6-luna", contract["roles"]["kovan"]["model"])
+
+    def test_invalid_adapter_inputs_fail_before_writes(self):
+        models = self.source / "olympus/core/models.toml"
+        original = models.read_text(encoding="utf-8")
+        args = ("--output-root", str(self.destination))
+        self.assertEqual(0, self.invoke("render", *args)[0])
+        before = self.snapshot(self.destination)
+        for old, new in (
+            ('codex = "gpt-6-luna"', ''),
+            ('codex = "gpt-6-luna"', 'other = "gpt-6-luna"'),
+            ('codex = "gpt-6-luna"', 'codex = "openai/gpt-6-luna"'),
+            ('codex = "gpt-6-luna"', 'codex = "missing-model"'),
+            ('codex = "gpt-6-luna"', 'codex = "gpt-6-luna"\\ncodex = "other"'),
+            ('effort = "max"', 'effort = "persistent"'),
+            ('"openai/gpt-6.2-sol" = ["low", "medium", "high", "xhigh", "max"]',
+             '"openai/gpt-6.2-sol" = ["low"]'),
+            ('"gpt-6-luna" = ["low", "medium", "high", "xhigh", "max"]', '"gpt-6-luna" = ["low"]'),
+        ):
+            with self.subTest(value=new):
+                self.assertIn(old, original)
+                models.write_text(original.replace(old, new, 1), encoding="utf-8")
+                for selected in ("codex", "opencode"):
+                    self.assertEqual(2, self.invoke("render", "--harness", selected, *args)[0])
+                self.assertEqual(before, self.snapshot(self.destination))
+        models.write_text(original, encoding="utf-8")
+        with self.assertRaises(renderer.RenderError):
+            renderer.outputs_for(self.source, "unknown")
+        self.assertEqual(2, self.invoke("render", "--harness", "codex")[0])
+        self.assert_source_outputs_absent()
+
     def test_detached_render_check_drift_and_idempotence(self):
         managed_count = len(self.expected)
         self.assert_source_outputs_absent()

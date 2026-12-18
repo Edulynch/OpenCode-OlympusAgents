@@ -92,8 +92,8 @@ def _validate_model_data(models: object) -> tuple[dict[str, Any], dict[str, Any]
     for family_name, family in families.items():
         if not isinstance(family_name, str) or not isinstance(family, dict):
             raise ModelEditError("Model families must be named tables")
-        if set(family) != {"opencode"}:
-            raise ModelEditError(f"Family {family_name!r} must contain only its OpenCode model ID")
+        if set(family) not in ({"opencode"}, {"opencode", "codex"}):
+            raise ModelEditError(f"Family {family_name!r} must contain an OpenCode model ID and only known adapter IDs")
         _validate_id(family["opencode"], f"existing OpenCode ID in family {family_name!r}")
 
     efforts: set[str] = set()
@@ -431,6 +431,7 @@ def _load_renderer(source: Path):
 
 def _compose_outputs(renderer: Any, source: Path, models: dict[str, Any], policies: dict[str, Any],
                      capabilities: dict[str, Any], identities: dict[str, str], roles: set[str]) -> dict[Path, str]:
+    renderer.validate_models(models, capabilities, roles)
     outputs = renderer.opencode_outputs(source, models, policies, identities, roles)
     outputs[source / "docs" / "HARNESS-CAPABILITIES.md"] = renderer.capability_doc(capabilities)
     return outputs

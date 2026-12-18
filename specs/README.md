@@ -57,3 +57,11 @@ Estos límites están vinculados a capacidades existentes; no son funciones adic
 | GAP-02 | Adaptador Aegis Codex | 005 / E005-1–2 | GAP; no se genera Aegis para Codex. |
 | GAP-03 | Enrutamiento anidado directo OpenCode | 002 / E002-1–2 | No soportado por la profundidad observada; no se propone bypass. |
 | GAP-04 | Reanudación de la autorización de mantenimiento de Aegis tras compaction | 005 (principal), 004 / E005-2, E004-3 | El PASS histórico atribuido cubre ese caso ordinario de la misma sesión; no demuestra continuidad de autorización tras compaction ni aceptación de v0.4.9. |
+
+<!-- evospec-index:start -->
+## EvoSpec Feature specifications
+
+- [Shared Olympus Core for OpenCode and Codex](009-shared-olympus-core-for-opencode-and-codex/spec.md)
+  — Open · [Tasks](009-shared-olympus-core-for-opencode-and-codex/tasks.md)
+  <!-- `F-e397fc10ccc24e36a94f8c68fa33b29c` -->
+<!-- evospec-index:end -->

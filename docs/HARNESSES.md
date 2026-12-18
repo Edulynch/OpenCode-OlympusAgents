@@ -12,12 +12,12 @@ weaken or redefine Core policy.
 | `olympus/roles/<role>.md` | One conceptual definition and responsibility boundary for each of the six canonical roles. Kael is the execution orchestrator; Atlas is a separate primary and direct read-only advisor. |
 | `olympus/core/identities.toml` | The single canonical full display identity for each technical role ID; the renderer derives OpenCode descriptions and HUD labels from it. |
 | Stable role IDs | `kael`, `atlas`, `veyra`, `kovan`, `vera`, and `talos` are the stable identifiers. Exact captions in OpenCode's native selector have not been verified. |
-| `olympus/core/models.toml` | The only role → model family / reasoning effort map and OpenCode identifiers. A family upgrade is one edit followed by rendering and qualification. |
+| `olympus/core/models.toml` | The only role → model family / reasoning effort map, adapter IDs and canonical effort catalogs. A family upgrade is one edit followed by rendering and qualification. |
 | `olympus/policies/routing.md` and `orchestration.toml` | Specialist suppression, trivial fast path, direct-root ownership, adaptive parallelism, a default prompt ceiling of 10 direct children, and a configurable range of 1–20. |
 | `olympus/policies/result-lifecycle.md` | Question barrier, completion barrier, original-result reconciliation, and no-blind-retry semantics. |
 | `olympus/policies/authority.md` | Canonical ALLOW / ASK / DENY meaning. |
 | `olympus/policies/maintenance-context.md` | Repository identity, contextual maintenance routing, goal-first execution, and the external-project ownership boundary. |
-| `olympus/harnesses/capabilities.toml` | The OpenCode capability contract (`SUPPORTED`, `ADAPTABLE`, `PARTIAL`, `GAP`, `NOT_NEEDED`). |
+| `olympus/harnesses/capabilities.toml` | Per-adapter capability declarations (`SUPPORTED`, `ADAPTABLE`, `PARTIAL`, `GAP`, `NOT_NEEDED`). |
 | `olympus/harnesses/opencode/` | OpenCode permission/frontmatter, native role-prompt representation, default config, Activity plugin sources, and the opt-in direct-shell deadline source. |
 
 Adapter prompt files intentionally contain runtime-specific instructions, not
@@ -59,6 +59,34 @@ and hardlink redirects, but path inspection cannot prove the directory is
 inactive or prevent concurrent replacement; keep it operator-owned. `check`
 remains read-only, and candidate files are not activated or installed.
 `--output-root` applies only to `render` and `check`, not to `kael` or `primaries`.
+
+## Inspect the offline Codex contract
+
+OpenCode remains the default and the only installable runtime. To inspect
+the shared role mapping, select Codex explicitly and supply an isolated
+output directory outside the source checkout.
+
+```powershell
+python -B scripts/render_harnesses.py render --harness codex --output-root D:\staging\olympus-candidate
+python -B scripts/render_harnesses.py check --harness codex --output-root D:\staging\olympus-candidate
+```
+
+The renderer writes only `olympus-contracts/codex/contract.json` for this
+selection. It contains canonical role intent, model identifiers, effort,
+capacity and capability declarations. It cannot activate Codex, install
+agents or apply a user profile. The experimental Luna-only profile belongs
+to the later runtime adapter. Never load this inventory as a client config.
+
+Every declared adapter needs a complete capability table and a mapping
+for every family. The renderer checks the shared role effort against the
+selected model's declared levels before writing. Codex requires a catalog
+entry. Existing OpenCode-only sources and custom OpenCode providers without
+catalog entries still work. Runtime profile precedence remains unchanged.
+
+Both selections may share a staging directory. Each checks and prunes only
+its own namespaces. The Codex directory reserves immediate JSON files with
+the renderer's ownership marker and adapter ID. An unmarked contract blocks
+replacement. Keep the staging directory under exclusive control.
 
 ## Generated outputs
 
@@ -283,7 +311,7 @@ OpenCode's official config docs confirm global agents under
 `~/.config/opencode/agents/`, `OPENCODE_CONFIG_DIR` as a custom config directory,
 and later project-local config/`.opencode` sources taking precedence.
 
-The current generated capability contract applies only to OpenCode.
+The published Markdown capability matrix applies only to OpenCode.
 V2.0.26 qualification established agent registration and configuration-level
 Kael selection on that dated v0.4.6 installation, **not** a model-backed
 conversation, universal V2 compatibility, or behavior of that then-current

@@ -91,7 +91,8 @@ def main() -> int:
     kael_children = tuple(rule["resource"] for rule in kael_rules
                           if rule["action"] == "subagent" and rule["effect"] == "allow")
     check("KAEL_DIRECT_CHILD_ALLOWLIST", kael_children == expected_children)
-    check("ADAPTER_CAPABILITY_CONTRACT", set(capabilities) == {"opencode"}
+    check("ADAPTER_CAPABILITY_CONTRACT", set(capabilities) == {"opencode", "codex"}
+          and capabilities["codex"]["CONTEXTUAL_OLYMPUS_MAINTENANCE"] == "GAP"
           and capabilities["opencode"]["CONTEXTUAL_OLYMPUS_MAINTENANCE"] == "SUPPORTED"
           and "AEGIS" not in capabilities["opencode"])
     check("NO_BUNDLED_MCP_SERVERS", no_bundled_mcp_servers(opencode_config))

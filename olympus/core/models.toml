@@ -1,10 +1,12 @@
-# Canonical OpenCode model intent.
+# Canonical role intent and adapter-specific model IDs.
 
 [families.sol]
 opencode = "openai/gpt-6.2-sol"
+codex = "gpt-6.2-sol"
 
 [families.luna]
 opencode = "openai/gpt-6-luna"
+codex = "gpt-6-luna"
 
 [roles.kael]
 family = "sol"
@@ -29,3 +31,12 @@ effort = "max"
 [roles.talos]
 family = "sol"
 effort = "high"
+
+# Canonical rendering only. User profile validation belongs to the runtime catalog.
+[efforts.opencode]
+"openai/gpt-6.2-sol" = ["low", "medium", "high", "xhigh", "max"]
+"openai/gpt-6-luna" = ["none", "low", "medium", "high", "xhigh", "max"]
+
+[efforts.codex]
+"gpt-6.2-sol" = ["low", "medium", "high", "xhigh", "max"]
+"gpt-6-luna" = ["low", "medium", "high", "xhigh", "max"]

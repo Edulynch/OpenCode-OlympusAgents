@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the OpenCode Olympus runtime adapter from checked-in sources."""
+"""Render scoped Olympus adapter artifacts from checked-in sources."""
 
 from __future__ import annotations
 
@@ -45,6 +45,12 @@ OPENCODE_OUTPUT_NAMESPACES = {
     Path(".opencode/scripts"): {".ps1"},
     Path(".opencode/scripts/olympus-shell-deadline"): {".ts"},
 }
+# The Codex contract is inert data. No live client paths belong to this renderer.
+CODEX_NAMESPACE = Path("olympus-contracts/codex")
+OUTPUT_NAMESPACES = {
+    "opencode": OPENCODE_OUTPUT_NAMESPACES,
+    "codex": {CODEX_NAMESPACE: {".json"}},
+}
 CHILD_COUNT_WORDS = {
     1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
     6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten",
@@ -87,7 +93,9 @@ def checked_sources(root: Path) -> tuple[dict, dict, dict, dict[str, str], set[s
     policies = read_toml(root / "olympus" / "policies" / "orchestration.toml")
     capabilities = read_toml(root / "olympus" / "harnesses" / "capabilities.toml")
     roles = role_ids(root)
-    model_roles = set(models.get("roles", {}))
+    if not isinstance(models.get("roles"), dict):
+        raise RenderError("missing canonical model roles")
+    model_roles = set(models["roles"])
     if roles != model_roles:
         raise RenderError(
             "canonical role roster differs between olympus/roles and olympus/core/models.toml: "
@@ -104,40 +112,74 @@ def checked_sources(root: Path) -> tuple[dict, dict, dict, dict[str, str], set[s
     for role, display in identities.items():
         if display.split(" — ", 1)[0].casefold() != role.casefold() or " — " not in display:
             raise RenderError(f"canonical display identity for {role!r} must preserve its technical ID")
-    for family, info in models.get("families", {}).items():
-        if isinstance(info, dict) and "codex" in info:
-            raise RenderError(f"Codex model mapping is unsupported in family {family!r}")
-        if not isinstance(info, dict) or set(info) != {"opencode"} or not info["opencode"]:
-            raise RenderError(f"model family {family!r} needs one OpenCode identifier")
-    for role, info in models["roles"].items():
-        if info.get("family") not in models["families"] or not info.get("effort"):
-            raise RenderError(f"incomplete canonical model intent for role {role!r}")
+    if "opencode" not in capabilities or not set(capabilities) <= OUTPUT_NAMESPACES.keys():
+        raise RenderError("unknown adapter or missing OpenCode capability table")
+    validate_models(models, capabilities, roles)
     if type(policies.get("max_children")) is not int or not 1 <= policies["max_children"] <= 20:
         raise RenderError("olympus/policies/orchestration.toml max_children must be an integer from 1 to 20")
-    if "codex" in capabilities:
-        raise RenderError("Codex capability table is unsupported; declare only the OpenCode adapter")
-    if set(capabilities) != {"opencode"}:
-        raise RenderError("capability contract must declare exactly the OpenCode adapter")
     for harness, values in capabilities.items():
+        if not isinstance(values, dict):
+            raise RenderError(f"invalid {harness} capability table")
         if set(values) != set(CAPABILITIES):
             raise RenderError(
                 f"{harness} capability IDs differ: missing={sorted(set(CAPABILITIES) - set(values))}, "
                 f"unexpected={sorted(set(values) - set(CAPABILITIES))}"
             )
-        invalid = {name: state for name, state in values.items() if state not in VALID_STATES}
+        invalid = {name: state for name, state in values.items() if not isinstance(state, str) or state not in VALID_STATES}
         if invalid:
             raise RenderError(f"invalid {harness} capability state(s): {invalid}")
     return models, policies, capabilities, identities, roles
 
 
-def role_model(models: dict, role: str) -> tuple[str, str]:
+def validate_models(models: dict, capabilities: dict, roles: set[str]) -> None:
+    families = models.get("families")
+    if not isinstance(families, dict) or not families:
+        raise RenderError("missing model families")
+    for family, info in families.items():
+        if not isinstance(info, dict) or set(info) != set(capabilities):
+            raise RenderError(f"model family {family!r} must map exactly the declared adapters")
+        for harness, model in info.items():
+            pattern = (r"[A-Za-z0-9][A-Za-z0-9._:/-]*" if harness == "opencode"
+                       else r"[A-Za-z0-9][A-Za-z0-9._-]*")
+            if not isinstance(model, str) or not re.fullmatch(pattern, model):
+                raise RenderError(f"invalid {harness} model ID in family {family!r}")
+    efforts = models.get("efforts", {})
+    if not isinstance(efforts, dict) or not set(efforts) <= set(capabilities):
+        raise RenderError("unknown adapter in effort catalog")
+    for harness, catalog in efforts.items():
+        if not isinstance(catalog, dict):
+            raise RenderError(f"invalid {harness} effort catalog")
+        for model, levels in catalog.items():
+            if (not isinstance(levels, list) or not levels
+                    or not all(isinstance(level, str) and re.fullmatch(r"[a-z0-9_-]+", level) for level in levels)
+                    or len(set(levels)) != len(levels)):
+                raise RenderError(f"invalid {harness} efforts for {model!r}")
+    if "codex" in capabilities:
+        catalog = efforts.get("codex", {})
+        for family, info in families.items():
+            if info["codex"] not in catalog:
+                raise RenderError(f"missing codex efforts for family {family!r}")
+    for harness in capabilities:
+        for role in sorted(roles):
+            role_model(models, role, harness)
+
+
+def role_model(models: dict, role: str, selected: str = "opencode") -> tuple[str, str]:
+    if selected not in OUTPUT_NAMESPACES:
+        raise RenderError(f"unsupported harness selector: {selected!r}")
     try:
         role_intent = models["roles"][role]
         family = models["families"][role_intent["family"]]
-        model = family["opencode"]
+        model = family[selected]
         effort = role_intent["effort"]
-    except KeyError as error:
-        raise RenderError(f"missing OpenCode model intent for {role}: {error}") from error
+    except (KeyError, TypeError) as error:
+        raise RenderError(f"missing {selected} model intent for {role}: {error}") from error
+    if not isinstance(effort, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", effort):
+        raise RenderError(f"invalid effort for {role}")
+    # Legacy OpenCode sources allow custom providers without a local catalog.
+    catalog = models.get("efforts", {}).get(selected, {})
+    if (selected != "opencode" or model in catalog) and effort not in catalog.get(model, []):
+        raise RenderError(f"unsupported {selected} model/effort for {role}: {model} / {effort}")
     return model, effort
 
 
@@ -371,11 +413,31 @@ def capability_doc(capabilities: dict) -> str:
     return "\n".join(lines)
 
 
-def outputs_for(root: Path, selected: str, max_children: int | None = None) -> dict[Path, str]:
-    if selected != "opencode":
-        raise RenderError(f"unsupported harness selector: {selected!r}; only 'opencode' is supported")
-    models, policies, _, identities, roles = checked_sources(root)
-    return opencode_outputs(root, models, policies, identities, roles, max_children)
+def outputs_for(root: Path, selected: str, max_children: int | None = None,
+                *, include_docs: bool = False) -> dict[Path, str]:
+    if selected not in OUTPUT_NAMESPACES:
+        raise RenderError(f"unsupported harness selector: {selected!r}")
+    models, policies, capabilities, identities, roles = checked_sources(root)
+    if selected not in capabilities:
+        raise RenderError(f"adapter not declared: {selected}")
+    if selected == "opencode":
+        outputs = opencode_outputs(root, models, policies, identities, roles, max_children)
+        if include_docs:
+            outputs[root / CAPABILITY_DOC_PATH] = capability_doc(capabilities)
+        return outputs
+    if max_children is not None:
+        raise RenderError("Codex contract does not accept a runtime ceiling override")
+    contract = {
+        "generated": GENERATED,
+        "adapter": selected,
+        "capabilities": capabilities[selected],
+        "max_children": policies["max_children"],
+        "roles": {},
+    }
+    for role in sorted(roles):
+        model, effort = role_model(models, role, selected)
+        contract["roles"][role] = {"display": identities[role], "model": model, "effort": effort}
+    return {root / CODEX_NAMESPACE / "contract.json": json.dumps(contract, indent=2, sort_keys=True) + "\n"}
 
 
 def rendered_kael(root: Path, max_children: int) -> str:
@@ -474,6 +536,13 @@ def _has_generated_header(path: Path, namespace: Path) -> bool:
     lines = path.read_bytes().decode("utf-8", errors="replace").splitlines()
     if not lines:
         return False
+    if namespace == CODEX_NAMESPACE:
+        try:
+            contract = json.loads("\n".join(lines))
+        except (ValueError, RecursionError):
+            return False
+        return (isinstance(contract, dict) and contract.get("generated") == GENERATED
+                and contract.get("adapter") == "codex")
     if namespace.name == "agents":
         if len(lines) < 3 or lines[0] != "---":
             return False
@@ -490,9 +559,9 @@ def _has_generated_header(path: Path, namespace: Path) -> bool:
     return lines[0] == f"{prefix} {GENERATED}"
 
 
-def _obsolete_outputs(root: Path, output: dict[Path, str]) -> dict[Path, Path]:
+def _obsolete_outputs(root: Path, output: dict[Path, str], selected: str) -> dict[Path, Path]:
     obsolete = {}
-    for namespace, suffixes in OPENCODE_OUTPUT_NAMESPACES.items():
+    for namespace, suffixes in OUTPUT_NAMESPACES[selected].items():
         directory = root / namespace
         _validate_output_path(directory, directory=True, boundary=root)
         try:
@@ -517,6 +586,8 @@ def _obsolete_outputs(root: Path, output: dict[Path, str]) -> dict[Path, Path]:
 
 
 def run(root: Path, action: str, selected: str, output_root: Path | None = None) -> int:
+    if selected == "codex" and output_root is None:
+        raise RenderError("Codex contracts require an isolated --output-root")
     if output_root is None:
         source_root = root
         destination_root = root
@@ -532,17 +603,17 @@ def run(root: Path, action: str, selected: str, output_root: Path | None = None)
         if _paths_overlap(source_root, resolved_destination):
             raise RenderError("--output-root must not overlap the source root")
 
-    output = outputs_for(source_root, selected)
-    capabilities = checked_sources(source_root)[2]
-    output[source_root / CAPABILITY_DOC_PATH] = capability_doc(capabilities)
+    output = outputs_for(source_root, selected, include_docs=True)
     output = _candidate_output_paths(source_root, destination_root, resolved_destination, output)
-    obsolete = _obsolete_outputs(destination_root, output)
+    obsolete = _obsolete_outputs(destination_root, output, selected)
 
     changes = []
     for path in sorted(output, key=lambda item: item.relative_to(destination_root).as_posix().casefold()):
         rel = path.relative_to(destination_root).as_posix()
         expected = output[path]
         exists = path.is_file()
+        if exists and selected == "codex" and not _has_generated_header(path, CODEX_NAMESPACE):
+            raise RenderError(f"refusing unowned contract: {path}")
         actual = read_text(path) if exists else None
         if actual != expected:
             changes.append((path, rel, "drift" if exists else "missing", expected))
@@ -579,7 +650,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("render", "check", "kael", "primaries"),
                         help="render managed output, check drift, or print cap-specific primary prompt(s)")
-    parser.add_argument("--harness", choices=("opencode",), default="opencode")
+    parser.add_argument("--harness", choices=tuple(OUTPUT_NAMESPACES), default="opencode")
     parser.add_argument("--root", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--output-root", type=Path,
                         help="use an isolated candidate destination for render/check")
@@ -588,6 +659,8 @@ def main(argv: list[str] | None = None) -> int:
     root = (args.root or Path(__file__).resolve().parents[1]).resolve()
     try:
         if args.action in {"kael", "primaries"}:
+            if args.harness != "opencode":
+                parser.error("primary prompts require --harness opencode")
             if args.output_root is not None:
                 parser.error("--output-root is only supported with render/check")
             if args.max_children is None:

@@ -19,3 +19,22 @@ the blocker. Never substitute a default worker, provider or model. Use the named
 without launch overrides. Only Kael may delegate. Atlas is advisory only in this profile.
 
 {{roster}}
+
+## Codex isolation gate
+
+{{authority}}
+
+This candidate is for offline inspection. Do not launch a pilot without separate
+authorization and verified isolation. Require a trusted disposable read-only parent,
+known approval policy, no external effects or MCP access, confirmed child feature
+restrictions, no child delegation and a complete effective tool inventory. Block
+unknown routes, writes, shell execution and permission expansion. A child TOML
+cannot replace the parent sandbox. Keep user prohibitions and protected paths
+in force. A pending native approval is one consent point. Never repeat it in chat.
+
+Use only stable inputs. Vera needs an independent final candidate. Give Talos
+only the supplied diagnostic evidence with no discovery tools. Count open Codex
+threads separately from active slots, including unresolved launches against both.
+Correlate each original result to task, attempt, session and candidate.
+
+{{lifecycle}}

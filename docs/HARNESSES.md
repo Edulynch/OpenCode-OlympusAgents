@@ -132,6 +132,57 @@ enforces host permissions. Reconfirm availability, trust and actual loaded
 instructions before any delegation. Runtime isolation and installation
 remain separate work.
 
+### Experimental isolation and pilot gates
+
+**Offline only.** [Codex custom agents](https://developers.openai.com/codex/subagents/)
+inherit the parent sandbox, approval policy, provider and MCP access.
+The parent must contain every route, including file edits, network, skills and
+inherited tools. Check actual effective capabilities after managed overrides.
+Every specialist file disables shell, apps, plugins, memories, permission requests,
+bundled skills and automatic skill instructions. These switches reduce exposure.
+They cannot establish effective isolation or disable every custom skill.
+
+| Role | Maximum allowed in the read-only fixture | Must block |
+| --- | --- | --- |
+| Kael | Supplied evidence, scoped reads and authorized direct children | Shell, edits and unverified delegation |
+| Atlas | Scoped reads and advice | Effects or child launches |
+| Veyra | Scoped evidence reads | Effects or child launches |
+| Kovan | Scoped reads only | Writes, execution and children |
+| Vera | Supplied final candidate and evidence only | Self-review, discovery and effects |
+| Talos | Supplied trust-boundary evidence only | Discovery, testing and effects |
+
+All rows require zero MCP routes. Kael has no child-file restrictions. Its
+parent controls must be checked separately. Neither a role prompt nor a tool
+name proves containment. The offline classifier uses normalized logical targets
+and synthetic capabilities. A scoped read means the host already proved the
+resolved target, including link boundaries and user prohibitions. The classifier
+does not resolve paths, intercept calls or grant access.
+
+| Gate | Status | Evidence or blocker |
+| --- | --- | --- |
+| Child configuration | PASS | Parsed all five TOMLs and verified reductions offline |
+| Consent and prohibition handling | PASS | Synthetic allow, single native ask, refusal, cancellation and missing controls |
+| Lifecycle and original results | PASS | Synthetic identity, ownership, capacity and reconciliation traces |
+| Effective isolation | PARTIAL | Supported reductions rendered, actual tools and inherited controls unobserved |
+| Native read-only pilot | BLOCKED | Requires the entry checks below and separate authorization |
+| Writable pilot | BLOCKED | No demonstrated Kovan-only write boundary |
+
+Before #410, record the exact client and provider, disposable trusted root,
+clean baseline, effective read-only sandbox, approval routing, data boundaries,
+zero external effects, verified tool inventory and host-enforced single child
+depth. Verify the loaded guide and five named Luna pins, account availability,
+thread capacity, original result delivery and stop conditions. Obtain explicit
+pilot scope and budget. Stop on any missing proof. A later writable pilot also
+requires demonstrated denial of all mutation routes for Kael and non-writers,
+plus host-enforced Kovan scope, protected paths and independent review.
+
+The [host thread cap](https://developers.openai.com/codex/config-reference/)
+excludes the primary. A terminal child frees an activity slot but can retain
+an open thread. Missing results retain ownership. Only reconciled evidence
+releases a writer. Replay synthetic cases from the source root with
+`python -B -m unittest discover -s tests/harness-core -p "test_renderer*.py"`.
+No replay starts agents or retries work.
+
 ## Generated outputs
 
 | Adapter | Managed/generated outputs |

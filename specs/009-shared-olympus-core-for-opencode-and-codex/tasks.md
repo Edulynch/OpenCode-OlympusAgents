@@ -5,9 +5,9 @@
 
 ## Progress
 
-- 0 of 9 tasks complete; 2 reported but not complete.
+- 0 of 9 tasks complete; 3 reported but not complete.
 - 0 of 11 criteria verified or review accepted.
-- 3 awaiting review · 8 need evidence or follow-up.
+- 5 awaiting review · 6 need evidence or follow-up.
 
 Feature remains open; task reports and checks do not close it.
 
@@ -22,13 +22,15 @@ Next: use /evospec.review to inspect each pending report.
   - Covers [AC03], [AC04] | Requires T001
   - Review pending: [AC03]
   - Review pending: [AC04]
-- [ ] [T003] #407 Authority and lifecycle — Ready.
+- [ ] [T003] #407 Authority and lifecycle — Reported.
   - Covers [AC05], [AC06] | Requires T002
+  - Review pending: [AC05]
+  - Review pending: [AC06]
 - [ ] [T004] #408 Reversible CLI — Ready.
   - Covers [AC07] | Requires T002
-- [ ] [T005] #409 Optional integrations — Waiting for T003.
+- [ ] [T005] #409 Optional integrations — Ready.
   - Covers [AC08] | Requires T003
-- [ ] [T006] #410 Authorized pilot — Waiting for T003, T004.
+- [ ] [T006] #410 Authorized pilot — Waiting for T004.
   - Covers [AC09] | Requires T003, T004
 - [ ] [T007] #411 Studio Web — Waiting for T004, T005.
   - Covers [AC10] | Requires T004, T005
@@ -43,8 +45,8 @@ Next: use /evospec.review to inspect each pending report.
 - [ ] [AC02] Review pending · [T001]
 - [ ] [AC03] Review pending · [T002]
 - [ ] [AC04] Review pending · [T002]
-- [ ] [AC05] Evidence pending · [T003]
-- [ ] [AC06] Evidence pending · [T003]
+- [ ] [AC05] Review pending · [T003]
+- [ ] [AC06] Review pending · [T003]
 - [ ] [AC07] Evidence pending · [T004]
 - [ ] [AC08] Evidence pending · [T005]
 - [ ] [AC09] Evidence pending · [T006]
@@ -56,6 +58,8 @@ Next: use /evospec.review to inspect each pending report.
 - [AC02] · [T001] — Review pending. Inspect the reported result.
 - [AC03] · [T002] — Review pending. Inspect the reported result.
 - [AC04] · [T002] — Review pending. Inspect the reported result.
+- [AC05] · [T003] — Review pending. Inspect the reported result.
+- [AC06] · [T003] — Review pending. Inspect the reported result.
 
 Use /evospec.review for full reports and remaining decisions.
 

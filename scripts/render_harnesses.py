@@ -454,6 +454,8 @@ def experimental_outputs(root: Path, host: dict) -> dict[Path, str]:
             raise RenderError(f"incomplete Codex template: {source}")
         return text
 
+    # Supported child reductions only. Sandbox, approvals and MCP belong to the parent.
+    features = {key: False for key in ("shell_tool", "apps", "plugins", "memories", "request_permissions_tool")}
     output = {}
     roster = []
     for role, effort in EXPERIMENTAL_EFFORTS.items():
@@ -466,6 +468,9 @@ def experimental_outputs(root: Path, host: dict) -> dict[Path, str]:
         fields = dict(name=role, description=identities[role],
                       developer_instructions=instructions(role, "specialist.md"), **pin)
         document = "".join(f"{key} = {json.dumps(value, ensure_ascii=False)}\n" for key, value in fields.items())
+        document += "\n[features]\n" + "".join(f"{key} = false\n" for key in features)
+        document += "\n[skills]\ninclude_instructions = false\nbundled.enabled = false\n"
+        fields.update(features=features, skills={"include_instructions": False, "bundled": {"enabled": False}})
         if tomllib.loads(document) != fields or not all(fields.values()):
             raise RenderError(f"invalid Codex agent: {role}")
         output[root / ".codex/agents" / f"{role}.toml"] = document
@@ -473,7 +478,14 @@ def experimental_outputs(root: Path, host: dict) -> dict[Path, str]:
 
     source = root / "olympus/policies/routing.md"
     routing = read_text(source)
-    guide = instructions("kael", "primary.md", roster="\n".join(roster),
+    lifecycle = root / "olympus/policies/result-lifecycle.md"
+    rules = read_text(lifecycle)
+    sections = ("## Question barrier", "## Completion barrier", "## Missing-result reconciliation", "## No blind retry")
+    authority = read_text(root / "olympus/policies/authority.md").partition("\n\n")[2].partition("\n\n")[0]
+    if not all(f"**{key}**" in authority for key in ("ALLOW", "ASK", "DENY")):
+        raise RenderError("missing Core authority rules")
+    guide = instructions("kael", "primary.md", authority=authority, roster="\n".join(roster),
+                         lifecycle="\n\n".join(markdown_section(rules, key, lifecycle) for key in sections),
                          routing=markdown_section(routing, "# Canonical routing policy", source),
                          dispatch=markdown_section(routing, "## Adaptive latency-first dispatch", source))
     if len(guide.encode("utf-8")) > limit:

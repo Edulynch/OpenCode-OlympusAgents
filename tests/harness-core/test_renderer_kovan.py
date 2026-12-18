@@ -1,0 +1,316 @@
+"""Offline Codex writer checks for the renderer qualification job."""
+
+import os
+import tempfile
+import time
+import unittest
+from dataclasses import replace
+from pathlib import Path
+
+from olympus.harnesses.codex.kovan import Blocked, Grant, KovanGate, digest, proposal
+from olympus.harnesses.codex.qualification import Assignment, Host
+from scripts.render_harnesses import experimental_outputs
+
+BASE = b'{"row":{"flag":false,"other":true}}\n'
+RESULT = b'{"row":{"flag":true,"other":true}}\n'
+
+
+class KovanTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.state = Path(temp.name).resolve() / "private"
+        self.root = self.state.parent / "project"
+        self.root.mkdir()
+        self.state.mkdir()
+        self.policy = self.root / "policy.json"
+        self.policy.write_bytes(BASE)
+        self.assignment = Assignment(
+            "task", "attempt", "revision", "kovan", str(self.root), True
+        )
+        self.g = Grant(
+            self.assignment,
+            "session",
+            "parent",
+            "root-turn",
+            "spawn",
+            "offline",
+            "row",
+            "flag",
+            True,
+            digest(BASE),
+            digest(RESULT),
+            time.monotonic() + 30,
+        )
+        self.h = Host(
+            "read-only",
+            "never",
+            frozenset({"olympus_policy.set_flag"}),
+            frozenset(),
+            True,
+            True,
+            True,
+        )
+        self.channel = object()
+        self.call = {
+            "threadId": "child",
+            "turnId": "turn",
+            "callId": "call",
+            "namespace": "olympus_policy",
+            "tool": "set_flag",
+            "arguments": {"section": "row", "flag": "flag", "value": True},
+        }
+        self.meta = {
+            "id": "child",
+            "parentThreadId": "parent",
+            "sessionId": "session",
+            "agentRole": "kovan",
+            "cwd": str(self.root),
+            "model": "gpt-6-luna",
+            "reasoningEffort": "medium",
+            "modelProvider": "offline",
+            "status": {"type": "active"},
+            "source": {
+                "subAgent": {
+                    "thread_spawn": {
+                        "parent_thread_id": "parent",
+                        "depth": 1,
+                        "agent_role": "kovan",
+                    }
+                }
+            },
+        }
+        self.launches = 0
+
+    def ready(self):
+        gate = KovanGate(self.g, self.h, self.channel, self.state)
+        gate.observe(
+            self.channel,
+            "item/completed",
+            {
+                "threadId": "parent",
+                "turnId": "root-turn",
+                "item": {
+                    "id": "spawn",
+                    "type": "subAgentActivity",
+                    "kind": "started",
+                    "model": "gpt-6-luna",
+                    "reasoningEffort": "medium",
+                    "agentThreadId": "child",
+                },
+            },
+        )
+        gate.observe(
+            self.channel, "turn/started", {"threadId": "child", "turn": {"id": "turn"}}
+        )
+        gate.observe(self.channel, "item/started", self.event("inProgress"))
+        self.assertEqual(gate.status, "LIVE")
+        return gate
+
+    def event(self, status):
+        return {
+            "threadId": "child",
+            "turnId": "turn",
+            "item": self.call
+            | {
+                "type": "dynamicToolCall",
+                "id": "call",
+                "status": status,
+                "success": status == "completed",
+            },
+        }
+
+    def submit(self, gate, **overrides):
+        def edit(scope):
+            self.launches += 1
+            self.policy.write_bytes(scope.output)
+            return True
+
+        defaults = {
+            "connection": self.channel,
+            "params": self.call,
+            "read": lambda: (self.meta, self.h),
+            "authorize": lambda g: g == self.g,
+            "editor": edit,
+            "verify": lambda: self.policy.read_bytes() == RESULT,
+        }
+        return gate.handle(**(defaults | overrides))
+
+    def test_reconciliation_and_restart(self):
+        gate = self.ready()
+        self.assertTrue(self.submit(gate))
+        self.assertFalse(self.submit(gate))
+        with self.assertRaises(Blocked):
+            gate.reconcile(self.assignment, effects_verified=True, reviewed=True)
+        gate.observe(self.channel, "item/completed", self.event("completed"))
+        gate.observe(
+            self.channel,
+            "turn/completed",
+            {"threadId": "child", "turn": {"id": "turn", "status": "completed"}},
+        )
+        with self.assertRaises(Blocked):
+            gate.reconcile(self.assignment, effects_verified=True, reviewed=False)
+        gate.reconcile(self.assignment, effects_verified=True, reviewed=True)
+        self.policy.write_bytes(BASE)
+        self.assertFalse(self.submit(self.ready()))
+        self.assertFalse(gate.owner.exists())
+        self.assertEqual(self.launches, 1)
+
+    def test_observations_cannot_be_replaced_by_arguments(self):
+        for field in ("threadId", "turnId", "callId", "namespace", "tool"):
+            self.assertFalse(
+                self.submit(self.ready(), params=self.call | {field: "other"})
+            )
+        for args in (
+            {"role": "kovan"},
+            {"value": 1},
+            {"path": "../policy.json"},
+            {"flag": "other"},
+        ):
+            self.assertFalse(
+                self.submit(
+                    self.ready(),
+                    params=self.call | {"arguments": self.call["arguments"] | args},
+                )
+            )
+        self.assertFalse(self.submit(self.ready(), connection=object()))
+        self.assertFalse(self.submit(self.ready(), authorize=lambda _: False))
+        for field in (
+            "sessionId",
+            "parentThreadId",
+            "agentRole",
+            "model",
+            "reasoningEffort",
+            "modelProvider",
+            "cwd",
+        ):
+            self.assertFalse(
+                self.submit(
+                    self.ready(),
+                    read=lambda f=field: (self.meta | {f: "atlas"}, self.h),
+                )
+            )
+        self.assertEqual(self.launches, 0)
+
+    def test_conflicting_authority_and_host(self):
+        for change in (
+            {"sandbox": "full-access"},
+            {"mcp": frozenset({"other"})},
+            {"trusted_disposable": False},
+            {"tools": frozenset({"shell"})},
+            {"depth_one": False},
+            {"reductions_verified": False},
+        ):
+            with self.assertRaises(Blocked):
+                KovanGate(self.g, replace(self.h, **change), self.channel, self.state)
+        for grant in (
+            replace(self.g, assignment=replace(self.assignment, role="atlas")),
+            replace(self.g, deadline=0),
+            replace(self.g, result=digest(BASE)),
+        ):
+            with self.assertRaises(Blocked):
+                KovanGate(grant, self.h, self.channel, self.state)
+
+    def test_cancel_after_reservation_preserves_ownership(self):
+        gate = self.ready()
+
+        def read():
+            if gate.spent:
+                gate.revoke()
+            return self.meta, self.h
+
+        self.assertFalse(self.submit(gate, read=read))
+        self.assertTrue(gate.owner.exists())
+        self.g = replace(self.g, assignment=replace(self.assignment, attempt="another"))
+        self.assertFalse(self.submit(self.ready()))
+        self.assertEqual(self.launches, 0)
+
+    def test_dirty_or_replaced_target(self):
+        gate = self.ready()
+        self.policy.rename(self.root / "old")
+        self.policy.write_bytes(BASE)
+        self.assertFalse(self.submit(gate))
+        self.assertEqual(self.launches, 0)
+        os.link(self.policy, self.root / "alias")
+        with self.assertRaises(Blocked):
+            self.ready()
+
+    def test_unconfirmed_write_never_retries(self):
+        gate = self.ready()
+        self.assertFalse(self.submit(gate, verify=lambda: False))
+        self.assertEqual(gate.status, "COMPLETION_UNCONFIRMED")
+        self.assertTrue(gate.owner.exists())
+        self.assertFalse(self.submit(gate))
+        self.assertEqual(self.launches, 1)
+
+    def test_changed_effective_host_on_second_read(self):
+        gate = self.ready()
+
+        def read():
+            h = replace(self.h, sandbox="full-access") if gate.spent else self.h
+            return self.meta, h
+
+        self.assertFalse(self.submit(gate, read=read))
+        self.assertTrue(gate.receipt.is_file())
+        self.assertEqual(self.launches, 0)
+
+    def test_duplicate_spawn_and_terminal_before_delivery(self):
+        gate = self.ready()
+        gate.observe(
+            self.channel,
+            "item/completed",
+            {
+                "threadId": "parent",
+                "turnId": "root-turn",
+                "item": {"type": "subAgentActivity", "kind": "started", "id": "spawn"},
+            },
+        )
+        self.assertFalse(self.submit(gate))
+        gate = self.ready()
+        self.assertTrue(self.submit(gate))
+        gate.observe(
+            self.channel,
+            "turn/completed",
+            {"threadId": "child", "turn": {"id": "turn", "status": "completed"}},
+        )
+        self.assertEqual(gate.status, "COMPLETION_UNCONFIRMED")
+        self.assertTrue(gate.owner.is_file())
+
+    def test_identical_bytes_on_replaced_file_are_not_verified(self):
+        gate = self.ready()
+
+        def replace_file():
+            self.policy.rename(self.root / "renamed")
+            self.policy.write_bytes(RESULT)
+            return True
+
+        self.assertFalse(self.submit(gate, verify=replace_file))
+        self.assertEqual(gate.status, "COMPLETION_UNCONFIRMED")
+
+    def test_only_one_boolean(self):
+        self.assertEqual(proposal(BASE, "row", "flag", True), RESULT)
+        for data in (
+            b'{"row":{"flag":true,"flag":false}}\n',
+            BASE.replace(b"false", b"0"),
+            RESULT,
+            b" " * 4100,
+        ):
+            with self.assertRaises(ValueError):
+                proposal(data, "row", "flag", True)
+
+    def test_opt_in_only_changes_kael_and_kovan(self):
+        root = Path(__file__).resolve().parents[2]
+        host = {
+            "launch_dir": ".",
+            "trusted_root": True,
+            "discovery": True,
+            "project_doc_max_bytes": 32768,
+            "models": {"gpt-6-luna": ["low", "medium", "high"]},
+        }
+        default = experimental_outputs(root, host)
+        opted = experimental_outputs(root, host, mediated=True)
+        self.assertEqual(
+            {k.name for k in default if default[k] != opted[k]},
+            {"AGENTS.md", "kovan.toml"},
+        )
+        self.assertEqual(default, experimental_outputs(root, host))

@@ -418,7 +418,7 @@ EXPERIMENTAL_EFFORTS = {
 }
 
 
-def experimental_outputs(root: Path, host: dict) -> dict[Path, str]:
+def experimental_outputs(root: Path, host: dict, *, mediated: bool = False) -> dict[Path, str]:
     """Render only against explicit offline observations, never the user's Codex home."""
     models, _, capabilities, identities, roles = checked_sources(root)
     if "codex" not in capabilities or roles != {"kael", *EXPERIMENTAL_EFFORTS}:
@@ -449,7 +449,10 @@ def experimental_outputs(root: Path, host: dict) -> dict[Path, str]:
         body = read_text(root / "olympus/roles" / f"{role}.md").strip()
         if not body:
             raise RenderError(f"empty role: {role}")
-        text = replace_tokens(read_text(source), dict(identity=identities[role], role=body, **values), source)
+        template_text = read_text(source)
+        if mediated and role in {"kael", "kovan"}:
+            template_text = read_text(adapter / f"{role}-mediated.md") + "\n" + template_text
+        text = replace_tokens(template_text, dict(identity=identities[role], role=body, **values), source)
         if body not in text or any(value not in text for value in values.values()):
             raise RenderError(f"incomplete Codex template: {source}")
         return text

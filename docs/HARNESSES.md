@@ -131,6 +131,40 @@ This check reads supplied observations. It neither probes the client nor
 enforces host permissions. Reconfirm availability, trust and actual loaded
 instructions before any delegation. The project CLI below tracks installation separately.
 
+### Kovan isolation for Experimental App Server hosts
+
+The CLI and Studio still render the read-only profile. The Python adapter exposes an
+opt-in Windows host API for a trusted disposable project. A normal Codex session does
+not install a writer. OpenCode requires no changes.
+
+1. Use the [renderer](../scripts/render_harnesses.py) with
+   `experimental_outputs(root, host, mediated=True)` only for the isolated project.
+   Register [kovan.TOOL](../olympus/harnesses/codex/kovan.py) on the existing App Server
+   connection. Require V2 and dynamic tool inheritance. Do not enable either globally.
+2. Create one `KovanGate` with a host-issued `Grant`, verified `Host`, original connection
+   and a private, stable state directory outside the worktree. All attempts for a worktree
+   must share this directory. Never recreate missing state to bypass an earlier reservation.
+   Bind the actual assignment, session, parent turn, spawn call and monotonic deadline.
+   The host must rule out other write routes, MCP and recursive delegation independently.
+3. Feed ordered native notifications to `observe`. On `item/tool/call`, use
+   [kovan_windows.dispatch](../olympus/harnesses/codex/kovan_windows.py) with trusted absolute
+   paths to the Windows Codex and standalone Python executables. The host requires pywin32
+   and a compatible MXC backend. Keep the adapter state and executable paths off the wire.
+4. The host supplies `read` for fresh thread and permission evidence, `authorize` for the
+   exact assignment and native consent, `stop` to pump cancellation events during execution
+   and `verify` for an independent manifest comparison. Fail closed on missing evidence.
+   Revoke on disconnect or lost authority. Keep processing events until terminal delivery.
+5. Only after independent review and Kael's reconciliation may the host call `reconcile`.
+   Keep the receipt. If shutdown, delivery or effects are uncertain, preserve the lock
+   and investigate the original operation. Never automatically retry a timed-out write.
+
+The only operation changes one pre-approved flag in an existing `policy.json`. The file
+must be compact UTF-8 JSON with one trailing LF, at most 4096 bytes, containing sections
+of boolean flags. Names start with an ASCII letter and contain up to 64 letters, digits or
+underscores. The grant pins the original and expected SHA-256 digests. No free-form paths,
+commands or patches are accepted. The external editor owns the file handle. This API does
+not confer direct filesystem access on Kovan or qualify general Codex support.
+
 ### Reversible Codex project CLI
 
 Use `olympus codex` to select the Experimental adapter explicitly. Existing

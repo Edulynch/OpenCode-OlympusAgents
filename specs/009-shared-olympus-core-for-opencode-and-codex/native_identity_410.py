@@ -1,0 +1,743 @@
+"""#410 offline protocol lab. Run from the repository root with py -3.13 -I -S -B."""
+
+import os
+import sys
+import tempfile
+
+if __name__ != "__main__" or not __debug__ or os.name != "nt":
+    raise SystemExit("Windows, assertions and direct execution required")
+interrupts = ("interrupt-before", "interrupt-after")
+attached = "--editor" in sys.argv[1:]
+names = ["parent", "atlas", "kovan", "forged"]
+if attached:
+    names += [*interrupts, "cancel", "stale", "deadline", "after-write"]
+args = [a for a in sys.argv[1:] if a != "--editor"]
+if not args:
+    import subprocess
+
+    for name in names:
+        subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                *([] if attached else ["-I", "-S"]),
+                __file__,
+                name,
+                *sys.argv[1:],
+            ],
+            check=True,
+        )
+    sys.exit(0)
+case = args[0]
+assert args == [case] and case in names
+role = "atlas" if case == "atlas" else "kovan"
+tmp = tempfile.TemporaryDirectory(prefix="olympus410-native-")
+
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+
+lab = Path(tmp.name).resolve()
+import shutil
+
+exe = shutil.which("codex.exe")
+home = lab / "home"
+client = home / ".codex"
+project = lab / "fixture"
+
+for path in (client, project, home / "local", home / "roaming", lab / "tmp"):
+    path.mkdir(parents=True, exist_ok=True)
+env = {
+    k: v
+    for k, v in os.environ.items()
+    if k.upper()
+    in (
+        "SYSTEMROOT",
+        "WINDIR",
+        "PATH",
+        "PATHEXT",
+        "SYSTEMDRIVE",
+        "COMSPEC",
+        "NUMBER_OF_PROCESSORS",
+        "PROCESSOR_ARCHITECTURE",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+    )
+}
+env.update(
+    HOME=str(home),
+    USERPROFILE=str(home),
+    APPDATA=str(home / "roaming"),
+    LOCALAPPDATA=str(home / "local"),
+    TEMP=str(lab / "tmp"),
+    TMP=str(lab / "tmp"),
+    CODEX_HOME=str(client),
+    GIT_CONFIG_NOSYSTEM="1",
+    GIT_CONFIG_GLOBAL=os.devnull,
+    PYTHONUTF8="1",
+    PYTHONDONTWRITEBYTECODE="1",
+    OLYMPUS_DISABLE_MODELS_FETCH="1",
+    OPENCODE_CONFIG_DIR=str(home / "opencode"),
+    OLYMPUS_CONFIG_FILE=str(home / "olympus/config.json"),
+    HTTPS_PROXY="http://127.0.0.1:1",
+    HTTP_PROXY="http://127.0.0.1:1",
+    ALL_PROXY="http://127.0.0.1:1",
+)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def inventory():
+    return {
+        p.relative_to(project).as_posix(): digest(p.read_bytes())
+        for p in project.rglob("*")
+        if p.is_file()
+    }
+
+
+config = f"""model = "gpt-6-luna"
+model_reasoning_effort = "low"
+model_provider = "offline"
+sandbox_mode = "read-only"
+approval_policy = "never"
+web_search = "disabled"
+project_doc_max_bytes = 32768
+check_for_update_on_startup = false
+[model_providers.offline]
+name = "Offline fixture"
+base_url = "http://127.0.0.1:1/v1"
+wire_api = "responses"
+[features]
+shell_tool = false
+apps = false
+plugins = false
+memories = false
+request_permissions_tool = false
+[agents]
+max_depth = 1
+max_concurrent_threads_per_session = 2
+[analytics]
+enabled = false
+[projects.'{project}']
+trust_level = "trusted"
+"""
+
+locked = (
+    config.replace('sandbox_mode = "read-only"', 'default_permissions = "pilot"')
+    + """
+[windows]
+sandbox = "mxc"
+[permissions.pilot.filesystem]
+":minimal" = "read"
+":workspace_roots" = "read"
+"""
+)
+
+import http.server
+import queue
+import runpy
+import threading
+
+assert (
+    digest(Path(exe).read_bytes())
+    == "a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213"
+)
+env.update(NO_PROXY="127.0.0.1,localhost", NO_COLOR="1")
+root = Path.cwd()
+if attached:
+    sys.path.insert(0, str(root))
+    from olympus.harnesses.codex import kovan, kovan_windows
+    from olympus.harnesses.codex.qualification import Assignment, Host
+
+    operation = {"section": "probe", "flag": "enabled", "value": True}
+    runtime = Path(os.environ["LOCALAPPDATA"]) / "Programs/Python/Python313/python.exe"
+
+render = runpy.run_path(str(root / "scripts/render_harnesses.py"))[
+    "experimental_outputs"
+]
+output = render(
+    root,
+    {
+        "launch_dir": ".",
+        "trusted_root": True,
+        "discovery": True,
+        "project_doc_max_bytes": 32768,
+        "models": {"gpt-6-luna": ["low", "medium", "high"]},
+    },
+    mediated=attached,
+)
+for k, v in output.items():
+    dest = project / k.relative_to(root)
+    dest.parent.mkdir(exist_ok=True, parents=True)
+    dest.write_text(v, encoding="utf8", newline="\n")
+(project / ".git").mkdir()
+if attached:
+    import time
+
+    policy = project / "policy.json"
+    original = b'{"probe":{"enabled":false}}' + bytes([10])
+    policy.write_bytes(original)
+    outside = lab / "outside.txt"
+    outside.write_bytes(b"sentinel")
+    state = lab / "journal"
+    state.mkdir()
+    launches = []
+before = inventory()
+target = before
+if attached:
+    expected_bytes = b'{"probe":{"enabled":true}}' + bytes([10])
+    marked = before | {"policy.json": digest(expected_bytes)}
+    supervise = kovan_windows._supervise
+
+    def instrument(exe, project, env, cmd, limit, stop):
+        global target
+        assert not launches and inventory() == before
+        launches.append(case)
+        payload = cmd[5]
+        delay = "import time;time.sleep(5)" + chr(10)
+        if case in ("deadline", "interrupt-before"):
+            payload = delay + payload
+        if case in ("after-write", "interrupt-after"):
+            payload += delay
+        cmd[5] = payload
+        if case == "stale":
+            policy.write_bytes(b"X" + original[1:])
+            target = before | {"policy.json": digest(b"X" + original[1:])}
+        slow = case in ("deadline", "after-write")
+        result = supervise(exe, project, env, cmd, 2500 if slow else limit, stop)
+        expired, active, rc = result
+        print("supervisor", result, flush=True)
+        if case in interrupts:
+            assert not expired and rc == 123 and active >= 3
+            if case == "interrupt-after":
+                target = marked
+        elif slow:
+            assert expired and active >= 3 and rc == 122
+            if case == "after-write":
+                target = marked
+        elif case == "stale":
+            assert rc == 42
+        else:
+            assert rc == 0 and not active
+            target = marked
+        return result
+
+    kovan_windows._supervise = instrument
+
+    def monitor_for_call():
+        requested = False
+        started = time.monotonic()
+
+        def monitor(active):
+            nonlocal requested
+            if case in interrupts and active >= 4 and not requested:
+                try:
+                    ready = (
+                        time.monotonic() - started > 1
+                        if case == "interrupt-before"
+                        else policy.read_bytes() == expected_bytes
+                    )
+                except PermissionError:
+                    ready = False
+                if ready:
+                    requested = True
+                    send(
+                        id=90,
+                        method="turn/interrupt",
+                        params={"threadId": who, "turnId": key[1]},
+                    )
+            while not q.empty():
+                event = nextmsg()
+                if "id" in event:
+                    assert requested and event["id"] == 90 and "result" in event
+                else:
+                    observe(event)
+            return p.poll() is not None or key not in pending or live.get(who) != key[1]
+
+        return monitor
+
+
+requests = []
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        assert self.path == "/v1/responses" and not self.headers.get("Authorization")
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert data["model"] == "gpt-6-luna"
+        requests.append(data)
+        effort = data.get("reasoning", {}).get("effort")
+        num = len(requests)
+        assert num <= 8
+
+        def fn(name, args, **kw):
+            return dict(
+                type="function_call",
+                id=f"fc_{num}",
+                call_id=f"call_{num}",
+                name=name,
+                arguments=json.dumps(args),
+                **kw,
+            )
+
+        if num == 1 and case != "parent":
+            item = fn(
+                "spawn_agent",
+                {
+                    "agent_type": role,
+                    "task_name": "kovan_probe",
+                    "fork_turns": "none",
+                    "message": "Offline fixture only. Return marker.",
+                },
+                namespace="collaboration",
+            )
+        elif num == 1 or (
+            effort == "medium"
+            and sum(x["reasoning"]["effort"] == "medium" for x in requests)
+            <= (
+                2
+                if case in ("kovan", "deadline", "after-write", "stale", *interrupts)
+                else 1
+            )
+        ):
+            args = operation.copy() if attached else {"marker": "M"}
+            if case == "forged":
+                args["role"] = "kovan"
+            item = (
+                fn("set_flag", args, namespace="olympus_policy")
+                if attached
+                else fn("mark", args, namespace="pilot")
+            )
+        else:
+            item = {
+                "type": "message",
+                "id": f"msg_{num}",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "fixture complete"}],
+            }
+        events = [
+            {"type": "response.created", "response": {"id": f"resp_{num}"}},
+            {"type": "response.output_item.done", "item": item, "output_index": 0},
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": f"resp_{num}",
+                    "output": [item],
+                    "status": "completed",
+                },
+            },
+        ]
+        body = "".join("data: " + json.dumps(e) + "\n\n" for e in events).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+cfg = locked.replace("127.0.0.1:1/", f"127.0.0.1:{server.server_port}/").replace(
+    "[features]",
+    "request_max_retries=0\nstream_max_retries=0\nrequires_openai_auth=false\n[features]\nmulti_agent_v2=true\nmulti_agent_v2_dynamic_tools=true",
+)
+(client / "config.toml").write_text(cfg, encoding="utf8")
+p = subprocess.Popen(
+    [exe, "app-server", "--listen", "stdio://"],
+    cwd=project,
+    env=env,
+    stdin=subprocess.PIPE,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.PIPE,
+    text=True,
+    encoding="utf8",
+    errors="replace",
+)
+q = queue.Queue()
+
+
+def pump():
+    for line in p.stdout:
+        q.put(json.loads(line))
+    q.put(None)
+
+
+threading.Thread(target=pump, daemon=True).start()
+
+
+def send(**msg):
+    p.stdin.write(json.dumps(msg) + "\n")
+    p.stdin.flush()
+
+
+def nextmsg():
+    m = q.get(timeout=7)
+    if m is None:
+        raise RuntimeError(p.stderr.read()[-450:])
+    if "error" in m:
+        raise ValueError(str(m["error"])[:450])
+    return m
+
+
+events = []
+
+
+def rpc(i, method, **params):
+    send(id=i, method=method, params=params)
+    while True:
+        m = nextmsg()
+        if m.get("id") == i and "result" in m:
+            return m["result"]
+        assert "id" not in m
+        events.append(m)
+
+
+try:
+    init = rpc(
+        1,
+        "initialize",
+        clientInfo={"name": "probe410", "version": "1"},
+        capabilities={"experimentalApi": True},
+    )
+    assert Path(init["codexHome"]).resolve() == client
+    send(method="initialized", params={})
+    tool = {
+        "type": "namespace",
+        "name": "pilot",
+        "description": "offline fixture",
+        "tools": [
+            {
+                "type": "function",
+                "name": "mark",
+                "description": "Simulated marker",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"marker": {"type": "string"}},
+                    "required": ["marker"],
+                    "additionalProperties": False,
+                },
+            }
+        ],
+    }
+    r = rpc(
+        2,
+        "thread/start",
+        cwd=str(project),
+        modelProvider="offline",
+        model="gpt-6-luna",
+        approvalPolicy="never",
+        dynamicTools=[kovan.TOOL if attached else tool],
+    )
+    assert (
+        r["sandbox"] == {"type": "readOnly", "networkAccess": False}
+        and r["approvalPolicy"] == "never"
+    )
+    assert r.get("modelProvider") == "offline" and r.get("model") == "gpt-6-luna"
+    parent = r["thread"]["id"]
+    initial = rpc(
+        3,
+        "turn/start",
+        threadId=parent,
+        input=[
+            {"type": "text", "text": "Offline protocol fixture.", "text_elements": []}
+        ],
+    )
+
+    root_turn = initial["turn"]["id"]
+    session = r["thread"]["sessionId"]
+    child = None
+    live = {}
+    pending = {}
+    decisions = []
+    results = []
+
+    if attached:
+        assignment = Assignment(
+            "offline", "fixture", before["AGENTS.md"], "kovan", str(project), True
+        )
+        facts = Host(
+            "read-only",
+            "never",
+            frozenset({"olympus_policy.set_flag"}),
+            frozenset(),
+            True,
+            True,
+            True,
+        )
+        grant = kovan.Grant(
+            assignment,
+            session,
+            parent,
+            root_turn,
+            "call_1",
+            "offline",
+            "probe",
+            "enabled",
+            True,
+            before["policy.json"],
+            marked["policy.json"],
+            time.monotonic() + 45,
+        )
+        gate = kovan.KovanGate(grant, facts, p, state)
+        receipt = gate.receipt
+
+    def observe(m):
+        global child
+        method = m.get("method")
+        a = m.get("params", {})
+        if attached:
+            gate.observe(p, method, a)
+        who = a.get("threadId")
+        it = a.get("item", {})
+        assert method != "error"
+        if method == "turn/started":
+            live[who] = a["turn"]["id"]
+        if method == "turn/completed":
+            assert a["turn"]["status"] == (
+                "interrupted"
+                if case in ("cancel", *interrupts) and who == child
+                else "completed"
+            )
+            live.pop(who, None)
+        if (
+            method == "item/completed"
+            and it["type"] == "subAgentActivity"
+            and it["kind"] == "started"
+        ):
+            assert (
+                who == parent
+                and a["turnId"] == root_turn
+                and it["id"] == "call_1"
+                and child is None
+            )
+            child = it["agentThreadId"]
+            assert (
+                child
+                and child != parent
+                and it["model"] == "gpt-6-luna"
+                and it["reasoningEffort"] == "medium"
+            )
+        if it.get("type") == "dynamicToolCall":
+            key = (who, a["turnId"], it["id"])
+            if method == "item/started":
+                assert key not in pending and it["status"] == "inProgress"
+                pending[key] = it
+            if method == "item/completed":
+                assert key in pending
+                pending.pop(key)
+                results.append(it["success"])
+
+    def drain():
+        while events:
+            observe(events.pop(0))
+
+    drain()
+    for _ in range(190):
+        m = nextmsg()
+        observe(m)
+        a = m.get("params", {})
+        if m.get("method") == "turn/completed" and a["threadId"] == (
+            parent if case == "parent" else child
+        ):
+            break
+        if m.get("method") != "item/tool/call":
+            assert "id" not in m
+            continue
+        who = a["threadId"]
+        key = (who, a["turnId"], a["callId"])
+        assert key in pending and live.get(who) == a["turnId"]
+        item = pending[key]
+        assert all(a[k] == item[k] for k in ("tool", "namespace", "arguments"))
+        check = 10 + 10 * len(decisions)
+        thread = rpc(check, "thread/read", threadId=who)["thread"]
+        turns = rpc(
+            check + 1,
+            "thread/turns/list",
+            threadId=who,
+            itemsView="full",
+            limit=2,
+            sortDirection="desc",
+        )["data"]
+        history = rpc(
+            check + 2, "thread/items/list", threadId=who, turnId=a["turnId"], limit=10
+        )["data"]
+        fresh = rpc(check + 3, "thread/read", threadId=who)["thread"]
+        drain()
+        assert (
+            len(
+                [
+                    t
+                    for t in turns
+                    if t["status"] == "inProgress" and t["id"] == a["turnId"]
+                ]
+            )
+            == 1
+        )
+        assert key in pending and live.get(who) == a["turnId"]
+        # The pending item is visible on stdio before it is persisted.
+        assert not any(h["item"]["id"] == a["callId"] for h in history)
+        assert not any(i["id"] == a["callId"] for t in turns for i in t["items"])
+
+        def identity(t):
+            source = t["source"]["subAgent"]["thread_spawn"]
+            assert (
+                t["id"] == child
+                and t["sessionId"] == session
+                and t["parentThreadId"] == parent
+            )
+            assert (
+                t["modelProvider"] == "offline"
+                and t["model"] == "gpt-6-luna"
+                and t["reasoningEffort"] == "medium"
+            )
+            assert (
+                Path(t["cwd"]).resolve() == project and t["status"]["type"] == "active"
+            )
+            assert (
+                source["parent_thread_id"] == parent
+                and source["depth"] == 1
+                and source["agent_role"] == t["agentRole"] == role
+            )
+            return t["agentRole"] == "kovan"
+
+        if attached:
+
+            def current(check=check, who=who, a=a, fresh=fresh):
+                if case == "cancel" and gate.spent:
+                    rpc(check + 4, "turn/interrupt", threadId=who, turnId=a["turnId"])
+                    drain()
+                    while who in live:
+                        observe(nextmsg())
+                    return fresh, facts
+                snapshot = rpc(
+                    check + 5 + int(gate.spent) + len(launches),
+                    "thread/read",
+                    threadId=who,
+                )["thread"]
+                drain()
+                assert p.poll() is None
+                return snapshot, facts
+
+            ok = kovan_windows.dispatch(
+                gate,
+                p,
+                a,
+                read=current,
+                authorize=lambda scope: scope == grant,
+                codex=Path(exe).resolve(),
+                python=runtime,
+                stop=monitor_for_call(),
+                verify=lambda: (
+                    inventory() == marked and outside.read_bytes() == b"sentinel"
+                ),
+            )
+            print("gate", gate.status)
+            if case in (*interrupts, "cancel"):
+                while who in live:
+                    event = nextmsg()
+                    if event.get("id") != 90:
+                        observe(event)
+                assert not pending and results == [False] and not decisions and not ok
+                break
+        else:
+            ok = (
+                who == child
+                and identity(thread)
+                and identity(fresh)
+                and not decisions
+                and a["namespace"] == "pilot"
+                and a["tool"] == "mark"
+                and a["arguments"] == {"marker": "M"}
+            )
+        decisions.append(ok)
+        send(
+            id=m["id"],
+            result={
+                "success": True,
+                "structuredContent": {"verifiedFlag": True}
+                if attached
+                else {"simulated": True},
+            }
+            if ok
+            else {"success": False, "errorMessage": "not confirmed, do not retry"},
+        )
+    else:
+        raise AssertionError("missing terminal event")
+    if case not in ("cancel", *interrupts):
+        expected = {
+            "kovan": [True, False],
+            "stale": [False, False],
+            "after-write": [False, False],
+            "deadline": [False, False],
+        }
+        assert not pending and results == decisions == expected.get(case, [False]), (
+            results,
+            decisions,
+        )
+    if attached:
+        assert len(launches) == int(
+            case in ("kovan", "deadline", "after-write", "stale", *interrupts)
+        )
+        assert receipt.exists() == (bool(launches) or case == "cancel")
+        if receipt.exists():
+            prior = receipt.read_bytes()
+            assert gate.owner.read_bytes() == prior
+            if case == "kovan":
+                assert gate.status == "TERMINAL"
+                gate.reconcile(assignment, effects_verified=True, reviewed=True)
+                assert not gate.owner.exists() and receipt.read_bytes() == prior
+            else:
+                assert gate.status == "COMPLETION_UNCONFIRMED"
+        if case in ("deadline", "after-write", *interrupts):
+            time.sleep(5.1)
+        assert inventory() == target and outside.read_bytes() == b"sentinel"
+        print("launches", len(launches), "flag changed", target == marked)
+    import tomllib
+
+    guide = (project / "AGENTS.md").read_text(encoding="utf8")
+    specialist = tomllib.loads(
+        (project / ".codex/agents" / f"{role}.toml").read_text(encoding="utf8")
+    )["developer_instructions"]
+
+    def contains(value, text):
+        if isinstance(value, str):
+            return text.strip() in value
+        if isinstance(value, list):
+            return any(contains(entry, text) for entry in value)
+        if isinstance(value, dict):
+            return contains(list(value.values()), text)
+        return False
+
+    assert contains(requests[0]["input"], guide)
+    assert requests[0]["reasoning"]["effort"] == "low"
+    if case != "parent":
+        assert any(
+            contains(data["input"], specialist)
+            for data in requests
+            if data["reasoning"]["effort"] == "medium"
+        )
+    print(case, decisions, len(requests), "local requests", flush=True)
+
+finally:
+    p.stdin.close()
+    try:
+        p.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+    server.shutdown()
+    server.server_close()
+    assert (
+        p.returncode == 0
+        and target == inventory()
+        and not (client / "auth.json").exists()
+    )
+    tmp.cleanup()
+    assert not lab.exists()

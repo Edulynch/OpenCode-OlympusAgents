@@ -1,8 +1,9 @@
 # #410 · Offline preflight for the Codex pilot
 
-**NO-GO for inference.** Preparation only. T006 has zero attempts and AC09 remains pending.
-The [proposed budget and protocol](plan.md) need separate approval. This is a local diagnostic
-record. The latest [six-role test](#six-native-roles-with-a-scripted-provider) ran real
+**Authorized within hard limits, blocked before submission.** T006 has zero pilot attempts
+and AC09 remains pending. See the [approved scope](plan.md) and
+[budget preflight](#authorized-pilot-budget-preflight). Older authorization statements
+below reflect the scope at the time of each probe. The latest [six-role test](#six-native-roles-with-a-scripted-provider) ran real
 Codex threads with scripted loopback responses. Earlier no-thread observations apply only to
 their respective probes. No model inference, personal install, MCP call or publication.
 
@@ -632,3 +633,59 @@ matched. The separate single-writer replay regression and 11 offline gate tests 
 There was no intervention or correction in the final run. No pilot acceptance, real routing
 proof, inference cost, reasoning quality or production readiness is claimed. T006 has zero
 pilot attempts and AC09 remains pending. No publication or installation change.
+
+## Authorized pilot budget preflight
+
+2026-12-18 · candidate 9632da1656fba7dca2530633e6be33053eb6f956 · Windows · pinned
+Codex CLI 0.179.0. The operator authorized the six-role Luna-only campaign subject to
+all caps in the plan. No additional approval is missing for that exact scope.
+No live fixture submission, model inference, retries, installation changes or pilot spend.
+T006 has zero attempts. No claim of completion or six-role acceptance.
+
+The host advertised gpt-6-luna with low, medium and high effort. Account usage was available
+for ordinary subscription work. This is neither a per-run reservation nor proof of effective
+routing for a new child. No credentials were copied. The experimental schema exposed one
+goal tokenBudget and retrospective thread usage. Neither turn/start nor thread/start exposed
+a pair of hard admission caps. The CLI token_budget feature concerns context management.
+
+### Local controls
+
+Each probe used a fresh disposable home, the real read-only App Server, disabled retries
+and a loopback Responses stub with one fixed message. No pilot problem or live provider
+was used. Counts below were fabricated response metadata, not generated tokens.
+An initial configuration lacked mandatory reminder thresholds and failed before a turn.
+The corrected test used the following temporary settings.
+
+```toml
+[features.rollout_budget]
+enabled = true
+enforce_limit = true
+limit_tokens = 6000
+sampling_token_weight = 1.0
+prefill_token_weight = 0.05
+reminder_at_remaining_tokens = []
+```
+
+These weights test each axis separately at its authorized threshold. A shared weighted
+balance cannot express two independent caps. No outgoing request set max_output_tokens.
+
+| Input | Cached subset | Output | Reasoning subset | Observed response |
+| ---: | ---: | ---: | ---: | --- |
+| 10 | 0 | 6001 | 6000 | Usage observed, then sessionBudgetExceeded |
+| 120001 | 119990 | 1 | 0 | Completed despite exceeding the inclusive input cap |
+| 120001 | 0 | 1 | 0 | Usage observed, then sessionBudgetExceeded |
+
+The pinned [rollout accounting][rollout410] posts response charges before stopping work.
+It can use provider-supplied units or weight uncached input and output. The alternative
+[goal counter][goal410] also subtracts cached input. These experiments do not claim
+that live server billing behaves like the stub. They disprove the proposed client-side
+guarantee. Concurrent responses and a timer cannot restore a spent allowance.
+
+Keep the one attempt unused. Before submission require supported subscription-only
+enforcement that reserves inclusive input and worst-case output, including reasoning,
+across the entire family before each request, accounts for in-flight calls and prevents
+automatic retries, fallback and overage. The prior scripted provider is not a live runner.
+No launch through a paid API or a weaker retrospective threshold is authorized.
+
+[rollout410]: https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/rollout_budget.rs#L102-L145
+[goal410]: https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/ext/goal/src/accounting.rs#L570-L575

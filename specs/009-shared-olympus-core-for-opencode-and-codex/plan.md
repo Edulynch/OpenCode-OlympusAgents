@@ -10,12 +10,13 @@
 
 Use the completed #404 research as the baseline. Scope current work to #405. Compare OpenCode bytes to 42404fd, exercise isolated dual-adapter fixtures and retain existing CLI regression checks. #406 depends on the shared contract, #407 and #408 on generated roles, #409 on isolation, #410 on permissions and CLI with separate approval, #411 on CLI and compatibility, #412 on the pilot and Studio. The last row tracks the pre-existing research record separately. No automatic promotion.
 
-### #410 · T006 / AC09 · Preflight only
+### #410 · T006 / AC09 · Authorized, blocked before submission
 
-The native pilot is **blocked**. Current authorization covers zero inference calls,
-zero model tokens and zero paid usage. No task attempt or acceptance is recorded.
-See the [offline isolation report](pilot-410.md) for the pinned revision, fixture,
-observations and unresolved gates. No publication, personal installation or support decision.
+The operator authorized one Luna-only pilot on 2026-12-18 under all limits below.
+The [budget preflight](pilot-410.md#authorized-pilot-budget-preflight) failed on CLI 0.179.0.
+The single attempt remains available. No live submission or automatic launch. No changes
+to the personal installation, paid overage, publication or support decision.
+Older authorization statements in the preparation history describe those earlier stages.
 
 #### Six-role offline validation
 
@@ -57,9 +58,9 @@ Resume the standard disposable-project preflight. Keep the #407 containment chec
 including verified Kovan-only write access before any writable run. A clean diff
 or role instructions alone cannot establish enforcement. The current template is
 read-only for every role. Keep AC09 pending until the required evidence is available.
-This plan authorizes no inference, installation change or spending.
+Only the bounded subscription pilot below is authorized once all prerequisites pass.
 
-#### Proposed ceiling for separate approval
+#### Approved hard limits
 
 | Dimension | Maximum across the whole pilot |
 | --- | --- |
@@ -71,13 +72,13 @@ This plan authorizes no inference, installation change or spending.
 | Usage | 120,000 input tokens including cache reads, 6,000 output tokens including reasoning |
 | Money | Included subscription usage only, USD 0 additional charges, no API billing or overage |
 
-These are proposed stop limits, not a price estimate or a claim that the client enforces them.
+These are binding stop limits, not a price estimate or a claim that the client enforces them.
 Count all calls, tool continuations and failed work. Cache reads are a subset when included in
 input totals. Do not double count. Before submission require evidence that usage, automatic
 retries, time and spend can be bounded across the entire family. If unavailable, do not start.
 A timeout stops new work and does not prove cancellation. Preserve and reconcile outstanding effects.
 
-#### Run order if separately authorized
+#### Run order after successful preflight
 
 1. Re-pin the exact candidate and client. Use a new trusted disposable home and project.
    Pass all gates in the report, including verified account routing, protected targets and

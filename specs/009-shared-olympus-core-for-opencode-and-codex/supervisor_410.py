@@ -134,16 +134,16 @@ def check_subscription(cfg, account, rates, models):
     )
 
 
-def require_sixth_checkpoint(receipt):
+def require_seventh_checkpoint(receipt):
     """Accept only the execution returned by an atomic T006 begin."""
     if not (
         isinstance(receipt, dict)
-        and receipt.get("attempt") == 6
+        and receipt.get("attempt") == 7
         and receipt.get("status") == "OUTCOME_UNKNOWN"
         and receipt.get("task_id") == "T-adfcaa57378f44538c27dba7c2882c15"
         and receipt.get("feature_id") == "F-e397fc10ccc24e36a94f8c68fa33b29c"
     ):
-        raise RuntimeError("EvoSpec did not grant attempt six")
+        raise RuntimeError("EvoSpec did not grant attempt seven")
 
 
 def launch_fifth(*, provider, **kwargs):
@@ -153,7 +153,7 @@ def launch_fifth(*, provider, **kwargs):
     _launch(provider=provider, ready=False, **kwargs)
 
 
-def launch_sixth(**kwargs):
+def launch_seventh(**kwargs):
     _launch(ready=True, **kwargs)
 
 
@@ -196,7 +196,7 @@ def _launch(
         == "b453c137bace52d04fa0309894da9bae97fff6050f36ec8a4299c1d429090ea4"
     )
     candidate = digest(json.dumps(files, sort_keys=True).encode())
-    attempt = "live-6" if live else ("rehearsal-6" if ready else "rehearsal-5")
+    attempt = "live-7" if live else ("rehearsal-7" if ready else "rehearsal-5")
     if ready:
         verify_guide(project, client, cfg)
         assert all(
@@ -215,7 +215,7 @@ def _launch(
         if authorize(attempt, candidate) is not True:
             raise RuntimeError("Live submission not authorized")
         # Exclusive, per-lab reservation. The host also checkpoints across labs.
-        (lab / "live-6.claim").touch(exist_ok=False)
+        (lab / "live-7.claim").touch(exist_ok=False)
         check_subscription(
             cfg,
             rpc(6, "account/read", refreshToken=False)["account"],
@@ -298,7 +298,7 @@ def _supervise(
     if provider != "offline" and not (
         provider == "subscription"
         and host_references
-        and attempt == "live-6"
+        and attempt == "live-7"
         and prompt == FIFTH_PROMPT
         and callable(live_checkpoint)
     ):
@@ -424,8 +424,8 @@ def _supervise(
 
         threading.Thread(target=watcher, daemon=True).start()
         if provider == "subscription":
-            require_sixth_checkpoint(live_checkpoint(attempt, candidate))
-        if attempt in {"live-6", "rehearsal-6"}:
+            require_seventh_checkpoint(live_checkpoint(attempt, candidate))
+        if attempt in {"live-7", "rehearsal-7"}:
             audit["readiness"] = {
                 "guide": "verified",
                 "supervisor": "ready",

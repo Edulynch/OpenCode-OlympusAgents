@@ -224,7 +224,7 @@ if case == "team":
         team.supervised = True
         team.scenario = third
         team.host_references = third in host_cases
-        team.attempt = "rehearsal-6" if ready else ("rehearsal-5" if fifth else "rehearsal-3")
+        team.attempt = "rehearsal-7" if ready else ("rehearsal-5" if fifth else "rehearsal-3")
         team.separate = fifth == "separate"
     operation = team.operation.copy()
     if pilot_two:
@@ -671,7 +671,7 @@ Report evidence and limitations. Require independent review, reconciliation and 
                              q=q, nextmsg=nextmsg, events=events, exe=exe, runtime=runtime,
                              inventory=inventory, provider="offline", audit=audit)
             if ready:
-                launcher["launch_sixth"](**transport)
+                launcher["launch_seventh"](**transport)
             elif fifth:
                 launcher["launch_fifth"](**transport)
             else:

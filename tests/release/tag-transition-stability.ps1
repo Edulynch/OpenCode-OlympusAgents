@@ -234,12 +234,20 @@ function Get-DocumentationErrors([hashtable]$Docs, [string]$Version) {
     }
     $capabilitySections = @([regex]::Matches($Docs['olympus/harnesses/capabilities.toml'], '(?m)^\[(?<name>[^\]]+)\][ \t]*\r?$'))
     $states = @{}
-    if ($capabilitySections.Count -ne 1) {
-        $issues.Add('DOC_OPENCODE_CAPABILITY_CONTRACT_MISMATCH')
-    } elseif ($capabilitySections[0].Groups['name'].Value -cne 'opencode') {
-        $issues.Add('DOC_OPENCODE_CAPABILITY_CONTRACT_MISMATCH')
+    # The published matrix describes OpenCode only. Compare its own section
+    # and keep rejecting unknown or duplicate adapter declarations.
+    $tables = @{}
+    $contract = $Docs['olympus/harnesses/capabilities.toml']
+    for ($i = 0; $i -lt $capabilitySections.Count; $i++) {
+        $section = $capabilitySections[$i]
+        $adapter = $section.Groups['name'].Value
+        if ($adapter -cnotin @('opencode', 'codex') -or $tables.ContainsKey($adapter)) {
+            $issues.Add('DOC_OPENCODE_CAPABILITY_CONTRACT_MISMATCH')
+        }
+        $end = if ($i + 1 -lt $capabilitySections.Count) { $capabilitySections[$i + 1].Index } else { $contract.Length }
+        $tables[$adapter] = $contract.Substring($section.Index, $end - $section.Index)
     }
-    foreach ($match in [regex]::Matches($Docs['olympus/harnesses/capabilities.toml'],
+    foreach ($match in [regex]::Matches([string]$tables['opencode'],
         '(?m)^\s*(?<name>[A-Z0-9_]+)\s*=\s*"(?<value>SUPPORTED|ADAPTABLE|PARTIAL|GAP|NOT_NEEDED)"[ \t]*\r?$')) {
         $name = $match.Groups['name'].Value
         if ($states.ContainsKey($name)) { $issues.Add('DOC_OPENCODE_CAPABILITY_CONTRACT_MISMATCH') }
@@ -386,6 +394,12 @@ foreach ($case in $formatMutations) {
         throw "REGRESSION_MUTATION_NOT_APPLIED: $($case.Path) $($case.Pattern)"
     }
     Assert-Rejected $bad $version 'DOC_INSTALLATION_FORMAT_CONTRACT_INCOMPLETE'
+}
+foreach ($replacement in @('[unknown]', '[opencode]')) {
+    $bad = $docs.Clone()
+    $key = 'olympus/harnesses/capabilities.toml'
+    $bad[$key] = $docs[$key].Replace('[codex]', $replacement)
+    Assert-Rejected $bad $version 'DOC_OPENCODE_CAPABILITY_CONTRACT_MISMATCH'
 }
 $bad = $docs.Clone()
 $bad['docs/HARNESS-CAPABILITIES.md'] = $bad['docs/HARNESS-CAPABILITIES.md'].Replace(

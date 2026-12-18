@@ -222,7 +222,7 @@ def main() -> int:
         opencode_model = f"{family['opencode']}#{intent['effort']}"
         check(f"OPENCODE_MODEL_{role.upper()}", f"model: \"{opencode_model}\"" in opencode_text or f"model: {opencode_model}" in opencode_text)
 
-    check("MODEL_FAMILIES_OPENCODE_ONLY", all(set(family) == {"opencode"} for family in models["families"].values()))
+    check("MODEL_FAMILIES_ADAPTER_IDS", all(set(family) == {"opencode", "codex"} for family in models["families"].values()))
     check("SOL_OPENCODE_MODEL", models["families"]["sol"]["opencode"] == "openai/gpt-6.2-sol")
     check("LUNA_REMAINS_LUNA", models["families"]["luna"]["opencode"].endswith("gpt-6-luna") and all(models["roles"][r]["family"] == "luna" for r in ("veyra", "kovan", "vera")))
     check("NO_STALE_GPT_6_SOL_OUTPUT", all("gpt-6-sol" not in path.read_text(encoding="utf-8") for path in [*opencode_files.values(), ROOT / "opencode.jsonc"]))
@@ -231,7 +231,8 @@ def main() -> int:
     check("MAX_CHILDREN_CANONICAL_DEFAULT", orchestration["max_children"] == 10)
     check("OPENCODE_DENY_SUPPORTED", capabilities["opencode"]["DENY"] == "SUPPORTED")
     check("OPENCODE_CONTEXTUAL_MAINTENANCE_SUPPORTED", capabilities["opencode"]["CONTEXTUAL_OLYMPUS_MAINTENANCE"] == "SUPPORTED")
-    check("CAPABILITY_CONTRACT_COMPLETE", set(capabilities) == {"opencode"} and
+    check("CAPABILITY_CONTRACT_COMPLETE", set(capabilities) == {"opencode", "codex"} and
+          set(capabilities["codex"]) == EXPECTED_CAPABILITIES and
           set(capabilities["opencode"]) == EXPECTED_CAPABILITIES and
           all(state in {"SUPPORTED", "ADAPTABLE", "PARTIAL", "GAP", "NOT_NEEDED"} for state in capabilities["opencode"].values()))
     check("GLOBAL_RUNTIME_DISCOVERY_EVIDENCE_STATES", capabilities["opencode"]["GLOBAL_RUNTIME_DISCOVERY"] == "SUPPORTED")
@@ -351,8 +352,8 @@ def main() -> int:
         original_models = fixture_models.read_text(encoding="utf-8")
         fixture_models.write_text(
             original_models.replace(
-                'opencode = "openai/gpt-6.2-sol"',
-                'opencode = "openai/gpt-6.2-sol"\ncodex = "openai/gpt-6.2-sol"',
+                'codex = "gpt-6.2-sol"',
+                'codex = "openai/gpt-6.2-sol"',
                 1,
             ),
             encoding="utf-8",
@@ -361,23 +362,23 @@ def main() -> int:
             renderer.checked_sources(fixture)
             codex_model_rejected = False
         except renderer.RenderError as error:
-            codex_model_rejected = "Codex model mapping is unsupported" in str(error)
+            codex_model_rejected = "invalid codex model ID" in str(error)
         check("CODEX_MODEL_SOURCE_REJECTED_CLEARLY", codex_model_rejected)
         fixture_models.write_text(original_models, encoding="utf-8")
 
         fixture_capabilities = fixture / "olympus/harnesses/capabilities.toml"
         original_capabilities = fixture_capabilities.read_text(encoding="utf-8")
-        fixture_capabilities.write_text(original_capabilities + '\n[codex]\nDENY = "GAP"\n', encoding="utf-8")
+        fixture_capabilities.write_text(original_capabilities.replace('DENY = "GAP"', 'DENY = "INVALID"'), encoding="utf-8")
         try:
             renderer.checked_sources(fixture)
             codex_capabilities_rejected = False
         except renderer.RenderError as error:
-            codex_capabilities_rejected = "Codex capability table is unsupported" in str(error)
+            codex_capabilities_rejected = "invalid codex capability state" in str(error)
         check("CODEX_CAPABILITY_SOURCE_REJECTED_CLEARLY", codex_capabilities_rejected)
         fixture_capabilities.write_text(original_capabilities, encoding="utf-8")
 
         unsupported_selectors_rejected = True
-        for selector in ("codex", "all"):
+        for selector in ("unknown", "all"):
             try:
                 renderer.outputs_for(fixture, selector)
             except renderer.RenderError as error:

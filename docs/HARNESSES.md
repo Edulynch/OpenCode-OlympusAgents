@@ -62,7 +62,7 @@ remains read-only, and candidate files are not activated or installed.
 
 ## Inspect the offline Codex contract
 
-OpenCode remains the default and the only installable runtime. To inspect
+OpenCode remains the default and the only supported global runtime. To inspect
 the shared role mapping, select Codex explicitly and supply an isolated
 output directory outside the source checkout.
 
@@ -129,8 +129,58 @@ after source changes.
 
 This check reads supplied observations. It neither probes the client nor
 enforces host permissions. Reconfirm availability, trust and actual loaded
-instructions before any delegation. Runtime isolation and installation
-remain separate work.
+instructions before any delegation. The project CLI below tracks installation separately.
+
+### Reversible Codex project CLI
+
+Use `olympus codex` to select the Experimental adapter explicitly. Existing
+commands keep their OpenCode behavior. Global and combined targets are unsupported.
+Use a **new trusted disposable project**, separate from the source and Codex home.
+Keep the client closed and the project under exclusive control. Use the simulated
+`host.toml` above, outside the project. Do not reuse a raw renderer preview as
+an installation. It has no ownership record.
+
+```powershell
+$project = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) (New-Guid).Guid)).FullName
+$hostFile = (Resolve-Path ./host.toml).Path
+olympus codex install --target "$project" --host "$hostFile"
+olympus codex install --target "$project" --host "$hostFile" --execute
+olympus codex profiles --target "$project"
+olympus codex doctor --target "$project" --host "$hostFile" --json
+```
+
+Install, update, rollback and uninstall preview by default. Inspect the reported
+files, conflicts and settings before adding `--execute`. Profiles lists the sole
+Experimental mapping offline. Doctor compares six files to their recorded
+hashes, the trusted source and supplied observations. It cannot verify loaded
+agents, account entitlements or effective permissions. Both commands are read-only.
+
+To change versions, point to trusted source checkouts containing the Codex renderer.
+Keep the previous checkout. Rollback requires an exact match to the previous six
+SHA-256 digests and consumes that one-step history. Remove a first install with
+uninstall. Both sources and host observations must be trusted.
+
+```powershell
+olympus --source "$newCheckout" codex update --target "$project" --host "$hostFile"
+olympus --source "$newCheckout" codex update --target "$project" --host "$hostFile" --execute
+olympus --source "$oldCheckout" codex rollback --target "$project" --host "$hostFile"
+olympus --source "$oldCheckout" codex rollback --target "$project" --host "$hostFile" --execute
+olympus codex uninstall --target "$project"
+olympus codex uninstall --target "$project" --execute
+```
+
+The project-local `.olympus-codex.json` records ownership, hashes and created
+directories. It detects drift within a trusted project and is not a signature.
+Existing instructions, extra agents or project configuration block installation.
+There is no TOML merge or force option. Preserve edits separately and resolve
+conflicts before retrying. Uninstall removes only intact owned files and empty
+directories it created. Credentials, providers, MCP and OpenCode settings are
+outside the write set.
+
+Caught publication failures reverse completed changes. A process crash or
+failed reversal can leave `.olympus-codex.lock`. Stop and inspect the disposable
+project against its original snapshot. Automatic crash recovery is unsupported.
+No command starts a model.
 
 ### Experimental isolation and pilot gates
 

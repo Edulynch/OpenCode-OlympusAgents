@@ -450,7 +450,7 @@ def experimental_outputs(root: Path, host: dict, *, mediated: bool = False) -> d
         if not body:
             raise RenderError(f"empty role: {role}")
         template_text = read_text(source)
-        if mediated and role in {"kael", "kovan"}:
+        if mediated and role == "kovan":
             template_text = read_text(adapter / f"{role}-mediated.md") + "\n" + template_text
         text = replace_tokens(template_text, dict(identity=identities[role], role=body, **values), source)
         if body not in text or any(value not in text for value in values.values()):
@@ -487,10 +487,22 @@ def experimental_outputs(root: Path, host: dict, *, mediated: bool = False) -> d
     authority = read_text(root / "olympus/policies/authority.md").partition("\n\n")[2].partition("\n\n")[0]
     if not all(f"**{key}**" in authority for key in ("ALLOW", "ASK", "DENY")):
         raise RenderError("missing Core authority rules")
-    guide = instructions("kael", "primary.md", authority=authority, roster="\n".join(roster),
-                         lifecycle="\n\n".join(markdown_section(rules, key, lifecycle) for key in sections),
-                         routing=markdown_section(routing, "# Canonical routing policy", source),
-                         dispatch=markdown_section(routing, "## Adaptive latency-first dispatch", source))
+    common = dict(authority=authority, roster="\n".join(roster))
+    if mediated:
+        # The isolated editor permits one proposal. General multi-writer dispatch
+        # and recovery paths are unavailable in this host.
+        guide = instructions(
+            "kael", "kael-mediated.md", **common,
+            questions=markdown_section(rules, "## Question barrier", lifecycle),
+            missing=markdown_section(rules, "## Missing-result reconciliation", lifecycle),
+        )
+    else:
+        guide = instructions(
+            "kael", "primary.md", **common,
+            lifecycle="\n\n".join(markdown_section(rules, key, lifecycle) for key in sections),
+            routing=markdown_section(routing, "# Canonical routing policy", source),
+            dispatch=markdown_section(routing, "## Adaptive latency-first dispatch", source),
+        )
     if len(guide.encode("utf-8")) > limit:
         raise RenderError("Kael would be truncated by project_doc_max_bytes")
     output[root / "AGENTS.md"] = guide

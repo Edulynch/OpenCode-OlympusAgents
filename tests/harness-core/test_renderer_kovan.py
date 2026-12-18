@@ -9,7 +9,7 @@ from pathlib import Path
 
 from olympus.harnesses.codex.kovan import Blocked, Grant, KovanGate, digest, proposal
 from olympus.harnesses.codex.qualification import Assignment, Host
-from scripts.render_harnesses import experimental_outputs
+from scripts.render_harnesses import RenderError, experimental_outputs
 
 BASE = b'{"row":{"flag":false,"other":true}}\n'
 RESULT = b'{"row":{"flag":true,"other":true}}\n'
@@ -314,3 +314,12 @@ class KovanTests(unittest.TestCase):
             {"AGENTS.md", "kovan.toml"},
         )
         self.assertEqual(default, experimental_outputs(root, host))
+
+        # The mediated guide fits a smaller discovery window without truncation.
+        limit = len(opted[root / "AGENTS.md"].encode("utf-8"))
+        window = dict(host, project_doc_max_bytes=limit)
+        self.assertEqual(opted, experimental_outputs(root, window, mediated=True))
+        with self.assertRaises(RenderError):
+            experimental_outputs(root, window)
+        with self.assertRaises(RenderError):
+            experimental_outputs(root, dict(window, project_doc_max_bytes=limit - 1), mediated=True)

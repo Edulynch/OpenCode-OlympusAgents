@@ -1,8 +1,8 @@
 # #410 · Codex pilot and offline evidence
 
 **T006 blocked. AC09 unverified.** The single authorized attempt is spent.
-See the [approved scope](plan.md). Authorization and status notes after this live
-record describe the earlier offline probes only.
+See the [approved scope](plan.md). The offline optimization below does not change the live result.
+Earlier probes retain their original authorization and status notes.
 
 ## Live Luna pilot
 
@@ -63,6 +63,44 @@ review. All eight fixture files matched their initial hashes. The temporary tree
 the session copy was removed. Monitored installation paths matched the baseline.
 No publication. Before considering a newly authorized run, reduce repeated context
 and include assignment identifiers. Do not treat scripted editor success as live proof.
+
+## Offline context optimization after attempt 1
+
+2026-12-18, baseline 7ce822f, Windows, same pinned CLI. The mediated guide now
+uses the shared Kael role, authority, question barrier and missing-result rules
+with a bounded dispatch contract. General multi-writer instructions and corrective
+retry branches are inapplicable to this one-proposal host. Standard Codex output
+remained byte-identical for all six files. OpenCode renderer check passed for 12
+outputs. Harness Core qualification and 56 renderer tests passed. The renderer
+qualification suite checks the exact UTF-8 discovery boundary in both modes.
+
+| Local scripted scenario | Guide bytes | Kael requests | All requests |
+| --- | ---: | ---: | ---: |
+| Baseline, separate calls | 16196 | 10 | 16 |
+| Group independent launches and append blocking wait | 5924 | 5 | 11 |
+| Same calls with Veyra held until Atlas closes | 5924 | 6 | 12 |
+
+Run from the repository root with Python 3.12 and pywin32 available.
+
+```powershell
+$probe = "specs/009-shared-olympus-core-for-opencode-and-codex/native_identity_410.py"
+python3.12 -B $probe --editor team
+python3.12 -B $probe --editor team --split
+```
+
+The local provider scripted both calls and answers. The real App Server delivered
+task, attempt, session and candidate references through assignments and original
+results. Both runs reached two open children, collected and unloaded all five,
+verified one isolated edit and checked the frozen candidate. An initial isolated
+Python launch hid win32con. The split check initially required different clock
+ticks. It now enforces causal order with an event and tolerates equal timestamps.
+
+The 63.4% reduction applies only to the UTF-8 project guide. Neither the host's
+remaining context nor the model's choice of calls is controlled by the guide.
+Split delivery exercises a partial wake-up, not the live accounting hooks.
+At 11 requests the 120000 input threshold allows about 10909 inclusive tokens
+per request on average, at 12 it allows 10000. Real savings and budget fit
+remain unknown. No inference, user installation changes or new T006 attempt.
 
 ## Baseline
 

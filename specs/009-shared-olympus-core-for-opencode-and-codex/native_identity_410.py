@@ -11,7 +11,9 @@ attached = "--editor" in sys.argv[1:]
 names = ["parent", "atlas", "kovan", "forged"]
 if attached:
     names += [*interrupts, "cancel", "stale", "deadline", "after-write"]
-args = [a for a in sys.argv[1:] if a != "--editor"]
+split = "--split" in sys.argv[1:]
+args = [a for a in sys.argv[1:] if a not in ("--editor", "--split")]
+assert not split or (attached and args == ["team"])
 if not args:
     import subprocess
 
@@ -178,7 +180,7 @@ for k, v in output.items():
 team = None
 if case == "team":
     module = runpy.run_path(str(Path(__file__).with_name("six_roles_410.py")))
-    team = module["Team"](project)
+    team = module["Team"](project, split=split)
     operation.update(section="stage")
 if attached:
     import time
@@ -335,14 +337,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "role": "assistant",
                 "content": [{"type": "output_text", "text": "fixture complete"}],
             }
+        items = item if isinstance(item, list) else [item]
         events = [
             {"type": "response.created", "response": {"id": f"resp_{num}"}},
-            {"type": "response.output_item.done", "item": item, "output_index": 0},
+            *(
+                {"type": "response.output_item.done", "item": entry, "output_index": i}
+                for i, entry in enumerate(items)
+            ),
             {
                 "type": "response.completed",
                 "response": {
                     "id": f"resp_{num}",
-                    "output": [item],
+                    "output": items,
                     "status": "completed",
                 },
             },
@@ -457,17 +463,19 @@ try:
     )
     assert r.get("modelProvider") == "offline" and r.get("model") == "gpt-6-luna"
     parent = r["thread"]["id"]
+    session = r["thread"]["sessionId"]
+    candidate = digest(json.dumps(before, sort_keys=True).encode())
+    prompt = team.bind(session, candidate) if team else "Offline protocol fixture."
     initial = rpc(
         3,
         "turn/start",
         threadId=parent,
         input=[
-            {"type": "text", "text": "Offline protocol fixture.", "text_elements": []}
+            {"type": "text", "text": prompt, "text_elements": []}
         ],
     )
 
     root_turn = initial["turn"]["id"]
-    session = r["thread"]["sessionId"]
     child = None
     live = {}
     pending = {}
@@ -478,7 +486,7 @@ try:
         assignment = Assignment(
             "offline",
             "team" if team else "fixture",
-            digest(json.dumps(before, sort_keys=True).encode()),
+            candidate,
             "kovan",
             str(project),
             True,

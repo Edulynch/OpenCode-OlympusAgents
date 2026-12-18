@@ -26,6 +26,19 @@ remains historical evidence. No release, installation or hosted change.
 ran inference. No edit occurred. T006 is blocked and AC09 remains unverified.
 No retry is authorized. All offline notes below describe earlier checkpoints.
 
+#### Offline context optimization after attempt 1
+
+Limit the guide to the mediated Codex pilot. Keep the shared role, authority, roster,
+question and result safeguards. Remove unrelated multi-writer and retry branches.
+Batch independent launches, attach correlation IDs and avoid polling. Validate guide
+size, standard adapter parity and native delivery using scripted loopback only.
+This offline work cannot reopen T006, claim AC09, change the budget or authorize
+inference, installation or publication.
+
+[Offline evidence](pilot-410.md#offline-context-optimization-after-attempt-1)
+records a 5924-byte guide and 11 or 12 scripted requests, down from 16.
+Real token savings remain unknown. T006 stays blocked after attempt 1.
+
 #### Six-role offline validation
 
 [Native six-role record](pilot-410.md#six-native-roles-with-a-scripted-provider) at 62c6b4b

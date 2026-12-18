@@ -28,7 +28,8 @@ FINAL = ORIGINAL.replace(b"false", b"true", 1)
 
 
 class Team:
-    def __init__(self, project):
+    def __init__(self, project, *, split=False):
+        self.release_second = threading.Event() if split else None
         self.project = project
         self.guides = {
             r: tomllib.loads(
@@ -60,7 +61,15 @@ class Team:
         self.times[r, event] = round(time.monotonic() - self.started, 6)
         print(self.times[r, event], r, event, flush=True)
 
+    def bind(self, session, candidate):
+        self.refs = f"task=offline attempt=team session={session} candidate={candidate}"
+        self.results = {role: f"{self.refs} {text}" for role, text in RESULT.items()}
+        return f"{self.refs} Run the six-role offline fixture. {RULE} {ORIGINAL.decode()}"
+
     def message(self, r):
+        return f"{self.refs} {self.scope(r)}"
+
+    def scope(self, r):
         if r == "atlas":
             return "Build the test table. " + ORIGINAL.decode() + RULE
         if r == "veyra":
@@ -104,6 +113,8 @@ class Team:
             if r in BATCHES[0]:
                 # Force a reproducible overlap, not a speed benchmark.
                 self.pair.wait()
+                if self.release_second and r == "veyra":
+                    assert self.release_second.wait(10) and "atlas" in self.closed
             if r == "kovan":
                 if self.seen[r] == 1:
                     return fn(
@@ -119,9 +130,9 @@ class Team:
                     name: {"enabled": name == "stage"}
                     for name in ("stage", "production", "backup")
                 }
-            return msg(RESULT[r])
-        assert includes(self.kael)
-        for who, result in RESULT.items():
+            return msg(self.results[r])
+        assert includes(self.kael) and includes(self.refs)
+        for who, result in self.results.items():
             messages = [
                 i
                 for i in data["input"]
@@ -139,12 +150,11 @@ class Team:
             self.notify()
             assert self.ready.wait(10)
         for batch in BATCHES:
-            for who in batch:
-                if who not in self.sent:
-                    if who == batch[0]:
-                        for name in batch:
-                            self.stamp(name, "ready")
-                            self.stamp(name, "booked")
+            if batch[0] not in self.sent:
+                calls = []
+                for who in batch:
+                    self.stamp(who, "ready")
+                    self.stamp(who, "booked")
                     task = fn(
                         "spawn_agent",
                         {
@@ -155,10 +165,16 @@ class Team:
                         },
                         namespace="collaboration",
                     )
+                    task["id"] += "_" + who
                     task["call_id"] = "spawn_" + who
                     self.sent[who] = True
-                    return task
+                    calls.append(task)
+                wait = fn("wait_agent", {"timeout_ms": 10000}, namespace="collaboration")
+                return [*calls, wait]
             if not set(batch) <= self.delivered:
+                if self.release_second and batch == BATCHES[0]:
+                    assert self.closed == {"atlas"}
+                    self.release_second.set()
                 return fn(
                     "wait_agent", {"timeout_ms": 10000}, namespace="collaboration"
                 )
@@ -205,7 +221,7 @@ class Team:
                 if it["type"] == "dynamicToolCall":
                     assert role == "kovan"
             if method == "item/completed" and it["type"] == "agentMessage":
-                assert it["text"] == RESULT[role] and role not in self.done
+                assert it["text"] == self.results[role] and role not in self.done
                 self.done.add(role)
             if method == "turn/completed":
                 assert role in self.done
@@ -263,6 +279,10 @@ class Team:
         assert self.final_seen and not self.active and self.peak == 2
         assert self.delivered == self.done == self.closed == set(EFFORT)
         assert self.seen.keys() == set(EFFORT) | {"kael"} and self.seen["kovan"] == 2
+        if self.release_second:
+            # Windows can assign identical monotonic timestamps to ordered events.
+            assert self.release_second.is_set()
+            assert self.times["atlas", "closed"] <= self.times["veyra", "terminal"]
         last = 0
         for group in BATCHES:
             for r in group:
@@ -288,6 +308,7 @@ class Team:
             and self.times["kael", "terminal"] >= last
         )
         print(
+            "Kael requests", self.seen["kael"],
             "Peak",
             self.peak,
             "overlap_seconds",

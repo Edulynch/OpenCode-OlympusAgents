@@ -10,11 +10,11 @@
 
 Use the completed #404 research as the baseline. Scope current work to #405. Compare OpenCode bytes to 42404fd, exercise isolated dual-adapter fixtures and retain existing CLI regression checks. #406 depends on the shared contract, #407 and #408 on generated roles, #409 on isolation, #410 on permissions and CLI with separate approval, #411 on CLI and compatibility, #412 on the pilot and Studio. The last row tracks the pre-existing research record separately. No automatic promotion.
 
-### #410 · T006 / AC09 · Six spent Luna-only attempts
+### #410 · T006 / AC09 · Seven spent Luna-only attempts
 
-[Sixth result](pilot-410.md#sixth-live-luna-pilot) blocked at spawn.
-[Denial audit](pilot-410.md#spawn-denial-audit) separated five causes offline.
-Exact live cause unknown. AC09 unverified. No retry.
+[Seventh result](pilot-410.md#seventh-live-luna-pilot) blocked on assignment_json
+from Kael to Atlas. AC09 unverified. No retries.
+[Sixth result](pilot-410.md#sixth-live-luna-pilot) · [Audit](pilot-410.md#spawn-denial-audit)
 
 [Supervisor readiness](pilot-410.md#supervisor-readiness) passed offline.
 [Fifth result](pilot-410.md#fifth-live-luna-pilot) ended before dispatch.

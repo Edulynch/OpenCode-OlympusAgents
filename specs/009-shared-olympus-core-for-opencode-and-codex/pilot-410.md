@@ -1,7 +1,41 @@
 # #410 · Codex pilot and offline evidence
 
-**T006 blocked. AC09 unverified.** All six separately authorized attempts are spent.
+**T006 blocked. AC09 unverified.** All seven separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
+
+## Seventh live Luna pilot
+
+**Blocked before Atlas started.** On 2026-12-18 at 19:47:10.868323 UTC,
+Windows Codex CLI 0.179.0 ran live-7 once against 54afb74. The launcher
+advanced its expected checkpoint from six to seven. The 22 pilot tests
+passed before launch. EvoSpec recorded attempt seven at revision 101 and
+the blocker at 102. No retry or fallback.
+
+The operator authorized one six-role Luna-only submission with a 300-second
+limit, 294-second watchdog, zero extra spend and a possible final-response
+overrun of 120000 inclusive input or 6000 output. Native ChatGPT Pro Lite
+reported 18% primary usage, no credits and zero balance. No paid API key,
+credit purchase or independent billing statement. The fixture matched the
+[sixth manifest](#sixth-live-luna-pilot). The guide and supervisor passed
+preflight. Kael alone ran on gpt-6-luna low, read-only with approval never.
+
+| Seconds | Observed |
+| ---: | --- |
+| 0.547 | Kael started |
+| 3.747 | PreToolUse denied collaboration.spawn_agent from Kael to Atlas with assignment_json |
+| 3.857 | Temporary directory removed |
+
+One admission matched one response with 7576 input, 89 output, zero cached
+and zero reasoning tokens. No root answer, pending or bound specialist,
+receipt or policy edit. The outside sentinel and monitored personal files
+were unchanged. No auth file was written in the disposable home.
+
+The [hook](pilot_hook_410.py) reached assignment validation after checking
+the requested role, task name, fork mode, extra fields and order. The
+[validator](../../olympus/harnesses/codex/pilot_guard.py) emits assignment_json
+for a missing or non-string message, or a JSON decoding failure. No message
+was retained. Evidence comparison was never reached. The sixth attempt
+cannot be reclassified from this result. AC09 remains unverified.
 
 ## Spawn denial audit
 

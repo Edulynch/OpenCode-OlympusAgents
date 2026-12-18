@@ -3,6 +3,78 @@
 **T006 blocked. AC09 unverified.** All four separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Offline Atlas reference audit
+
+2026-12-18 against 1f6d5eb, Windows CLI 0.179.0. No live model, personal
+credentials, installation changes or new T006 attempt. See the [fourth
+result](#fourth-live-luna-pilot) for the original evidence.
+
+### What can be inferred
+
+The supervisor built the expected prefix from the task, attempt, native
+session and SHA-256 inventory. It checked that the root prompt started
+with that prefix. The hook checked spawn shape and recorded a call ID,
+but retained no reference evidence from the message. The original terminal
+Atlas answer failed the literal prefix test before any decision was graded.
+A different order or separator alone could have failed. The stored digest
+cannot distinguish omission at dispatch, delivery or return.
+
+There is circumstantial evidence of an incomplete handoff. The two Kael
+responses measured 34 and 37 output tokens and Atlas measured 34. Using the
+same local o200k_base proxy as the context experiments, the actual candidate
+digest alone took 36 tokens, its labeled field 38, and the entire prefix
+with an empty session value 48. A minimal compact JSON spawn argument object
+with only that labeled field as the message took 58. These are estimates.
+The actual tokenizer, serialization and accounting of tool arguments may
+differ. They cannot identify the sender responsible for the historical loss.
+
+### Isolated comparison
+
+The [hook](pilot_hook_410.py) now compares each whitespace-delimited field
+at spawn. The [fixture](six_roles_410.py) independently checks the synthetic
+assignment inside the native root-to-Atlas message at the local provider.
+The [supervisor](supervisor_410.py) checks the original non-commentary reply.
+Only field states and prefix equality enter the diagnostic summary. The
+temporary expected references are removed with the disposable home. Local
+request inspection is unavailable on the subscription path. An initial probe
+assumed every message part had a text field. It failed on the mixed envelope.
+The corrected probe selects the unique part containing the scripted assignment.
+
+Use the [rehearsal command](#third-supervisor-rehearsal) with these values of
+OLYMPUS_410_THIRD. The provider and hook agreed in all comparison cases.
+
+| Case | Spawn and local input | Original reply | Outcome |
+| --- | --- | --- | --- |
+| ok | All four | Correct prefix and decisions | Reconciled |
+| missing-send | None | Decisions only | Blocked |
+| missing-return | All four | Decisions only | Blocked |
+| reordered | All four | All four in reverse order | Blocked |
+| host | Exact scoped task, no IDs | Decisions only | Reconciled |
+| host-wrong | Exact scoped task, no IDs | Wrong private decision | Blocked |
+| host-scope | Altered task, no IDs | Correct decisions | Blocked |
+
+Both omission fixtures produced the same answer digest. Only the additional
+dispatch evidence distinguishes them. The host case preserved that same
+answer verbatim and completed six roles with one verified edit, as did the
+strict control with its prefixed reply. Negative cases stopped before Talos.
+
+### Recommendation
+
+Keep strict validation as the default. In the opt-in offline Atlas experiment
+the host binds the four references to the native parent, turn, spawn call,
+verified child and child turn. One receipt links that assignment to the
+original answer hash. A changed inventory, changed assignment, stale key,
+replay, extra identifier or invalid decision fails. The host does not edit
+the model answer or grant any new permission. The other roles still require
+their references. Kovan authorization is unchanged.
+
+This establishes feasibility for a fixed task only. Scope equality currently
+depends on a scripted exact message and is checked before accepting the result.
+A real model can paraphrase. Before a live trial, qualify a host-supplied
+assignment or a verified native pre-dispatch mechanism for the scoped evidence.
+Do not silently repair missing references on arbitrary tasks. A successful
+scripted run cannot establish live behavior, token savings or AC09 acceptance.
+
 ## Fourth live Luna pilot
 
 **Blocked at the Atlas reference check.** One authorized submission on

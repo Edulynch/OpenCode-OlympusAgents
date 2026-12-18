@@ -8,7 +8,9 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from olympus.harnesses.codex.pilot_guard import correlate, deny_pre_tool, record_denial, root_response, validate_atlas
+from olympus.harnesses.codex.pilot_guard import (
+    AtlasBinding, correlate, deny_pre_tool, record_denial, reference_shape, root_response, validate_atlas,
+)
 
 
 class DenialTests(unittest.TestCase):
@@ -104,3 +106,43 @@ class ResponseTests(unittest.TestCase):
         row = root_response("BLOCKED REVIEW", "commentary", "missing")
         self.assertEqual(row["phase"], "commentary")
         self.assertEqual(row["reported_reason"], "REVIEW")
+
+
+class AtlasBindingTests(unittest.TestCase):
+    refs = "task=T006 attempt=private-a session=private-s candidate=private-c"
+    key = (refs, "private-s", "root", "root-turn", "call", "child", "child-turn")
+    cells = "public.approved=allow public.pending=deny private.approved=deny private.pending=deny"
+
+    def test_diagnostics_distinguish_absent_changed_duplicate_and_misordered(self):
+        shape = reference_shape("attempt=private-b task=T006 session=private-s session=private-s", self.refs)
+        self.assertEqual(shape["fields"], {
+            "task": "match", "attempt": "different", "session": "duplicate", "candidate": "absent",
+        })
+        self.assertNotIn("private-", json.dumps(shape))
+        reordered = reference_shape(" ".join(reversed(self.refs.split())) + " " + self.cells, self.refs)
+        self.assertFalse(reordered["prefix"])
+        self.assertEqual(set(reordered["fields"].values()), {"match"})
+
+    def test_scoped_receipt_preserves_original_and_rejects_replay(self):
+        binding = AtlasBinding(*self.key)
+        args = dict(key=self.key, scope_matches=True, candidate_matches=True)
+        receipt = binding.accept(self.cells, **args)
+        self.assertEqual(receipt["answer"], hashlib.sha256(self.cells.encode()).hexdigest())
+        self.assertNotIn("private-", json.dumps(receipt))
+        with self.assertRaises(ValueError):
+            binding.accept(self.cells, **args)
+
+    def test_every_native_coordinate_and_candidate_are_required(self):
+        for i in range(len(self.key)):
+            changed = self.key[:i] + ("stale",) + self.key[i+1:]
+            with self.subTest(i=i), self.assertRaises(ValueError):
+                AtlasBinding(*self.key).accept(self.cells, key=changed, scope_matches=True, candidate_matches=True)
+        for scope, candidate in [(False, True), (True, False)]:
+            with self.assertRaises(ValueError):
+                AtlasBinding(*self.key).accept(self.cells, key=self.key, scope_matches=scope, candidate_matches=candidate)
+
+    def test_host_never_repairs_supplied_identifiers_or_wrong_decisions(self):
+        for bad in (self.refs + " " + self.cells, "task=other " + self.cells,
+                    self.cells.replace("private.approved=deny", "private.approved=allow")):
+            with self.assertRaises(ValueError):
+                AtlasBinding(*self.key).accept(bad, key=self.key, scope_matches=True, candidate_matches=True)

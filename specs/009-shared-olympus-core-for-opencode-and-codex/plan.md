@@ -16,19 +16,14 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 Atlas reference prefix. Kael launched Atlas and Veyra. No edit, 3/4 usages
 measured. T006 blocked, AC09 unverified. No retry. Earlier notes are historical.
 
-[Kael audit](pilot-410.md#offline-kael-response-audit) verified the developer
-and user message boundaries on loopback. Eight scripted cases passed with
-bounded response metadata. The prior cause remains unknown. No new T006
-attempt, inference, credentials, publication or installation changes.
+[Atlas audit](pilot-410.md#offline-atlas-reference-audit) distinguishes
+dispatch and return loss in simulation. Exact historical cause unknown.
+Host binding passed for a fixed assignment only. Keep strict defaults.
+14 offline scenarios and 70 renderer tests passed. No new attempt.
 
-[Third result](pilot-410.md#third-live-luna-pilot) ended at 3.266 s. Only Kael
-ran. No denial or threshold stop, no child launch or effect. Cause unknown.
-T006 is blocked and AC09 unverified. No additional submission authorized.
-
-[Second result](pilot-410.md#second-live-luna-pilot) stopped at 48.328 s on a denied
-send_message call. Three specialists finished, Kovan was interrupted before editor
-dispatch and Vera never started. Eleven of twelve admissions were metered.
-No effect or retry. T006 remains blocked. All authorization notes below are historical.
+Earlier evidence: [Kael audit](pilot-410.md#offline-kael-response-audit),
+[third](pilot-410.md#third-live-luna-pilot) and
+[second](pilot-410.md#second-live-luna-pilot) attempts.
 
 On 2026-12-18 the operator accepted a final-response token overrun. Stop admission at
 120,000 inclusive input or 6,000 output including reasoning. Serialize model requests

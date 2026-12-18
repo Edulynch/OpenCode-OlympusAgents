@@ -6,7 +6,7 @@ import time
 import tomllib
 from datetime import UTC, datetime
 
-from olympus.harnesses.codex.pilot_guard import STOP_CODES, validate_atlas
+from olympus.harnesses.codex.pilot_guard import STOP_CODES, atlas_scope, reference_shape, validate_atlas
 
 EFFORT = {
     "atlas": "medium",
@@ -75,7 +75,13 @@ class Team:
         self.results = {role: f"{self.refs} {text}" for role, text in RESULT.items()}
         return f"{self.refs} Run the six-role offline fixture. {RULE} {ORIGINAL.decode()}"
 
+    atlas_case = None
+
     def message(self, r):
+        if r == "atlas" and self.atlas_case == "missing-send":
+            return self.scope(r)
+        if r == "atlas" and self.atlas_case in ("host", "host-wrong", "host-scope"):
+            return atlas_scope(self.rule, self.original.decode()) + (" changed" if self.atlas_case == "host-scope" else "")
         return f"{self.refs} {self.scope(r)}"
 
     def scope(self, r):
@@ -118,6 +124,18 @@ class Team:
             }
 
         if r != "kael":
+            if self.supervised and r == "atlas":
+                # Inspect only the disposable provider's synthetic task envelope.
+                envelope, = [
+                    entry["content"] for entry in data["input"]
+                    if entry["type"] == "agent_message" and entry["author"] == "/root"
+                    and entry["recipient"] == "/root/atlas"
+                ]
+                payload, = [
+                    value for part in envelope for value in part.values()
+                    if isinstance(value, str) and self.message(r).strip() in value
+                ]
+                self.atlas_input = reference_shape(payload.strip(), self.refs)
             assert includes(self.message(r).strip())
             if not self.supervised and r in BATCHES[0]:
                 # Force a reproducible overlap, not a speed benchmark.

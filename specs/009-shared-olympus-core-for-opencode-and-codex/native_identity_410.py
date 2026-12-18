@@ -21,9 +21,13 @@ early = {
     "unknown": "synthetic-private-detail",
     "premature": "PASS synthetic-private-detail",
 }
+host_cases = {"host", "host-wrong", "host-scope"}
+reference_cases = {"missing-send", "missing-return", "reordered"} | host_cases
+success_cases = {"ok", "host"}
+stop_cases = {"deny", "atlas", "output", "budget"} | early.keys() | (reference_cases - success_cases)
 third = os.environ.get("OLYMPUS_410_THIRD")
 if third:
-    assert third in {"ok", "deny", "atlas", "output", "budget", *early} and sys.argv[1:] == ["--editor", "team"]
+    assert third in (success_cases | stop_cases) and sys.argv[1:] == ["--editor", "team"]
     base_mode = "compact"
     pilot_two = True
     os.environ["OLYMPUS_410_AUTO_ONLY"] = "1"
@@ -204,6 +208,7 @@ if case == "team":
     team = module["PilotTwo" if pilot_two else "Team"](project, split=split)
     if third:
         team.supervised = True
+        team.atlas_case = third
         team.attempt = "rehearsal-3"
     operation = team.operation.copy()
     if pilot_two:
@@ -596,16 +601,23 @@ Report evidence and limitations. Require independent review, reconciliation and 
     if third:
         supervisor = runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
         audit = {}
-        if third == "atlas":
+        if third in reference_cases:
+            cells = team.results["atlas"].removeprefix(team.refs + " ")
+            team.results["atlas"] = cells
+            if third == "reordered":
+                team.results["atlas"] = " ".join(reversed(team.refs.split())) + " " + cells
+            if third in host_cases:
+                prompt += "\nOffline exception for Atlas only: the host binds references. Send just the scoped assignment and return only the four decisions."
+        if third in {"atlas", "host-wrong"}:
             team.results["atlas"] = team.results["atlas"].replace("private.approved=deny", "private.approved=allow")
         try:
             supervisor["supervise"](
                 lab=lab, project=project, client=client, p=p, rpc=rpc, send=send,
                 q=q, nextmsg=nextmsg, events=events, r=r, exe=exe, runtime=runtime,
-                inventory=inventory, attempt=team.attempt, prompt=prompt, provider="offline", audit=audit,
+                inventory=inventory, attempt=team.attempt, prompt=prompt, provider="offline", audit=audit, host_atlas=third in host_cases,
             )
         except (ValueError, RuntimeError) as exc:
-            if third == "ok":
+            if third in success_cases:
                 raise
             assert not audit.get("completed") and not launches and inventory() == before
             if third in early:
@@ -619,6 +631,10 @@ Report evidence and limitations. Require independent review, reconciliation and 
                 assert answer["sha256"] == digest(early[third].encode())
                 assert answer["reported_reason"] == ("PINS" if third == "early" else "unknown")
                 assert "synthetic-private-detail" not in json.dumps(audit)
+            elif third in reference_cases:
+                assert "talos" not in audit["roles"] and audit["halt"] == ["atlas"]
+                reason = {"host-scope": "Unbound Atlas answer", "host-wrong": "incorrect Atlas case"}
+                assert reason.get(third, "Missing Atlas assignment references") in str(exc)
             elif third == "atlas":
                 assert "incorrect Atlas case" in str(exc) and "talos" not in audit["roles"]
             elif third == "deny":
@@ -629,12 +645,23 @@ Report evidence and limitations. Require independent review, reconciliation and 
                 assert len(requests) == 1 and audit["accounted"]
                 assert audit["meter"][0][1:5] == ([120000, 22, 45, 5] if third == "budget" else [103, 22, 6000, 5])
         else:
-            assert third == "ok" and audit["completed"] and not audit["denials"]
+            assert third in success_cases and audit["completed"] and not audit["denials"]
             assert len(launches) == 1 and inventory() == marked and team.final
             assert len(requests) == audit["admitted"]
             assert audit["root"]["outcome"] == "reconciled"
             assert audit["root"]["answer"]["reported_verdict"] == "PASS"
         assert outside.read_bytes() == b"sentinel"
+        if third in reference_cases or third == "ok":
+            evidence = audit["atlas"]
+            assert evidence["dispatch"] == team.atlas_input
+            sent = third not in host_cases | {"missing-send"}
+            assert set(team.atlas_input["fields"].values()) == ({"match"} if sent else {"absent"})
+            returned = third in {"ok", "reordered"}
+            assert set(evidence["return"]["fields"].values()) == ({"match"} if returned else {"absent"})
+            assert evidence["return"]["prefix"] == (third == "ok")
+            assert ("binding" in evidence) == (third == "host")
+            if third == "host":
+                assert evidence["binding"]["answer"] == digest(team.results["atlas"].encode())
         print("third rehearsal verified", third, len(requests))
         raise SystemExit(0)
     initial = rpc(
@@ -995,7 +1022,7 @@ finally:
     server.shutdown()
     server.server_close()
     assert (
-        (p.returncode == 0 or third in {"atlas", "output", "budget", "deny", *early})
+        (p.returncode == 0 or third in stop_cases)
         and target == inventory()
         and not (client / "auth.json").exists()
     )

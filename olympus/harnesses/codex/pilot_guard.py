@@ -3,9 +3,9 @@
 import hashlib
 import json
 import time
-from datetime import datetime, timezone
-from uuid import uuid4
+from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 ROLES = {"kael", "atlas", "veyra", "talos", "kovan", "vera"}
 TOOLS = {
@@ -31,7 +31,7 @@ def record_denial(directory: Path, event: dict, *, halted=False):
     role = event.get("agent_type")
     name = event.get("tool_name")
     record = {
-        "utc": datetime.now(timezone.utc).isoformat(),
+        "utc": datetime.now(UTC).isoformat(),
         "root_shape": role is None and event.get("agent_id") is None,
         "phase": "PreToolUse",
         "decision": "deny",
@@ -90,7 +90,12 @@ def validate_atlas(text, refs):
     """Check original host references and the full disclosure matrix before dispatch."""
     if not refs or not text.startswith(refs + " "):
         raise ValueError("Missing Atlas assignment references")
-    cells = text[len(refs) + 1:].split()
+    validate_matrix(text[len(refs) + 1:])
+
+
+def validate_matrix(text):
+    """Validate only the original decision payload, never fabricate a prefix."""
+    cells = text.split()
     if len(cells) != 4:
         raise ValueError("Expected four Atlas cases")
     expected = {
@@ -141,3 +146,47 @@ def root_response(text, phase, refs):
         "reported_reason": reason,
         "references_present": bool(refs and refs in text),
     }
+
+
+def reference_shape(text, refs):
+    """Compare fields without retaining text or reference values."""
+    tokens = text.split()
+    fields = {}
+    for expected in refs.split():
+        name = expected.partition("=")[0]
+        if name not in ("task", "attempt", "session", "candidate"):
+            raise ValueError("Unexpected reference name")
+        values = [t for t in tokens if t.startswith(name + "=")]
+        fields[name] = (
+            "absent" if not values else "duplicate" if len(values) > 1
+            else "match" if values[0] == expected else "different"
+        )
+    return {"prefix": text.startswith(refs + " "), "fields": fields}
+
+
+def atlas_scope(rule, policy):
+    return (
+        "Return only four space-separated visibility.status=allow|deny entries. "
+        "Cross public/private with approved/pending. Derive the expected decisions from the rule. "
+        + rule + " " + policy
+    )
+
+
+class AtlasBinding:
+    """Bind the original Atlas answer to one verified native assignment."""
+
+    def __init__(self, refs, session, parent, parent_turn, call, child, turn):
+        if not all((refs, session, parent, parent_turn, call, child, turn)) or parent == child:
+            raise ValueError("Incomplete Atlas binding")
+        self.key = (refs, session, parent, parent_turn, call, child, turn)
+        self.used = False
+
+    def accept(self, text, *, key, scope_matches, candidate_matches):
+        if self.used or key != self.key or not scope_matches or not candidate_matches:
+            raise ValueError("Unbound Atlas answer")
+        self.used = True
+        validate_matrix(text)
+        return {
+            "assignment": reference(json.dumps(self.key)),
+            "answer": hashlib.sha256(text.encode()).hexdigest(),
+        }

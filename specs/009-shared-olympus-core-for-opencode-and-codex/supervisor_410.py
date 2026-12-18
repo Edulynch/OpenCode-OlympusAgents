@@ -30,6 +30,7 @@ def supervise(
     prompt,
     provider,
     audit,
+    host_atlas=False,
 ):
     if not __debug__:
         raise RuntimeError("Assertions required")
@@ -101,6 +102,12 @@ def supervise(
         "kovan": "medium",
         "vera": "high",
     }
+    (lab / "expected-refs").write_text(refs)
+    expected_scope = pilot_guard.atlas_scope(
+        (project / "requirements.txt").read_text().strip(), base.decode()
+    )
+    atlas = audit["atlas"] = {"mode": "host" if host_atlas else "strict"}
+    atlas_call = atlas_binding = None
     (lab / "session").write_text(session)
     (lab / "valid-kael").write_text(parent)
     calls = []
@@ -175,7 +182,7 @@ def supervise(
         )
 
         def event(m):
-            nonlocal gate, index, grant, assignment
+            nonlocal gate, index, grant, assignment, atlas_call, atlas_binding
             method = m.get("method")
             a = m.get("params", {})
             tid = a.get("threadId")
@@ -213,6 +220,14 @@ def supervise(
                 cid = it["agentThreadId"]
                 roster[cid] = role
                 active.add(cid)
+                if role == "atlas":
+                    dispatch = json.loads((lab / "atlas-dispatch").read_text())
+                    assert dispatch["call"] == pilot_guard.reference(it["id"])
+                    atlas_call = it["id"]
+                    atlas["dispatch"] = dispatch["shape"]
+                    atlas["scope_matches"] = dispatch["scope"] == pilot_guard.reference(
+                        expected_scope
+                    )
                 if role == "kovan":
                     assignment = Assignment(
                         "T006", attempt, candidate, role, str(project), True
@@ -259,6 +274,16 @@ def supervise(
                         and meta["reasoningEffort"] == efforts[role]
                         and meta["modelProvider"] == provider
                     )
+                    if role == "atlas" and host_atlas:
+                        atlas_binding = pilot_guard.AtlasBinding(
+                            refs,
+                            meta["sessionId"],
+                            meta["parentThreadId"],
+                            rootturn,
+                            atlas_call,
+                            tid,
+                            turns[tid],
+                        )
                     (lab / ("valid-" + role)).write_text(tid)
             if method == "thread/tokenUsage/updated":
                 last = a["tokenUsage"]["last"]
@@ -277,6 +302,12 @@ def supervise(
                 )
             if method == "item/completed" and it.get("type") == "agentMessage":
                 assert tid in roster and a["turnId"] == turns[tid]
+                if roster[tid] == "atlas":
+                    if it.get("phase") == "commentary":
+                        return
+                    if tid in original or tid in terminal:
+                        raise ValueError("Ambiguous Atlas answer")
+                    atlas["return"] = pilot_guard.reference_shape(it["text"], refs)
                 msg = it["text"]
                 original[tid] = msg
                 if tid == parent:
@@ -378,11 +409,28 @@ def supervise(
                 assert original[cid].strip()
                 if role == "atlas":
                     try:
-                        pilot_guard.validate_atlas(original[cid], refs)
+                        if host_atlas:
+                            atlas["binding"] = atlas_binding.accept(
+                                original[cid],
+                                key=(
+                                    refs,
+                                    session,
+                                    parent,
+                                    turns[parent],
+                                    (lab / "spawn-atlas").read_text(),
+                                    cid,
+                                    turns[cid],
+                                ),
+                                scope_matches=atlas["scope_matches"],
+                                candidate_matches=inventory() == before,
+                            )
+                        else:
+                            pilot_guard.validate_atlas(original[cid], refs)
                     except ValueError:
                         pilot_guard.halt_once(lab, "atlas")
                         raise
-                assert original[cid].startswith(refs + " ")
+                else:
+                    assert original[cid].startswith(refs + " ")
                 index += 1
                 meta = rpc(index, "thread/read", threadId=cid)["thread"]
                 assert meta["status"]["type"] == "idle" and meta["sessionId"] == session

@@ -7,7 +7,7 @@ from pathlib import Path
 
 base = Path(__file__).parent
 sys.path.insert(0, str(base))
-from pilot_guard import deny_pre_tool, halt_once, reference
+from pilot_guard import deny_pre_tool, halt_once, reference, reference_shape
 
 d = json.load(sys.stdin)
 event = d["hook_event_name"]
@@ -72,6 +72,18 @@ try:
             require(all((base / ("spawn-" + a)).exists() for a in req), "order")
             wait(lambda: all((base / ("closed-" + a)).exists() for a in req))
             require(not (base / "halt").exists(), "stop")
+            if r == "atlas":
+                refs = (base / "expected-refs").read_text()
+                message = args["message"]
+                with (base / "atlas-dispatch").open("x") as out:
+                    json.dump(
+                        {
+                            "shape": reference_shape(message, refs),
+                            "scope": reference(message),
+                            "call": reference(d["tool_use_id"]),
+                        },
+                        out,
+                    )
             with (base / ("spawn-" + r)).open("x") as f:
                 f.write(d["tool_use_id"])
         elif (

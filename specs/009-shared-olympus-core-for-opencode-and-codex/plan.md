@@ -17,16 +17,14 @@ bind five original results to native identities and verified evidence. Only Kael
 dispatches. All 18 loopback cases and 72 renderer tests passed. The host option
 supersedes the Atlas-only experiment. No live submission or installation change.
 
-[Fourth result](pilot-410.md#fourth-live-luna-pilot) stopped at 7.969 s on the
-Atlas reference prefix. Kael launched Atlas and Veyra. No edit, 3/4 usages
-measured. T006 blocked, AC09 unverified. No retry. Earlier notes are historical.
+[Fifth launch preparation](pilot-410.md#fifth-pilot-preparation) measured
+97749 grouped, 105858 separate and 97900 reworded input proxies. All fit
+108000, but waits and reasoning can cross the stops. Shared launch and
+synthetic guards verified. No real admission, account access or T006 retry.
 
-[Atlas audit](pilot-410.md#offline-atlas-reference-audit) distinguishes
-dispatch and return loss in simulation. Exact historical cause unknown.
-Host binding passed for a fixed assignment only. Keep strict defaults.
-14 offline scenarios and 70 renderer tests passed. No new attempt.
-
-Earlier evidence: [Kael audit](pilot-410.md#offline-kael-response-audit),
+Prior evidence: [fourth pilot](pilot-410.md#fourth-live-luna-pilot),
+[Atlas audit](pilot-410.md#offline-atlas-reference-audit),
+[Kael audit](pilot-410.md#offline-kael-response-audit),
 [third](pilot-410.md#third-live-luna-pilot) and
 [second](pilot-410.md#second-live-luna-pilot) attempts.
 

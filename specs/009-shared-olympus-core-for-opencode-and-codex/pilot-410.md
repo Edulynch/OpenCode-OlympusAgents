@@ -3,6 +3,86 @@
 **T006 blocked. AC09 unverified.** All four separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Fifth pilot preparation
+
+2026-12-18 against f8b6f24, Windows CLI 0.179.0. Offline only. Four attempts
+remain spent. No live authorization, login, account lookup, installation
+change, T006 begin or submission. AC09 remains unverified.
+
+### Full request comparison
+
+Use the existing local Node installation with tiktoken resolvable and the
+Windows editor prerequisites from the [previous comparison](#paired-rehearsal).
+
+```powershell
+$spec = "specs/009-shared-olympus-core-for-opencode-and-codex"
+python3.12 -B "$spec/compare_context_410.py" --pilot-five
+```
+
+Three fresh disposable App Servers used the same base (221 tokens), Kael
+guide (1269) and prompt (156) as the proposed subscription path. Full tool
+catalogs were retained with direct messaging disabled. Every run verified
+six Luna roles, five native receipts, one isolated change, specialist closure
+and reconciliation. In the separate case the first two spawns used different
+responses. The reword case varied questions, whitespace and JSON key order.
+
+| Local o200k_base counts | Grouped | Separate | Reworded |
+| --- | ---: | ---: | ---: |
+| Requests | 12 | 13 | 12 |
+| Serialized input arrays | 97749 | 105858 | 97900 |
+| Tool entries included above | 51914 | 56381 | 51926 |
+| Entire wire JSON | 105514 | 114367 | 105509 |
+| Margin below 108000 input | 10251 | 2142 | 10100 |
+| Margin below 120000 input | 22251 | 14142 | 22100 |
+| With one extra late request | 107464 | 115573 | 107633 |
+| With two extra late requests | 117179 | 125288 | 117366 |
+| With longer results and one extra request | 109464 | 117573 | 109633 |
+| Serialized reply items | 1129 | 1132 | 1141 |
+| Output with 277 reasoning tokens per call | 4453 | 4733 | 4465 |
+| Output with 500 reasoning tokens per call | 7129 | 7632 | 7141 |
+
+Counts are local serialization proxies, independent of synthetic usage events.
+All repeated input counts, including potentially cached content. The tools
+and transport rows are not added to input. No historical model calibration
+or tool projection is applied to these new guides. IDs and scheduling vary.
+Each extra request is costed like the last Kael input. Longer replies add
+100 tokens per carried specialist message (15 appearances) and another
+500 for five results in the extra request. These are sensitivity scenarios.
+Actual Luna usage, billing and hidden reasoning were not measured.
+
+Prefer grouped spawns. All three measured input proxies fit the planning
+target. Separate launches plus another wait exceed that target. Two extra
+late calls can cross the input stop. The output stop has room for about 374
+reasoning tokens per response in the separate case at the scripted reply size.
+Neither cap is guaranteed by the post-response meter.
+
+### Native launch contract
+
+The [supervisor entry](supervisor_410.py) now exposes launch_fifth for an
+already initialized isolated App Server. It does not load credentials or
+create a subscription session. The local comparison always selects offline
+and cannot select the subscription path via a scenario. Both routes start
+a read-only Luna thread without fallback, attach the scoped editor tool,
+use identical instructions and retain the five specialist bindings. The
+historical supervise entry still rejects live providers.
+
+For a future separately authorized run the trusted host must create a new
+disposable client, verify the source revision, configure the three trusted
+hooks, initialize the client and check its home. Supply the native transport,
+an authorization callback and an atomic EvoSpec checkpoint callback. Both
+callbacks receive the attempt label and frozen candidate digest. Authorization
+must cover the one attempt, the retrospective final-response risk, five-minute
+limit and zero extra spend. A local exclusive claim prevents reusing the lab.
+The host must begin T006 only once across labs and return the fresh execution
+receipt for attempt five directly before turn/start. No callback is installed
+by default. Do not rewrite the supervisor source or reuse prior approvals.
+
+Subscription checks cover the native ChatGPT route, ordinary quota, zero
+credit balance, disabled retries and Luna effort availability. The admission
+checks used synthetic objects only. A real session must recheck entitlement
+and zero-cost conditions. The 294-second watchdog reserves teardown time.
+The first response crossing either threshold can still exceed the budget.
+
 ## Supervisor references for five specialists
 
 2026-12-18, baseline 67ddd49, Windows CLI 0.179.0. This supersedes the

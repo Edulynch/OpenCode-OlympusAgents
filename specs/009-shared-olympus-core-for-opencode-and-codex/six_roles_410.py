@@ -76,6 +76,7 @@ class Team:
         return f"{self.refs} Run the six-role offline fixture. {RULE} {ORIGINAL.decode()}"
 
     scenario = None
+    separate = False
     host_references = False
 
     def message(self, r):
@@ -200,9 +201,11 @@ class Team:
             self.notify()
             assert self.ready.wait(10)
         for batch in BATCHES:
-            if batch[0] not in self.sent:
+            if any(who not in self.sent for who in batch):
                 calls = []
                 for who in batch:
+                    if who in self.sent:
+                        continue
                     self.stamp(who, "ready")
                     self.stamp(who, "booked")
                     task = fn(
@@ -219,6 +222,8 @@ class Team:
                     task["call_id"] = "spawn_" + who
                     self.sent[who] = True
                     calls.append(task)
+                    if self.separate and who == "atlas":
+                        return task
                 wait = fn("wait_agent", {"timeout_ms": 10000}, namespace="collaboration")
                 return [*calls, wait]
             if not set(batch) <= self.delivered:

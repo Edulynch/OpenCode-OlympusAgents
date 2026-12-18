@@ -42,13 +42,51 @@ def compare(split):
     return estimate, compact["input"]
 
 
+def fifth_scenarios(row):
+    """All scenarios count cache once. Extra calls and reasoning are sensitivity checks."""
+    calls = row["calls"]
+    inclusive = row["input"]
+    visible = row["output"]
+    return {
+        "target_margin": 108000 - inclusive,
+        "stop_margin": 120000 - inclusive,
+        "one_more_wait": inclusive + row["lastWait"],
+        "two_more_waits": inclusive + 2 * row["lastWait"],
+        "longer_results": inclusive + row["carried"] * 100,
+        "longer_and_wait": inclusive + row["carried"] * 100 + row["lastWait"] + 500,
+        "output_277": visible + calls * 277,
+        "output_500": visible + calls * 500,
+        "reasoning_room_per_call": (6000 - visible) // calls,
+    }
+
+
+def compare_fifth():
+    lab = Path(__file__).with_name("native_identity_410.py")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OLYMPUS_410_")}
+    for mode in ("grouped", "separate", "reword"):
+        proc = subprocess.run(
+            [sys.executable, "-B", str(lab), "--editor", "team"],
+            env=dict(env, OLYMPUS_410_FIFTH=mode), check=True, text=True, stdout=subprocess.PIPE,
+        )
+        line, = [s for s in proc.stdout.splitlines() if s.startswith("fifth410 ")]
+        row = json.loads(line.split(" ", 1)[1])
+        assert row["fifth"] == mode
+        for metric in ("input", "calls"):
+            assert sum(x[metric] for x in row["totals"].values()) == row[metric]
+        assert sum(x["replies"] for x in row["totals"].values()) == row["output"]
+        print(json.dumps(dict(row, **fifth_scenarios(row))), flush=True)
+
+
 if __name__ == "__main__":
     if not __debug__ or os.name != "nt":
         raise SystemExit("Windows and assertions required")
+    if sys.argv[1:] == ["--pilot-five"]:
+        compare_fifth()
+        sys.exit(0)
     if sys.argv[1:] == ["--pilot-two"]:
         os.environ["OLYMPUS_410_REHEARSAL"] = "2"
     elif sys.argv[1:]:
-        raise SystemExit("Only --pilot-two is supported")
+        raise SystemExit("Expected --pilot-two or --pilot-five")
     else:
         os.environ.pop("OLYMPUS_410_REHEARSAL", None)
     joint, joint_input = compare(False)

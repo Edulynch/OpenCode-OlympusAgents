@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import runpy
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -174,3 +175,71 @@ class SpecialistBindingTests(unittest.TestCase):
                     self.cells.replace("private.approved=deny", "private.approved=allow")):
             with self.assertRaises(ValueError):
                 SpecialistBinding(*self.key).accept(bad, key=self.key, candidate_matches=True)
+
+
+class FifthPilotTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        lab = Path(__file__).resolve().parents[2] / "specs/009-shared-olympus-core-for-opencode-and-codex"
+        cls.launch = runpy.run_path(str(lab / "supervisor_410.py"))
+        cls.compare = runpy.run_path(str(lab / "compare_context_410.py"))
+
+    def test_no_implicit_admission_or_legacy_live_path(self):
+        def forbidden(*args, **kwargs):
+            self.fail("unexpected RPC")
+        for kwargs in ({}, {"authorize": forbidden}, {"checkpoint": forbidden}):
+            with self.assertRaises(RuntimeError):
+                self.launch["launch_fifth"](
+                    provider="subscription", rpc=forbidden, client=None, project=None, lab=None,
+                    inventory=forbidden, exe=None, **kwargs,
+                )
+        with self.assertRaises(RuntimeError):
+            self.launch["supervise"](provider="subscription", rpc=forbidden)
+
+    def test_stale_receipts_cannot_authorize_a_new_submission(self):
+        check = self.launch["require_fifth_checkpoint"]
+        row = dict(attempt=5, status="OUTCOME_UNKNOWN", task_id="T-adfcaa57378f44538c27dba7c2882c15",
+                   feature_id="F-e397fc10ccc24e36a94f8c68fa33b29c")
+        check(row)
+        for bad in (None, True, dict(row, attempt=4), dict(row, status="REPORTED"),
+                    dict(row, task_id="other"), dict(row, feature_id="other")):
+            with self.assertRaises(RuntimeError):
+                check(bad)
+
+    def test_subscription_contract_is_checked_with_synthetic_data_only(self):
+        check = self.launch["check_subscription"]
+        provider = dict(name="OpenAI", base_url="https://chatgpt.com/backend-api/codex",
+                        wire_api="responses", request_max_retries=0, stream_max_retries=0,
+                        supports_websockets=False, requires_openai_auth=True)
+        cfg = dict(forced_login_method="chatgpt", model_provider="subscription",
+                   model_providers={"subscription": provider})
+        account = dict(type="chatgpt", planType="prolite")
+        credits = dict(hasCredits=False, unlimited=False, balance="0")
+        rates = dict(planType="prolite", primary=dict(usedPercent=20), secondary=None, credits=credits)
+        models = [dict(id="gpt-6-luna", supportedReasoningEfforts=[
+            dict(reasoningEffort=e) for e in ("low", "medium", "high")
+        ])]
+        check(cfg, account, rates, models)
+        for changes in (dict(hasCredits=True), dict(unlimited=True), dict(balance="1")):
+            with self.assertRaises(AssertionError):
+                check(cfg, account, dict(rates, credits=dict(credits, **changes)), models)
+        for changes in (dict(request_max_retries=1), dict(base_url="https://example.invalid"),
+                        dict(stream_max_retries=1), dict(requires_openai_auth=False)):
+            with self.assertRaises(AssertionError):
+                check(dict(cfg, model_providers={"subscription": dict(provider, **changes)}), account, rates, models)
+        for bad in (dict(rates, primary=dict(usedPercent=95)), dict(rates, spendControlReached=True)):
+            with self.assertRaises(AssertionError):
+                check(cfg, account, bad, models)
+        with self.assertRaises(AssertionError):
+            check(cfg, dict(account, type="apiKey"), rates, models)
+        with self.assertRaises(AssertionError):
+            check(cfg, account, rates, [])
+
+    def test_history_and_reasoning_sensitivity(self):
+        result = self.compare["fifth_scenarios"](dict(
+            input=100000, output=1000, calls=12, carried=15, lastWait=9000,
+        ))
+        self.assertEqual(result["one_more_wait"], 109000)
+        self.assertEqual(result["longer_and_wait"], 111000)
+        self.assertEqual(result["output_500"], 7000)
+        self.assertEqual(result["target_margin"], 8000)

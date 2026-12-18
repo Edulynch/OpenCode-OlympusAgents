@@ -1,6 +1,6 @@
 const {get_encoding} = require("tiktoken")
 const enc = get_encoding("o200k_base")
-const {baseMode, fixtureBase, requests, projected, replies, guide, guides, prompt} = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+const {fifth, baseMode, fixtureBase, requests, projected, replies, guide, guides, prompt} = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
 const tokens = s => enc.encode_ordinary(s).length
 const size = o => tokens(JSON.stringify(o))
 const has = (o,s) => JSON.stringify(o).includes(JSON.stringify(s).slice(1,-1))
@@ -56,7 +56,16 @@ if (baseMode) {
     assert.equal(group.base,tokens(base))
     group.calls++
   }
-  console.log("context410",JSON.stringify({byRole, input:total.input, wire:total.wire,
+  if (fifth) {
+    const totals = Object.fromEntries(Object.keys(byRole).map(role => {
+      const group = rows.filter(r => r.role===role)
+      return [role, {calls:group.length, input:sum(group,"input"), replies:sum(group,"reply")}]
+    }))
+    console.log("fifth410",JSON.stringify({fifth, totals, calls:rows.length, input:total.input,
+      wire:total.wire, tools:total.tools, output:total.reply, carried,
+      base:tokens(fixtureBase), guide:tokens(guide), prompt:tokens(prompt),
+      lastWait:rows.filter(r=>r.role==="kael").at(-1).input}))
+  } else console.log("context410",JSON.stringify({byRole, input:total.input, wire:total.wire,
     tools:total.tools, growth:total.growth, carried, reply:total.reply,
     baseline:baseMode==="control" ? total.estimate : null}))
 } else {

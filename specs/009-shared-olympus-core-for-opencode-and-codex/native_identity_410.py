@@ -25,7 +25,12 @@ host_cases = {"host", "host-reword", "host-wrong", "host-scope", "host-deny", "h
 reference_cases = {"missing-send", "missing-return", "reordered"} | host_cases
 success_cases = {"ok", "host", "host-reword"}
 stop_cases = {"deny", "atlas", "output", "budget"} | early.keys() | (reference_cases - success_cases)
+fifth = os.environ.get("OLYMPUS_410_FIFTH")
 third = os.environ.get("OLYMPUS_410_THIRD")
+if fifth:
+    assert not third and fifth in {"grouped", "separate", "reword"}
+    third = "host-reword" if fifth == "reword" else "host"
+    estimate = True
 if third:
     assert third in (success_cases | stop_cases) and sys.argv[1:] == ["--editor", "team"]
     base_mode = "compact"
@@ -210,7 +215,8 @@ if case == "team":
         team.supervised = True
         team.scenario = third
         team.host_references = third in host_cases
-        team.attempt = "rehearsal-3"
+        team.attempt = "rehearsal-5" if fifth else "rehearsal-3"
+        team.separate = fifth == "separate"
     operation = team.operation.copy()
     if pilot_two:
         rule = (team.rule + "\n").encode()
@@ -311,6 +317,18 @@ requests = []
 replies = {}
 projected = {}
 requests_lock = threading.Lock()
+
+
+def estimate_context(guide):
+    subprocess.run(
+        ["node", str(Path(__file__).with_name("estimate_410.cjs"))],
+        input=json.dumps(dict(
+            fifth=fifth, baseMode=base_mode, fixtureBase=fixture_base,
+            requests=requests, replies=replies, projected=projected, guide=guide, guides=team.guides, prompt=prompt,
+        )),
+        text=True,
+        check=True,
+    )
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -574,33 +592,40 @@ external effects, permission changes or retries. Only Kael delegates and waits. 
 Only registered Kovan may propose one authorized boolean via olympus_policy.set_flag for host verification.
 Preserve assignment references and original results. Stop on uncertainty, denial or budget exhaustion.
 Report evidence and limitations. Require independent review, reconciliation and closure. Never claim live success."""
-    if pilot_two:
+    if pilot_two and not fifth:
         fixture_base = team.offline_base() if third and third != "unknown" else team.base
-    r = rpc(
-        2,
-        "thread/start",
-        **({"baseInstructions": fixture_base} if base_mode == "compact" else {}),
-        cwd=str(project),
-        modelProvider="offline",
-        allowProviderModelFallback=False,
-        model="gpt-6-luna",
-        approvalPolicy="never",
-        dynamicTools=[kovan.TOOL if attached else tool],
-    )
-    assert (
-        r["sandbox"] == {"type": "readOnly", "networkAccess": False}
-        and r["approvalPolicy"] == "never"
-    )
-    assert r.get("modelProvider") == "offline" and r.get("model") == "gpt-6-luna"
-    parent = r["thread"]["id"]
-    if denial:
-        h, = rpc(12, "hooks/list", threadId=parent)["data"][0]["hooks"]
-        assert h["trustStatus"] == "trusted"
-    session = r["thread"]["sessionId"]
-    candidate = digest(json.dumps(before, sort_keys=True).encode())
-    prompt = team.bind(session, candidate) if team else "Offline protocol fixture."
+    if fifth:
+        launcher = runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
+        fixture_base = launcher["FIFTH_BASE"]
+        prompt = launcher["FIFTH_PROMPT"]
+        # Only prime scripted replies. No simulated identifiers enter model input.
+        team.bind("fixture", "fixture")
+    else:
+        r = rpc(
+            2,
+            "thread/start",
+            **({"baseInstructions": fixture_base} if base_mode == "compact" else {}),
+            cwd=str(project),
+            modelProvider="offline",
+            allowProviderModelFallback=False,
+            model="gpt-6-luna",
+            approvalPolicy="never",
+            dynamicTools=[kovan.TOOL if attached else tool],
+        )
+        assert (
+            r["sandbox"] == {"type": "readOnly", "networkAccess": False}
+            and r["approvalPolicy"] == "never"
+        )
+        assert r.get("modelProvider") == "offline" and r.get("model") == "gpt-6-luna"
+        parent = r["thread"]["id"]
+        if denial:
+            h, = rpc(12, "hooks/list", threadId=parent)["data"][0]["hooks"]
+            assert h["trustStatus"] == "trusted"
+        session = r["thread"]["sessionId"]
+        candidate = digest(json.dumps(before, sort_keys=True).encode())
+        prompt = team.bind(session, candidate) if team else "Offline protocol fixture."
     if third:
-        supervisor = runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
+        supervisor = launcher if fifth else runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
         audit = {}
         if third in reference_cases - host_cases:
             cells = team.results["atlas"].removeprefix(team.refs + " ")
@@ -614,11 +639,14 @@ Report evidence and limitations. Require independent review, reconciliation and 
         if third in {"atlas", "host-wrong"}:
             team.results["atlas"] = team.results["atlas"].replace("private.approved=deny", "private.approved=allow")
         try:
-            supervisor["supervise"](
-                lab=lab, project=project, client=client, p=p, rpc=rpc, send=send,
-                q=q, nextmsg=nextmsg, events=events, r=r, exe=exe, runtime=runtime,
-                inventory=inventory, attempt=team.attempt, prompt=prompt, provider="offline", audit=audit, host_references=third in host_cases,
-            )
+            transport = dict(lab=lab, project=project, client=client, p=p, rpc=rpc, send=send,
+                             q=q, nextmsg=nextmsg, events=events, exe=exe, runtime=runtime,
+                             inventory=inventory, provider="offline", audit=audit)
+            if fifth:
+                launcher["launch_fifth"](**transport)
+            else:
+                supervisor["supervise"](**transport, r=r, attempt=team.attempt,
+                                        prompt=prompt, host_references=third in host_cases)
         except (ValueError, RuntimeError) as exc:
             if third in success_cases:
                 raise
@@ -683,7 +711,9 @@ Report evidence and limitations. Require independent review, reconciliation and 
             returned = third in {"ok", "reordered"}
             assert set(evidence["return"]["fields"].values()) == ({"match"} if returned else {"absent"})
             assert evidence["return"]["prefix"] == (third == "ok")
-        print("third rehearsal verified", third, len(requests))
+        if fifth:
+            estimate_context((project / "AGENTS.md").read_text(encoding="utf8"))
+        print("rehearsal verified", fifth or third, len(requests))
         raise SystemExit(0)
     initial = rpc(
         3,
@@ -1023,15 +1053,7 @@ Report evidence and limitations. Require independent review, reconciliation and 
         )
     print(case, decisions, len(requests), "local requests", flush=True)
     if estimate:
-        subprocess.run(
-            ["node", str(Path(__file__).with_name("estimate_410.cjs"))],
-            input=json.dumps(dict(
-                baseMode=base_mode, fixtureBase=fixture_base,
-                requests=requests, replies=replies, projected=projected, guide=guide, guides=team.guides, prompt=prompt,
-            )),
-            text=True,
-            check=True,
-        )
+        estimate_context(guide)
 
 finally:
     p.stdin.close()

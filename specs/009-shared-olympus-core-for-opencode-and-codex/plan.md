@@ -10,7 +10,11 @@
 
 Use the completed #404 research as the baseline. Scope current work to #405. Compare OpenCode bytes to 42404fd, exercise isolated dual-adapter fixtures and retain existing CLI regression checks. #406 depends on the shared contract, #407 and #408 on generated roles, #409 on isolation, #410 on permissions and CLI with separate approval, #411 on CLI and compatibility, #412 on the pilot and Studio. The last row tracks the pre-existing research record separately. No automatic promotion.
 
-### #410 · T006 / AC09 · Two spent Luna-only attempts
+### #410 · T006 / AC09 · Three spent Luna-only attempts
+
+[Third result](pilot-410.md#third-live-luna-pilot) ended at 3.266 s. Only Kael
+ran. No denial or threshold stop, no child launch or effect. Cause unknown.
+T006 is blocked and AC09 unverified. No additional submission authorized.
 
 [Second result](pilot-410.md#second-live-luna-pilot) stopped at 48.328 s on a denied
 send_message call. Three specialists finished, Kovan was interrupted before editor

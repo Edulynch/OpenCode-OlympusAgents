@@ -1,7 +1,49 @@
 # #410 · Codex pilot and offline evidence
 
-**T006 blocked. AC09 unverified.** Both separately authorized attempts are spent.
+**T006 blocked. AC09 unverified.** All three separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
+
+## Third live Luna pilot
+
+**Blocked before delegation.** One live turn on 2026-12-18, supervisor start
+09:50:38.837835 UTC. Windows CLI 0.179.0, repository bad65b4. EvoSpec initially
+refused the previous blocked mandate before turn/start. No inference occurred
+then. A renewed partial mandate preserved prior results, checkpointed attempt 3
+at revision 71 and recorded the blocker at revision 72. No retry.
+
+The temporary launcher adapted only the supervisor admission check and run
+label in memory for subscription and live-3. The checked-in admission remains
+offline. The prompt included explicit authorization, grouped spawns, automatic
+delivery, exact references, four Atlas decisions and a review verdict.
+Native ChatGPT Pro Lite checks showed no credits, zero balance and 16% primary
+usage before submission. No API key, paid fallback or service upgrade was used.
+No independent billing receipt was collected. The operator accepted a possible
+final-response crossing of 120000 inclusive input or 6000 output with reasoning.
+The watchdog was set to 294 seconds within the five-minute ceiling.
+
+All three hooks were trusted. V2 direct messages were disabled. Depth one, two
+child slots, read-only sandbox, approval never and no model fallback. The five
+specialist files pinned Luna with Atlas medium, Veyra low, Talos high, Kovan
+medium and Vera high. Only Kael actually ran, using Luna low.
+
+| Time from start | Observation |
+| ---: | --- |
+| 0.641 s | Kael turn started |
+| 2.797 s | One original Kael message observed |
+| 3.250 s | One admission matched one meter record, 7481 input, 0 cached, 45 output, 0 reasoning |
+| 3.266 s | Root completed with zero observed specialist launches |
+
+No denial or halt marker. No Atlas result, editor gate, edit, review or
+reconciliation. The final RECONCILED assertion failed and the host terminated
+the server (exit 1). This assertion detected incomplete work. It does not
+explain the root response. The supervisor retained only its SHA-256 digest
+`9f090d00c33feccafdeb5538f1e407d3acfff9b2ee3284b285cedd4d4f1a5ac5`.
+The temporary session and directory were removed. All eight fixture files
+matched the initial manifest
+`ca76c54f86c48f153d8446188dac205f2a16a71a46d2b92626da7fd137eeaae2`.
+Monitored personal files were unchanged. Before considering another live run,
+rehearse an early root return offline and preserve a bounded, redacted stop
+category alongside the digest. Earlier sections below are historical.
 
 ## Third supervisor rehearsal
 

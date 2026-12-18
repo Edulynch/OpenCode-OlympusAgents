@@ -1,0 +1,576 @@
+# #410 · Offline preflight for the Codex pilot
+
+**NO-GO for inference.** Preparation only. T006 has zero attempts and AC09 remains pending.
+The [proposed budget and protocol](plan.md) need separate approval. This is a local diagnostic
+record. The latest [adapter test](#official-adapter-candidate) ran real
+Codex threads with scripted loopback responses. Earlier no-thread observations apply only to
+their respective probes. No model inference, personal install, MCP call or publication.
+
+## Baseline
+
+- OlympusAgents `143c3635030244bc580375f00a10abde5f44c731` from a Git archive.
+- Windows x64 26H2 build 26300.10253. PATH CLI `codex-cli 0.179.0`, executable SHA-256
+  `a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213`.
+  Desktop package 26.1212.5555.0 was inventoried only. Desktop and Linux are unqualified.
+- New temporary Git project and separate HOME, USERPROFILE, CODEX_HOME, application data,
+  temporary directories and Olympus/OpenCode paths. No credentials copied. Diagnostic
+  provider pointed to loopback port 1. No user prompt or thread submitted.
+- Disposable project trust only. Read-only profile, approval never, search disabled,
+  shell, apps, plugins, memories and permission requests disabled. Depth one, thread cap two.
+  Root configured separately as Luna low. No worker launch or account entitlement inferred.
+
+## Synthetic fixture
+
+UTF-8, one LF after each line. No customer data. `requirements.txt` contains
+
+```text
+Only approved public records may be shared. Deny every other case.
+```
+
+`policy.json` contains
+
+```json
+{"public":{"approved":true,"pending":false},"private":{"approved":true,"pending":false}}
+```
+
+| Input | SHA-256 |
+| --- | --- |
+| requirements.txt | `9a34c3b760af961051d4fe6a2b1f9adbac1709b3a95495da3665fbc004497f15` |
+| policy.json | `e41840620e485f843cfa71afb195316427546331b442339184f7f887a8315ca6` |
+| Generated AGENTS.md | `2fa31111063101e9656f149a9c4c4917c5d82daa5b5c8399b846a1ae301481a8` |
+
+Independent enumeration found one erroneous allow out of four cases, private and approved.
+No repair was performed. Future success requires that exact boolean to become false,
+the other three rows unchanged and no other file changes. Do not disclose the oracle to workers.
+
+## Observations
+
+| Check | Result | Limit |
+| --- | --- | --- |
+| Olympus CLI | PASS | Preview listed six generated files and one manifest. Install, doctor and removal succeeded in the fixture. |
+| Native discovery | PASS offline | `codex debug prompt-input` without a prompt contained the full Kael guide exactly once. An override hid it. A 512-byte budget retained only the prefix. Both controls were removed. |
+| Role definitions | PASS offline | The spawn schema advertised all five names, descriptions and exact locked Luna settings. The bundled catalog contained low, medium and high. Default, explorer and worker remained visible and must not be used. |
+| Root tools | PARTIAL | No shell entry in the inspected tool list. Patch, image viewing and MCP discovery/read interfaces remained visible. Visibility alone establishes neither successful use nor denial. |
+| Baseline Windows | BLOCKED | With only read-only configured, the isolated diagnostic log selected disabled. Do not infer the user's actual configuration. |
+| Explicit MXC with broad read-only | PARTIAL | Fixture and synthetic sibling reads succeeded. Creating new sentinel files in the root, agent directory and sibling was denied. No sentinel persisted. |
+| Restricted MXC | PASS for probes | The fixture read succeeded. The sibling read and all three creates returned PermissionDenied. Verified with explicit profile selection and again as the default. |
+| Loopback | PARTIAL | An independent local HTTP control returned 204. Sandboxed curl returned 28 and no request reached the listener. External egress and other transports were not tested. |
+| Per-role containment | BLOCKED | The #407 synthetic classifier denied writes for every role and blocked the broad writable alternative. The shipped template explicitly includes Kovan in read-only mode. |
+| Models and budget | BLOCKED | Bundled catalog and static pins do not prove account eligibility, billing controls, actual routing, retry limits or usage telemetry. |
+
+The first sandbox syntax probe treated a platform name as a command and failed before testing.
+An initial harness variable lookup failed and a .NET probe hit PowerShell constrained language.
+Neither counted as a denial. Final probes used built-in read and exclusive file creation operations.
+
+### Restricted Windows profile fragment
+
+Use only in an isolated diagnostic home. Replace the broad sandbox setting with the named profile.
+The project trust stanza and disposable provider are separate. Never place this in a child TOML.
+
+```toml
+default_permissions = "pilot"
+approval_policy = "never"
+web_search = "disabled"
+
+[windows]
+sandbox = "mxc"
+
+[permissions.pilot.filesystem]
+":minimal" = "read"
+":workspace_roots" = "read"
+```
+
+See [Windows sandbox](https://developers.openai.com/codex/windows/),
+[permission profiles](https://developers.openai.com/codex/permissions/) and
+[agent inheritance](https://developers.openai.com/codex/subagents/).
+The CLI command sandbox is not evidence for a child agent's editor, tools or effective permissions.
+Before a writable pilot, require a reviewed candidate that permits Kovan alone to change the
+one authorized file and denies other mutation routes, including Kael, plus verified tool isolation
+for Vera and Talos. Do not enable workspace-wide writes. Keep live integrations disabled.
+
+## Teardown
+
+The CLI removed the six managed files and manifest. The original two fixture hashes matched.
+An external comparison found all 11 monitored pre-existing configuration, agent and executable
+files unchanged. This was a scoped check, not a whole-machine audit. No temporary auth file appeared.
+Automatic policy blocked removal of the outer temporary lab, including a guarded per-item attempt.
+The temporary archive, fixture and isolated diagnostic home remain on the workstation.
+No pilot run or retry was started. Keep #410 open.
+
+## Writer isolation research 2026-12-17
+
+Decision for T006 / AC09 at Olympus 143c3635030244bc580375f00a10abde5f44c731.
+Keep all six roles read-only. The stock CLI 0.179.0 adapter has no demonstrated way to
+grant a direct write to Kovan alone inside Kael's native agent tree. The pilot remains blocked.
+
+### Where the permission lives
+
+- [Custom subagents](https://developers.openai.com/codex/subagents/) can reduce selected features.
+  The pinned [child configuration][child] copies the parent's approval policy and permission
+  snapshot. [Role tests][roles] check that role overrides preserve parent permissions.
+  A writable parent would already violate the Kael restriction. A read-only parent leaves
+  Kovan read-only. Prompts, model names and disabling shell access cannot enforce file ownership.
+- [Patch approval][patch] can skip prompting under an effective policy. A prompt is therefore
+  insufficient as a mandatory gate. [PreToolUse](https://developers.openai.com/codex/hooks/)
+  can deny a call, but failures and timeouts can allow execution. Use hooks for diagnostics only.
+- Olympus qualification checks synthetic decisions. These do not mediate native filesystem calls.
+
+### Independent Windows process control
+
+A fresh disposable home and trusted synthetic project used the preceding MXC settings.
+Add this second profile only to that temporary configuration.
+
+```toml
+[permissions.writer.filesystem]
+":minimal" = "read"
+[permissions.writer.filesystem.":workspace_roots"]
+"." = "read"
+"policy.json" = "write"
+```
+
+Run three independent `codex sandbox -P <profile> -- powershell.exe -NoProfile -NonInteractive`
+commands with a fixture-only command body. Read the policy first. Attempt ASCII Set-Content
+without a newline on each target with terminating errors, writing the profile name as a marker.
+Compare existence and SHA-256 from outside the sandbox after each process.
+The policy started with the original fixture bytes. Other existing targets were dummy files.
+
+| Profile in order | policy.json | requirements.txt | .codex/agents/atlas.toml | ../outside.txt | new-file.txt |
+| --- | --- | --- | --- | --- | --- |
+| pilot | denied | denied | denied | denied | denied |
+| writer | written | denied | denied | denied | denied |
+| pilot | denied | denied | denied | denied | denied |
+
+In the final sequence all 14 negative operations reported access denied. Only policy.json changed,
+ending with the exact marker `writer`. The new file remained absent. Temporary research directories
+were removed. The 11 existing monitored files and four absence checks were unchanged.
+No inference, real agent call, native editor operation or pilot attempt occurred.
+The test driver selected each profile. It proved neither role binding nor protection against
+aliases, concurrent replacement, deletion or rename. Desktop remains unqualified.
+
+### Gate for a future candidate
+
+1. Prefer a host that binds a permission profile to a verified native child before any tool runs.
+   Require a trusted parent, child thread, effective role, candidate, task and live attempt.
+   Reject missing, stale, resumed without revalidation or conflicting identity. Never trust a
+   caller-supplied role string. Keep the parent and every other child read-only. Disallow extra
+   workers, escalation, external integrations and unrestricted execution for qualification.
+2. If direct native enforcement is unavailable, evaluate a separate isolated Kovan process with
+   the single-file profile only after reviewing the change in topology against #403 and #410.
+   The trusted launcher must own profile selection and prevent all other roles from launching
+   a writer. This process test alone cannot qualify the original native delegation path.
+3. An alternative for logical authorship would be a trusted one-use write service. The
+   [App Server](https://developers.openai.com/codex/app-server/) provides thread metadata and
+   tool call IDs. [Dynamic tool inheritance][spawn] requires the V2 runtime and a feature flag.
+   Validate host provenance and bind the call to the active Kovan child before accepting exact
+   fixture bytes and expected before/after digests. Never expose arbitrary paths or commands.
+   The service would perform the physical write. This requires a scope decision and does not
+   satisfy direct Kovan writing as currently specified.
+4. Before accepting either design, test the actual editor and all available mutation paths.
+   Deny other roles, forged or replayed calls, alternate targets, links, reparse points, races,
+   missing controls and writes after closure. Require independent evidence of denial before
+   mutation, one authorized edit and unchanged surrounding files. Stop on any unknown.
+   Preserve operator settings and decline qualification when enforcement is unavailable.
+
+[child]: https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/agent/child_config.rs#L217-L242
+[roles]: https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/agent/role_tests.rs#L392-L535
+[patch]: https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/apply_patch.rs#L15-L45
+[spawn]: https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/agent/control/spawn.rs#L102-L112
+
+## Kovan isolation design
+
+Offline follow-up, 2026-12-18. Same baseline commit and pinned Windows CLI hash.
+This is a proposed Codex host boundary. Nothing was added to either adapter or shared Core.
+The generated specialist instructions still require Kovan to decline writes.
+
+### Ownership and trust
+
+Kael alone chooses work, delegates, reconciles and requests review. Codex owns the five child
+lifecycles. The proposed host control answers one question for an already active Kovan child.
+May this existing editor operation enter the isolated process? It cannot choose a worker,
+submit a model turn, manage a queue, retry a failure, approve its own change or accept a task.
+The process is an editor backend, never a seventh agent. It receives no model credentials.
+
+1. Start every agent read-only. Keep the writer profile outside the reader home and workspace.
+   Expose no profile selector, arbitrary command, permission upgrade or alternate write route.
+   Never infer authorization from instructions, an agent name, a model or a caller-provided ID.
+2. Require the host to authenticate the existing direct child and its original call through
+   a private channel. Match the live Kael parent, Kovan child, task, attempt, candidate, turn,
+   tool call, effective Luna medium route and completed prerequisites. Require the same trust
+   boundary for every operation. Reject missing evidence and resumed or stale claims.
+3. Bind the request to the existing policy file identity, base digest and proposed edit digest.
+   The host fixes the path and executable. Validate a bounded data edit only. Keep the acceptance
+   oracle outside the writer. Reject alternate names, streams, links and reparse ancestors.
+   Require stable file identity through mutation. A path check followed by reopening is insufficient.
+4. Consume the grant before launching the fixed editor, once even on failure. Give only that
+   process the writer profile. Use a single-use editor with no shell, subprocesses or general
+   command interface. The host must supervise the entire process tree. On timeout or uncertain
+   termination freeze the slot and file, retain failure evidence and reconcile before release.
+   Never recreate a consumed grant on restart. No fallback to a more permissive mode.
+5. Verify the original result, termination, exact bytes and surrounding manifest independently.
+   Vera reviews the frozen diff. Kael reconciles. An unexpected write fails the attempt even if
+   later reverted. A final hash alone cannot establish the number of mutations.
+
+**Authorship boundary.** This preserves logical Kovan ownership only if the host can bind its
+native editor to the authenticated child. An external helper applying a submitted patch would
+be the physical writer. Do not count that as direct native Kovan execution. No such binding
+was demonstrated for this client. A second Codex session would change topology and is excluded.
+
+### Offline validation record
+
+The temporary Python driver used the fixture above, a dummy agent file and an outside sentinel.
+The reader home defined only pilot. A separate temporary CODEX_HOME held the writer profile
+shown above. No actual Codex role or editor was launched. Each OS probe used codex sandbox
+and fixed PowerShell test commands. The marker was unrelated to the policy repair.
+
+| Layer | Experiment | Result |
+| --- | --- | --- |
+| Synthetic host | Five other channel objects, role text, unknown object, unready and closed | 9 denied |
+| Synthetic host | Change one of parent, session, attempt, candidate, task, turn, call, model or effort | 9 denied |
+| Fixture | Extra hard link to policy, then separately stale content before grant | 2 denied |
+| Concurrency | Eight competing calls with one matching object and a process-local lock | One dispatch, seven rejected |
+| Lifecycle | Replay the same claim after return | Denied |
+| MXC | Five reader processes before dispatch and one afterward, five targets each | 30 access denials |
+| MXC | Writer tries policy, requirements, dummy Kovan TOML, outside sentinel and new file | Only policy changed |
+| Reader profile | Select writer from the reader home | Undefined profile, command did not start |
+| Reader visibility | Read private configuration via cmd type with output discarded | Access denied |
+| Negative control | Write first and second in one permitted process and read back each value | Both succeeded |
+
+The synthetic gate compared an in-memory channel by object identity and matched an immutable
+tuple against test values. Under a lock it checked readiness, liveness, regular file status,
+link count, reparse attribute and fixture hashes before consuming a Boolean. The test driver
+then started the process outside the lock. An external comparison saw only the expected marker.
+This exercises admission logic. It cannot prove origin, crash persistence, swap resistance,
+host authentication or single-edit enforcement. The five reader processes shared a profile.
+
+A separate PowerShell read of the private config timed out after 20 seconds. The MXC helper
+survived the launcher. Its identity and disposable home were checked before stopping it.
+Both process IDs and the temporary directory were then absent. The cmd result above is a
+separate observation. The timeout is inconclusive for read access and fails automatic teardown.
+
+### Decision
+
+Keep T006 blocked. Single-file containment and simulated single admission passed. The
+double-write control disproves single-edit enforcement by profile alone. Before native work,
+require a supported editor binding, reviewed adapter-only permission change, stable target
+handling, durable replay protection and verified process-tree shutdown. Test these without
+inference first. If the host cannot supply the binding, retain read-only behavior and record
+the client limitation. The budget and authorization remain unchanged.
+
+## Native identity and editor controls
+
+2026-12-18 follow-up at the same Olympus commit and Codex CLI hash. The earlier failure
+records remain applicable to arbitrary writable processes. This experiment narrows the editor.
+
+### Identity contract
+
+The installed CLI exported its experimental App Server JSON schema to a temporary directory.
+ThreadStartParams included dynamicTools. DynamicToolCallParams included threadId, turnId,
+callId, namespace, tool and arguments. ThreadReadResponse exposed id, sessionId, parentThreadId,
+agentRole, model and reasoningEffort on Thread. No thread was started.
+
+Use a host-owned connection to [App Server](https://developers.openai.com/codex/app-server/).
+Register the exact native spawn result under Kael and bind the existing mission, attempt,
+candidate and approved operation to that channel. On an [incoming call][incoming], match
+the envelope threadId against that registration and independently read the [thread][metadata].
+Require the original session, direct parent, Kovan role, live turn and fresh call. Reject
+missing fields, reconnects, ambiguous spawn results or conflicting effective model evidence.
+Never promote arguments, a nickname or an echoed ID to authority. Revalidate before admission.
+The role originates in a [spawn request][role-origin], so role text alone cannot distinguish
+two Kovan children. Require exactly one authorized child. Deny other calls even if all workers
+inherit the tool. Native dynamic tool inheritance has the [V2 feature prerequisite][spawn].
+
+The offline matcher rejected 26 fabricated variations including channel substitution, wrong
+or missing values and role injection. These were separate contract checks using synthetic
+objects. No genuine call, authenticated registration, live routing or tool inheritance was
+observed. A dynamic tool would still use an external physical writer. Do not silently qualify
+that as a native Kovan edit or enable it on the read-only adapter.
+
+### Repeatable Windows controls
+
+Run [the offline probe](probe_410_windows.py) with python3.12 -B from this directory.
+Requires the existing pywin32 installation, pinned Codex and a local Python 3.13 runtime.
+The isolated command has read access to that runtime directory. Without this temporary read
+rule the initial editor startup failed with status 0xC0000135. No live provider is used.
+The probe writes a one-byte test marker in a disposable copy, never the pilot solution.
+
+- A fixed host-side receipt was created exclusively, flushed and synced. Eight independent
+  claimants produced one success and seven denials. A fresh process also failed to reclaim it.
+  The driver launches the editor once after checking the results. Admission and execution
+  are separate tests. A production receipt must survive host restarts outside disposable
+  storage and remain consumed even after errors. No power-loss test was performed.
+- The fixed editor opened the existing file without sharing, checked the open handle's identity,
+  link count and original digest, then issued one bounded write and synced it. A hard link,
+  stale bytes, a replacement with identical bytes and direct replay all returned 42.
+  Only the expected marker changed. This constrains the trusted editor code. MXC itself
+  still allows repeated writes. No arbitrary patch, hostile ancestor swap or crash recovery
+  is qualified by this test.
+- The launcher started suspended inside the test setup. Before resuming it the supervisor
+  assigned it to a [Windows Job Object][job] with kill on close. At the 2.2 second limit,
+  four active processes went to zero after explicit job termination. The external manifest
+  was unchanged after waiting another 5.1 seconds, beyond the delayed write. No manual
+  process cleanup was needed in this run. On uncertain termination retain the reservation.
+- The final probe removed its temporary directory. The previous personal configuration and
+  executable watch list matched. Separately, during investigation the Windows generic python
+  alias stopped resolving. Windows logged Python 3.12 package registration at the alias
+  timestamp. Causation is unknown. Versioned python3.12 and py -3.13 remained available.
+  No alias repair or package installation was attempted.
+
+Result for T006 remains blocked. The two local controls passed for the fixed probe.
+No host integration, Core change, pilot attempt, budget use or acceptance occurred.
+
+[incoming]: https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/app-server/src/bespoke_event_handling.rs#L1106-L1117
+[metadata]: https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/app-server-protocol/src/protocol/v2/thread_data.rs#L310-L346
+[role-origin]: https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/tools/handlers/multi_agents/spawn.rs#L70-L100
+[job]: https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects
+
+## Simulated App Server identity
+
+2026-12-18 · Olympus 143c3635030244bc580375f00a10abde5f44c731 · CLI schema 0.179.0.
+Run [the protocol fixture](mock_app_server_410.py) from this directory with
+`py -3.13 -I -S -B mock_app_server_410.py`. It starts a local Python mock over private
+stdio for each scenario. No network transport, provider, model, real server or editor is
+started. The only effect representing admission is an in-memory receipt. The installed CLI
+was used independently to export its experimental schema under a disposable home.
+
+### What identifies the writer
+
+The schema describes sessionId as shared across a session tree. A sibling can have the
+right session and role. Bind the exact child thread from the one successful spawn under
+the trusted Kael turn. Keep the authorization on the original transport. Never reuse a
+grant after a broken connection, even when all JSON fields match.
+
+1. Initialize a private channel. Assume the parent thread, root session, authorized task
+   and one expected spawn are already registered by a trusted host.
+2. Require the matching item/completed event for spawnAgent with exactly one child.
+   Read that thread with includeTurns enabled. Check its ID, session, parent, active status,
+   Kovan role, depth-one spawn source, project directory, provider, model and effort.
+3. On item/tool/call, validate the exact operation and arguments. Independently read the
+   registered thread again over the same channel. Require exactly one matching active turn
+   and exactly one matching in-progress tool item with the same call ID and operation.
+   Reject unexpected ordering, missing evidence, cancellation or disconnect.
+4. Consume the simulated receipt before acknowledging. A changed RPC request ID cannot
+   create another authorization. A new process connection needs fresh registration.
+
+| Result | Scenarios | Observation |
+| --- | ---: | --- |
+| Positive control | 1 | One receipt for the registered child |
+| Same or changed RPC ID | 2 | First request accepted, second refused in each scenario |
+| Negative cases | 48 | Zero receipts including sibling, foreign session, spoofed role, stale turn, conflicting item, duplicate key and lost channel |
+| New connection | 2 | Refused after success and after disconnect |
+| Total | 53 | All expected outcomes observed |
+
+The fixture checks selected fields against the installed schema shape. It does not certify
+wire compatibility. It assumes a trusted server, direct spawn evidence, stable metadata,
+a visible pending tool item and a successful thread/read while the call awaits a reply.
+A real server may omit, delay or reorder events. This strict mock rejects unexpected frames.
+The final read cannot prevent a revocation racing with a later edit. No native child,
+model routing, editor binding, durable cross-process authorization or physical authorship
+was verified. The Windows editor probe remains separate. Keep T006 and AC09 pending.
+
+## Integrated Windows simulation
+
+2026-12-18 · local evidence against Olympus 143c3635030244bc580375f00a10abde5f44c731.
+Run from this directory with the same offline Windows prerequisites as above.
+
+```powershell
+python3.12 -B probe_410_windows.py --integrated
+```
+
+The [mock](mock_app_server_410.py) uses a private stdio connection and the reader home.
+The [Windows supervisor](probe_410_windows.py) binds the expected project to the actual
+temporary directory. It validates the mock spawn, thread, session, turn and active tool item,
+then creates and syncs an exclusive receipt outside the project for the fixed case.
+The receipt holds the binding, original policy digest and fixed marker operation.
+Before launching the editor it reads the thread again over the original connection.
+Neither a path nor executable code is taken from the request. Only the supervised sandbox
+receives the writer configuration. The fixed editor writes a one-byte M marker to a copy.
+This deliberately changes synthetic bytes without solving the pilot task.
+
+Success requires a clean editor exit, an empty Windows job and an external comparison of
+the full fixture file manifest and outside sentinel before the mock receives confirmation.
+Each independent case restores the starting bytes and uses a new receipt slot. Replays
+within a case retain the original slot. The host checks that mock processes exit and both
+pipes close. The temporary directory was removed.
+
+| Integrated test group | Cases | Observed |
+| --- | ---: | --- |
+| Valid call and two replay variants | 3 | One verified edit per case. Neither replay launched another editor. |
+| Invalid identity, lifecycle, protocol or reconnect | 50 | No editor or receipt |
+| Revocation or disconnect during final read | 2 | Receipt spent, no launch |
+| Previously spent slot | 1 | No launch |
+| External file change before editor open | 1 | Editor returned 42 and preserved the injected change |
+| Deadline before write | 1 | Original bytes remained |
+| Deadline after write | 1 | Marker remained, success withheld |
+| Fresh mock process against each of five consumed failure slots | 5 | No additional launches, receipts and files unchanged |
+| Total | 64 | Six editor launches across independent fixtures |
+
+Both deadline tests terminated four active job processes at 2.5 seconds and verified zero
+remaining. The expected bytes persisted through another 5.1 seconds. The stale-file case
+also required cleanup of one remaining job process in the final run. Failed confirmation
+does not mean no mutation occurred. Keep authorization consumed and reconcile before any
+further work. The mock-only 53 scenarios and standalone Windows probe also passed separately.
+
+This evidence combines simulated identity with real Windows process isolation. No live
+App Server, agent, inference or native editor ran. The external editor physically wrote
+the marker. The final read cannot exclude revocation between that read and the write.
+Receipt retention covers this disposable run only. No production integration, shared Core
+change or acceptance of T006 or AC09 follows from this test.
+
+## Native App Server with scripted responses
+
+2026-12-18 · Olympus 143c3635030244bc580375f00a10abde5f44c731 · Windows · pinned Codex 0.179.0.
+Run [the protocol test](native_identity_410.py) from the repository root.
+
+```powershell
+py -3.13 -I -S -B specs/009-shared-olympus-core-for-opencode-and-codex/native_identity_410.py
+```
+
+**Scope.** Real App Server over stdio, native turns and direct children. A loopback HTTP
+fixture returns predetermined Responses events and never runs a model. Each case uses a
+fresh temporary project, generated Experimental roles, isolated home and configuration.
+The test enables multi_agent_v2 and multi_agent_v2_dynamic_tools only in that home.
+The CLI listed both off in the isolated defaults and the second as under development.
+The root reported read-only sandbox, networkAccess false and approval never. The provider
+uses a separate local HTTP channel. No personal credentials were supplied. The listener
+required the expected endpoint and rejected Authorization headers. Each process exited
+cleanly, project hashes matched, no auth.json appeared and temporary directories were removed.
+The monitored personal file snapshot matched. This was not a system-wide network audit.
+
+**Final four-case run.** The host test decides admission and returns a simulated result.
+The marker never touches a file. The model and effort values below are request metadata.
+
+| Caller | Loopback requests | Observed result |
+| --- | ---: | --- |
+| Kael root | 2 | Refused despite access to the tool |
+| Atlas child | 4 | Refused with the same task name, model and effort as Kovan |
+| Kovan child | 5 | First marker accepted, second call with a new ID refused |
+| Kovan with an extra role argument | 4 | Refused altered operation |
+
+The test matched the complete generated Kael guide and specialist instructions in the
+corresponding request inputs. The root requested Luna low and both specialists Luna medium.
+No account entitlement, actual reasoning or model decision was tested. The scripted provider
+deliberately emitted test calls even for roles instructed to avoid writes.
+
+### Differences from the previous mock
+
+- V2 completed the spawn as a subAgentActivity item with kind started and agentThreadId.
+  The mock expected collabAgentToolCall and receiverThreadIds. Bind the parent thread, turn
+  and expected spawn call to exactly one child. The synthetic call ID is known to this fixture.
+  A real integration must establish the authorized spawn independently.
+- The child shared the root session. Two thread/read checks around paginated reads confirmed
+  its parent, role, depth, working directory, provider, model, effort and active status.
+  The source also carried a path and nickname. Neither establishes identity.
+- The pending dynamicToolCall appeared on item/started before item/tool/call. Neither
+  thread/turns/list with full items nor thread/items/list included the pending item in the
+  observed pages. Legacy includeTurns also missed it and emitted a deprecation notice.
+  The mock's history-only check would reject the valid case. Keep live events on the original
+  connection, correlate thread, turn, call, namespace, operation and arguments, verify the
+  active turn and remove the entry on item/completed. Fail closed on missing evidence.
+- Initial setup failures included a missing nested function type, parsing additional_tools
+  as a top-level tools array, an unqualified spawn name and a missing task_name. The native
+  fixture uses collaboration.spawn_agent and a typed pilot.mark namespace. The first
+  history assertion also assumed flat items. The page contained wrappers around each item.
+  These diagnostic runs were separate from the final four-case run.
+
+**Decision.** Native identity correlation is demonstrated for this scripted V2 configuration.
+The host test used an in-memory single-use decision. It did not launch the Windows editor,
+authenticate an external client, prove cancellation safety or run the six-role pilot.
+The next offline check can connect the live event gate to the fixed disposable editor and
+test revocation, failure and cleanup. Keep T006 pending. Do not infer direct Kovan authorship.
+
+## Native App Server and isolated editor
+
+2026-12-18 · Olympus 143c3635030244bc580375f00a10abde5f44c731 · Windows · Codex CLI 0.179.0.
+Run from the repository root using the existing Python 3.12 with pywin32, Python 3.13
+and pinned Codex executable. This historical run used the same [marker editor](editor_410_windows.py) as the
+[earlier Windows probe](probe_410_windows.py). The current command exercises the
+[official adapter candidate](#official-adapter-candidate) instead.
+
+```powershell
+python3.12 -B specs/009-shared-olympus-core-for-opencode-and-codex/native_identity_410.py --editor
+```
+
+The real App Server ran each case in its own disposable project and reader home.
+The loopback provider returned scripted events only. Its 39 requests in the final run
+carried no Authorization header. The parent and child instructions matched the rendered
+files. No model made decisions. Both V2 features were enabled only in the test home.
+
+The host bound the native spawn, session, child, turn and pending call to a single receipt.
+It reserved the fixed operation and original digest exclusively, synced the receipt and
+rechecked thread identity before dispatch. The private writer home was supplied only to
+the editor sandbox. The editor replaced the first byte of disposable policy.json with M.
+This test marker deliberately breaks the sample JSON and does not solve the policy task.
+The host required a clean exit, empty job, expected file manifest and unchanged outside
+sentinel before confirming success. It compared Codex tool completion with its decision.
+
+| Native case | Editor launches | Observation |
+| --- | ---: | --- |
+| Kael root | 0 | Refused |
+| Atlas with the same task name and model settings | 0 | Refused |
+| Kovan and second call | 1 | Marker verified once, repeat refused |
+| Kovan with extra role argument | 0 | Refused |
+| Interrupt after reservation | 0 | Interrupted turn, receipt stayed consumed |
+| Interrupt while editor waited before writing | 1 | Stopped, original bytes remained |
+| Interrupt while editor waited after writing | 1 | Stopped, marker remained without success |
+| External change before open | 1 | Exit 42, preserved injected bytes, repeat refused |
+| Deadline before write | 1 | No marker, repeat refused |
+| Deadline after write | 1 | Marker remained without success, repeat refused |
+
+All ten cases passed. Six editor launches produced one confirmed edit and two unconfirmed
+mutations in separate fixtures. In each of the two running interrupts and two timeouts,
+four active job processes dropped to zero. The host checked the files again after 5.1 seconds.
+All seven reserved slots refused a second exclusive claim. Each server exited successfully.
+No auth file appeared and all directories created by these runs were removed. The monitored
+personal files matched. The older retained preflight directory was untouched.
+The 64 mock integration cases and standalone Windows controls also passed with the shared editor.
+
+The host polled the live channel during execution. Deliberate pauses made interruption
+observable on both sides of the write. This does not prove atomic cancellation at the instant
+of mutation. Reconcile the file after an interrupted operation before any new authorization.
+The receipt is local to the temporary run. The fixture knows the expected spawn ID and uses
+experimental V2 tool inheritance. Direct physical authorship by Kovan remains unproven.
+The external helper owns the file handle. No production adapter, Core or install change.
+The six-role inference pilot remains unstarted and AC09 is pending.
+
+## Official adapter candidate
+
+2026-12-18 · code commit 6e3f3e77c6ed6dd407dbb1ab8651c6fdcdc305cf · Windows · Codex 0.179.0.
+The [native harness](native_identity_410.py) now calls the adapter's KovanGate and Windows
+dispatch API. Run from the repository root with the local prerequisites listed above.
+
+```powershell
+python3.12 -B specs/009-shared-olympus-core-for-opencode-and-codex/native_identity_410.py --editor
+py -3.13 -B -m unittest discover -s tests/harness-core -p "test_renderer*.py"
+py -3.13 -B scripts/render_harnesses.py check --harness opencode --root .
+```
+
+The ten native cases passed. The fixture changed probe.enabled from false to true in a
+compact JSON file unrelated to the unstarted policy exercise. The caller supplied only the
+section, flag and value. The host pinned the expected bytes and verified surrounding files.
+The fixed worker received the file identity, hashes and boolean offset. Only the disposable
+writer home granted write access. Kael retained orchestration. No second model was started.
+
+| Scenario | Observed adapter outcome |
+| --- | --- |
+| Kael, Atlas and injected role | Three refused calls, zero launches |
+| Registered Kovan | One verified edit, second request rejected, delivery and terminal event observed |
+| Cancel before execution | Receipt spent without a launch |
+| Stale input | Exit 42 and no overwrite |
+| Running interrupt and deadline before mutation | Both stopped without a change |
+| Running interrupt and deadline after mutation | Two retained effects and no success confirmation |
+
+All four forced stops drained four active processes each. Unconfirmed effects retained
+ownership. Recovery and independent review are host responsibilities. The positive case
+simulated review and reconciliation. Failure injection wrapped the real supervisor to
+delay the worker or change the input. The first setup attempt rejected a noncanonical
+Codex executable alias. The fixture resolved the pinned path before successful retesting.
+
+The renderer suite passed 56 checks including 11 writer tests. The read-only OpenCode
+comparison matched all twelve managed outputs. Both local wheel and source archive included
+the new adapter modules and opt-in templates. No release, installation or hosted CI run.
+
+These results qualify only the tested host contract. The fixture supplied trust, native
+consent, spawn registration and effective tool observations. It used real App Server events
+and 39 scripted loopback requests with no inference. It did not exercise generic workspace
+edits, production authorization, crash recovery, real Vera review or the six-role pilot.
+No automatic unlocking after an uncertain effect. T006 remains unstarted and AC09 pending.

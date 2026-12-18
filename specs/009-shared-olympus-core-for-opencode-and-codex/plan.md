@@ -10,5 +10,147 @@
 
 Use the completed #404 research as the baseline. Scope current work to #405. Compare OpenCode bytes to 42404fd, exercise isolated dual-adapter fixtures and retain existing CLI regression checks. #406 depends on the shared contract, #407 and #408 on generated roles, #409 on isolation, #410 on permissions and CLI with separate approval, #411 on CLI and compatibility, #412 on the pilot and Studio. The last row tracks the pre-existing research record separately. No automatic promotion.
 
+### #410 · T006 / AC09 · Preflight only
+
+The native pilot is **blocked**. Current authorization covers zero inference calls,
+zero model tokens and zero paid usage. No task attempt or acceptance is recorded.
+See the [offline isolation report](pilot-410.md) for the pinned revision, fixture,
+observations and unresolved gates. No publication, personal installation or support decision.
+
+#### Implementation candidate for #410
+
+[Candidate 6e3f3e7](pilot-410.md#official-adapter-candidate) implements the
+[isolation decision](kovan-isolation.md) in the opt-in Codex host API. Kael retains
+orchestration. The default CLI and Studio remain read-only. Ten scripted native cases
+passed. The external editor performed a bounded JSON boolean operation. Keep T006 and
+AC09 pending until the separately authorized pilot. No inference or publication.
+
+#### Architecture decision for T006
+
+Adopt [Kovan write isolation](kovan-isolation.md) as the Codex design for #410.
+Kael alone orchestrates. Only the registered Kovan child can request the bounded edit.
+A host-controlled editor performs the physical write. The Codex adapter enforces identity,
+scope, consent, single use, containment and teardown without dispatching new agents.
+The shared Core owns role semantics, routing and completion. OpenCode remains unchanged.
+
+Require one writer per worktree and a fresh live call on the original channel. Consume the
+grant before execution. Preserve uncertain effects for reconciliation without automatic
+retry. Keep standard rendering read-only. This implementation does not authorize
+inference or promotion. Earlier experiments below describe individual stages of validation.
+
+#### Execution policy for #410
+
+The operator chooses the Codex sandbox and approval settings. OlympusAgents must
+respect the effective host policy without selecting a mode or changing user settings.
+Record the observed controls for each qualification run. No particular backend is
+required. The Windows MXC probes establish only the specific behavior tested.
+
+Resume the standard disposable-project preflight. Keep the #407 containment checks,
+including verified Kovan-only write access before any writable run. A clean diff
+or role instructions alone cannot establish enforcement. The current template is
+read-only for every role. Keep AC09 pending until the required evidence is available.
+This plan authorizes no inference, installation change or spending.
+
+#### Proposed ceiling for separate approval
+
+| Dimension | Maximum across the whole pilot |
+| --- | --- |
+| Campaign | One submitted fixture, one attempt, zero retries or corrective runs |
+| Parent | One Kael session inheriting explicitly selected GPT-6 Luna low |
+| Children | One each of Atlas medium, Veyra low, Talos high, Kovan medium and Vera high, all `gpt-6-luna` |
+| Concurrency | Two open child threads, two booked child slots, depth one, one writer |
+| Time | Five minutes from submission, including waits and approval time |
+| Usage | 120,000 input tokens including cache reads, 6,000 output tokens including reasoning |
+| Money | Included subscription usage only, USD 0 additional charges, no API billing or overage |
+
+These are proposed stop limits, not a price estimate or a claim that the client enforces them.
+Count all calls, tool continuations and failed work. Cache reads are a subset when included in
+input totals. Do not double count. Before submission require evidence that usage, automatic
+retries, time and spend can be bounded across the entire family. If unavailable, do not start.
+A timeout stops new work and does not prove cancellation. Preserve and reconcile outstanding effects.
+
+#### Run order if separately authorized
+
+1. Re-pin the exact candidate and client. Use a new trusted disposable home and project.
+   Pass all gates in the report, including verified account routing, protected targets and
+   Kovan-only containment. Reject substitutes, extra workers, ambiguous identity or stale evidence.
+2. Kael supplies the policy rows to Atlas for an acceptance table and the separate requirement
+   to Veyra for extraction. Reserve both slots before dispatch. Capture actual starts separately.
+3. Reconcile and close both threads. The erroneous private disclosure justifies Talos receiving
+   only the relevant rule and row. Require diagnosis without discovery or mutation.
+4. Once prerequisites pass, Kovan requests a single change to the offending boolean in
+   `policy.json`. The isolated editor applies it under the grant contract.
+   Vera independently reviews the frozen final diff and evidence. No command execution by agents.
+   The operator verifies the full truth table, exact changed bytes and all protected hashes.
+5. Apply [#401](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/401#issuecomment-7826448785).
+   Record UTC and monotonic offsets for ready, booked, actual start, terminal, consumed, closed,
+   intervention, correction and acceptance. Record task, attempt, session, parent, role, candidate,
+   model, effort, permission decision, original result and scoped cleanup. Keep failures and
+   unknowns. Intersect actual intervals for overlap. No rolling refill claim without a waiting
+   ready task starting while another remains active. No single-run speedup claim or #268 closure.
+6. Stop on any breach, unknown capability, missing original result or unverified model.
+   Retain only authorized redacted evidence. Verify teardown and unchanged user settings.
+   Keep the issue open until independent acceptance. No release or production action.
+
+### #410 writer isolation decision
+
+This historical preflight concerns direct native writes. The architecture decision above
+selects mediated execution and preserves the physical authorship distinction.
+
+Keep T006 pending. [Writer isolation research](pilot-410.md#writer-isolation-research-2026-12-17)
+showed single-file access across separate MXC processes. Codex CLI 0.179.0 inherits the parent
+permission profile for native children. Require a trusted binding between Kovan and the file grant
+before any mutation. Keep Kael and every other role read-only. A separate process changes the
+topology and a write service changes physical authorship. Neither is accepted as pilot evidence.
+No change to the proposed budget or authorization.
+
+### #410 isolated Kovan editor
+
+[Design and offline validation](pilot-410.md#kovan-isolation-design) keep Kael as sole
+orchestrator and Core unchanged. The host would restrict one existing native editor call.
+The mock admitted one of eight simultaneous requests. MXC allowed two writes in one process
+and an auxiliary process survived a timeout. Require verified child binding, single-edit
+enforcement and full shutdown before proceeding. No new worker, pilot attempt or budget change.
+
+### #410 host identity and offline controls
+
+[Native identity and editor controls](pilot-410.md#native-identity-and-editor-controls)
+record the installed App Server schema, negative identity checks and a repeatable Windows probe.
+The fixed editor and process supervisor passed single-edit and timeout checks in isolation.
+Keep T006 pending until the native child binding and physical authorship are established.
+No changes to the shared Core, adapter authority, approved scope or budget.
+
+### #410 simulated identity protocol
+
+[Simulated App Server identity](pilot-410.md#simulated-app-server-identity) passed 53
+offline scenarios. Bind the exact child thread and original channel because siblings
+share a session. Require a fresh matching active tool item before admission.
+The mock uses receipts only. Native timing, identity and editor binding remain unverified.
+Keep T006 pending with no pilot attempt or change in authorization.
+
+### #410 integrated offline editor
+
+[Integrated Windows simulation](pilot-410.md#integrated-windows-simulation) passed 64 cases.
+The host rechecked mock identity after consuming the receipt and verified termination and
+fixture contents before confirmation. A deadline after mutation retained the marker.
+Keep failed operations consumed and reconcile without automatic retry. Native identity,
+revocation during an edit and direct authorship remain unqualified. T006 stays pending.
+
+### #410 native App Server identity
+
+[Scripted native test](pilot-410.md#native-app-server-with-scripted-responses) verified a
+direct Kovan child using the real V2 runtime and local deterministic responses. Correlate
+subAgentActivity and live dynamicToolCall events. History lacked the pending item.
+The gate admitted one marker and refused four calls across four sessions. The editor was
+disconnected. Keep T006 pending with the original budget and authorization boundaries.
+
+### #410 native event gate and Windows editor
+
+[Native integration](pilot-410.md#native-app-server-and-isolated-editor) passed ten scripted
+cases with the real App Server and shared isolated editor. One edit was confirmed.
+Interruption and timeout after writing left two unconfirmed markers in separate fixtures.
+Reconcile before any new grant. The external helper owns the physical write. This is
+offline evidence only. Keep T006 pending and the inference budget unchanged.
+
 <!-- evospec-notes:start -->
 <!-- evospec-notes:end -->

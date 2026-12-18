@@ -174,6 +174,64 @@ items, average headroom for hidden reasoning is 395 or 356 tokens per call.
 Neither output fit nor a five-minute real completion is established offline.
 Both scripted cases verified the edit and closure of all five children.
 
+## Role tool exposure experiment
+
+2026-12-18, baseline 40fb277, same pinned Windows CLI and tokenizer. The opt-in
+[adapter projection](../../olympus/harnesses/codex/tool_catalog.py) runs inside the
+scripted provider before reply generation. Native requests are retained in memory
+for the paired comparison. No additional server, account or inference is involved.
+
+| Role | Presented tools | Joint input | Split input |
+| --- | --- | ---: | ---: |
+| Kael | collaboration.spawn_agent and collaboration.wait_agent | 44546 | 53493 |
+| Atlas | None | 6132 | 6135 |
+| Veyra | None | 5977 | 5977 |
+| Talos | None | 6031 | 6028 |
+| Kovan | olympus_policy.set_flag until the first call | 12469 | 12496 |
+| Vera | None | 6014 | 6035 |
+
+| Paired measurements | Joint | Split |
+| --- | ---: | ---: |
+| Requests | 11 | 12 |
+| Original calibrated input | 124338 | 136703 |
+| Tool definitions before / after | 50014 / 6845 | 54708 / 8169 |
+| Projected input array / complete JSON | 85580 / 92681 | 94865 / 102829 |
+| Estimated inclusive input after filtering | 81169 | 90164 |
+| Headroom below 108000 | 26831 | 17836 |
+| With 100 extra tokens per carried result | 82569 | 91664 |
+| If only half the measured savings apply | 102754 | 113434 |
+
+Subtract the paired o200k_base input-array difference from the original calibrated
+estimate once per request. The target requires about 38% or 62% of that difference.
+The scripted tool choices, host decisions and other messages remain unchanged.
+No savings on hidden reasoning or wall time are assumed.
+
+The native requests included functions.exec, clock and collaboration even for
+read-only specialists. Disabling sleep and selected code-mode flags plus child
+multi_agent_v2 did not remove the executor or specialist delegation catalogs.
+The pinned build describes set_flag inside a custom exec tool. The projection
+substitutes the registered single-function schema for Kovan only. It never
+authorizes execution. Scripted recipient matching is fixture-only. Real use
+requires independently verified identity and a supported pre-inference filter.
+The subscription path still sends the original catalog. No real budget pass,
+T006 retry, new transport, installation change or promotion is implied.
+
+Run in the same local environment as the previous estimator.
+
+```powershell
+$probe = "specs/009-shared-olympus-core-for-opencode-and-codex/native_identity_410.py"
+python3.12 -B $probe --editor team --estimate --role-tools
+python3.12 -B $probe --editor team --estimate --role-tools --split
+```
+
+Both runs checked exact role catalogs, every scripted call against the visible
+tools, unmodified non-tool inputs, the isolated edit and five child closures.
+The first probe rejected exec as a function. Inspection confirmed type custom.
+The final estimator also checks finite paired savings after an initial reporting
+error used baseline columns for projected totals. The renderer qualification
+suite covers missing and ambiguous catalogs, unknown roles and proposal removal
+after a call. All 58 renderer tests, Harness Core and OpenCode parity passed.
+
 ## Baseline
 
 - OlympusAgents `143c3635030244bc580375f00a10abde5f44c731` from a Git archive.

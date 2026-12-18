@@ -50,6 +50,19 @@ waits and longer replies. No inference, installation changes or T006 retry.
 at 124472 together or 136658 split. Neither establishes fit under 120000.
 Output remains sensitive to reasoning. Keep T006 blocked and AC09 pending.
 
+#### Role tool exposure experiment
+
+Use the pinned offline App Server to inventory actual tools, narrow them to the
+operations required by each role and compare matched full requests against 108000
+inclusive input in joint and split scenarios. Distinguish native capabilities from
+simulated projections. Preserve Kovan identity and all host checks. No new attempt,
+real inference, installation changes or publication.
+
+[Paired role catalogs](pilot-410.md#role-tool-exposure-experiment) yielded 81169
+and 90164 estimated input tokens at the scripted provider. The original native
+requests remain over target. A supported subscription path with verified role binding
+is unqualified. T006 remains blocked and AC09 pending.
+
 #### Six-role offline validation
 
 [Native six-role record](pilot-410.md#six-native-roles-with-a-scripted-provider) at 62c6b4b

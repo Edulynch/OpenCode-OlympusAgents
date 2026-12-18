@@ -9,6 +9,7 @@ from pathlib import Path
 
 from olympus.harnesses.codex.kovan import Blocked, Grant, KovanGate, digest, proposal
 from olympus.harnesses.codex.qualification import Assignment, Host
+from olympus.harnesses.codex.tool_catalog import project_request
 from scripts.render_harnesses import RenderError, experimental_outputs
 
 BASE = b'{"row":{"flag":false,"other":true}}\n'
@@ -323,3 +324,54 @@ class KovanTests(unittest.TestCase):
             experimental_outputs(root, window)
         with self.assertRaises(RenderError):
             experimental_outputs(root, dict(window, project_doc_max_bytes=limit - 1), mediated=True)
+
+class CatalogTests(unittest.TestCase):
+    def setUp(self):
+        self.history = {"type": "message", "role": "user", "content": "role=kovan"}
+        self.catalog = {
+            "type": "additional_tools",
+            "role": "developer",
+            "tools": [
+                {"type": "namespace", "name": "functions", "tools": [
+                    {"type": "custom", "name": "exec", "description": "olympus_policy__set_flag"},
+                ]},
+                {"type": "namespace", "name": "collaboration", "tools": [
+                    {"type": "function", "name": name}
+                    for name in ("list_agents", "spawn_agent", "wait_agent")
+                ]},
+            ],
+        }
+        self.data = {"input": [self.catalog, self.history], "model": "gpt-6-luna"}
+
+    def test_role_catalogs_preserve_history_and_registered_schema(self):
+        for role in ("atlas", "veyra", "talos", "vera"):
+            self.assertEqual(project_request(self.data, role)["input"], [self.history])
+        kael = project_request(self.data, "kael")["input"][0]["tools"]
+        self.assertEqual([ns["name"] for ns in kael], ["collaboration"])
+        self.assertEqual([t["name"] for t in kael[0]["tools"]], ["spawn_agent", "wait_agent"])
+        writer, = project_request(self.data, "kovan")["input"][0]["tools"]
+        call, = writer["tools"]
+        self.assertEqual((writer["name"], call["name"]), ("olympus_policy", "set_flag"))
+        self.assertFalse(call["parameters"]["additionalProperties"])
+        self.assertEqual(set(call["parameters"]["required"]), {"section", "flag", "value"})
+        self.assertEqual(len(self.catalog["tools"][1]["tools"]), 3)
+        prior = {"type": "function_call", "name": "set_flag", "namespace": "olympus_policy"}
+        self.data["input"].append(prior)
+        self.assertEqual(project_request(self.data, "kovan")["input"], [self.history, prior])
+
+    def test_missing_ambiguous_or_unexpected_catalog_is_blocked(self):
+        for data, role in (
+            (self.data, "unknown"),
+            (dict(self.data, tools=[self.catalog]), "kael"),
+            (dict(self.data, input=[self.history]), "kovan"),
+            (dict(self.data, input=[self.catalog, self.catalog]), "kael"),
+            (dict(self.data, model="other"), "atlas"),
+        ):
+            with self.assertRaises(Blocked):
+                project_request(data, role)
+        self.catalog["tools"][0]["tools"].clear()
+        with self.assertRaises(Blocked):
+            project_request(self.data, "kovan")
+        self.catalog["tools"][1]["tools"].pop()
+        with self.assertRaises(Blocked):
+            project_request(self.data, "kael")

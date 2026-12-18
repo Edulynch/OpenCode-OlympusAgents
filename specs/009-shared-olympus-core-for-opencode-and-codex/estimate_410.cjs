@@ -1,6 +1,6 @@
 const {get_encoding} = require("tiktoken")
 const enc = get_encoding("o200k_base")
-const {requests, replies, guide, guides, prompt} = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+const {requests, projected, replies, guide, guides, prompt} = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
 const tokens = s => enc.encode_ordinary(s).length
 const size = o => tokens(JSON.stringify(o))
 const has = (o,s) => JSON.stringify(o).includes(JSON.stringify(s).slice(1,-1))
@@ -33,7 +33,7 @@ for (const row of rows) {
   row.short = row.estimate - (r==="kael" ? compact : 0)
 }
 const sum = (rs,key) => rs.reduce((n,r)=>n+r[key],0)
-const stats = rs => Object.fromEntries(Object.keys(rows[0]).slice(1).map(k=>[k,sum(rs,k)]))
+const stats = rs => Object.fromEntries(Object.keys(rs[0]).slice(1).map(k=>[k,sum(rs,k)]))
 console.log("guide",tokens(guide),createHash("sha256").update(guide).digest("hex"),
             "prompt",tokens(prompt),"specialist offsets",offsets)
 for (const role of Object.keys(first)) {
@@ -60,4 +60,36 @@ console.log("output", JSON.stringify({
   with500:total.reply+500*rows.length,
   averageRoom:Math.floor((6000-total.reply)/rows.length),
 }))
+if (Object.keys(projected).length) {
+  assert.equal(Object.keys(projected).length, requests.length)
+  const history = arr => arr.filter(x => x.type !== "additional_tools")
+  const paired = rows.map((row,i) => {
+    const view = projected[i+1]
+    const role = row.role
+    const catalog = view.input.filter(x => x.type === "additional_tools")
+    const names = catalog.flatMap(x=>x.tools.flatMap(ns=>ns.tools.map(t=>ns.name+"."+t.name)))
+    const expected = role==="kael" ? ["collaboration.spawn_agent","collaboration.wait_agent"] :
+      role==="kovan" && !view.input.some(x=>x.type==="function_call") ? ["olympus_policy.set_flag"] : []
+    assert.deepEqual(names,expected)
+    assert.deepEqual({...view,input:history(view.input)},
+                     {...requests[i],input:history(requests[i].input)})
+    const input = size(view.input)
+    const saved = row.input-input
+    assert(saved>0)
+    return {role, input, wire:size(view), saved, estimate:row.estimate-saved,
+            tools:catalog.reduce((n,x)=>n+size(x),0)}
+  })
+  for (const role of [...Object.keys(first),"all"]) {
+    const group = paired.filter(x=>role==="all"||x.role===role)
+    console.log("projected",role,JSON.stringify(stats(group)))
+  }
+  const p = stats(paired)
+  assert.equal(p.saved,total.estimate-p.estimate)
+  assert(Number.isFinite(p.saved) && p.saved>0)
+  console.log("goal", JSON.stringify({
+    margin:108000-p.estimate, longerResults:p.estimate+100*carried,
+    halfSavings:Math.ceil(total.estimate-p.saved/2),
+    minimumSavingsPercent:Math.ceil(100*(total.estimate-108000)/p.saved),
+  }))
+}
 enc.free()

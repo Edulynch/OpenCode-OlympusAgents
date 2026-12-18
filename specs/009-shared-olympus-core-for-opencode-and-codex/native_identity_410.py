@@ -13,7 +13,9 @@ if attached:
     names += [*interrupts, "cancel", "stale", "deadline", "after-write"]
 split = "--split" in sys.argv[1:]
 estimate = "--estimate" in sys.argv[1:]
-args = [a for a in sys.argv[1:] if a not in ("--editor", "--split", "--estimate")]
+narrow = "--role-tools" in sys.argv[1:]
+args = [a for a in sys.argv[1:] if a not in ("--editor", "--split", "--estimate", "--role-tools")]
+assert not narrow or (estimate and attached and args == ["team"])
 assert not (split or estimate) or (attached and args == ["team"])
 if not args:
     import subprocess
@@ -275,6 +277,7 @@ if attached:
 
 requests = []
 replies = {}
+projected = {}
 requests_lock = threading.Lock()
 
 
@@ -303,6 +306,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
 
         if team:
+            if narrow:
+                from olympus.harnesses.codex.tool_catalog import project_request
+
+                # Scripted fixture routing only. The host gate still checks native identity.
+                recipients = {
+                    i["recipient"] for i in data["input"]
+                    if i["type"] == "agent_message" and i["author"] == "/root"
+                }
+                assert len(recipients) <= 1
+                who = next(iter(recipients)).removeprefix("/root/") if recipients else "kael"
+                data = project_request(data, who)
+                with requests_lock:
+                    projected[num] = data
             item = team.reply(data, num, fn)
         elif num == 1 and case != "parent":
             item = fn(
@@ -340,6 +356,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "content": [{"type": "output_text", "text": "fixture complete"}],
             }
         items = item if isinstance(item, list) else [item]
+        if narrow:
+            exposed = {
+                (ns["name"], tool["name"])
+                for entry in data["input"] if entry["type"] == "additional_tools"
+                for ns in entry["tools"] for tool in ns["tools"]
+            }
+            for entry in items:
+                if entry["type"] == "function_call":
+                    assert (entry["namespace"], entry["name"]) in exposed
         if estimate:
             with requests_lock:
                 replies[num] = items
@@ -778,7 +803,7 @@ try:
         subprocess.run(
             ["node", str(Path(__file__).with_name("estimate_410.cjs"))],
             input=json.dumps(dict(
-                requests=requests, replies=replies, guide=guide, guides=team.guides, prompt=prompt,
+                requests=requests, replies=replies, projected=projected, guide=guide, guides=team.guides, prompt=prompt,
             )),
             text=True,
             check=True,

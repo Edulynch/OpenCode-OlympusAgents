@@ -96,9 +96,13 @@ def parser() -> Parser:
     codex = commands.add_parser("codex", allow_abbrev=False, help="Experimental Codex project only")
     _set_help(codex, "Offline Codex project operations. Preview changes unless --execute is supplied.",
               "olympus codex install --target PROJECT --host HOST.toml")
-    codex.add_argument("action", choices=("install", "update", "rollback", "uninstall", "doctor", "profiles"))
+    codex.add_argument("action", choices=("install", "update", "rollback", "uninstall", "doctor", "profiles", "integrations"))
     codex.add_argument("--target", type=Path, required=True, help="absolute disposable project directory")
     codex.add_argument("--host", type=Path, help="offline Experimental host TOML for rendering and diagnosis")
+    codex.add_argument("--evidence", type=Path, help="reviewed offline integration evidence TOML")
+    codex.add_argument("--candidate", help="expected immutable candidate ID for the evidence")
+    codex.add_argument("--read", choices=("engram", "evospec"), help="show one supplied evidence item")
+    codex.add_argument("--recipient", choices=_ROLE_NAMES, help="intended recipient for --read")
     codex.add_argument("--execute", action="store_true", help="apply the previewed project operation")
     codex.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     profiles = commands.add_parser(
@@ -1595,11 +1599,18 @@ def _main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "codex":
             from .harnesses.codex import project
-            for flag in ("--target", "--source", "--host"):
+            for flag in ("--target", "--source", "--host", "--evidence", "--candidate", "--read", "--recipient"):
                 if sum(item.split("=", 1)[0] == flag for item in arguments) > 1:
                     raise CLIError(f"Repeated {flag} is ambiguous.", 2)
-            if args.execute and args.action in ("doctor", "profiles"):
-                raise CLIError("Doctor and profiles are read-only.", 2)
+            if args.execute and args.action in ("doctor", "profiles", "integrations"):
+                raise CLIError("Doctor, profiles and integrations are read-only.", 2)
+            if (args.evidence is not None or args.candidate is not None) and args.action not in ("doctor", "integrations"):
+                raise CLIError("Evidence is only supported by codex doctor and integrations.", 2)
+            if args.action == "integrations" and args.host is not None:
+                raise CLIError("Use --evidence for integrations. Supply --host to doctor instead.", 2)
+            if args.read or args.recipient:
+                if args.action != "integrations" or not (args.read and args.recipient and args.evidence):
+                    raise CLIError("Use codex integrations with --read, --recipient and --evidence.", 2)
             source = source_root(args.source)
             return project.run(args, source, load_renderer(source))
         if operation in ("version", "update"):

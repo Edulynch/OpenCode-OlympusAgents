@@ -101,6 +101,8 @@ Non-goals include restoring retired roles, automatic review, a scheduler,
    EvoSpec configurations. Preserve legitimate status reads without implicit
    approvals, persistent writes or workflow changes. Unsupported routes stay
    disabled and standalone operation works.
+  <!-- evospec-check: review "Review offline integration combinations, isolated
+   status and memory evidence, inherited MCP refusal" -->
 - <a name="C-1a8e8f1631594488b7a155dd8699c55b"></a>
    The #410 pilot owner records exact client, OS, candidate, trusted fixture,
    effective role and model evidence and a separately approved budget before

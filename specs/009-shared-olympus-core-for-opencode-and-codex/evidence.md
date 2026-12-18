@@ -106,3 +106,34 @@ Implementation `f8f6d7eafb5009165fe94476cf046a13c529984a` against master
 
 EvoSpec T004 and AC07 were reported for human review. Runtime activation and
 effective containment remain unverified. No global or combined adapter install.
+
+## #409 · Optional evidence for Codex
+
+Implementation `dac3099cd05109d1c8ef42ff9ee55cb6fb91579b` against master
+`ba3879abdd152ea2f191cdfb97641fb47880a3f9`. See the
+[setup, role and removal boundaries](../../docs/HARNESSES.md#optional-codex-evidence-from-engram-and-evospec).
+
+| AC08 fixture | Explicit disclosure | Added client tools |
+| --- | --- | --- |
+| Neither | No integration evidence | None |
+| Engram | Reviewed reference and summary | None |
+| EvoSpec | Feature, revision and reported status | None |
+| Both | One selected item per request | None |
+
+- Eleven Windows tests passed in `tests/harness-core/test_renderer_project.py`.
+  The matrix blocked network and subprocess calls. Doctor omitted content.
+  Removal preserved the external snapshot and the original home. Windows FAST
+  and the existing integrated Linux CLI job own this coverage.
+- Veyra read an ordinary fixture file and received supplied EvoSpec status
+  twice under the same synthetic scope. No role suppression, continuity metadata
+  or change to the OpenCode decision path (#358, #402). Wrong candidate, project,
+  recipient, inherited MCP, mutation fields and malformed inputs failed closed.
+- An extracted wheel returned each selected item in a disposable project.
+  All 12 default OpenCode outputs matched the base render. No client, server
+  configuration, personal installation, live inference or token measurement.
+
+Only explicit offline handoffs are supported. Snapshot claims are unverified.
+Recipients are output filters, not host authentication. Live MCP and direct
+integration operations remain disabled. Future live verification requires
+separate permission and isolation evidence. EvoSpec T005 and AC08 are reported
+for human review.

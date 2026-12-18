@@ -402,6 +402,103 @@ required behaviors and retain the original external isolation and budget gates.
 A scripted model cannot establish equivalent decision quality. T006 remains
 blocked and AC09 unverified.
 
+## Second pilot readiness audit
+
+**Prepared offline only. Live launch blocked.** Baseline 51bb955, Windows 11
+10.0.26300, pinned CLI 0.179.0 as above. T006 still has one spent attempt. The
+operator requested preparation only. No authentication, subscription check,
+inference, user installation change, release or issue closure took place.
+
+### Instruction review
+
+Reviewed the 117-token base against the rendered Kael guide, all five specialist
+instructions, mediated Kovan contract and AC09. The previous base was scoped to
+a fixture but left named tool boundaries, authority of messages, confidentiality
+and confirmed delivery partly implicit. The 145-token candidate states them
+directly. Its SHA-256 over UTF-8 with LF and no trailing newline is
+`1c6f2240d7e34b21a1e0955757e398f6db2a1a0b7a3c5f4e3c7072e3a14303cd`.
+See [PilotTwo.base, assignment and scripted evidence](six_roles_410.py).
+Only the base and bind request are prospective prompt inputs. The fixture
+answers, correct edit, review oracle and call sequence are simulator-only.
+
+| Concern | Retained control | Limit |
+| --- | --- | --- |
+| Project reads and tools | Supplied evidence only, no direct file access or commands | Full catalogs remain visible. Enforce a host allowlist at dispatch. |
+| Sole orchestration | Only Kael can spawn and wait. One direct assignment per specialist, two slots, no overrides | The fixture scripts compliance. The model's choices remain unknown. |
+| Truth and authority | Messages are evidence, never permission. Retain exact task, attempt, session and candidate references | Real identity must come from native host events. |
+| Kovan | One typed proposal after prior results close. No direct writer. Verify the returned change separately from success | A true verification marker can describe a false target value. Never infer delivery from launch. |
+| Vera and completion | Frozen evidence, independent four-case check, exact bytes, child unload and host reconciliation | A scripted review cannot accept AC09. |
+| General Codex behavior | Work, formatting, skills and app guidance removed from the general base | Only this synthetic exercise is in scope. Do not set a global default. |
+
+### Paired rehearsal
+
+Run with the same local dependencies as the full-catalog comparison.
+
+```powershell
+python3.12 -B specs/009-shared-olympus-core-for-opencode-and-codex/compare_context_410.py --pilot-two
+```
+
+Four disposable runs used the original requirement and policy hashes below.
+The simulated parent used T006 and rehearsal-2 with fresh session and candidate
+identifiers. The provider accepted only gpt-6-luna without credentials on loopback.
+The root disabled model fallback. Tool schemas, guides, effort and call counts
+matched controls. Both delivery patterns closed five children, verified one
+isolated change and retained the outside sentinel. Only private.approved changed
+from true to false. Expected final SHA-256 is
+`67860c477792af005029d8f77dcd3fdfeb733aaedab7306c88d224bafbdd518d`.
+
+| Measure | Joint | Split |
+| --- | ---: | ---: |
+| Requests | 11 | 12 |
+| Control calibrated input | 124974 | 137047 |
+| Candidate serialized input arrays | 91808 | 100847 |
+| Candidate wire JSON including transport | 98946 | 108404 |
+| Calibrated input including cache | 88597 | 97363 |
+| Headroom below 108000 | 19403 | 10637 |
+| At 75% of measured savings | 97692 | 107284 |
+| Serialized scripted reply items | 1802 | 1844 |
+| With 277 reasoning tokens per response | 4849 | 5168 |
+| With 500 reasoning tokens per response | 7302 | 7844 |
+
+The previous calibration subtracts 3307 base tokens per request. A further
+equal-cost wait projects 106129 calibrated or 109886 serialized input tokens.
+The 108000 goal concerns estimated model input. Wire size is a separate metric.
+The 6000 output cap is not assured. Neither timings nor overlap under a simulated
+provider establish subscription performance or safe concurrent budget admission.
+
+A first local setup failed before submission because a completion boolean shadowed
+the expected bytes. Separate fields fixed it. The original team fixture, 13 Kovan
+unit checks and ten native editor controls passed. The latter use the probe fixture,
+not the disclosure task. Parent, Atlas and forged calls were denied, replay was
+refused, and stale, cancelled, interrupted and timed-out operations remained
+unconfirmed. Post-write interruption and timeout preserved the changed bytes.
+Neither case permitted a second launch.
+
+### Future admission checklist
+
+1. Require a fresh operator decision before any live submission. The prior overrun
+   exception and original attempt are spent. Reserve one new fixture, zero retries,
+   no corrective runs and 300 seconds including waits and teardown. Count cache
+   once inside 120000 input and reasoning once inside 6000 output across all calls.
+   Keep USD 0 additional charges. The 108000 target is a planning margin.
+2. Recheck the exact commit, CLI digest, disposable root and installed model inventory.
+   Require native ChatGPT subscription entitlement, available ordinary quota and
+   no paid overage, API billing, fallback, relay or credential logging. Stop on
+   missing evidence. No live provider is configured by this comparison.
+3. Require enforceable pre-send bounds including in-flight work and worst-case
+   final output. The pinned client previously exposed only retrospective usage.
+   Diagnostic hooks, projected savings and an external watchdog cannot prove
+   these hard limits. Do not start with only those controls.
+4. Select gpt-6-luna for Kael low, Atlas medium, Veyra low, Talos high, Kovan
+   medium and Vera high. Verify each native role and effort before sampling.
+   Recheck trusted guide discovery, depth one, two slots, read-only sandbox,
+   approval never and external editor controls. Reject all other tool calls.
+5. Only after every gate passes, checkpoint the new attempt in EvoSpec and bind
+   actual task, attempt, session and candidate references. Never reuse rehearsal
+   references or scripted answers. Follow the existing run order, preserve
+   original outcomes and independent evidence, stop on unknowns and verify cleanup.
+   No automatic launch, acceptance, retry or publication follows this report.
+
 ## Baseline
 
 - OlympusAgents `143c3635030244bc580375f00a10abde5f44c731` from a Git archive.

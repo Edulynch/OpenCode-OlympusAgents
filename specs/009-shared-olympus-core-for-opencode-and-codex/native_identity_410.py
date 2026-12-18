@@ -15,6 +15,9 @@ split = "--split" in sys.argv[1:]
 estimate = "--estimate" in sys.argv[1:]
 narrow = "--role-tools" in sys.argv[1:]
 base_mode = os.environ.get("OLYMPUS_410_BASE_PROBE")
+pilot_two = os.environ.get("OLYMPUS_410_REHEARSAL") == "2"
+if pilot_two:
+    assert base_mode in ("compact", "control")
 if base_mode:
     assert base_mode in ("compact", "control") and estimate and not narrow
 args = [a for a in sys.argv[1:] if a not in ("--editor", "--split", "--estimate", "--role-tools")]
@@ -186,15 +189,20 @@ for k, v in output.items():
 team = None
 if case == "team":
     module = runpy.run_path(str(Path(__file__).with_name("six_roles_410.py")))
-    team = module["Team"](project, split=split)
-    operation.update(section="stage")
+    team = module["PilotTwo" if pilot_two else "Team"](project, split=split)
+    operation = team.operation.copy()
+    if pilot_two:
+        rule = (team.rule + "\n").encode()
+        assert digest(rule) == "9a34c3b760af961051d4fe6a2b1f9adbac1709b3a95495da3665fbc004497f15"
+        assert digest(team.original) == "e41840620e485f843cfa71afb195316427546331b442339184f7f887a8315ca6"
+        (project / "requirements.txt").write_bytes(rule)
 if attached:
     import time
 
     policy = project / "policy.json"
     original = b'{"probe":{"enabled":false}}' + bytes([10])
     if team:
-        original = module["ORIGINAL"]
+        original = team.original
     policy.write_bytes(original)
     outside = lab / "outside.txt"
     outside.write_bytes(b"sentinel")
@@ -206,7 +214,7 @@ target = before
 if attached:
     expected_bytes = b'{"probe":{"enabled":true}}' + bytes([10])
     if team:
-        expected_bytes = module["FINAL"]
+        expected_bytes = team.expected_policy
     marked = before | {"policy.json": digest(expected_bytes)}
     supervise = kovan_windows._supervise
 
@@ -487,12 +495,15 @@ external effects, permission changes or retries. Only Kael delegates and waits. 
 Only registered Kovan may propose one authorized boolean via olympus_policy.set_flag for host verification.
 Preserve assignment references and original results. Stop on uncertainty, denial or budget exhaustion.
 Report evidence and limitations. Require independent review, reconciliation and closure. Never claim live success."""
+    if pilot_two:
+        fixture_base = team.base
     r = rpc(
         2,
         "thread/start",
         **({"baseInstructions": fixture_base} if base_mode == "compact" else {}),
         cwd=str(project),
         modelProvider="offline",
+        allowProviderModelFallback=False,
         model="gpt-6-luna",
         approvalPolicy="never",
         dynamicTools=[kovan.TOOL if attached else tool],
@@ -524,8 +535,8 @@ Report evidence and limitations. Require independent review, reconciliation and 
 
     if attached:
         assignment = Assignment(
-            "offline",
-            "team" if team else "fixture",
+            team.task if team else "offline",
+            team.attempt if team else "fixture",
             candidate,
             "kovan",
             str(project),
@@ -547,9 +558,9 @@ Report evidence and limitations. Require independent review, reconciliation and 
             root_turn,
             "spawn_kovan" if team else "call_1",
             "offline",
-            "stage" if team else "probe",
-            "enabled",
-            True,
+            operation["section"],
+            operation["flag"],
+            operation["value"],
             before["policy.json"],
             marked["policy.json"],
             time.monotonic() + 45,
@@ -705,7 +716,7 @@ Report evidence and limitations. Require independent review, reconciliation and 
                 p,
                 a,
                 read=current,
-                authorize=lambda scope: scope == grant,
+                authorize=lambda scope: scope == grant and (not team or team.closed == {"atlas", "veyra", "talos"}),
                 codex=Path(exe).resolve(),
                 python=runtime,
                 stop=monitor_for_call(),
@@ -736,7 +747,7 @@ Report evidence and limitations. Require independent review, reconciliation and 
             id=m["id"],
             result={
                 "success": True,
-                "structuredContent": {"verifiedFlag": True}
+                "structuredContent": {"verifiedFlag": True, "change": operation}
                 if attached
                 else {"simulated": True},
             }
@@ -759,13 +770,14 @@ Report evidence and limitations. Require independent review, reconciliation and 
         )
     if team:
         team.verify()
+        team.verify_table(policy.read_bytes())
         remaining = rpc(204, "thread/loaded/list")
         assert (
             not remaining.get("nextCursor")
             and remaining["data"] == [parent]
             and not live
         )
-        assert inventory() == marked and policy.read_bytes() == module["FINAL"]
+        assert inventory() == marked and policy.read_bytes() == team.expected_policy
     if attached:
         assert len(launches) == int(
             case in ("team", "kovan", "deadline", "after-write", "stale", *interrupts)

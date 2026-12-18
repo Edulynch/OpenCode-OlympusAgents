@@ -45,6 +45,12 @@ def compare(split):
 if __name__ == "__main__":
     if not __debug__ or os.name != "nt":
         raise SystemExit("Windows and assertions required")
+    if sys.argv[1:] == ["--pilot-two"]:
+        os.environ["OLYMPUS_410_REHEARSAL"] = "2"
+    elif sys.argv[1:]:
+        raise SystemExit("Only --pilot-two is supported")
+    else:
+        os.environ.pop("OLYMPUS_410_REHEARSAL", None)
     joint, joint_input = compare(False)
     split, split_input = compare(True)
     # Sensitivity only. A later wait can carry more history than the first one.

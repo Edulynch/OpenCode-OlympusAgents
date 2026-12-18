@@ -88,6 +88,20 @@ observed 90566 and 99136 serialized input tokens with a temporary exercise-speci
 base. Estimated inclusive inputs were 87717 and 96399. Keep this lab-only until
 behavior is reviewed. No live budget guarantee, acceptance or additional attempt.
 
+#### Second pilot preparation only
+
+Audit the compact base and rehearse the original four-case exercise offline with
+Luna pins, native full catalogs, original identifiers and verified Kovan delivery.
+Prepare one prospective subscription-only attempt with hard inclusive 120000 input,
+6000 output including reasoning, 300 seconds, no retries or extra charges. Do not
+carry over the spent exception. No live submission, account access, installation,
+publication or change to T006 attempt history.
+
+[Readiness audit](pilot-410.md#second-pilot-readiness-audit) recorded 88597 and
+97363 estimated inputs using the original disclosure fixture. The reviewed base
+is lab-only. Live authorization, enforceable hard caps and fresh subscription
+checks remain outstanding. No launch. T006 stays blocked and AC09 pending.
+
 #### Six-role offline validation
 
 [Native six-role record](pilot-410.md#six-native-roles-with-a-scripted-provider) at 62c6b4b
@@ -128,9 +142,9 @@ Resume the standard disposable-project preflight. Keep the #407 containment chec
 including verified Kovan-only write access before any writable run. A clean diff
 or role instructions alone cannot establish enforcement. The current template is
 read-only for every role. Keep AC09 pending until the required evidence is available.
-Only the bounded subscription pilot below is authorized once all prerequisites pass.
+The authorization below applied to attempt 1 only and is spent.
 
-#### Approved limits with final-response tolerance
+#### Historical attempt 1 limits with spent final-response tolerance
 
 | Dimension | Maximum across the whole pilot |
 | --- | --- |

@@ -12,8 +12,8 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 · T006 / AC09 · Seven spent Luna-only attempts
 
-[Seventh result](pilot-410.md#seventh-live-luna-pilot) blocked on assignment_json
-from Kael to Atlas. AC09 unverified. No retries.
+[Natural delegation](pilot-410.md#natural-delegation) 3/3 offline. Four roles, no Vera.
+[Live 7](pilot-410.md#seventh-live-luna-pilot)
 [Sixth result](pilot-410.md#sixth-live-luna-pilot) · [Audit](pilot-410.md#spawn-denial-audit)
 
 [Supervisor readiness](pilot-410.md#supervisor-readiness) passed offline.

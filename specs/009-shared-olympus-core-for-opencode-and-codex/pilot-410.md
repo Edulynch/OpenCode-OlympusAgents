@@ -3,6 +3,66 @@
 **T006 blocked. AC09 unverified.** All seven separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Natural delegation
+
+Offline investigation at 6a76be8, Windows Codex CLI 0.179.0. Three disposable
+runs exhausted the operator limit. No new T006 execution, subscription login,
+inference or installation change. AC09 remains blocked. The production adapter
+and the live launcher retain their original contract.
+
+**Partial result.** A plain question can reach a native specialist alongside
+a separate role-specific evidence block. This was observed on the scripted
+loopback provider for four specialists. No run completed the full exercise.
+
+| Probe | Variation | Observation |
+| --- | --- | --- |
+| 1 | PreToolUse returned updatedInput with a host-built JSON message | Atlas received the original question unchanged. The probe stopped on the missing wrapper. |
+| 2 | Prefix each disposable role guide with fixed data | Atlas started. The simulated request ended without usage. No delivery conclusion. |
+| 3 | Append each role block and inspect requests before scripted replies | Eight requests observed. Atlas, Veyra, Talos and Kovan received the plain question and exactly one matching block in developer context. Kael requests contained no role markers. |
+
+The first probe tested updatedInput alone with no permission override.
+The second and third differed in both placement and instrumentation.
+These runs cannot establish that placement caused the second failure.
+
+### Offline method and limits
+
+Temporary copies of [the native harness](native_identity_410.py) used the
+host scenario with the existing script-only provider. In [the team fixture](six_roles_410.py)
+the scripted Kael sent the question string alone through spawn_agent.message.
+The disposable [hook](pilot_hook_410.py) retained identity, order and launch
+checks, validated question text and built the assignment from the host scope.
+That local check cannot prove delivery. The third probe independently matched
+the original question in the agent message and the expected role marker and
+canonical JSON in each outgoing child request before returning scripted data.
+
+For probes two and three, before inventory capture the fixture extended only
+developer_instructions in disposable specialist TOML. It verified the parsed
+configuration against the original plus that change. The source was the pinned
+boolean exercise, scoped with [role_evidence](../../olympus/harnesses/codex/pilot_guard.py).
+Atlas received the original policy, Veyra an empty object, Talos and Kovan
+the original private row. This checks fixture markers, not arbitrary prose
+leakage or model understanding. The modified inventory is a different candidate.
+
+Probe three reached [the editor](../../olympus/harnesses/codex/kovan_windows.py)
+and stopped at import win32con before applying the edit. The isolated Python
+host used -I, excluding the user site where pywin32 was present. The retained
+trace ended at that import. No rejection was recorded. Vera, effect delivery,
+review and reconciliation were not verified. For future authorized work,
+check host dependencies before launch and keep the editor sandbox intact.
+
+### Design recommendation
+
+Keep Kael as the only dispatcher. Bind the plain question to the native call
+and derive data from verified host state. Use fixed keys and typed booleans
+only in this fixture. Never interpolate arbitrary repository or model text
+into developer instructions. Treat any role data as evidence without authority.
+Retain the existing manifest, identity and permission checks with a separately
+reviewed manifest for any future candidate. Bind a digest of the role payload
+to its receipt. A precomputed target is a prediction. For Vera require a
+verified delivery, reread the frozen candidate and compare both tables before
+admitting a review request. Stop on any mismatch. General dynamic evidence
+delivery remains open. No further probe or live attempt is authorized.
+
 ## Seventh live Luna pilot
 
 **Blocked before Atlas started.** On 2026-12-18 at 19:47:10.868323 UTC,

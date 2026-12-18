@@ -10,7 +10,12 @@
 
 Use the completed #404 research as the baseline. Scope current work to #405. Compare OpenCode bytes to 42404fd, exercise isolated dual-adapter fixtures and retain existing CLI regression checks. #406 depends on the shared contract, #407 and #408 on generated roles, #409 on isolation, #410 on permissions and CLI with separate approval, #411 on CLI and compatibility, #412 on the pilot and Studio. The last row tracks the pre-existing research record separately. No automatic promotion.
 
-### #410 · T006 / AC09 · One supervised Luna-only pilot
+### #410 · T006 / AC09 · Two spent Luna-only attempts
+
+[Second result](pilot-410.md#second-live-luna-pilot) stopped at 48.328 s on a denied
+send_message call. Three specialists finished, Kovan was interrupted before editor
+dispatch and Vera never started. Eleven of twelve admissions were metered.
+No effect or retry. T006 remains blocked. All authorization notes below are historical.
 
 On 2026-12-18 the operator accepted a final-response token overrun. Stop admission at
 120,000 inclusive input or 6,000 output including reasoning. Serialize model requests
@@ -101,6 +106,16 @@ publication or change to T006 attempt history.
 97363 estimated inputs using the original disclosure fixture. The reviewed base
 is lab-only. Live authorization, enforceable hard caps and fresh subscription
 checks remain outstanding. No launch. T006 stays blocked and AC09 pending.
+
+#### Second live pilot authorization
+
+On 2026-12-18 the operator explicitly authorized one new submission using the
+audited 145-token base and original fixture, all six roles on gpt-6-luna.
+Use ordinary ChatGPT subscription only, USD 0 extra, no fallback or retry,
+300 seconds maximum including waits. Serialize requests and count cache in
+120000 input and reasoning in 6000 output. Only the final response may cross
+a threshold. Stop on unknown usage or authority. No installation or publication.
+This supersedes the earlier preparation-only boundary for this attempt alone.
 
 #### Six-role offline validation
 

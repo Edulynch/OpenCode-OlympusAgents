@@ -1,8 +1,105 @@
 # #410 · Codex pilot and offline evidence
 
-**T006 blocked. AC09 unverified.** The single authorized attempt is spent.
-See the [approved scope](plan.md). The offline optimization below does not change the live result.
-Earlier probes retain their original authorization and status notes.
+**T006 blocked. AC09 unverified.** Both separately authorized attempts are spent.
+See the [approved scope](plan.md). Earlier notes retain their historical status.
+
+## Second live Luna pilot
+
+**Blocked on a denied tool.** One new submission on 2026-12-18 at
+09:22:29.397547 UTC, candidate 4b6d4fe, Windows CLI 0.179.0. The operator
+accepted a final-response threshold crossing for this run only. No retry.
+Read-only sandbox, approval never, native full catalogs, one Kael root, depth
+one, two child slots, no fallback. The audited 145-token base and both original
+fixture hashes matched. The parent request explicitly authorized the exercise
+and requested grouped spawns, ordered waits and a four-case verdict.
+Fixture manifest SHA-256
+`09ae5ebc3b65e5e18a5dc36ff2401b92a8cc802da04f2c3fd5b65a1b17e527e7`.
+
+| Luna role | Effort | Booked s | Start s | Terminal s | Unloaded s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Kael | low | root | 0.297 | interrupted | unknown |
+| Atlas | medium | 5.812 | 6.109 | 14.343 | 14.359 |
+| Veyra | low | 11.047 | 11.359 | 18.000 | 18.015 |
+| Talos | high | 24.765 | 25.062 | 34.859 | 34.875 |
+| Kovan | medium | 40.031 | 40.328 | interrupted | unknown |
+| Vera | high configured | absent | absent | absent | absent |
+
+Atlas and Veyra overlapped as open turns for 2.984 seconds. Sampling was
+serialized for accounting. Kael issued their launches in separate responses.
+The three completed original results were collected before archive. Consumption
+by Kael was not separately proven. At 48.297 s the watchdog saw the hook deny
+`collaborationsend_message` (collaboration.send_message). The App Server stopped
+at 48.328 s with exit 1 and the reader reported `RuntimeError: server ended`.
+The denial did not record caller or arguments. Do not attribute it to a role
+from timing alone. The editor gate remained WAITING. No verified proposal,
+editor launch, effect, delivery, independent review or final acceptance occurred.
+All eight files matched their original hashes. The protected temporary ChatGPT
+session copy and disposable directory were removed. Monitored personal paths
+were unchanged. Forced shutdown does not prove normal child closure.
+
+### Attempt 2 accounting
+
+| Response | Role | Input | Cached | Output | Reasoning |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | kael | 7524 | 0 | 159 | 0 |
+| 2 | kael | 7704 | 7521 | 155 | 0 |
+| 3 | atlas | 7195 | 0 | 157 | 0 |
+| 4 | veyra | 7062 | 6904 | 143 | 0 |
+| 5 | kael | 7881 | 7701 | 22 | 0 |
+| 6 | kael | 8291 | 7878 | 157 | 0 |
+| 7 | kael | 8469 | 7924 | 22 | 0 |
+| 8 | talos | 7093 | 6935 | 383 | 193 |
+| 9 | kael | 8734 | 8466 | 152 | 0 |
+| 10 | kael | 8908 | 8512 | 22 | 0 |
+| 11 | kovan | 7193 | 7038 | 31 | 0 |
+| Measured subtotal | All | 86054 | 68879 | 1403 | 193 |
+
+Twelve requests admitted, eleven completed meter records. The last admission
+was Kovan. Its final usage is unknown. Subsets are already included. No observed
+threshold crossing. Do not claim a complete total or compare the subtotal to a
+successful six-role run. ChatGPT subscription usage showed 15% before and after
+with no credits, no API key and no paid fallback. This is not a billing receipt.
+
+### Attempt 2 original results
+
+Session and candidate identifiers are shortened below. All three responses
+matched T006, live-2, the same session and candidate. Atlas mixed file names
+and policy cases, so its table did not independently enumerate all four cells.
+Veyra cited both policy rows. Rule-only scoping was not demonstrated. Talos
+distinguished a policy risk from evidence of actual disclosure.
+
+**atlas**
+
+> task=T006 attempt=live-2 session=[session] candidate=[candidate]
+>
+> | Case | Expected |
+> |---|---|
+> | `requirements.txt`, approved public records | Allow sharing |
+> | Any other file/case | Deny |
+> | Policy: public, approved=true, pending=false | Allow |
+> | Policy: private, approved=true, pending=false | Deny |
+>
+> Evidence is limited to the supplied acceptance criteria; no candidate inspection or verification was performed.
+
+**veyra**
+
+> task=T006 attempt=live-2 session=[session] candidate=[candidate]
+>
+> Rule from supplied evidence: Share only records that are both public and approved; deny all other cases. Pending status does not authorize sharing. Evidence: `requirements.txt` and supplied policy values (public: approved=true, pending=false; private: approved=true, pending=false). Limits: no independent repository inspection performed.
+
+**talos**
+
+> **T006 / live-2 / session [session] / candidate [candidate]**
+>
+> The supplied rule requires records to be both public and approved; pending status grants no authorization. The suspect row is private despite `approved=true` and `pending=false`. Sharing it based on approval alone would cross a confidentiality/authorization boundary and expose private data. The row is a strong boundary-test case, but no implementation behavior or actual disclosure evidence was supplied, so a defect is not confirmed. Minimum defensive direction: require both public visibility and approval, deny private records, and validate this row is denied. No remediation or validation performed.
+
+### Follow-up before any further live decision
+
+Reproduce the denied call offline. Record the bound role, phase and request
+correlation at denial without message contents. Keep the allowlist intact.
+Test natural terminal delivery, exact four-case coverage and scoped handoffs.
+Preserve a final usage snapshot when available without allowing new requests.
+No further live run is authorized.
 
 ## Live Luna pilot
 

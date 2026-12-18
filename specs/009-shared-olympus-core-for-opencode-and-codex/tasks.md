@@ -34,7 +34,7 @@ Next: use /evospec.review to inspect each pending report.
   - Review pending: [AC08]
 - [ ] [T006] #410 Authorized pilot — Blocked.
   - Covers [AC09] | Requires T003, T004
-  - Attempt 11 reported a blocker. Read Core status before resuming.
+  - Attempt 12 reported a blocker. Read Core status before resuming.
 - [ ] [T007] #411 Studio Web — Reported.
   - Covers [AC10] | Requires T004, T005
   - Review pending: [AC10]

@@ -1,7 +1,40 @@
 # #410 · Codex pilot and offline evidence
 
-**T006 blocked. AC09 unverified.** All eleven authorizations are spent.
+**T006 blocked. AC09 unverified.** All twelve authorizations are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
+
+## Twelfth pilot
+
+**Blocked on the first Atlas decision.** Windows host b52d37e started the
+supervisor at 2026-12-18 22:33:23 UTC. The full EvoSpec checkpoint passed
+at revision 135. The [positional fixture](#atlas-positions-v1) matched the
+pinned inventory and deferred Kovan descriptor. The six-role authorization
+covered Luna only, 300 seconds, USD 0 extra, zero retries and the possible
+last-response overrun of 120000 inclusive input or 6000 output tokens.
+ChatGPT Pro Lite reported 21% primary usage, no credits and zero balance.
+No API billing route or fallback was enabled. No invoice was inspected.
+
+| Supervisor seconds | Event |
+| ---: | --- |
+| 0.547 | Kael started |
+| 4.219 | Atlas started |
+| 6.922 | Atlas response arrived |
+| 7.204 | Veyra started |
+| 7.407 | Atlas completed and validation stopped the run |
+
+The four-word count passed. The validator reported wrong_decision for
+public.approved. The first word was deny where the rule requires allow.
+Validation stopped there, leaving the remaining positions unverified.
+There were no tool denials or accepted specialist receipts. Talos, Kovan
+and Vera never started. No policy edit occurred.
+
+Four requests were admitted. Two Kael responses and one Atlas response
+accounted for 21963 input tokens including 7418 cached and 89 output tokens.
+Veyra usage was unavailable at shutdown. The totals are partial.
+The temporary client was removed after 10.141 seconds including setup.
+The inventory, outside sentinel and monitored personal files matched.
+No temporary auth file appeared. Revision 136 recorded the blocker.
+AC09 remains unverified. No retry is authorized.
 
 ## Eleventh pilot
 

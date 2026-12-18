@@ -8,6 +8,7 @@ from pathlib import Path
 base = Path(__file__).parent
 sys.path.insert(0, str(base))
 from pilot_guard import (
+    AssignmentError,
     check_question,
     deny_pre_tool,
     halt_once,
@@ -22,7 +23,7 @@ role = d.get("agent_type") or "kael"
 
 def deny(reason):
     if event == "PreToolUse":
-        deny_pre_tool(base, d, halted=reason in {"stop", "halt"})
+        deny_pre_tool(base, d, reason=reason, halted=reason in {"stop", "halt"})
         halt_once(base, "denied")
         sys.exit(0)
     halt_once(base, reason)
@@ -41,13 +42,14 @@ def wait(test):
     while not test():
         if (base / "done").exists() or (base / "halt").exists():
             deny("stop")
-        require(time.monotonic() < end, "gate timeout")
+        require(time.monotonic() < end, "gate_timeout")
         time.sleep(0.015)
 
 
 try:
     roles = ("kael", "atlas", "veyra", "talos", "kovan", "vera")
-    require(role in roles and d.get("model") == "gpt-6-luna", "role or model")
+    require(role in roles, "role")
+    require(d.get("model") == "gpt-6-luna", "model")
     if event == "PreToolUse":
         require(not (base / "halt").exists(), "halt")
         require(
@@ -60,14 +62,12 @@ try:
         name = d["tool_name"]
         args = d.get("tool_input")
         if role == "kael" and name == "collaborationspawn_agent":
-            r = args["agent_type"]
-            require(
-                r in roles[1:]
-                and args["task_name"] == r
-                and args.get("fork_turns") == "none"
-                and set(args) <= {"agent_type", "task_name", "message", "fork_turns"},
-                "spawn shape",
-            )
+            require(isinstance(args, dict), "spawn_input")
+            r = args.get("agent_type")
+            require(r in roles[1:], "spawn_role")
+            require(args.get("task_name") == r, "spawn_task_name")
+            require(args.get("fork_turns") == "none", "spawn_fork_turns")
+            require(set(args) <= {"agent_type", "task_name", "message", "fork_turns"}, "spawn_extra_fields")
             req = {
                 "atlas": [],
                 "veyra": [],
@@ -75,12 +75,12 @@ try:
                 "kovan": ["talos"],
                 "vera": ["kovan"],
             }[r]
-            require(all((base / ("spawn-" + a)).exists() for a in req), "order")
+            require(all((base / ("spawn-" + a)).exists() for a in req), "spawn_order")
             wait(lambda: all((base / ("closed-" + a)).exists() for a in req))
             require(not (base / "halt").exists(), "stop")
             scopes = base / "role-evidence"
             if scopes.exists():
-                check_question(args["message"], json.loads(scopes.read_text())[r])
+                check_question(args.get("message"), json.loads(scopes.read_text())[r])
                 with (base / ("checked-" + r)).open("x") as out:
                     out.write(d["tool_use_id"])
             elif r == "atlas":
@@ -102,7 +102,7 @@ try:
         ):
             pass
         else:
-            deny("outside allowlist")
+            deny("outside_allowlist")
     elif event in ("PreModelRequest", "PostModelRequest"):
         lock = base / "active"
         request = d["request_id"]
@@ -156,5 +156,13 @@ try:
             if sum(x[1] for x in rows) >= 120000 or sum(x[3] for x in rows) >= 6000:
                 halt_once(base, "token threshold")
             lock.unlink()
-except (OSError, ValueError, KeyError, TypeError) as e:
-    deny("hook " + type(e).__name__ + " " + event)
+except AssignmentError as exc:
+    deny(str(exc))
+except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
+    if event != "PreToolUse":
+        deny("hook " + type(exc).__name__ + " " + event)
+    if isinstance(exc, FileExistsError):
+        deny("spawn_duplicate")
+    if isinstance(exc, FileNotFoundError):
+        deny("hook_state")
+    deny("hook_io" if isinstance(exc, OSError) else "hook_input")

@@ -713,7 +713,11 @@ Report evidence and limitations. Require independent review, reconciliation and 
                 assert "synthetic-private-detail" not in json.dumps(audit)
             elif third == "host-scope":
                 assert audit["roles"] == ["kael"] and not audit["receipts"]
-                assert any(row["tool"] == "collaboration.spawn_agent" for row in audit["denials"])
+                assert any(
+                    row["tool"] == "collaboration.spawn_agent" and row["bound_role"] == "kael"
+                    and row["requested_role"] == "atlas" and row["reason"] == "assignment_evidence"
+                    for row in audit["denials"]
+                )
             elif third == "host-review":
                 assert str(exc) == "incomplete_reconciliation"
             elif third in reference_cases - {"host-deny"}:

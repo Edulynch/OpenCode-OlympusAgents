@@ -12,9 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 · T006 / AC09 · Six spent Luna-only attempts
 
-[Sixth result](pilot-410.md#sixth-live-luna-pilot) at 2422f85. Kael requested
-a spawn. PreToolUse denied it before child startup. Exact check unknown.
-T006 blocked, AC09 unverified. No retry. Earlier permissions are spent.
+[Sixth result](pilot-410.md#sixth-live-luna-pilot) blocked at spawn.
+[Denial audit](pilot-410.md#spawn-denial-audit) separated five causes offline.
+Exact live cause unknown. AC09 unverified. No retry.
 
 [Supervisor readiness](pilot-410.md#supervisor-readiness) passed offline.
 [Fifth result](pilot-410.md#fifth-live-luna-pilot) ended before dispatch.

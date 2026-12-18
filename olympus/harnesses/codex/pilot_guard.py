@@ -27,16 +27,34 @@ def reference(value):
     return None
 
 
-def record_denial(directory: Path, event: dict, *, halted=False):
+DENIAL_CODES = frozenset({
+    "outside_allowlist", "role", "model", "identity", "turn", "session", "gate_timeout",
+    "spawn_input", "spawn_role", "spawn_task_name", "spawn_fork_turns", "spawn_extra_fields",
+    "spawn_order", "spawn_duplicate", "assignment_length", "assignment_json",
+    "assignment_duplicate", "assignment_depth", "assignment_fields", "assignment_question",
+    "assignment_references", "assignment_evidence", "hook_state", "hook_io", "hook_input",
+})
+
+
+class AssignmentError(ValueError):
+    """Bounded validation code without the rejected assignment."""
+
+
+def record_denial(directory: Path, event: dict, *, halted=False, reason="outside_allowlist"):
     """Use one exclusive file per denial. The host must verify attribution."""
     role = event.get("agent_type")
     name = event.get("tool_name")
+    args = event.get("tool_input")
+    target = args.get("agent_type") if name == "collaborationspawn_agent" and isinstance(args, dict) else None
+    if not isinstance(reason, str) or reason not in DENIAL_CODES:
+        reason = "unknown"
     record = {
         "utc": datetime.now(UTC).isoformat(),
         "root_shape": role is None and event.get("agent_id") is None,
         "phase": "PreToolUse",
         "decision": "deny",
-        "reason": "already_halted" if halted else "outside_allowlist",
+        "reason": "already_halted" if halted else reason,
+        "requested_role": target if isinstance(target, str) and target in ROLES - {"kael"} else "unknown",
         "monotonic_ns": time.monotonic_ns(),
         "tool": TOOLS.get(name, "unknown") if isinstance(name, str) else "unknown",
         "reported_role": role if isinstance(role, str) and role in ROLES else "unknown",
@@ -72,10 +90,10 @@ def correlate(record, *, session, thread, turn, call, role, root):
     return role
 
 
-def deny_pre_tool(directory, event, *, halted=False):
+def deny_pre_tool(directory, event, *, halted=False, reason="outside_allowlist"):
     """Emit a denial even when the private diagnostic directory is unavailable."""
     try:
-        record_denial(directory, event, halted=halted)
+        record_denial(directory, event, halted=halted, reason=reason)
     except (OSError, ValueError, TypeError):
         # A nonzero exit can make Codex disregard the structured decision.
         pass
@@ -186,31 +204,37 @@ def role_evidence(before, after):
 def unique_fields(pairs):
     obj = dict(pairs)
     if len(obj) != len(pairs):
-        raise ValueError("Duplicate field")
+        raise AssignmentError("assignment_duplicate")
     return obj
 
 
 def check_question(text, expected):
     """Check typed evidence, leaving question wording to Kael."""
-    if not isinstance(text, str) or len(text) > 4096:
-        raise ValueError("Invalid assignment")
+    if not isinstance(text, str):
+        raise AssignmentError("assignment_json")
+    if len(text) > 4096:
+        raise AssignmentError("assignment_length")
     try:
         obj = json.loads(text, object_pairs_hook=unique_fields)
+    except json.JSONDecodeError as exc:
+        raise AssignmentError("assignment_json") from exc
     except RecursionError as exc:
-        raise ValueError("Nested assignment") from exc
+        raise AssignmentError("assignment_depth") from exc
     if not isinstance(obj, dict) or obj.keys() != {"question", "evidence"}:
-        raise ValueError("Invalid assignment fields")
+        raise AssignmentError("assignment_fields")
     check_content(obj["question"])
     # JSON serialization keeps true distinct from 1 and false from 0.
     if json.dumps(obj["evidence"], sort_keys=True) != json.dumps(expected, sort_keys=True):
-        raise ValueError("Unexpected role evidence")
+        raise AssignmentError("assignment_evidence")
 
 
 def check_content(text):
-    if not isinstance(text, str) or not text.strip() or re.search(
+    if not isinstance(text, str) or not text.strip():
+        raise AssignmentError("assignment_question")
+    if re.search(
         r"\b(?:task|attempt|session|candidate)\s*=", text, re.IGNORECASE
     ):
-        raise ValueError("Empty content or model-supplied assignment references")
+        raise AssignmentError("assignment_references")
 
 
 class SpecialistBinding:

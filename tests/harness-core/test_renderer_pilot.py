@@ -4,6 +4,9 @@ import hashlib
 import io
 import json
 import runpy
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -62,6 +65,67 @@ class DenialTests(unittest.TestCase):
             deny_pre_tool(self.path / "missing", self.event)
         self.assertEqual(json.loads(out.getvalue())["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertNotIn("private-", out.getvalue())
+
+
+    def test_unknown_reason_and_target_are_redacted(self):
+        event = dict(self.event, tool_name="collaborationspawn_agent", tool_input={"agent_type": "private-role"})
+        row = record_denial(self.path, event, reason="private-error")
+        self.assertEqual((row["reason"], row["requested_role"]), ("unknown", "unknown"))
+        self.assertNotIn("private-", json.dumps(row))
+
+
+class SpawnHookTests(unittest.TestCase):
+    def test_first_failure_is_specific_and_private(self):
+        root = Path(__file__).resolve().parents[2]
+        hook = root / "specs/009-shared-olympus-core-for-opencode-and-codex/pilot_hook_410.py"
+        args = dict(agent_type="atlas", task_name="atlas", fork_turns="none",
+                    message=json.dumps(dict(question="private-question", evidence={"approved": True})))
+        event = dict(hook_event_name="PreToolUse", model="gpt-6-luna", tool_name="collaborationspawn_agent",
+                     tool_use_id="private-call", session_id="private-session", turn_id="private-turn")
+        for reason, changes, meta in (
+            ("model", {}, {"model": "private-model"}),
+            ("turn", {}, {"turn_id": "private-other"}),
+            ("session", {}, {"session_id": "private-other"}),
+            ("identity", {}, {"agent_id": "private-other"}),
+            ("outside_allowlist", {}, {"tool_name": "private-tool"}),
+            ("spawn_role", {"agent_type": "private-role"}, {}),
+            ("spawn_task_name", {"task_name": "private-name"}, {}),
+            ("spawn_fork_turns", {"fork_turns": "all"}, {}),
+            ("spawn_extra_fields", {"model": "private-model"}, {}),
+            ("spawn_order", {"agent_type": "vera", "task_name": "vera"}, {}),
+            ("assignment_json", {"message": "private-message"}, {}),
+            ("assignment_length", {"message": "x" * 4097}, {}),
+            ("assignment_duplicate", {"message": '{"question":"q","question":"q","evidence":{}}'}, {}),
+            ("assignment_fields", {"message": "{}"}, {}),
+            ("assignment_question", {"message": '{"question":"","evidence":{}}'}, {}),
+            ("assignment_references", {"message": '{"question":"task=private-id","evidence":{}}'}, {}),
+            ("assignment_evidence", {"message": '{"question":"q","evidence":{"approved":1}}'}, {}),
+            ("spawn_duplicate", {}, {}),
+            ("already_halted", {}, {}),
+        ):
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                shutil.copyfile(root / "olympus/harnesses/codex/pilot_guard.py", base / "pilot_guard.py")
+                shutil.copyfile(hook, base / "hook.py")
+                for name, value in (("valid-kael", "private-root"), ("session", "private-session"),
+                                    ("turn-kael", "private-turn"), ("role-evidence", '{"atlas":{"approved":true}}')):
+                    (base / name).write_text(value)
+                if reason == "spawn_duplicate":
+                    (base / "checked-atlas").touch()
+                if reason == "already_halted":
+                    (base / "halt").write_text("stop")
+                call = dict(event, tool_input=args | changes, **meta)
+                proc = subprocess.run([sys.executable, "-I", "-S", "-B", str(base / "hook.py")],
+                                      text=True, input=json.dumps(call), capture_output=True, timeout=8, check=True)
+                decision = json.loads(proc.stdout)["hookSpecificOutput"]
+                self.assertEqual(decision["permissionDecision"], "deny")
+                self.assertEqual(decision["permissionDecisionReason"], "pilot-denial-410")
+                path, = base.glob("deny-*.json")
+                record = json.loads(path.read_text())
+                self.assertEqual(record["reason"], reason)
+                self.assertNotIn("private-", path.read_text() + proc.stdout + proc.stderr)
+                self.assertFalse(list(base.glob("spawn-*")))
+                self.assertEqual((base / "halt").read_text(), "stop" if reason == "already_halted" else "denied")
 
 
 class MatrixTests(unittest.TestCase):

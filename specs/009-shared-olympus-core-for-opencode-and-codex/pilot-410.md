@@ -3,6 +3,46 @@
 **T006 blocked. AC09 unverified.** All six separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Spawn denial audit
+
+Offline follow-up at aaaec73. The [sixth pilot](#sixth-live-luna-pilot)
+identified Kael by native correlation. The recorded root shape and tool
+mapping are consistent with the dedicated spawn branch. Neither a blanket
+ban on delegation nor any particular invalid argument follows from the log.
+
+Replaying the hook and guard from 2422f85 in an isolated Python process
+produced outside_allowlist for every synthetic fault below. No original
+arguments were retained. These are distinguishable examples, not a ranking
+of likely causes.
+
+| Single injected fault | New private reason |
+| --- | --- |
+| Task name differs from specialist | spawn_task_name |
+| Fork requests inherited context | spawn_fork_turns |
+| Extra argument | spawn_extra_fields |
+| Message is not JSON | assignment_json |
+| Policy differs from host evidence | assignment_evidence |
+
+The [hook](pilot_hook_410.py) now reports the first failed check. Identity,
+model, turn, session, prerequisite order, duplicate dispatch, invalid
+assignment fields and host state errors have separate codes. A prior halt
+still wins. The [guard](../../olympus/harnesses/codex/pilot_guard.py)
+records only known reason codes and specialist names alongside the existing
+metadata. requested_role is an untrusted target, not evidence of startup.
+bound_role identifies the caller only after supervisor correlation.
+The client still receives only the generic pilot-denial-410 refusal.
+No arguments, free-form errors or unredacted identifiers enter the record.
+
+The [pilot tests](../../tests/harness-core/test_renderer_pilot.py) passed
+22 cases including a table of 19 isolated hook denials. The broader renderer
+suite passed 80 tests including those 22. Windows Codex CLI 0.179.0 with
+scripted loopback responses passed three native_identity_410.py --editor team
+controls selected through OLYMPUS_410_THIRD. In host-scope the supervisor
+attributed assignment_evidence to Kael requesting Atlas before a child ran.
+host-deny retained the Kovan tool refusal. host completed 12 requests with
+five specialist receipts and one isolated edit. No real inference, account
+access, installation change or new T006 attempt. No policy relaxation.
+
 ## Sixth live Luna pilot
 
 **Blocked at first dispatch.** Windows, Codex CLI 0.179.0, commit 2422f85.

@@ -78,7 +78,7 @@ function Invoke-FastSlice {
     }
     Invoke-Check 'Local pre-push gate' $script:Python @('-B','-m','unittest','discover','-s','tests/pre-push','-p','test_pre_push.py','-v')
     Invoke-PythonCheck 'Harness Core (read-only root)' 'tests/harness-core/qualify.py'
-    Invoke-Check 'Renderer candidates (isolated)' $script:Python @('-B','-m','unittest','discover','-s','tests/harness-core','-p','test_renderer.py','-v')
+    Invoke-Check 'Renderer candidates (isolated)' $script:Python @('-B','-m','unittest','discover','-s','tests/harness-core','-p','test_renderer*.py','-v')
 
     Invoke-PwshCheck 'Bootstrap source validation' 'tests/bootstrap-source-validation/qualify.ps1'
     Invoke-PythonCheck 'Contextual maintenance contract' 'tests/maintenance-scope/qualify.py'

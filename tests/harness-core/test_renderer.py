@@ -111,6 +111,9 @@ gpt-6-luna = ["low", "medium", "high"]
         descriptions = set()
         for role, effort in expected.items():
             doc = tomllib.loads((self.destination / f".codex/agents/{role}.toml").read_text(encoding="utf-8"))
+            self.assertEqual(doc.pop("features"), dict(shell_tool=False, apps=False, plugins=False,
+                                                       memories=False, request_permissions_tool=False))
+            self.assertEqual(doc.pop("skills"), {"include_instructions": False, "bundled": {"enabled": False}})
             self.assertEqual(set(doc), {"name", "description", "developer_instructions", "model",
                                         "model_reasoning_effort"})
             self.assertTrue(all(isinstance(v, str) and v.strip() for v in doc.values()))

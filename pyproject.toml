@@ -32,6 +32,8 @@ olympus = [
     "roles/*.md",
     "harnesses/*.md",
     "harnesses/*.toml",
+    "harnesses/codex/*.md",
+    "harnesses/codex/*.py",
     "harnesses/opencode/*",
     "harnesses/opencode/**/*",
 ]

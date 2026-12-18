@@ -390,7 +390,7 @@ class FifthPilotTests(unittest.TestCase):
             self.fail("unexpected RPC")
         for kwargs in ({}, {"authorize": forbidden}, {"checkpoint": forbidden}):
             with self.assertRaises(RuntimeError):
-                self.launch["launch_tenth"](
+                self.launch["launch_eleventh"](
                     provider="subscription", rpc=forbidden, client=None, project=None, lab=None,
                     inventory=forbidden, exe=None, **kwargs,
                 )
@@ -444,11 +444,11 @@ class FifthPilotTests(unittest.TestCase):
                     verify(project, client, cfg)
 
     def test_stale_receipts_cannot_authorize_a_new_submission(self):
-        check = self.launch["require_tenth_checkpoint"]
-        row = dict(attempt=10, status="OUTCOME_UNKNOWN", task_id="T-adfcaa57378f44538c27dba7c2882c15",
+        check = self.launch["require_eleventh_checkpoint"]
+        row = dict(attempt=11, status="OUTCOME_UNKNOWN", task_id="T-adfcaa57378f44538c27dba7c2882c15",
                    feature_id="F-e397fc10ccc24e36a94f8c68fa33b29c")
         check(row)
-        for bad in (None, True, dict(row, attempt=9), dict(row, status="REPORTED"),
+        for bad in (None, True, dict(row, attempt=10), dict(row, status="REPORTED"),
                     dict(row, task_id="other"), dict(row, feature_id="other")):
             with self.assertRaises(RuntimeError):
                 check(bad)

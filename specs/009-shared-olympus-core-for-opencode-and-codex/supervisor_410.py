@@ -173,16 +173,16 @@ def check_subscription(cfg, account, rates, models):
     )
 
 
-def require_tenth_checkpoint(receipt):
+def require_eleventh_checkpoint(receipt):
     """Accept only the execution returned by an atomic T006 begin."""
     if not (
         isinstance(receipt, dict)
-        and receipt.get("attempt") == 10
+        and receipt.get("attempt") == 11
         and receipt.get("status") == "OUTCOME_UNKNOWN"
         and receipt.get("task_id") == "T-adfcaa57378f44538c27dba7c2882c15"
         and receipt.get("feature_id") == "F-e397fc10ccc24e36a94f8c68fa33b29c"
     ):
-        raise RuntimeError("EvoSpec did not grant attempt ten")
+        raise RuntimeError("EvoSpec did not grant attempt eleven")
 
 
 def launch_fifth(*, provider, **kwargs):
@@ -198,7 +198,7 @@ def launch_seventh(*, provider, **kwargs):
     _launch(provider=provider, ready=True, natural=False, **kwargs)
 
 
-def launch_tenth(*, provider, **kwargs):
+def launch_eleventh(*, provider, **kwargs):
     """Separate one-shot subscription entry for the natural delegation pilot."""
     if provider != "subscription":
         raise RuntimeError("Subscription required")
@@ -255,7 +255,7 @@ def _launch(
         else "0733d7b60dbb25237596c83bb2028c359ac7f5d0b3d78dd7dfe33a31f4a3dc20"
     )
     candidate = digest(json.dumps(files, sort_keys=True).encode())
-    attempt = "live-10" if live else ("rehearsal-7" if ready else "rehearsal-5")
+    attempt = "live-11" if live else ("rehearsal-7" if ready else "rehearsal-5")
     if natural and not live:
         attempt = "natural-offline"
     if ready:
@@ -276,7 +276,7 @@ def _launch(
         if authorize(attempt, candidate) is not True:
             raise RuntimeError("Live submission not authorized")
         # Exclusive, per-lab reservation. The host also checkpoints across labs.
-        (lab / "live-10.claim").touch(exist_ok=False)
+        (lab / "live-11.claim").touch(exist_ok=False)
         check_subscription(
             cfg,
             rpc(6, "account/read", refreshToken=False)["account"],
@@ -359,7 +359,7 @@ def _supervise(
     if provider != "offline" and not (
         provider == "subscription"
         and host_references
-        and attempt == "live-10"
+        and attempt == "live-11"
         and prompt == NATURAL_PROMPT
         and callable(live_checkpoint)
     ):
@@ -430,7 +430,7 @@ def _supervise(
     spawn_ids = {}
     if host_references:
         receipts = audit["receipts"] = {}
-        natural = attempt in {"natural-offline", "live-10"}
+        natural = attempt in {"natural-offline", "live-11"}
         scopes = pilot_guard.role_evidence(json.loads(base), json.loads(expected), positional=natural)
         proofs = {}
         if natural:
@@ -498,8 +498,8 @@ def _supervise(
 
         threading.Thread(target=watcher, daemon=True).start()
         if provider == "subscription":
-            require_tenth_checkpoint(live_checkpoint(attempt, candidate))
-        if attempt in {"live-10", "rehearsal-7", "natural-offline"}:
+            require_eleventh_checkpoint(live_checkpoint(attempt, candidate))
+        if attempt in {"live-11", "rehearsal-7", "natural-offline"}:
             audit["readiness"] = {
                 "guide": "verified",
                 "supervisor": "ready",

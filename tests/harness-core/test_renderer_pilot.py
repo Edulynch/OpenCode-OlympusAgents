@@ -15,8 +15,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from olympus.harnesses.codex.pilot_guard import (
-    AssignmentError, AtlasMatrixError, SpecialistBinding, check_question, correlate, deny_pre_tool, natural_assignment,
-    record_denial, reference_shape, root_response, validate_atlas, validate_matrix,
+    ATLAS_CONTRACT, ATLAS_ORDER, AssignmentError, AtlasMatrixError, SpecialistBinding, check_question, correlate, deny_pre_tool, natural_assignment,
+    record_denial, reference_shape, role_evidence, root_response, validate_atlas, validate_matrix, validate_positions,
 )
 
 
@@ -152,6 +152,60 @@ class NaturalAssignmentTests(unittest.TestCase):
                 natural_assignment(text, "atlas", {})
         with self.assertRaises(AssignmentError):
             natural_assignment("Review", "kael", {})
+
+
+class PositionalAtlasTests(unittest.TestCase):
+    key = ("atlas", "refs", "session", "parent", "root-turn", "call", "child", "turn")
+    correct = "allow deny deny deny"
+
+    def test_only_one_vector_per_permutation(self):
+        cases = ("public.approved", "public.pending", "private.approved", "private.pending")
+        self.assertEqual(ATLAS_ORDER, cases)
+        for order in permutations(cases):
+            for words in product(("allow", "deny"), repeat=4):
+                text = " ".join(words)
+                expected = ["allow" if key == "public.approved" else "deny" for key in order]
+                if list(words) == expected:
+                    validate_positions(text, order)
+                else:
+                    with self.assertRaises(AtlasMatrixError) as error:
+                        validate_positions(text, order)
+                    self.assertEqual(error.exception.reason, "wrong_decision")
+                    self.assertIn(error.exception.case, cases)
+
+    def test_order_and_version_are_bound_before_collecting(self):
+        plain = role_evidence({"private": {"approved": True}}, {"private": {"approved": False}})
+        scoped = role_evidence({"private": {"approved": True}}, {"private": {"approved": False}}, positional=True)
+        self.assertEqual(set(k for k in plain if plain[k] != scoped[k]), {"atlas"})
+        data = json.loads(json.dumps(scoped["atlas"]))
+        self.assertEqual(data["contract"], ATLAS_CONTRACT)
+        binding = SpecialistBinding(*self.key, atlas_evidence=data)
+        data["case_order"].reverse()
+        self.assertNotEqual(natural_assignment("Check", "atlas", data)["evidence"],
+                            natural_assignment("Check", "atlas", scoped["atlas"])["evidence"])
+        text = "allow  deny\ndeny deny"
+        receipt = binding.accept(text, key=self.key, candidate_matches=True)
+        self.assertEqual(receipt["answer"], hashlib.sha256(text.encode()).hexdigest())
+        for invalid in (None, [], ATLAS_ORDER[:-1], ATLAS_ORDER + ("extra",),
+                        ATLAS_ORDER[:-1] + ("other",), ATLAS_ORDER[:-1] + (ATLAS_ORDER[0],)):
+            with self.assertRaises(AtlasMatrixError):
+                SpecialistBinding(*self.key, atlas_evidence=dict(data, case_order=invalid))
+        with self.assertRaises(AtlasMatrixError):
+            SpecialistBinding(*self.key, atlas_evidence=dict(data, contract="unknown"))
+
+    def test_no_cross_contract_fallback_or_corrective_retry(self):
+        data = role_evidence({"private": {"approved": True}}, {"private": {"approved": False}}, positional=True)["atlas"]
+        named = "public.approved=allow public.pending=deny private.approved=deny private.pending=deny"
+        for invalid in (named, "", "deny deny deny", "allow deny deny deny deny", "Allow deny deny deny",
+                        "allow deny true deny", "allow deny deny deny.", "allow deny allow deny",
+                        "allow deny deny deny" + " " * 128, "allow deny deny dеny"):
+            bound = SpecialistBinding(*self.key, atlas_evidence=data)
+            with self.assertRaises(AtlasMatrixError):
+                bound.accept(invalid, key=self.key, candidate_matches=True)
+            with self.assertRaises(ValueError):
+                bound.accept(self.correct, key=self.key, candidate_matches=True)
+        with self.assertRaises(AtlasMatrixError):
+            SpecialistBinding(*self.key).accept(self.correct, key=self.key, candidate_matches=True)
 
 
 class MatrixTests(unittest.TestCase):

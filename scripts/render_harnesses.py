@@ -503,10 +503,25 @@ def experimental_outputs(root: Path, host: dict, *, mediated: bool = False, host
     if mediated:
         # The isolated editor permits one proposal. General multi-writer dispatch
         # and recovery paths are unavailable in this host.
+        if natural:
+            from olympus.harnesses.codex.pilot_guard import ATLAS_ORDER
+
+            atlas_contract = (
+                "Ask Atlas for only four lowercase decisions (allow or deny) separated by spaces. "
+                "The host supplies this order: " + ", ".join(ATLAS_ORDER) + ". "
+                "Check each position against the rule before advancing. Never request labels or prose."
+            )
+        else:
+            prefix = "exactly" if host_references else "the original references followed by exactly"
+            atlas_contract = f"""For the disclosure exercise, ask Atlas for {prefix}
+four space-separated visibility.status=allow|deny entries. Cross public and private
+with approved and pending. Each boolean is the current decision for one case.
+Derive expected decisions from the rule. File names and entire rows are not cases.
+Reject missing, duplicate or wrong entries before advancing."""
         guide = instructions(
             "kael", "kael-mediated.md", **common,
             required_context="host bindings" if host_references else "references",
-            atlas_contract="exactly" if host_references else "the original references followed by exactly",
+            atlas_contract=atlas_contract,
             dispatch_contract=(
                 "Ask one short question in plain language in message. Do not send JSON, "
                 "identifiers, policy tables or transcripts. The supervisor supplies scoped facts "

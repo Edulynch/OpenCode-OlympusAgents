@@ -31,11 +31,7 @@ Never call collaboration.send_message or followup_task. Report blockers in the f
 
 For the authorized six-role exercise, issue both independent spawn calls in one response
 when ready and capacity permits. Atlas builds the acceptance table as advisor only.
-For the disclosure exercise, ask Atlas for {{atlas_contract}}
-four space-separated visibility.status=allow|deny entries. Cross public and private
-with approved and pending. Each boolean is the current decision for one case.
-Derive expected decisions from the rule. File names and entire rows are not cases.
-Reject missing, duplicate or wrong entries before advancing. Give Veyra the rule alone.
+{{atlas_contract}} Give Veyra the rule alone.
 After consuming both, give Talos only the rule and suspect row
 to diagnose the boundary defect. Only registered Kovan may propose one authorized boolean
 via the restricted proposal tool. Never call it yourself. Require verified host delivery and

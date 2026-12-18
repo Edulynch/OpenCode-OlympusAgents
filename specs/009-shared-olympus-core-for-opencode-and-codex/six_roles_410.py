@@ -174,6 +174,9 @@ class Team:
                     sources = [i.get("role") for i in data["input"]
                                if json.dumps(block)[1:-1] in json.dumps(i)]
                     assert sources == ["developer"]
+                    if r == "atlas":
+                        assert self.results["atlas"] not in text
+                        print("Atlas positional evidence verified", flush=True)
                     self.observed.add(r)
                     print("scoped evidence verified", r, flush=True)
                 elif self.host_references:
@@ -469,13 +472,18 @@ Require original results, confirmed delivery, independent review, reconciliation
         if self.host_references:
             self.observed = set()
             if self.natural:
+                results["atlas"] = "allow deny deny deny"
                 # Check the wire against the fixture, independently of the supervisor's scope builder.
                 before = json.loads(self.original)
                 after = json.loads(self.expected_policy)
                 self.blocks = {
                     role: "HOST_DATA_" + role + "=" + json.dumps(data, sort_keys=True, separators=(",", ":"))
                     for role, data in {
-                        "atlas": {"policy": before}, "veyra": {}, "talos": {"private": before["private"]},
+                        "atlas": {
+                            "policy": before, "contract": "atlas-positions-v1",
+                            "case_order": ["public.approved", "public.pending", "private.approved", "private.pending"],
+                        },
+                        "veyra": {}, "talos": {"private": before["private"]},
                         "kovan": {"private": before["private"]}, "vera": {"before": before, "after": after},
                     }.items()
                 }

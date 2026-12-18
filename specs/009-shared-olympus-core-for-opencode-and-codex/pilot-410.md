@@ -3,6 +3,47 @@
 **T006 blocked. AC09 unverified.** All ten separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Atlas positions v1
+
+Implemented after the study at e02f360. Kael still delegates in natural language.
+The supervisor supplies Atlas with policy and a fixed case order in its evidence.
+The binding freezes that order and includes the evidence digest in the receipt.
+
+| Position | Case |
+| --- | --- |
+| 1 | `public.approved` |
+| 2 | `public.pending` |
+| 3 | `private.approved` |
+| 4 | `private.pending` |
+
+Atlas returns four lowercase `allow` or `deny` decisions separated by ASCII whitespace.
+The natural route rejects named answers, explanations and JSON without repair or retry.
+Earlier named contracts remain separate. Unit tests cover all 24 orders and 16 decision
+vectors per order. Only the correct mapping passes for each order.
+
+### Offline verification
+
+Three of three trials used Codex App Server 0.179.0, a scripted loopback provider
+and the isolated Windows editor. The provider supplied the decisions. The prompt
+and evidence omitted the answer. The catalog kept `deferLoading` enabled.
+
+| Trial | Observed result |
+| --- | --- |
+| team | Six roles, 12 requests, five receipts, one verified Kovan edit, reconciled in 16.562 s |
+| atlas-wrong | Third decision allowed private.approved. Rejected before Talos, no Atlas receipt or edit |
+| reword | Rephrased delegation, six roles, 12 requests, five receipts, one verified edit, reconciled in 16.610 s |
+
+Both successful runs closed all five children and included simulated Vera review.
+The negative control reported `wrong_decision` for `private.approved`.
+These runs verify enforcement only. Luna compliance remains unverified.
+No live attempt was authorized or used by this change.
+
+### Natural route SHA-256 pins
+
+- Guide `40baf6d65775e06e6ba9e5b3a2b81591c4cd8fa42d797914163fdeecc8fe46b2`
+- Manifest `e96782c85e9b3707194b591206b1907e50a354561d2262e093da23311488ab9c`
+- Inventory `377158b830033a3c67cd4cda9cd72854bbbf4de39a0c2a1517d38d68d3cb3922`
+
 ## Atlas decisions only
 
 Offline investigation against 4e51b83 on Windows, CLI 0.179.0. Three

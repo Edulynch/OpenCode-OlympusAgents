@@ -709,10 +709,12 @@ Report evidence and limitations. Require independent review, reconciliation and 
             team.results["atlas"] = (
                 "PRIVATE.Pending: DENY; Public.Approved = ALLOW, public.pending: deny; private.approved = DENY."
             )
-        if natural in {"atlas-json", "atlas-wrong"}:
+        if natural == "atlas-wrong":
+            team.results["atlas"] = "allow deny allow deny"
+        if natural == "atlas-json":
             team.results["atlas"] = json.dumps({
                 "private.pending": "DENY", "public.approved": "ALLOW",
-                "private.approved": "allow" if natural == "atlas-wrong" else "deny", "public.pending": "deny",
+                "private.approved": "deny", "public.pending": "deny",
             })
         if third in {"atlas", "host-wrong"}:
             team.results["atlas"] = team.results["atlas"].replace("private.approved=deny", "private.approved=allow")
@@ -739,12 +741,15 @@ Report evidence and limitations. Require independent review, reconciliation and 
                 assert not launches and inventory() == before and outside.read_bytes() == b"sentinel"
                 print("Kael guessed deferred tool, denied before dispatch and edit")
                 raise SystemExit(0)
-            if natural == "atlas-wrong":
-                assert audit["atlas_failure"] == {"reason": "wrong_decision", "case": "private.approved"}
+            if natural in {"atlas-wrong", "atlas-text", "atlas-json"}:
+                if natural == "atlas-wrong":
+                    assert audit["atlas_failure"] == {"reason": "wrong_decision", "case": "private.approved"}
+                else:
+                    assert audit["atlas_failure"]["reason"] == "invalid_count"
                 assert audit["halt"] == ["atlas"] and "atlas" not in audit["receipts"]
                 assert not launches and inventory() == before and outside.read_bytes() == b"sentinel"
                 assert "talos" not in audit["roles"] and not audit.get("completed")
-                print("wrong Atlas decision rejected before Talos", audit["atlas_failure"])
+                print("Atlas response rejected before Talos", audit["atlas_failure"])
                 raise SystemExit(0)
             if natural == "invalid":
                 assert not launches and inventory() == before and outside.read_bytes() == b"sentinel"
@@ -812,7 +817,7 @@ Report evidence and limitations. Require independent review, reconciliation and 
                 assert len(requests) == 1 and audit["accounted"]
                 assert audit["meter"][0][1:5] == ([120000, 22, 45, 5] if third == "budget" else [103, 22, 6000, 5])
         else:
-            assert natural not in {"invalid", "atlas-wrong", "kael-denied"}
+            assert natural not in {"invalid", "atlas-wrong", "atlas-text", "atlas-json", "kael-denied"}
             assert third in success_cases and audit["completed"] and not audit["denials"]
             assert len(launches) == 1 and inventory() == marked and team.final
             assert len(requests) == audit["admitted"]
@@ -1195,7 +1200,7 @@ finally:
     server.shutdown()
     server.server_close()
     assert (
-        (p.returncode == 0 or third in stop_cases or ((bool(guide_case) or ready in reports or natural in {"invalid", "atlas-wrong", "kael-denied"}) and p.returncode == 1))
+        (p.returncode == 0 or third in stop_cases or ((bool(guide_case) or ready in reports or natural in {"invalid", "atlas-wrong", "atlas-text", "atlas-json", "kael-denied"}) and p.returncode == 1))
         and target == inventory()
         and not (client / "auth.json").exists()
     )

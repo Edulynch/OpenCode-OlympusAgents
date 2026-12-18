@@ -120,6 +120,11 @@ ATLAS_DECISIONS = {
 }
 
 
+# Stable protocol order, independent of JSON serialization and policy field order.
+ATLAS_ORDER = ("public.approved", "public.pending", "private.approved", "private.pending")
+ATLAS_CONTRACT = "atlas-positions-v1"
+
+
 class AtlasMatrixError(ValueError):
     """Only fixed codes and recognized case names may reach the audit."""
 
@@ -164,6 +169,29 @@ def _atlas_pairs(text):
             raise AtlasMatrixError("invalid_format")
         pos = separator.end()
     return pairs
+
+
+def checked_order(order):
+    """Only the host can select a complete permutation of the four known cases."""
+    if (not isinstance(order, (tuple, list)) or len(order) != 4
+            or not all(isinstance(key, str) for key in order) or set(order) != set(ATLAS_DECISIONS)):
+        raise AtlasMatrixError("invalid_order")
+    return tuple(order)
+
+
+def validate_positions(text, order):
+    """No label inference, defaults, correction or fallback to the named parser."""
+    cases = checked_order(order)
+    if not isinstance(text, str) or len(text) > 128 or not text.isascii():
+        raise AtlasMatrixError("invalid_vector")
+    words = text.split()
+    if len(words) != len(cases):
+        raise AtlasMatrixError("invalid_count")
+    for case, word in zip(cases, words, strict=True):
+        if word not in ("allow", "deny"):
+            raise AtlasMatrixError("invalid_decision", case)
+        if word != ATLAS_DECISIONS[case]:
+            raise AtlasMatrixError("wrong_decision", case)
 
 
 def validate_matrix(text):
@@ -247,9 +275,12 @@ def reference_shape(text, refs):
 
 # No assignment authority comes from model text. The host derives these
 # payloads from the pinned original and the one permitted postcondition.
-def role_evidence(before, after):
+def role_evidence(before, after, *, positional=False):
+    atlas = {"policy": before}
+    if positional:
+        atlas.update(contract=ATLAS_CONTRACT, case_order=checked_order(ATLAS_ORDER))
     return {
-        "atlas": {"policy": before},
+        "atlas": atlas,
         "veyra": {},
         "talos": {"private": before["private"]},
         "kovan": {"private": before["private"]},
@@ -315,7 +346,12 @@ def check_content(text):
 class SpecialistBinding:
     """One original result per verified native child. No dispatch capability."""
 
-    def __init__(self, role, refs, session, parent, parent_turn, call, child, turn):
+    def __init__(self, role, refs, session, parent, parent_turn, call, child, turn, *, atlas_evidence=None):
+        self.order = None
+        if atlas_evidence is not None:
+            if role != "atlas" or not isinstance(atlas_evidence, dict) or atlas_evidence.get("contract") != ATLAS_CONTRACT:
+                raise AtlasMatrixError("invalid_contract")
+            self.order = checked_order(atlas_evidence.get("case_order"))
         self.key = (role, refs, session, parent, parent_turn, call, child, turn)
         if (role not in ROLES - {"kael"} or parent == child
                 or not all(isinstance(v, str) and v.strip() for v in self.key)):
@@ -326,9 +362,12 @@ class SpecialistBinding:
         if self.used or key != self.key or not candidate_matches:
             raise ValueError("Unbound specialist answer")
         self.used = True
-        check_content(text)
-        if self.key[0] == "atlas":
-            validate_matrix(text)
+        if self.order is not None:
+            validate_positions(text, self.order)
+        else:
+            check_content(text)
+            if self.key[0] == "atlas":
+                validate_matrix(text)
         return {
             "assignment": reference(json.dumps(self.key)),
             "answer": hashlib.sha256(text.encode()).hexdigest(),

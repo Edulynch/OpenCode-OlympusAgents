@@ -12,7 +12,7 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 · T006 / AC09 · Ten spent Luna-only attempts
 
-[Order](pilot-410.md#atlas-decisions-only) · [Live 10](pilot-410.md#tenth-live-luna-pilot)
+[Positions](pilot-410.md#atlas-positions-v1) · [Live 10](pilot-410.md#tenth-live-luna-pilot)
 [Deferral](pilot-410.md#deferred-kovan-function) · [Live 9](pilot-410.md#ninth-live-luna-pilot) blocked.
 [Atlas](pilot-410.md#atlas-format-validation) · [Live 8](pilot-410.md#eighth-live-luna-pilot)
 [Supervisor readiness](pilot-410.md#supervisor-readiness) passed offline.

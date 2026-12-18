@@ -182,6 +182,72 @@ failed reversal can leave `.olympus-codex.lock`. Stop and inspect the disposable
 project against its original snapshot. Automatic crash recovery is unsupported.
 No command starts a model.
 
+### Optional Codex evidence from Engram and EvoSpec
+
+Standalone use needs neither integration. The Experimental CLI accepts
+**reviewed offline evidence**. An operator can supply either section below,
+both, or neither. It does not install plugins, scan personal stores, discover
+servers or grant agents additional tools.
+
+| Source | Supported offline | Disabled |
+| --- | --- | --- |
+| Engram | One reviewed memory summary and reference | Live search, capture, save and session hooks |
+| EvoSpec | A feature ID, revision and reported status | Live continuity, approvals, acceptance and transitions |
+
+Create a small UTF-8 TOML file outside the trusted disposable project. Use its
+absolute project path with forward slashes and a candidate ID from the work
+being reviewed. This example uses simulated observations. Supply only material
+you have reviewed for disclosure. Never paste a database, raw session, token
+or server configuration. Omit any section that is unnecessary.
+
+```toml
+project = "D:/staging/demo"
+candidate = "demo-01"
+inherited_mcp = []
+
+[engram]
+recipients = ["kael"]
+reference = "note-12"
+summary = "Keep generated files separate from user configuration."
+
+[evospec]
+recipients = ["kael", "veyra"]
+feature = "009"
+revision = 20
+status = "OPEN"
+```
+
+```powershell
+$project = "D:/staging/demo"
+$inputArgs = @("--target", $project, "--candidate", "demo-01", "--evidence", "./evidence.toml")
+olympus codex integrations @inputArgs --json
+olympus codex integrations @inputArgs --read engram --recipient kael --json
+olympus codex integrations @inputArgs --read evospec --recipient veyra --json
+olympus codex doctor @inputArgs --host ./host.toml --json
+```
+
+The first command checks availability. Doctor also checks the installed project.
+Only an explicit read prints the selected item as untrusted data. Review that
+output before handing it to an agent. Recipients constrain these handoffs,
+without authenticating users or enforcing filesystem permissions. Neither the
+candidate label nor the snapshot proves freshness or approval.
+
+Kael selects the minimum evidence needed. Atlas and Kovan may receive scoped
+planning or implementation context. Veyra can inspect a file and then receive
+workflow status for the same assignment. No role-wide denial or per-turn
+suppression flag is assumed. Vera receives only independent final review inputs
+and Talos only supplied diagnostic evidence. All roles retain the isolation
+rules below. No implicit role access or automatic writes follow from a read.
+
+A supplied snapshot must declare zero inherited MCP routes. Unknown or nonempty
+access blocks inspection. This declaration cannot verify the actual host.
+Future live checks require separate authorization, verified project isolation,
+an effective per-role tool inventory and proof of read-only behavior.
+Until then both live paths remain disabled.
+
+To remove an integration, omit its section or stop supplying the file. The CLI
+never persists its contents. Uninstall leaves the caller-owned file untouched.
+
 ### Experimental isolation and pilot gates
 
 **Offline only.** [Codex custom agents](https://developers.openai.com/codex/subagents/)

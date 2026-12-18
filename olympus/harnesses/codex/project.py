@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import tempfile
 
+from .integrations import EvidenceError, inspect_evidence
+
 
 FILES = ("AGENTS.md", *(f".codex/agents/{role}.toml" for role in ("atlas", "kovan", "talos", "vera", "veyra")))
 STATE = ".olympus-codex.json"
@@ -181,6 +183,10 @@ def _plan(args, source, renderer, report):
         report["matches_source"] = bool(state and hashes == observed)
     if report["conflicts"]:
         raise Blocked("unowned, modified, missing or shadowed project files")
+    if action in ("doctor", "integrations"):
+        report.update(inspect_evidence(args, renderer))
+        if action == "integrations":
+            return
     if action == "doctor":
         if not state or not report["matches_source"]:
             raise Blocked("missing installation or different source revision")
@@ -208,7 +214,7 @@ def _plan(args, source, renderer, report):
 
 def run(args, source, renderer):
     report = dict(harness="codex", action=args.action, activation="unknown, no client started",
-                  mode="read-only" if args.action in ("profiles", "doctor") else "preview",
+                  mode="read-only" if args.action in ("profiles", "doctor", "integrations") else "preview",
                   safeguards="unverified sandbox, approvals, tool isolation, MCP and child depth",
                   compatibility="unknown", pilot="blocked")
     try:
@@ -216,7 +222,7 @@ def run(args, source, renderer):
                                                       "EXPERIMENTAL_EFFORTS", "RenderError")):
             raise Blocked("trusted source lacks Experimental Codex support")
         _plan(args, source, renderer, report)
-    except Blocked as exc:
+    except (Blocked, EvidenceError) as exc:
         report["error"] = str(exc)
     except (OSError, ValueError, RecursionError, renderer.RenderError):
         report["error"] = "unsafe path, invalid input or filesystem error"

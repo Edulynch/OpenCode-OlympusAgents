@@ -2,7 +2,7 @@
 
 **NO-GO for inference.** Preparation only. T006 has zero attempts and AC09 remains pending.
 The [proposed budget and protocol](plan.md) need separate approval. This is a local diagnostic
-record. The latest [adapter test](#official-adapter-candidate) ran real
+record. The latest [six-role test](#six-native-roles-with-a-scripted-provider) ran real
 Codex threads with scripted loopback responses. Earlier no-thread observations apply only to
 their respective probes. No model inference, personal install, MCP call or publication.
 
@@ -574,3 +574,61 @@ consent, spawn registration and effective tool observations. It used real App Se
 and 39 scripted loopback requests with no inference. It did not exercise generic workspace
 edits, production authorization, crash recovery, real Vera review or the six-role pilot.
 No automatic unlocking after an uncertain effect. T006 remains unstarted and AC09 pending.
+
+## Six native roles with a scripted provider
+
+Windows · pinned Codex CLI 0.179.0 · code 6e3f3e77c6ed6dd407dbb1ab8651c6fdcdc305cf
+with [team fixture](six_roles_410.py) at 62c6b4b092dbf05a4527fc70507b1ece5b476297.
+Run the [host harness](native_identity_410.py) from the repository root.
+
+```powershell
+python3.12 -B specs/009-shared-olympus-core-for-opencode-and-codex/native_identity_410.py --editor team
+```
+
+The real App Server used one Kael turn and five distinct direct children in one session.
+The local provider supplied the exact assignments, responses, waits and final conclusion.
+No model ran. The final run had 16 loopback requests without Authorization headers.
+The host checked the generated instructions, requested Luna route and effort, parent,
+session, depth, terminal state, original result text and delivery to Kael by sender.
+No other agent thread or nested delegation was observed.
+
+### Final run timing
+
+UTC origin 2026-12-18 07:00:48.973112. Seconds from the fixture monotonic clock.
+Kael started at 1.485 and completed at 7.454. Ready and booked are scripted events.
+Start and terminal are native turn notifications. Consumed means the scripted parent
+received the matching final agent message. Closed requires absence from the loaded list.
+
+| Child | Effort | Ready | Booked | Start | Terminal | Consumed | Closed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Atlas | medium | 1.516 | 1.516 | 2.750 | 3.579 | 3.625 | 3.641 |
+| Veyra | low | 1.516 | 1.516 | 3.532 | 3.579 | 3.625 | 3.641 |
+| Talos | high | 3.641 | 3.641 | 4.735 | 4.766 | 4.782 | 4.797 |
+| Kovan | medium | 4.797 | 4.797 | 5.891 | 6.235 | 6.266 | 6.266 |
+| Vera | high | 6.266 | 6.282 | 7.360 | 7.407 | 7.422 | 7.438 |
+
+Kael requested Luna low. The first pair shared 47 ms of observable turn lifetime.
+A provider barrier deliberately synchronized the pair. This demonstrates simultaneous
+native turns only. No rolling refill, inference performance or #268 conclusion follows.
+
+### Effect and closure
+
+Atlas returned the expected three-row table and Veyra extracted the staging rule.
+Talos received the rule and failing row. Kovan alone requested the scoped boolean
+change. The editor launched once, exited zero and left zero active job processes.
+Only stage.enabled changed from false to true in the synthetic policy. Production and
+backup stayed disabled. The original pilot exercise was not used. Vera received frozen
+before and after bytes. The fixture checked the table independently and the host verified
+the full manifest, outside sentinel, terminal result and retained single-use receipt.
+The scripted review and reconciliation do not substitute for independent human acceptance.
+
+An exploratory thread/unsubscribe returned unsubscribed but left child threads loaded
+during observation. The final fixture archives only idle, verified children of the temporary
+session after delivery. It checks thread/loaded/list before and after each archive.
+At most two child threads were open. Only Kael remained loaded before server shutdown.
+The host exited cleanly and the temporary directory was removed. Personal file checks
+matched. The separate single-writer replay regression and 11 offline gate tests passed.
+
+There was no intervention or correction in the final run. No pilot acceptance, real routing
+proof, inference cost, reasoning quality or production readiness is claimed. T006 has zero
+pilot attempts and AC09 remains pending. No publication or installation change.

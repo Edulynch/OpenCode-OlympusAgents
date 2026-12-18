@@ -17,6 +17,14 @@ zero model tokens and zero paid usage. No task attempt or acceptance is recorded
 See the [offline isolation report](pilot-410.md) for the pinned revision, fixture,
 observations and unresolved gates. No publication, personal installation or support decision.
 
+#### Six-role offline validation
+
+[Native six-role record](pilot-410.md#six-native-roles-with-a-scripted-provider) at 62c6b4b
+verified one Kael turn, five direct children, a peak of two open children, one isolated
+boolean edit, delivery and verified unloading. Unsubscribe alone did not establish closure.
+The provider scripted the assignments and review. No real inference or pilot acceptance.
+T006 remains pending with the original budget and authorization boundary.
+
 #### Implementation candidate for #410
 
 [Candidate 6e3f3e7](pilot-410.md#official-adapter-candidate) implements the

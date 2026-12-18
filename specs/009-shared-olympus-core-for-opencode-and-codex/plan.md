@@ -12,6 +12,11 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 · T006 / AC09 · Three spent Luna-only attempts
 
+[Kael audit](pilot-410.md#offline-kael-response-audit) verified the developer
+and user message boundaries on loopback. Eight scripted cases passed with
+bounded response metadata. The prior cause remains unknown. No new T006
+attempt, inference, credentials, publication or installation changes.
+
 [Third result](pilot-410.md#third-live-luna-pilot) ended at 3.266 s. Only Kael
 ran. No denial or threshold stop, no child launch or effect. Cause unknown.
 T006 is blocked and AC09 unverified. No additional submission authorized.

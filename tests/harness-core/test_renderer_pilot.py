@@ -1,5 +1,6 @@
 """Offline renderer qualification for pilot diagnostics and disclosure acceptance."""
 
+import hashlib
 import io
 import json
 import tempfile
@@ -7,7 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from olympus.harnesses.codex.pilot_guard import correlate, deny_pre_tool, record_denial, validate_atlas
+from olympus.harnesses.codex.pilot_guard import correlate, deny_pre_tool, record_denial, root_response, validate_atlas
 
 
 class DenialTests(unittest.TestCase):
@@ -77,3 +78,29 @@ class MatrixTests(unittest.TestCase):
                 check(refs + " " + bad, refs)
         with self.assertRaises(ValueError):
             check(refs + " " + valid, refs + "-stale")
+
+
+class ResponseTests(unittest.TestCase):
+    def test_only_bounded_metadata_survives(self):
+        refs = "session=private-session"
+        text = "FAIL TOOLS " + refs + " private-data 🚫"
+        row = root_response(text, "final_answer", refs)
+        self.assertEqual(row, {
+            "phase": "final_answer", "reported_verdict": "FAIL",
+            "reported_reason": "TOOLS", "references_present": True,
+            "sha256": hashlib.sha256(text.encode()).hexdigest(), "bytes": len(text.encode()),
+        })
+
+    def test_unknown_fields_and_quoted_reasons_do_not_leak(self):
+        for text in ("", "FAIL private-code", "PASS PINS", "quoted FAIL AUTHORITY", "FAIL PINS.private"):
+            with self.subTest(text=text):
+                row = root_response(text, "private-phase", "")
+                self.assertEqual(row["reported_reason"], "unknown")
+                self.assertEqual(row["phase"], "unknown")
+                self.assertFalse(row["references_present"])
+                self.assertNotIn("private", json.dumps(row))
+
+    def test_blocker_is_reported_separately_from_phase(self):
+        row = root_response("BLOCKED REVIEW", "commentary", "missing")
+        self.assertEqual(row["phase"], "commentary")
+        self.assertEqual(row["reported_reason"], "REVIEW")

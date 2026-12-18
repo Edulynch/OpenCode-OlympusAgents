@@ -116,3 +116,28 @@ def halt_once(base, reason):
         pass
     finally:
         marker.unlink()
+
+
+# The root may report one of these codes. Never echo arbitrary model text.
+STOP_CODES = (
+    "AUTHORITY", "TRUST", "GUIDE", "PINS", "FEATURES", "TOOLS", "SANDBOX",
+    "REFERENCES", "BUDGET", "CONFLICT", "DELIVERY", "REVIEW", "CLOSURE", "OTHER",
+)
+
+
+def root_response(text, phase, refs):
+    """Summarize a message, never a grant, verdict of record, or inferred cause."""
+    encoded = text.encode("utf8")
+    fields = text.split(maxsplit=2)
+    verdict = fields[0] if fields and fields[0] in ("PASS", "FAIL", "BLOCKED") else "unknown"
+    reason = "unknown"
+    if verdict in ("FAIL", "BLOCKED") and len(fields) > 1 and fields[1] in STOP_CODES:
+        reason = fields[1]
+    return {
+        "sha256": hashlib.sha256(encoded).hexdigest(),
+        "bytes": len(encoded),
+        "phase": phase if phase in ("commentary", "final_answer") else "unknown",
+        "reported_verdict": verdict,
+        "reported_reason": reason,
+        "references_present": bool(refs and refs in text),
+    }

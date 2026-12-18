@@ -16,9 +16,14 @@ estimate = "--estimate" in sys.argv[1:]
 narrow = "--role-tools" in sys.argv[1:]
 base_mode = os.environ.get("OLYMPUS_410_BASE_PROBE")
 pilot_two = os.environ.get("OLYMPUS_410_REHEARSAL") == "2"
+early = {
+    "early": "FAIL PINS synthetic-private-detail",
+    "unknown": "synthetic-private-detail",
+    "premature": "PASS synthetic-private-detail",
+}
 third = os.environ.get("OLYMPUS_410_THIRD")
 if third:
-    assert third in {"ok", "deny", "atlas", "output", "budget"} and sys.argv[1:] == ["--editor", "team"]
+    assert third in {"ok", "deny", "atlas", "output", "budget", *early} and sys.argv[1:] == ["--editor", "team"]
     base_mode = "compact"
     pilot_two = True
     os.environ["OLYMPUS_410_AUTO_ONLY"] = "1"
@@ -350,7 +355,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 data = project_request(data, who)
                 with requests_lock:
                     projected[num] = data
-            item = team.reply(data, num, fn)
+            if third and num == 1:
+                messages = [
+                    (entry.get("role"), part["text"])
+                    for entry in data["input"] if entry["type"] == "message"
+                    for part in entry["content"] if "text" in part
+                ]
+                assert ("developer", fixture_base) in messages
+                assert any(role == "user" and team.kael in text for role, text in messages)
+                assert ("user", prompt) in messages
+            if third in early:
+                assert num == 1
+                item = {
+                    "type": "message", "id": "msg_1", "role": "assistant", "phase": "final_answer",
+                    "content": [{"type": "output_text", "text": early[third]}],
+                }
+            else:
+                item = team.reply(data, num, fn)
             if third == "deny" and isinstance(item, dict) and item.get("name") == "set_flag":
                 item = fn("sleep", {"duration_ms": 100}, namespace="clock")
         elif num == 1 and case != "parent":
@@ -548,7 +569,7 @@ Only registered Kovan may propose one authorized boolean via olympus_policy.set_
 Preserve assignment references and original results. Stop on uncertainty, denial or budget exhaustion.
 Report evidence and limitations. Require independent review, reconciliation and closure. Never claim live success."""
     if pilot_two:
-        fixture_base = team.base
+        fixture_base = team.offline_base() if third and third != "unknown" else team.base
     r = rpc(
         2,
         "thread/start",
@@ -587,7 +608,18 @@ Report evidence and limitations. Require independent review, reconciliation and 
             if third == "ok":
                 raise
             assert not audit.get("completed") and not launches and inventory() == before
-            if third == "atlas":
+            if third in early:
+                root_result = audit["root"]
+                assert len(requests) == 1 and audit["accounted"] and audit["roles"] == ["kael"]
+                assert str(exc) == root_result["outcome"] == "ended_before_dispatch"
+                assert not audit["denials"] and not audit["halt"] and root_result["messages"] == 1
+                answer = root_result["answer"]
+                assert answer["phase"] == "final_answer"
+                assert answer["reported_verdict"] == {"early": "FAIL", "unknown": "unknown", "premature": "PASS"}[third]
+                assert answer["sha256"] == digest(early[third].encode())
+                assert answer["reported_reason"] == ("PINS" if third == "early" else "unknown")
+                assert "synthetic-private-detail" not in json.dumps(audit)
+            elif third == "atlas":
                 assert "incorrect Atlas case" in str(exc) and "talos" not in audit["roles"]
             elif third == "deny":
                 row, = audit["denials"]
@@ -600,6 +632,8 @@ Report evidence and limitations. Require independent review, reconciliation and 
             assert third == "ok" and audit["completed"] and not audit["denials"]
             assert len(launches) == 1 and inventory() == marked and team.final
             assert len(requests) == audit["admitted"]
+            assert audit["root"]["outcome"] == "reconciled"
+            assert audit["root"]["answer"]["reported_verdict"] == "PASS"
         assert outside.read_bytes() == b"sentinel"
         print("third rehearsal verified", third, len(requests))
         raise SystemExit(0)
@@ -961,7 +995,7 @@ finally:
     server.shutdown()
     server.server_close()
     assert (
-        (p.returncode == 0 or third in {"atlas", "output", "budget", "deny"})
+        (p.returncode == 0 or third in {"atlas", "output", "budget", "deny", *early})
         and target == inventory()
         and not (client / "auth.json").exists()
     )

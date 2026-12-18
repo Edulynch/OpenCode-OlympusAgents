@@ -107,6 +107,8 @@ def supervise(
     roster = {parent: "kael"}
     turns = {}
     audit["denials"] = []
+    audit["root"] = root = {"messages": 0, "stage": "before_dispatch"}
+    audit["prompt_sha256"] = digest(prompt.encode())
 
     def lines(name):
         path = lab / name
@@ -230,6 +232,7 @@ def supervise(
                         t0 + 294,
                     )
                     gate = kovan.KovanGate(grant, hostfacts, p, state)
+                root["stage"] = "specialists_started"
                 trace("booked", role, len(active))
             if gate:
                 gate.observe(p, method, a)
@@ -276,11 +279,24 @@ def supervise(
                 assert tid in roster and a["turnId"] == turns[tid]
                 msg = it["text"]
                 original[tid] = msg
+                if tid == parent:
+                    root["messages"] += 1
+                    summary = pilot_guard.root_response(msg, it.get("phase"), refs)
+                    root["last_phase"] = summary["phase"]
+                    if summary["phase"] != "commentary":
+                        root["answer"] = summary
                 trace("result", roster[tid], digest(msg.encode()))
             if method == "turn/completed":
                 assert tid in roster and a["turn"]["id"] == turns[tid]
                 trace("terminal", roster[tid], a["turn"]["status"])
                 terminal[tid] = a["turn"]["status"]
+                if tid == parent:
+                    root["terminal"] = terminal[tid]
+                    if terminal[tid] == "completed" and (
+                        "answer" not in root or root["last_phase"] == "commentary"
+                    ):
+                        root["outcome"] = "root_missing_answer"
+                        raise RuntimeError(root["outcome"])
                 assert terminal[tid] == "completed" and tid in original
             if method == "item/completed" and it.get("type") == "dynamicToolCall":
                 trace("delivery", it.get("success"), gate.status if gate else "blocked")
@@ -427,7 +443,13 @@ def supervise(
                     not gate.owner.exists(),
                     gate.receipt.exists(),
                 )
-        assert gate and gate.status == "RECONCILED"
+        if len(roster) == 1:
+            root["outcome"] = "ended_before_dispatch"
+            raise RuntimeError(root["outcome"])
+        if not gate or gate.status != "RECONCILED":
+            root["outcome"] = "incomplete_reconciliation"
+            raise RuntimeError(root["outcome"])
+        root["outcome"] = "reconciled"
         audit["completed"] = True
     finally:
         done.set()

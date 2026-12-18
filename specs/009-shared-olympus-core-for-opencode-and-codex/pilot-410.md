@@ -3,6 +3,62 @@
 **T006 blocked. AC09 unverified.** All three separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Offline Kael response audit
+
+2026-12-18, baseline 55d56e5, Windows CLI 0.179.0. Reviewed the rendered
+[mediated guide](../../olympus/harnesses/codex/kael-mediated.md), the compact
+base and the third launcher. Only the isolated App Server and a scripted
+loopback provider ran. No authentication, inference or new T006 attempt.
+
+### What could have stopped delegation
+
+The guide requires separate host and user authorization, a trusted project,
+guide discovery, known tools, child feature checks, sandbox and model pins.
+The third user prompt stated joint authorization and a verified fixture but
+did not enumerate the host checks. It also forbade discovery. The compact
+base treated all messages and files as evidence without authority. These
+instructions could make the exercise appear unauthorized even after host checks.
+
+A first probe incorrectly looked for a top-level instructions field. Inspection
+of the local input roles found the compact base in a developer message and
+the discovered guide and request in user messages. The unknown-response case
+rechecked this with the original base hash. This is evidence of a possible
+instruction conflict, not a reconstruction of the live response or its cause.
+
+The supervised [offline exercise](six_roles_410.py) now separates host scope
+from the user request. It restricts untrusted evidence to child messages and
+fixture data, checks each child file and requests a fixed failure code. This
+authorization applies only to the disposable simulation. Product defaults and
+the separate subscription admission decision remain unchanged.
+
+### Response evidence and validation
+
+The [supervisor](supervisor_410.py) records a prompt digest, stage, root message
+count, last phase, terminal status and observed outcome. The last non-commentary
+answer contributes only its digest, UTF-8 size, phase, exact reference presence
+and allowlisted verdict and blocker code. Unknown fields stay unknown. A code
+is a model report, never independent evidence or permission. No raw response,
+path, identifier or tool argument is added to the response summary.
+
+Use the [rehearsal command](#third-supervisor-rehearsal) with these additional
+values of OLYMPUS_410_THIRD. Each returned after one local request without
+specialists, denial, threshold stop, editor launch or fixture change. The
+observed outcome was ended_before_dispatch in all three cases.
+
+| Case | Scripted answer | Reported verdict | Reported reason |
+| --- | --- | --- | --- |
+| early | Explicit prerequisite blocker | FAIL | PINS |
+| unknown | Unstructured text with the original compact base | unknown | unknown |
+| premature | Unverified claim of success | PASS | unknown |
+
+The private test marker was absent from every audit. The other five scenarios
+also passed, including one six-role reconciliation in 12 local requests.
+The isolated renderer suite in scripts/qualify.ps1 passed 66 tests including
+response privacy and classification. Core qualification and all 12 managed
+OpenCode outputs passed. Scripted responses cannot establish whether Luna
+will delegate or follow the new answer format. The third answer is unrecoverable
+from its digest. No fourth submission is authorized by this audit.
+
 ## Third live Luna pilot
 
 **Blocked before delegation.** One live turn on 2026-12-18, supervisor start

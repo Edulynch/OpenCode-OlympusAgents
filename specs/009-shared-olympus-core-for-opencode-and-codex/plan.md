@@ -10,13 +10,10 @@
 
 Use the completed #404 research as the baseline. Scope current work to #405. Compare OpenCode bytes to 42404fd, exercise isolated dual-adapter fixtures and retain existing CLI regression checks. #406 depends on the shared contract, #407 and #408 on generated roles, #409 on isolation, #410 on permissions and CLI with separate approval, #411 on CLI and compatibility, #412 on the pilot and Studio. The last row tracks the pre-existing research record separately. No automatic promotion.
 
-### #410 · T006 / AC09 · Eight spent Luna-only attempts
+### #410 · T006 / AC09 · Nine spent Luna-only attempts
 
-[Atlas](pilot-410.md#atlas-format-validation) 3/3 offline. [Live 8](pilot-410.md#eighth-live-luna-pilot) blocked.
-[Offline](pilot-410.md#offline-natural-pilot)
-[Live 7](pilot-410.md#seventh-live-luna-pilot)
-[Sixth result](pilot-410.md#sixth-live-luna-pilot) · [Audit](pilot-410.md#spawn-denial-audit)
-
+[Live 9](pilot-410.md#ninth-live-luna-pilot) Kael denied before Atlas. No retry.
+[Atlas](pilot-410.md#atlas-format-validation) · [Live 8](pilot-410.md#eighth-live-luna-pilot)
 [Supervisor readiness](pilot-410.md#supervisor-readiness) passed offline.
 [Fifth result](pilot-410.md#fifth-live-luna-pilot) ended before dispatch.
 Kael reported FAIL GUIDE. T006 blocked, AC09 unverified. No retry.

@@ -1,7 +1,37 @@
 # #410 · Codex pilot and offline evidence
 
-**T006 blocked. AC09 unverified.** All eight separately authorized attempts are spent.
+**T006 blocked. AC09 unverified.** All nine separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
+
+## Ninth live Luna pilot
+
+**Blocked before dispatch.** Windows CLI 0.179.0, commit c533f42, 2026-12-18
+20:48:21.646534 UTC. The 28 pilot unit tests passed before launch.
+EvoSpec recorded attempt nine at revision 115 and its blocker at 116.
+The six-role fixture retained the [natural delegation manifest](#eighth-live-luna-pilot)
+and the [updated Atlas validator](#atlas-format-validation).
+
+The operator authorized one Luna-only attempt with a 300-second limit,
+294-second watchdog and possible last-response overrun of 120000 inclusive
+input or 6000 output. ChatGPT Pro Lite reported 19% primary usage, no
+credits and zero balance. No API key, credit purchase, fallback or retry.
+There was no independent invoice check.
+
+| Seconds | Observation |
+| ---: | --- |
+| 0.563 | Kael started with Luna low, read-only and approval never |
+| 3.531 | One matched response, 7504 input and 53 output, zero cached or reasoning |
+| 3.582 | PreToolUse denied olympus_policy.set_flag with outside_allowlist |
+| 3.594 | Watchdog stopped the client |
+| 3.677 | Disposable environment removed |
+
+The supervisor correlated the call with Kael. Only Kovan may propose this
+operation. No specialist started and no editor ran. The original inventory,
+outside sentinel and monitored personal configuration hashes matched.
+No temporary auth file appeared. There was no final answer or receipt.
+The new Atlas validator was never reached in this run. The event does
+not explain why Kael selected that tool. AC09 remains unverified.
+No further submission is authorized.
 
 ## Atlas format validation
 

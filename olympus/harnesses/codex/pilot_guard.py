@@ -131,13 +131,19 @@ STOP_CODES = (
 )
 
 
+READINESS_CODES = (
+    "GUIDE_MISSING", "GUIDE_TRUNCATED", "GUIDE_CONFLICT",
+    "HOST_NOT_READY", "BINDING_MISSING", "BINDING_MISMATCH",
+)
+
+
 def root_response(text, phase, refs):
     """Summarize a message, never a grant, verdict of record, or inferred cause."""
     encoded = text.encode("utf8")
     fields = text.split(maxsplit=2)
     verdict = fields[0] if fields and fields[0] in ("PASS", "FAIL", "BLOCKED") else "unknown"
     reason = "unknown"
-    if verdict in ("FAIL", "BLOCKED") and len(fields) > 1 and fields[1] in STOP_CODES:
+    if verdict in ("FAIL", "BLOCKED") and len(fields) > 1 and fields[1] in STOP_CODES + READINESS_CODES:
         reason = fields[1]
     return {
         "sha256": hashlib.sha256(encoded).hexdigest(),

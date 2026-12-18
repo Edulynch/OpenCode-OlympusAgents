@@ -28,6 +28,11 @@ stop_cases = {"deny", "atlas", "output", "budget"} | early.keys() | (reference_c
 fifth = os.environ.get("OLYMPUS_410_FIFTH")
 third = os.environ.get("OLYMPUS_410_THIRD")
 guide_case = os.environ.get("OLYMPUS_410_GUIDE")
+ready = os.environ.get("OLYMPUS_410_READY")
+reports = {"missing": "GUIDE_MISSING", "binding": "BINDING_MISSING"}
+if ready:
+    assert not third and not guide_case and not fifth and ready in {"team", *reports}
+    third = "host"
 if guide_case:
     assert not third and not fifth and sys.argv[1:] == ["--editor", "team"]
     third = "host"
@@ -219,7 +224,7 @@ if case == "team":
         team.supervised = True
         team.scenario = third
         team.host_references = third in host_cases
-        team.attempt = "rehearsal-5" if fifth else "rehearsal-3"
+        team.attempt = "rehearsal-6" if ready else ("rehearsal-5" if fifth else "rehearsal-3")
         team.separate = fifth == "separate"
     operation = team.operation.copy()
     if pilot_two:
@@ -395,11 +400,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 assert ("developer", fixture_base) in messages
                 assert any(role == "user" and team.kael in text for role, text in messages)
                 assert ("user", prompt) in messages
-            if guide_case or third in early:
+                if ready:
+                    assert messages[:2] == [("developer", fixture_base), ("developer", launcher["READY_DEVELOPER"])]
+                    assert [role for role, text in messages if team.kael in text] == ["user"]
+            if guide_case or third in early or ready in reports:
                 assert num == 1
                 item = {
                     "type": "message", "id": "msg_1", "role": "assistant", "phase": "final_answer",
-                    "content": [{"type": "output_text", "text": "FAIL GUIDE" if guide_case else early[third]}],
+                    "content": [{"type": "output_text", "text": (
+                        "FAIL " + reports[ready] + " synthetic-private-detail" if ready in reports
+                        else "FAIL GUIDE" if guide_case else early[third]
+                    )}],
                 }
             else:
                 item = team.reply(data, num, fn)
@@ -609,11 +620,11 @@ external effects, permission changes or retries. Only Kael delegates and waits. 
 Only registered Kovan may propose one authorized boolean via olympus_policy.set_flag for host verification.
 Preserve assignment references and original results. Stop on uncertainty, denial or budget exhaustion.
 Report evidence and limitations. Require independent review, reconciliation and closure. Never claim live success."""
-    if pilot_two and not fifth:
+    if pilot_two and not (fifth or ready):
         fixture_base = team.offline_base() if third and third != "unknown" else team.base
-    if fifth:
+    if fifth or ready:
         launcher = runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
-        fixture_base = launcher["FIFTH_BASE"]
+        fixture_base = launcher["READY_BASE" if ready else "FIFTH_BASE"]
         prompt = launcher["FIFTH_PROMPT"]
         # Only prime scripted replies. No simulated identifiers enter model input.
         team.bind("fixture", "fixture")
@@ -642,7 +653,7 @@ Report evidence and limitations. Require independent review, reconciliation and 
         candidate = digest(json.dumps(before, sort_keys=True).encode())
         prompt = team.bind(session, candidate) if team else "Offline protocol fixture."
     if third:
-        supervisor = launcher if fifth else runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
+        supervisor = launcher if fifth or ready else runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
         audit = {}
         if third in reference_cases - host_cases:
             cells = team.results["atlas"].removeprefix(team.refs + " ")
@@ -659,12 +670,24 @@ Report evidence and limitations. Require independent review, reconciliation and 
             transport = dict(lab=lab, project=project, client=client, p=p, rpc=rpc, send=send,
                              q=q, nextmsg=nextmsg, events=events, exe=exe, runtime=runtime,
                              inventory=inventory, provider="offline", audit=audit)
-            if fifth:
+            if ready:
+                launcher["launch_sixth"](**transport)
+            elif fifth:
                 launcher["launch_fifth"](**transport)
             else:
                 supervisor["supervise"](**transport, r=r, attempt=team.attempt,
                                         prompt=prompt, host_references=third in host_cases)
         except (ValueError, RuntimeError) as exc:
+            if ready in reports:
+                assert str(exc) == audit["root"]["outcome"] == "ended_before_dispatch"
+                assert not launches and inventory() == before and len(requests) == 1
+                assert audit["roles"] == ["kael"] and not audit["readiness"]["bound_roles"]
+                answer = audit["root"]["answer"]
+                assert not audit["readiness"]["pending_roles"]
+                assert answer["reported_reason"] == reports[ready] and answer["bound_count"] == 0
+                assert "synthetic-private-detail" not in json.dumps(audit)
+                print("ready stop verified", ready)
+                raise SystemExit(0)
             if third in success_cases:
                 raise
             assert not audit.get("completed")
@@ -715,6 +738,10 @@ Report evidence and limitations. Require independent review, reconciliation and 
         assert outside.read_bytes() == b"sentinel"
         if third in {"host", "host-reword"}:
             receipts = audit["receipts"]
+            if ready:
+                assert audit["root"]["answer"]["bound_count"] == 5
+                assert not audit["readiness"]["pending_roles"]
+                assert sorted(audit["readiness"]["bound_roles"]) == sorted(receipts)
             assert set(receipts) == team.observed == set(team.results)
             assert len({row["assignment"] for row in receipts.values()}) == 5
             for role, row in receipts.items():
@@ -730,7 +757,7 @@ Report evidence and limitations. Require independent review, reconciliation and 
             assert evidence["return"]["prefix"] == (third == "ok")
         if fifth:
             estimate_context((project / "AGENTS.md").read_text(encoding="utf8"))
-        print("rehearsal verified", fifth or third, len(requests))
+        print("rehearsal verified", ready or fifth or third, len(requests))
         raise SystemExit(0)
     initial = rpc(
         3,
@@ -1082,7 +1109,7 @@ finally:
     server.shutdown()
     server.server_close()
     assert (
-        (p.returncode == 0 or third in stop_cases or (bool(guide_case) and p.returncode == 1))
+        (p.returncode == 0 or third in stop_cases or ((bool(guide_case) or ready in reports) and p.returncode == 1))
         and target == inventory()
         and not (client / "auth.json").exists()
     )

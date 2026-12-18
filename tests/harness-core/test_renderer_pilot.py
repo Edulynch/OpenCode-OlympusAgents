@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from olympus.harnesses.codex.pilot_guard import (
     SpecialistBinding, check_question, correlate, deny_pre_tool, record_denial, reference_shape, root_response, validate_atlas,
@@ -189,19 +190,58 @@ class FifthPilotTests(unittest.TestCase):
             self.fail("unexpected RPC")
         for kwargs in ({}, {"authorize": forbidden}, {"checkpoint": forbidden}):
             with self.assertRaises(RuntimeError):
-                self.launch["launch_fifth"](
+                self.launch["launch_sixth"](
                     provider="subscription", rpc=forbidden, client=None, project=None, lab=None,
                     inventory=forbidden, exe=None, **kwargs,
                 )
         with self.assertRaises(RuntimeError):
             self.launch["supervise"](provider="subscription", rpc=forbidden)
 
+        with self.assertRaises(RuntimeError):
+            self.launch["launch_fifth"](provider="subscription", authorize=forbidden, checkpoint=forbidden)
+
+    def test_readiness_reports_are_bounded_and_do_not_imply_effects(self):
+        for code in ("GUIDE_MISSING", "GUIDE_TRUNCATED", "GUIDE_CONFLICT", "HOST_NOT_READY",
+                     "BINDING_MISSING", "BINDING_MISMATCH", "GUIDE"):
+            for verdict in ("FAIL", "BLOCKED", "PASS"):
+                row = root_response(f"{verdict} {code} private-detail", "final_answer", "")
+                self.assertEqual(row["reported_reason"], code if verdict != "PASS" else "unknown")
+                self.assertNotIn("private-detail", json.dumps(row))
+        self.assertEqual(root_response("FAIL GUIDE_EXTRA", None, "")["reported_reason"], "unknown")
+
+    def test_guide_preflight_rejects_untrusted_truncated_or_shadowed_input(self):
+        verify = self.launch["verify_guide"]
+        with tempfile.TemporaryDirectory() as tmp:
+            project, client = Path(tmp) / "project", Path(tmp) / "home"
+            project.mkdir()
+            client.mkdir()
+            cfg = {"projects": {str(project): {"trust_level": "trusted"}}, "project_doc_max_bytes": 32768}
+            with self.assertRaises(FileNotFoundError):
+                verify(project, client, cfg)
+            (project / "AGENTS.md").write_bytes(b"changed")
+            with self.assertRaisesRegex(RuntimeError, "integrity"):
+                verify(project, client, cfg)
+            for base, name in ((client, "AGENTS.md"), (client, "AGENTS.override.md"),
+                               (project, "AGENTS.override.md")):
+                shadow = base / name
+                shadow.touch()
+                with self.assertRaisesRegex(RuntimeError, "shadowed"):
+                    verify(project, client, cfg)
+                shadow.unlink()
+            with patch.dict(verify.__globals__, digest=lambda _: self.launch["GUIDE_SHA256"]):
+                verify(project, client, cfg)
+                with self.assertRaisesRegex(RuntimeError, "discovery"):
+                    verify(project, client, dict(cfg, project_doc_max_bytes=6))
+                cfg["projects"][str(project)]["trust_level"] = "untrusted"
+                with self.assertRaisesRegex(RuntimeError, "discovery"):
+                    verify(project, client, cfg)
+
     def test_stale_receipts_cannot_authorize_a_new_submission(self):
-        check = self.launch["require_fifth_checkpoint"]
-        row = dict(attempt=5, status="OUTCOME_UNKNOWN", task_id="T-adfcaa57378f44538c27dba7c2882c15",
+        check = self.launch["require_sixth_checkpoint"]
+        row = dict(attempt=6, status="OUTCOME_UNKNOWN", task_id="T-adfcaa57378f44538c27dba7c2882c15",
                    feature_id="F-e397fc10ccc24e36a94f8c68fa33b29c")
         check(row)
-        for bad in (None, True, dict(row, attempt=4), dict(row, status="REPORTED"),
+        for bad in (None, True, dict(row, attempt=5), dict(row, status="REPORTED"),
                     dict(row, task_id="other"), dict(row, feature_id="other")):
             with self.assertRaises(RuntimeError):
                 check(bad)

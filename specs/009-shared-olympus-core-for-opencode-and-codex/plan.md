@@ -12,6 +12,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 · T006 / AC09 · Five spent Luna-only attempts
 
+[Supervisor readiness](pilot-410.md#supervisor-readiness) verified offline.
+Developer confirmation, two early stops and five verified bindings passed.
+No new authorization. Recheck context budget before any live proposal.
+
 [Fifth result](pilot-410.md#fifth-live-luna-pilot) ended before dispatch.
 Kael reported FAIL GUIDE. T006 blocked, AC09 unverified. No retry.
 Earlier preparation and authorization notes are historical.

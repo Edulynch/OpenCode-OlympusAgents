@@ -3,6 +3,61 @@
 **T006 blocked. AC09 unverified.** All five separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Supervisor readiness
+
+Against the [fifth baseline](#offline-guide-audit) at 4994264, the
+[supervisor](supervisor_410.py) now sends a fixed host confirmation in
+developerInstructions on thread/start. The scripted provider observed it as
+the second developer text, after the base rules. The complete Kael guide
+appeared once in user context. The separate user request still asks for
+delegation. No project text is promoted to developer authority.
+
+Before confirming readiness the host checks the pinned manifest and root guide,
+trust, discovery byte limit, competing home and override files, disabled features
+and three trusted hooks. It rechecks discovery and configuration after thread
+creation and verifies effective sandbox, model and hooks before the root turn.
+These checks cannot attest what a remote model received or understood.
+
+Kael alone dispatches. A native spawn registers a pending role. At child turn
+start the host checks parent, session, role, model, effort and inventory, then
+binds the assignment before admitting the child request. Readiness grants no
+write authority. Only the isolated Kovan editor can change the disposable policy.
+
+| Kael report | Interpretation |
+| --- | --- |
+| GUIDE_MISSING / GUIDE_TRUNCATED / GUIDE_CONFLICT | Absent, visibly incomplete or incompatible guidance |
+| HOST_NOT_READY | Missing supervisor readiness |
+| BINDING_MISSING / BINDING_MISMATCH | Explicit host failure after dispatch |
+
+The audit separates reported codes from verified pending and bound roles,
+the binding count at answer time and the terminal outcome. It keeps a digest
+of the developer confirmation. Unknown labels collapse to unknown. Historical
+GUIDE remains readable. No answer body or native identifier is needed for this diagnosis.
+
+Run the [Windows rehearsal](native_identity_410.py) from the repository root
+in a fresh PowerShell session with the pinned App Server and scripted loopback provider.
+
+```powershell
+$lab = "specs/009-shared-olympus-core-for-opencode-and-codex"
+try {
+    foreach ($case in "missing", "binding", "team") {
+        $env:OLYMPUS_410_READY = $case
+        python3.12 -B "$lab/native_identity_410.py" --editor team
+        if ($LASTEXITCODE) { throw $case }
+    }
+} finally {
+    Remove-Item Env:OLYMPUS_410_READY -ErrorAction SilentlyContinue
+}
+```
+
+Both injected early reports (GUIDE_MISSING and premature BINDING_MISSING)
+ended before dispatch with zero bindings and no editor launch. The six-role
+script completed 12 requests, five distinct receipts, one isolated edit and
+no pending bindings. All nine historical discovery controls passed.
+The fifth launcher only replays offline. A sixth live attempt would require
+fresh approval and a matching EvoSpec checkpoint. None was requested or used.
+Re-estimate context before any live proposal. The fifth failure remains unexplained.
+
 ## Offline GUIDE audit
 
 Baseline fb5ecd8, Windows CLI 0.179.0. The isolated App Server delivered one

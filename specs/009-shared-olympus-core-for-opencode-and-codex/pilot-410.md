@@ -1,7 +1,46 @@
 # #410 · Codex pilot and offline evidence
 
-**T006 blocked. AC09 unverified.** All four separately authorized attempts are spent.
+**T006 blocked. AC09 unverified.** All five separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
+
+## Fifth live Luna pilot
+
+**Blocked before dispatch.** On 2026-12-18 at 10:38:10.448820 UTC, candidate
+71f38f2, the prepared launch_fifth entry ran once with the native subscription
+and CLI 0.179.0 on Windows. EvoSpec recorded attempt five at revision 87 and
+the blocker at revision 88. No retry. Earlier preparation notes are historical.
+
+The operator accepted the possible final-response overrun for this submission
+only. Limits were 120000 inclusive input, 6000 output including reasoning,
+300 seconds with a 294-second watchdog, no fallback and zero additional spend.
+All three hooks were trusted. ChatGPT Pro Lite reported 16% primary usage,
+no credits and zero balance before submission. No API key, paid fallback or
+credit purchase was used. No independent invoice was collected.
+
+| Elapsed seconds | Observation |
+| ---: | --- |
+| 0.671 | Kael started with Luna low, read-only sandbox and approval never |
+| 3.062 | One 166-byte final answer, reported verdict FAIL and reason GUIDE |
+| 3.546 | One admission matched one response, 7419 input, 0 cached, 37 output, 0 reasoning |
+| 3.562 | Root completed, supervisor recorded ended_before_dispatch |
+
+Five Luna specialists were configured. None launched. No denial, threshold
+halt, receipt, editor proposal, change or review. The supervisor failed
+closed and the server exited with code 1. All eight initial fixture hashes
+matched after shutdown. The disposable home was removed and monitored
+personal files matched the baseline.
+
+The reported code identifies a guide concern, not its precise cause. The host
+checked the rendered guide set before launch. An offline render reproduced a
+6471-byte Kael guide below the 32768-byte limit with no unresolved template
+markers. File presence does not establish what the model saw or interpreted.
+Only the answer digest and bounded metadata were retained. Before considering
+another submission, inspect guide discovery and authority evidence offline.
+
+- Fixture SHA-256 `68f26a9ed64ed533d7aca974bfe90323eab40939e89bf1b9582b527d76f31320`
+- Rendered guide SHA-256 `944d19ba065e8a82e87bc9e4e2f0fcfeabf917fd6af32de6ae0c8db4b43ca4a3`
+- Prompt SHA-256 `a238c0f3b61b64bedcf9e6896adc87f7afa00ba69d52d188cdcd1fc7ec3d2fe5`
+- Answer SHA-256 `8024e61eee216c16e27671a845afdd01ffd77349572bbe5c124a7e2bb12e0b0f`
 
 ## Fifth pilot preparation
 

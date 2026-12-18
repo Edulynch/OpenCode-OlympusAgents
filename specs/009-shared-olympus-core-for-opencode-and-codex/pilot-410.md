@@ -3,6 +3,76 @@
 **T006 blocked. AC09 unverified.** All nine separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Kovan tool visibility
+
+Offline investigation at 1d429c8 on Windows, pinned Codex CLI 0.179.0.
+Three native App Server sessions used scripted loopback responses. No
+subscription, actual inference, installation changes or new T006 attempt.
+The ninth live denial remains the last real observation. AC09 is unverified.
+
+### Why Kael sees the tool
+
+The [supervisor](supervisor_410.py) registers the [policy namespace](../../olympus/harnesses/codex/kovan.py)
+on the root thread through dynamicTools. The [fixture](native_identity_410.py)
+enables multi_agent_v2_dynamic_tools, so native children inherit the catalog.
+The default presentation includes olympus_policy__set_flag in the description
+of functions.exec. Separately, READY_BASE and the [Kael guide](../../olympus/harnesses/codex/kael-mediated.md)
+name the function in shared instructions. A prohibition therefore also
+reveals its name. The [Kovan guide](../../olympus/harnesses/codex/kovan-mediated.md)
+adds its own role-specific mention. Visibility does not prove why Kael chose it.
+
+The local experimental JSON schema exposes deferLoading on a function
+inside DynamicToolNamespaceTool. Neither that branch nor the namespace
+specification exposes an agent allowlist. The existing
+[native catalog investigation](#native-catalog-investigation) explains why
+turning off inheritance also costs Kovan the tool and why isolation is
+incompatible with this native delegation route.
+
+### Three controlled sessions
+
+Temporary copies of the natural team harness used the same local provider,
+real hooks, Windows editor, native bindings and unmodified authorization
+checks. No provider request was rewritten. For each first role request,
+inspect additional_tools separately from message content, including custom
+exec descriptions. The third run also checked both tokens across each
+complete outgoing request body.
+
+| Scenario | First catalogs containing set_flag | First message contexts naming set_flag |
+| --- | --- | --- |
+| Original registration and instructions | 6/6 via exec | 6/6 |
+| Nested function deferLoading enabled | 0/6 | 6/6 |
+| Deferred, shared mentions replaced, Kovan guide unchanged | 0/6 | Kovan alone |
+
+For the second and third sessions, copy kovan.TOOL and set
+`tools[0].deferLoading = true` on the nested function. For the third session,
+replace the dotted name in READY_BASE and the rendered root AGENTS.md with
+`the restricted proposal tool`. Preserve the ban on direct use. Pin the
+temporary guide manifest to
+`2c4c8cd105fc98013fcaa71e29c07ba52e417492ced2baf1ce9d33813230d449`.
+An initial preparation check found a duplicate phrase in the historical
+template and stopped before starting Codex. Only the active template was
+then changed. No additional App Server session ran.
+
+Each run completed 12 simulated requests, one verified disposable edit,
+five specialist receipts and closure. In the third run set_flag appeared
+only in Kovan requests 8 and 9. The namespace olympus_policy still appeared
+in all 12 bodies. No first catalog advertised tool_search. The script
+already knew the call name and arguments. Success demonstrates routing
+of a known call, not autonomous discovery or reliability with Luna.
+
+### Recommendation
+
+Use deferral and generic shared wording as an opt-in visibility reduction
+only. Keep the Kovan-only typed proposal contract in specialist context.
+Retain PreToolUse, the exact native child and turn binding, single-use grant,
+argument checks, frozen inventory and independent delivery verification.
+A guessed name must still be denied for every other actor. Do not infer
+a native per-role catalog or authorization boundary from these results.
+Strict registration for Kovan alone requires a verified role-scoped native
+API or a separately designed host-mediated proposal protocol. Do not turn
+arbitrary assistant text into an edit or substitute a second orchestrator.
+No product defaults or live launch configuration were changed.
+
 ## Ninth live Luna pilot
 
 **Blocked before dispatch.** Windows CLI 0.179.0, commit c533f42, 2026-12-18

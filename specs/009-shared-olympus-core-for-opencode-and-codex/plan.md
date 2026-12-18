@@ -10,13 +10,21 @@
 
 Use the completed #404 research as the baseline. Scope current work to #405. Compare OpenCode bytes to 42404fd, exercise isolated dual-adapter fixtures and retain existing CLI regression checks. #406 depends on the shared contract, #407 and #408 on generated roles, #409 on isolation, #410 on permissions and CLI with separate approval, #411 on CLI and compatibility, #412 on the pilot and Studio. The last row tracks the pre-existing research record separately. No automatic promotion.
 
-### #410 · T006 / AC09 · Authorized, blocked before submission
+### #410 · T006 / AC09 · One supervised Luna-only pilot
 
-The operator authorized one Luna-only pilot on 2026-12-18 under all limits below.
-The [budget preflight](pilot-410.md#authorized-pilot-budget-preflight) failed on CLI 0.179.0.
-The single attempt remains available. No live submission or automatic launch. No changes
-to the personal installation, paid overage, publication or support decision.
-Older authorization statements in the preparation history describe those earlier stages.
+On 2026-12-18 the operator accepted a final-response token overrun. Stop admission at
+120,000 inclusive input or 6,000 output including reasoning. Serialize model requests
+across the family until the previous usage is counted. Keep the five-minute wall clock,
+single attempt, zero retries, Luna-only routing and zero additional charges strict.
+The earlier [hard-cap preflight](pilot-410.md#authorized-pilot-budget-preflight)
+remains historical evidence. No release, installation or hosted change.
+
+#### Live result on 2026-12-18
+
+[Attempt 1 of 1](pilot-410.md#live-luna-pilot) stopped at the input threshold after
+37.078 seconds. Three specialists finished. Kael was interrupted before Kovan or Vera
+ran inference. No edit occurred. T006 is blocked and AC09 remains unverified.
+No retry is authorized. All offline notes below describe earlier checkpoints.
 
 #### Six-role offline validation
 
@@ -60,7 +68,7 @@ or role instructions alone cannot establish enforcement. The current template is
 read-only for every role. Keep AC09 pending until the required evidence is available.
 Only the bounded subscription pilot below is authorized once all prerequisites pass.
 
-#### Approved hard limits
+#### Approved limits with final-response tolerance
 
 | Dimension | Maximum across the whole pilot |
 | --- | --- |
@@ -72,7 +80,7 @@ Only the bounded subscription pilot below is authorized once all prerequisites p
 | Usage | 120,000 input tokens including cache reads, 6,000 output tokens including reasoning |
 | Money | Included subscription usage only, USD 0 additional charges, no API billing or overage |
 
-These are binding stop limits, not a price estimate or a claim that the client enforces them.
+These are stop thresholds subject only to the final-response exception above, not a price estimate or a claim that the client enforces them.
 Count all calls, tool continuations and failed work. Cache reads are a subset when included in
 input totals. Do not double count. Before submission require evidence that usage, automatic
 retries, time and spend can be bounded across the entire family. If unavailable, do not start.

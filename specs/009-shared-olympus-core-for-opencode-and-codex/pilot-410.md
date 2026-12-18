@@ -1,11 +1,68 @@
-# #410 · Offline preflight for the Codex pilot
+# #410 · Codex pilot and offline evidence
 
-**Authorized within hard limits, blocked before submission.** T006 has zero pilot attempts
-and AC09 remains pending. See the [approved scope](plan.md) and
-[budget preflight](#authorized-pilot-budget-preflight). Older authorization statements
-below reflect the scope at the time of each probe. The latest [six-role test](#six-native-roles-with-a-scripted-provider) ran real
-Codex threads with scripted loopback responses. Earlier no-thread observations apply only to
-their respective probes. No model inference, personal install, MCP call or publication.
+**T006 blocked. AC09 unverified.** The single authorized attempt is spent.
+See the [approved scope](plan.md). Authorization and status notes after this live
+record describe the earlier offline probes only.
+
+## Live Luna pilot
+
+2026-12-18 07:15:52 UTC, Windows, CLI 0.179.0 pinned as below, adapter a2e8ca7.
+EvoSpec checkpointed attempt 1 before submission. The operator allowed one final
+response to exceed either token threshold. No paid fallback, retry or second run.
+The temporary client used a user-only ACL and a disposable copy of the ChatGPT
+session file. The subscription showed 14% used before and after, no available credits.
+These rounded readings are not a billing statement. No API key was used.
+
+The host pinned gpt-6-luna, read-only workspace, no shell or MCP and no approvals.
+Two child threads overlapped, but pre/post request hooks serialized sampling across
+all threads. Each admission waited for accounting of the previous response.
+The input cap includes cache. Output includes reasoning. Subsets must not be added again.
+
+| Request | Role | Input | Cached | Output | Reasoning |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | kael | 12927 | 0 | 115 | 0 |
+| 2 | kael | 13063 | 12924 | 87 | 0 |
+| 3 | atlas | 12442 | 0 | 63 | 0 |
+| 4 | kael | 13172 | 13060 | 22 | 0 |
+| 5 | veyra | 12287 | 12197 | 17 | 0 |
+| 6 | kael | 13312 | 13169 | 22 | 0 |
+| 7 | kael | 13408 | 13215 | 110 | 0 |
+| 8 | kael | 13539 | 13355 | 22 | 0 |
+| 9 | talos | 12337 | 12228 | 319 | 277 |
+| 10 | kael | 13656 | 13536 | 89 | 0 |
+| Total | All | 130143 | 103684 | 866 | 277 |
+
+After nine responses input was 116487. The tenth crossed 120000 by 10143.
+At 37.078 s the watchdog stopped the server (exit 1, `RuntimeError: server ended`).
+No eleventh request. No timeout. Kael low consumed 93077 input across seven responses.
+Kael opened Atlas and Veyra in successive responses, with both open at once.
+Kael did not complete a final report. The last response was metered but not collected.
+
+Original completed results, in order, each collected and verified unloaded.
+
+Atlas medium
+
+| Record | Approved | Pending | Decision |
+|---|---:|---:|---|
+| Public | Yes | No | Allow |
+| Public | No | Yes | Deny |
+| Private | Yes | No | Deny |
+| Private | No | Yes | Deny |
+
+Veyra low
+
+> Only approved public records may be shared; deny every other case.
+
+Talos high
+
+> Task/attempt/session/candidate IDs not supplied. Authorization-boundary defect: private approval permits disclosure.
+> Restrict sharing to approved public records; verify private and pending cases are denied.
+
+Kovan medium and Vera high had no admitted requests. No live proposal, edit or independent
+review. All eight fixture files matched their initial hashes. The temporary tree including
+the session copy was removed. Monitored installation paths matched the baseline.
+No publication. Before considering a newly authorized run, reduce repeated context
+and include assignment identifiers. Do not treat scripted editor success as live proof.
 
 ## Baseline
 

@@ -109,6 +109,8 @@ Non-goals include restoring retired roles, automatic review, a scheduler,
    native work. Verify the integrated result independently, retain failures and
    report cost and timing limits. Mark unavailable evidence blocked. Do not
    infer sustained refill from overlap.
+  <!-- evospec-check: review "Review the single Luna pilot trace, budget,
+   original results, effects and cleanup against #410" -->
 - <a name="C-07ce6d62970f41aba2a3d5a2890a271b"></a>
    The #411 Studio owner verifies target selection, profile isolation,
    compatibility warnings, preview and rollback using disposable fixtures in

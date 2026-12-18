@@ -1,7 +1,67 @@
 # #410 · Codex pilot and offline evidence
 
-**T006 blocked. AC09 unverified.** All three separately authorized attempts are spent.
+**T006 blocked. AC09 unverified.** All four separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
+
+## Fourth live Luna pilot
+
+**Blocked at the Atlas reference check.** One authorized submission on
+2026-12-18 at 10:02:30.228513 UTC, Windows CLI 0.179.0, baseline 84a250d.
+EvoSpec renewed the partial mandate, checkpointed T006 at revision 77 and
+recorded the blocker at revision 78. No retry or additional submission.
+
+### Kael adjustment for this run
+
+The temporary launcher adapted the audited offline instructions in memory.
+The host authorized exactly one subscription exercise, separated the guide
+and user request from untrusted child and fixture data, confirmed the
+preconditions and specified ordered calls, automatic delivery and stop codes.
+The user-level instruction required actual delegation to Atlas and Veyra,
+scoped evidence, four exact references per child and one Kovan-only proposal.
+Only the disposable supervisor admitted subscription for live-4. The repository
+supervisor remains offline. The inherited diagnostic filename live3_supervisor
+in the traceback is a compile label, not the attempt ID.
+
+- Base SHA-256 `684da05d77e77b8a20ad13d8c7444e9eaafae7a5b40794eb98664c970dcace72`
+- Request SHA-256 `7ede18f8994571d8b206a6315d57d9c00563991aac13947d997c76064e63e0b6`
+- Fixture SHA-256 `ca76c54f86c48f153d8446188dac205f2a16a71a46d2b92626da7fd137eeaae2`
+
+Preflight confirmed ChatGPT Pro Lite, primary usage 16%, no credits, zero
+balance, Luna and all three effort levels. No API key, paid fallback or
+purchase was used. No independent billing receipt was collected. The same
+three trusted hooks, direct messages disabled, read-only sandbox, approval
+never, depth one and two child slots applied. The 294-second watchdog and
+120000 inclusive input / 6000 output thresholds remained active. The operator
+accepted a final-response overrun for this attempt only.
+
+| Role | Luna effort | Booked s | Started s | Observed outcome |
+| --- | --- | ---: | ---: | --- |
+| Kael | low | root | 0.594 | Two launches in separate responses, no final message |
+| Atlas | medium | 3.890 | 4.172 | Message at 7.531, terminal at 7.969, rejected |
+| Veyra | low | 7.047 | 7.328 | Interrupted before a recorded result |
+| Talos, Kovan, Vera | high, medium, high configured | — | — | Never launched |
+
+Atlas and Veyra overlapped as open turns for 0.641 s. Sampling was serialized.
+The supervisor stopped on Missing Atlas assignment references. The original
+message failed the exact task, attempt, session and candidate prefix plus
+separator check. The four cells were never evaluated. The digest
+`2adb8cbaccc0a2122db1d43218e6117610ac8e9bb986a9b5c22bff2d95119461`
+does not establish whether the delegation omitted references or the answer
+changed their format. No tool denial, proposal, edit, review or reconciliation.
+Forced termination (exit 1) does not establish orderly child closure.
+
+| Metered response | Input | Cached subset | Output | Reasoning subset |
+| --- | ---: | ---: | ---: | ---: |
+| Kael 1 | 7689 | 0 | 34 | 0 |
+| Kael 2 | 7745 | 7686 | 37 | 0 |
+| Atlas | 7220 | 0 | 34 | 0 |
+| Subtotal | 22654 | 7686 | 105 | 0 |
+
+Four admissions, three matched responses. Total usage remains unknown.
+The eight original fixture hashes matched, the temporary home was removed
+and monitored personal files were unchanged. Before another submission,
+compare reference presence at dispatch and return offline without retaining
+identifiers or relaxing the assignment check.
 
 ## Offline Kael response audit
 

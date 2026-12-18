@@ -10,7 +10,11 @@
 
 Use the completed #404 research as the baseline. Scope current work to #405. Compare OpenCode bytes to 42404fd, exercise isolated dual-adapter fixtures and retain existing CLI regression checks. #406 depends on the shared contract, #407 and #408 on generated roles, #409 on isolation, #410 on permissions and CLI with separate approval, #411 on CLI and compatibility, #412 on the pilot and Studio. The last row tracks the pre-existing research record separately. No automatic promotion.
 
-### #410 · T006 / AC09 · Three spent Luna-only attempts
+### #410 · T006 / AC09 · Four spent Luna-only attempts
+
+[Fourth result](pilot-410.md#fourth-live-luna-pilot) stopped at 7.969 s on the
+Atlas reference prefix. Kael launched Atlas and Veyra. No edit, 3/4 usages
+measured. T006 blocked, AC09 unverified. No retry. Earlier notes are historical.
 
 [Kael audit](pilot-410.md#offline-kael-response-audit) verified the developer
 and user message boundaries on loopback. Eight scripted cases passed with

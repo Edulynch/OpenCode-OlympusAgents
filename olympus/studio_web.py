@@ -1,6 +1,7 @@
 """Loopback-only Studio preview. One foreground CLI process owns one session."""
 from __future__ import annotations
 
+from argparse import Namespace
 import json
 import os
 import secrets
@@ -85,21 +86,118 @@ class Sandbox:
                 "installed": read_project_version(source)}
 
 
+class CodexSession:
+    """One operator-selected project. The browser cannot provide paths, teams or commands."""
+
+    def __init__(self, sandbox, options):
+        self.pending = None
+        if sandbox is not None:
+            if options:
+                raise ValueError("Sandbox cannot use real project settings")
+            target = sandbox.folder / "codex-project"
+            target.mkdir()
+            host = sandbox.folder / "codex-host.toml"
+            host.write_text('trusted_root = true\ndiscovery = true\nlaunch_dir = "."\n'
+                            'project_doc_max_bytes = 32768\n[models]\ngpt-6-luna = ["low","medium","high"]\n',
+                            encoding="utf-8")
+            options = (target, host, None, None, None)
+        self.options = options
+        self.sandbox = sandbox is not None
+
+    def dispatch(self, source, request):
+        from .harnesses.codex import project
+        from .harnesses.codex.integrations import EvidenceError
+
+        previous, self.pending = self.pending, None
+        op = request["action"]
+        required = {"action", "platform"}
+        if op == "preview":
+            required.add("operation")
+        elif op == "commit":
+            required.add("ticket")
+        elif op == "cancel" and set(request) == required:
+            return True
+        elif op != "load":
+            raise ValueError("Unknown Codex action")
+        if set(request) != required:
+            raise ValueError("Invalid Codex request")
+        renderer = cli.load_renderer(source)
+        result = {"model": "gpt-6-luna", "efforts": renderer.EXPERIMENTAL_EFFORTS,
+                  "target": None, "installed": False, "rollback": False, "integrations": {}}
+        if not self.options:
+            if op != "load":
+                raise ValueError("No project selected")
+            return result
+        target, host, prior, evidence, candidate = self.options
+        result["target"] = target.name if self.sandbox else str(target)
+        if not self.sandbox:
+            config = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
+            for protected in (user_config.config_path().parent, config / "opencode",
+                              Path(os.getenv("OPENCODE_CONFIG_DIR") or config / "opencode")):
+                if renderer._paths_overlap(target.resolve(), protected.resolve()):
+                    raise ValueError("Overlapping OpenCode configuration")
+        args = Namespace(target=target, host=host, evidence=evidence, candidate=candidate, read=None)
+        try:
+            info = {}
+            args.action = "integrations"
+            project.plan(args, source, renderer, info)
+            result.update(installed=bool(info["owned"]), rollback=bool(prior and info["rollback_available"]),
+                          integrations=info["integrations"], needsPrevious=bool(not prior and info["rollback_available"]))
+            if op == "load":
+                args.action = "update" if result["installed"] else "install"
+                status = {}
+                try:
+                    project.plan(args, source, renderer, status)
+                    result["compatible"] = True
+                    result["matches"] = status["matches_source"]
+                except (project.Blocked, renderer.RenderError, OSError, ValueError):
+                    result["compatible"] = False
+                return result
+            if op == "commit":
+                if not previous or request["ticket"] != previous[0]:
+                    raise ValueError("Expired preview")
+                operation = previous[1]
+            else:
+                operation = request["operation"]
+            if operation == "rollback" and result["rollback"]:
+                source = cli.source_root(prior)
+                renderer = cli.load_renderer(source)
+            elif operation not in (("update", "uninstall") if result["installed"] else ("install",)):
+                raise ValueError("Unsupported Codex operation")
+            args.action = operation
+            report = {}
+            prepared = project.plan(args, source, renderer, report)
+            if op == "commit":
+                if prepared != previous[2]:
+                    raise ValueError("Stale Codex preview")
+                project.commit(target, prepared, renderer)
+                return True
+            ticket = secrets.token_urlsafe(24)
+            self.pending = (ticket, operation, prepared)
+            return {"ticket": ticket, "changes": report["changes"], "target": result["target"]}
+        except (project.Blocked, EvidenceError, renderer.RenderError, OSError, AttributeError) as error:
+            raise ValueError("Codex preflight or publication failed") from error
+
+
 class Preview(ThreadingHTTPServer):
     # Wait for in-flight edits before deleting session files.
     daemon_threads = False
     allow_reuse_address = False
 
-    def __init__(self, source: Path, dist: Path, sandbox: Sandbox | None):
+    def __init__(self, source: Path, dist: Path, sandbox: Sandbox | None, codex=None):
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.Lock()
         self.last_use = time.monotonic()
         self.closed = threading.Event()
         self.source = source
+        self.codex = CodexSession(sandbox, codex)
+        self.platform = "codex" if codex else "opencode"
         self.dispatch = sandbox if sandbox is not None else bridge.dispatch
         mode = "sandbox" if sandbox else "global"
         index = (dist / "index.html").read_text(encoding="utf-8")
         index = index.replace("<html ", f'<html data-preview="{mode}" ', 1)
+        if codex:
+            index = index.replace("<html ", '<html data-platform="codex" ', 1)
         self.files = {"/": ("text/html; charset=utf-8", index.encode())}
         for path in (dist / "assets").iterdir():
             if path.suffix in MIME and path.is_file() and not path.is_symlink():
@@ -166,10 +264,23 @@ class Handler(BaseHTTPRequestHandler):
                 if request == {"action": "close"}:
                     server.closed.set()
                     return self.reply(200, b'{"data":true}')
-                if request.get("action") not in ACTIONS:
-                    return self.reply(400)
                 server.last_use = time.monotonic()
-                data = server.dispatch(server.source, request)
+                platform = request.get("platform", "opencode")
+                if request.get("action") == "load" and platform in ("opencode", "codex"):
+                    server.platform = platform
+                    server.codex.pending = None
+                if request == {"action": "resume", "platform": "opencode"}:
+                    server.platform = "opencode"
+                    server.codex.pending = None
+                    data = True
+                elif platform != server.platform:
+                    return self.reply(422)
+                elif platform == "codex":
+                    data = server.codex.dispatch(server.source, request)
+                elif platform == "opencode" and request.get("action") in ACTIONS:
+                    data = server.dispatch(server.source, request)
+                else:
+                    return self.reply(400)
             self.reply(200, json.dumps({"data": data}).encode())
         except (KeyError, TypeError, AttributeError, RecursionError):
             self.reply(400)
@@ -180,14 +291,15 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500)
 
 
-def launch(source: Path, *, sandbox: bool, browser: bool) -> int:
+def launch(source: Path, *, sandbox: bool, browser: bool, codex=None) -> int:
     try:
         with TemporaryDirectory(prefix="olympus-web-") as tmp:
             work = Path(tmp).resolve()
             dist = build_ui(source, work)
-            with Preview(source, dist, Sandbox(work) if sandbox else None) as server:
+            with Preview(source, dist, Sandbox(work) if sandbox else None, codex) as server:
                 url = server.origin + "/#" + server.token
-                print(f"Studio Web Preview · {'Sandbox' if sandbox else 'Global'} · "
+                mode = "Sandbox" if sandbox else "Codex project" if codex else "OpenCode global"
+                print(f"Studio Web Preview · {mode} · "
                       "Ctrl+C to stop · 30 min idle timeout", flush=True)
                 if not browser or not webbrowser.open(url):
                     print(url, flush=True)

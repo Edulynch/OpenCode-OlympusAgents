@@ -27,6 +27,35 @@ olympus profiles
 privado en la terminal. No lo compartas. Pulsa **Cerrar sesión web** o Ctrl+C para detener el servidor.
 Si solo cierras la pestaña, el servidor se detiene a los 30 minutos de la última solicitud.
 
+<a id="codex-studio"></a>
+
+## 🔀 Cambia de plataforma en Studio
+
+🧪 Inicia `olympus profiles --sandbox` y selecciona **Codex** en la barra lateral.
+El proyecto temporal usa datos simulados. Vuelve a **OpenCode** para retomar tu borrador.
+La biblioteca global y sus extensiones se mantienen separadas.
+
+🌙 **Codex Experimental** tiene un perfil fijo. Kael hereda el modelo y el esfuerzo de la sesión.
+Los cinco especialistas usan GPT-6 Luna. No se admiten modelos personalizados, copias ni ejecución real.
+Sin un proyecto vinculado, la vista normal de Codex es de solo lectura.
+
+📂 Para gestionar archivos, usa un proyecto desechable existente y revisa el
+[archivo de entorno](../HARNESSES.md#preview-the-experimental-codex-team-offline).
+Sustituye las rutas del ejemplo. Usa el repositorio si tu versión instalada aún no incluye estas opciones.
+
+```sh
+python -B -m olympus profiles --web --codex-target "D:/staging/demo" --codex-host "./host.toml"
+```
+
+🔍 Revisa la ruta y los archivos antes de confirmar. **Quitar perfil** deshace la primera instalación.
+Para revertir una actualización, inicia Studio con `--codex-previous` y la ruta absoluta de una copia
+de confianza de la versión anterior. Si hay conflictos, recarga y revisa de nuevo.
+Consulta los [límites de recuperación](../HARNESSES.md#reversible-codex-project-cli).
+
+🔌 Agrega `--codex-evidence ./evidence.toml --codex-candidate demo-01` para mostrar las fuentes de
+[evidencia sin conexión](../HARNESSES.md#optional-codex-evidence-from-engram-and-evospec).
+Studio no muestra su contenido. Las conexiones en vivo permanecen deshabilitadas.
+
 ## 🌙 Apariencia y perfiles
 
 🌓 Desde v0.19.1, Studio se abre en el navegador de forma predeterminada. `--web` sigue disponible.

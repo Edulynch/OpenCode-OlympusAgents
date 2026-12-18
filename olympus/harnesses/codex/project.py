@@ -134,7 +134,7 @@ def _apply(root, before, after, created, renderer):
     lock.rmdir()
 
 
-def _plan(args, source, renderer, report):
+def plan(args, source, renderer, report):
     root = args.target
     _target(root, source, renderer)
     if os.path.lexists(root / LOCK):
@@ -207,9 +207,12 @@ def _plan(args, source, renderer, report):
         desired[STATE] = before[STATE] if hashes == owned else (json.dumps(data, sort_keys=True) + "\n").encode()
         after = desired
     report["changes"] = [name for name in before if before[name] != after[name]]
-    if args.execute:
-        _apply(root, before, after, created, renderer)
-        report["mode"] = "applied"
+    return before, after, created
+
+
+def commit(root, prepared, renderer):
+    """Publish exactly the preflighted file set after rechecking ownership."""
+    _apply(root, *prepared, renderer)
 
 
 def run(args, source, renderer):
@@ -221,7 +224,10 @@ def run(args, source, renderer):
         if not all(hasattr(renderer, key) for key in ("experimental_outputs", "check_experimental_root",
                                                       "EXPERIMENTAL_EFFORTS", "RenderError")):
             raise Blocked("trusted source lacks Experimental Codex support")
-        _plan(args, source, renderer, report)
+        prepared = plan(args, source, renderer, report)
+        if args.execute and prepared is not None:
+            commit(args.target, prepared, renderer)
+            report["mode"] = "applied"
     except (Blocked, EvidenceError) as exc:
         report["error"] = str(exc)
     except (OSError, ValueError, RecursionError, renderer.RenderError):

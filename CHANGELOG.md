@@ -2,7 +2,26 @@
 
 ## [Unreleased]
 
-- Switch between English and Spanish in Studio Web without losing unsaved edits.
+## v0.19.2
+
+### Highlights
+
+- Olympus Studio Web now supports English and Spanish. Use **EN / ES** beside the theme controls to switch languages without losing unsaved edits or changing your theme.
+- Try `olympus profiles --sandbox` with temporary profiles or open your global team with `olympus profiles`. Studio translates agent roles, dialogs, accessible labels, notices and errors. Your profile names, model identifiers and release notes stay as written.
+- See the [English guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.2/docs/guide/model-profiles.md) or [guía en español](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.2/docs/guide/perfiles-de-modelos.md).
+
+### Capability limits
+
+- Studio uses the first supported browser language and defaults to English. Reloading keeps your choice when browser storage is available. A new port starts with the browser preference.
+- Studio requires Node.js 24+ and npm and may download dependencies. Keep the local session link private. End the web session from the sidebar or press Ctrl+C.
+
+## Installation
+
+For Fast Install and Fast Uninstall, follow the [v0.19.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.2/docs/INSTALLATION.md). For an existing uv installation, install the v0.19.2 tag and run `olympus install` to refresh global resources.
+
+## Verify installation
+
+For read-only verification, confirm `olympus version` reports `v0.19.2` and run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
 
 ## v0.19.1
 

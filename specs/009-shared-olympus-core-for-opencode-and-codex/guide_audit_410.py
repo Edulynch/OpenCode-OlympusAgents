@@ -75,7 +75,7 @@ def probe(case, cwd, requests, guide, **transport):
         manifest = json.dumps(inventory, sort_keys=True).encode()
         assert (
             hashlib.sha256(manifest).hexdigest()
-            == "68f26a9ed64ed533d7aca974bfe90323eab40939e89bf1b9582b527d76f31320"
+            == "d4223adcea2cbefd366499eb702d1076e28b0954a5c2961d88f076fa08b0226c"
         )
     rpc = transport["rpc"]
     try:
@@ -134,7 +134,7 @@ def inspect_request(data, case, guide, base, prompt):
     ]
     assert (
         hashlib.sha256(guide.encode()).hexdigest()
-        == "944d19ba065e8a82e87bc9e4e2f0fcfeabf917fd6af32de6ae0c8db4b43ca4a3"
+        == "d81dd8c4d87e1d4aaf4ba629e7a7eccd2ff6d337d47d950861c44d7b1a70e6ed"
     )
     assert (
         hashlib.sha256(prompt.encode()).hexdigest()

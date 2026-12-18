@@ -3,6 +3,42 @@
 **T006 blocked. AC09 unverified.** All nine separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Deferred Kovan function
+
+Implemented against 1ae9e8c. The [descriptor](../../olympus/harnesses/codex/kovan.py)
+sets deferLoading on the nested function. The [Kovan guide](../../olympus/harnesses/codex/kovan-mediated.md)
+alone names the operation and its three typed arguments. Shared instructions
+retain the restriction in generic terms. The historical --role-tools projection
+explicitly requests its original eager catalog in the isolated simulation only.
+That projection was not used in these checks.
+
+The [natural harness](native_identity_410.py) used Windows CLI 0.179.0,
+Python 3.12 in isolated mode, the native App Server, disposable Windows
+editor and scripted loopback replies. Its updated guide manifest is
+`a6717b34867269099a32eee2afaef877f8a38010c4b3abf3c182f57cef25a984`.
+The complete initial inventory digest is
+`d67da6506202e9ed7833a8b837c3d64549ac4bfee102bc4c424f42c5631361e9`.
+
+| OLYMPUS_410_NATURAL | Observed outcome |
+| --- | --- |
+| team | 12 requests, one verified edit, five receipts and closures, reconciled at 16.703 s |
+| kael-denied | One root request. PreToolUse rejected a guessed call from Kael before dispatch or edit. |
+| atlas-json | 12 requests with flat Atlas JSON, one verified edit, five receipts and closures, reconciled at 16.453 s |
+
+The [receiver](six_roles_410.py) checked all 25 requests. No catalog
+advertised the function name. Only Kovan requests 8 and 9 in each positive
+run contained it, with the only message mention in developer context.
+The negative control injected the known call in the simulated response.
+The original caller binding and outside_allowlist denial were verified.
+The [renderer tests](../../tests/harness-core/test_renderer_kovan.py)
+also check the registration field and generated instruction scope.
+
+This reduces exposure. The namespace can remain visible, and knowing a
+name grants no authority. The simulated provider already knew the call.
+Autonomous discovery by Luna remains unverified. Three authorized sessions
+were used. No real inference, personal installation change or new T006
+execution. The ninth live attempt remains spent and AC09 remains blocked.
+
 ## Kovan tool visibility
 
 Offline investigation at 1d429c8 on Windows, pinned Codex CLI 0.179.0.

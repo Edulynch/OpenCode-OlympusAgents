@@ -12,8 +12,8 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 · T006 / AC09 · Nine spent Luna-only attempts
 
-[Tool visibility](pilot-410.md#kovan-tool-visibility) 3/3 offline. Name limited
-to Kovan, namespace shared. No role ACL. [Live 9](pilot-410.md#ninth-live-luna-pilot) blocked.
+[Deferred tool](pilot-410.md#deferred-kovan-function) 3/3 offline passed.
+[Visibility](pilot-410.md#kovan-tool-visibility) · [Live 9](pilot-410.md#ninth-live-luna-pilot) blocked.
 [Atlas](pilot-410.md#atlas-format-validation) · [Live 8](pilot-410.md#eighth-live-luna-pilot)
 [Supervisor readiness](pilot-410.md#supervisor-readiness) passed offline.
 [Fifth result](pilot-410.md#fifth-live-luna-pilot) ended before dispatch.

@@ -7,7 +7,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from olympus.harnesses.codex.kovan import Blocked, Grant, KovanGate, digest, proposal
+from olympus.harnesses.codex.kovan import TOOL, Blocked, Grant, KovanGate, digest, proposal
 from olympus.harnesses.codex.qualification import Assignment, Host
 from olympus.harnesses.codex.tool_catalog import project_request
 from scripts.render_harnesses import RenderError, experimental_outputs
@@ -298,6 +298,20 @@ class KovanTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 proposal(data, "row", "flag", True)
+
+    def test_deferred_function_is_named_only_in_the_mediated_writer(self):
+        root = Path(__file__).resolve().parents[2]
+        host = dict(launch_dir=".", trusted_root=True, discovery=True, project_doc_max_bytes=32768,
+                    models={"gpt-6-luna": ["low", "medium", "high"]})
+        function, = TOOL["tools"]
+        self.assertIs(function["deferLoading"], True)
+        self.assertNotIn("deferLoading", TOOL)
+        name = function["name"]
+        for options in ({}, {"mediated": True}, {"mediated": True, "host_references": True},
+                        {"mediated": True, "host_references": True, "natural": True}):
+            rendered = experimental_outputs(root, host, **options)
+            found = {path.name for path, content in rendered.items() if name in content}
+            self.assertEqual(found, {"kovan.toml"} if options else set())
 
     def test_opt_in_only_changes_kael_and_kovan(self):
         root = Path(__file__).resolve().parents[2]

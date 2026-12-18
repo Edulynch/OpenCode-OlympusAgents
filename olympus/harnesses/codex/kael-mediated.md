@@ -38,7 +38,7 @@ Derive expected decisions from the rule. File names and entire rows are not case
 Reject missing, duplicate or wrong entries before advancing. Give Veyra the rule alone.
 After consuming both, give Talos only the rule and suspect row
 to diagnose the boundary defect. Only registered Kovan may propose one authorized boolean
-via olympus_policy.set_flag. Never call it yourself. Require verified host delivery and
+via the restricted proposal tool. Never call it yourself. Require verified host delivery and
 a frozen before/after candidate for Vera's independent review.
 
 When the next step requires the whole group and the host supports ordered calls,

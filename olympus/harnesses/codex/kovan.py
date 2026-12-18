@@ -20,6 +20,7 @@ TOOL = {
         {
             "type": "function",
             "name": "set_flag",
+            "deferLoading": True,
             "description": "Propose the assigned boolean change. No paths or commands.",
             "inputSchema": {
                 "type": "object",

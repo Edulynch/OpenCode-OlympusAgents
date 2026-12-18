@@ -114,6 +114,8 @@ Non-goals include restoring retired roles, automatic review, a scheduler,
    compatibility warnings, preview and rollback using disposable fixtures in
    both languages and themes. No writes to a different platform and no desktop
    dependency.
+  <!-- evospec-check: review "Review Studio Web isolated platform selection, CLI
+   preview and rollback, bilingual browser tests" -->
 - <a name="C-83a498ac23ae4b1291b3bed4c42cc42c"></a>
    The #412 release reviewer links offline CI, bilingual guides and per-surface
    evidence to an explicit support decision. Any missing mandatory guarantee

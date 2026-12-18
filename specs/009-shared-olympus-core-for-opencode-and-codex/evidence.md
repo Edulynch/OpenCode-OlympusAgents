@@ -137,3 +137,29 @@ Recipients are output filters, not host authentication. Live MCP and direct
 integration operations remain disabled. Future live verification requires
 separate permission and isolation evidence. EvoSpec T005 and AC08 are reported
 for human review.
+
+## #411 · Platform selection in Studio Web
+
+Implementation `7555baf972f4daa3cdfd76c476c9d435a1fd0f12` against master
+`b6a8ec164089c2d15d391567c1dabf015d01a8ef`. See the
+[English](../../docs/guide/model-profiles.md#codex-studio) and
+[Spanish](../../docs/guide/perfiles-de-modelos.md#codex-studio) operator guides.
+
+- AC10. In `studio/`, 15 Python tests passed with
+  `python -B -m unittest discover -s tests`. The loopback API rejected cross-platform
+  operations, injected paths, replayed or stale previews and overlapping OpenCode
+  settings. A disposable non-sandbox project exercised CLI update and rollback
+  against a trusted synthetic prior checkout. All original bytes were restored.
+  The operator-supplied Engram snapshot exposed availability only.
+- TypeScript and Vite built successfully. Seven Playwright cases passed with
+  `npm test`. The sandbox browser exercised both themes, English and Spanish,
+  retained the OpenCode draft, cancelled a preview, recovered from an injected
+  HTTP 422 and installed and removed Codex files. Local screenshots were inspected.
+  The existing Studio jobs own Windows and Linux coverage.
+- Codex has one immutable Experimental template, with inherited primary settings.
+  The OpenCode library remains independently editable. The server requires
+  an explicit startup binding for non-sandbox project changes. No client activation,
+  live MCP or inference, personal installation change or desktop dependency.
+
+EvoSpec T007 and AC10 were reported for human review. The separate #410 pilot
+remains gated by authorization and containment evidence.

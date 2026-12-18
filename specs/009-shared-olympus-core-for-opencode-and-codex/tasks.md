@@ -5,9 +5,9 @@
 
 ## Progress
 
-- 0 of 9 tasks complete; 5 reported but not complete.
+- 0 of 9 tasks complete; 6 reported but not complete.
 - 0 of 11 criteria verified or review accepted.
-- 7 awaiting review · 4 need evidence or follow-up.
+- 8 awaiting review · 3 need evidence or follow-up.
 
 Feature remains open; task reports and checks do not close it.
 
@@ -32,11 +32,12 @@ Next: use /evospec.review to inspect each pending report.
 - [ ] [T005] #409 Optional integrations — Reported.
   - Covers [AC08] | Requires T003
   - Review pending: [AC08]
-- [ ] [T006] #410 Authorized pilot — Not eligible to start.
+- [ ] [T006] #410 Authorized pilot — Ready.
   - Covers [AC09] | Requires T003, T004
-- [ ] [T007] #411 Studio Web — Not eligible to start.
+- [ ] [T007] #411 Studio Web — Reported.
   - Covers [AC10] | Requires T004, T005
-- [ ] [T008] #412 Support decision — Waiting for T006, T007.
+  - Review pending: [AC10]
+- [ ] [T008] #412 Support decision — Waiting for T006.
   - Covers [AC11] | Requires T006, T007
 - [ ] [T009] #404 Historical capability assessment — Ready.
   - Covers [AC01]
@@ -52,7 +53,7 @@ Next: use /evospec.review to inspect each pending report.
 - [ ] [AC07] Review pending · [T004]
 - [ ] [AC08] Review pending · [T005]
 - [ ] [AC09] Evidence pending · [T006]
-- [ ] [AC10] Evidence pending · [T007]
+- [ ] [AC10] Review pending · [T007]
 - [ ] [AC11] Evidence pending · [T008]
 
 ### Verification evidence
@@ -64,6 +65,7 @@ Next: use /evospec.review to inspect each pending report.
 - [AC06] · [T003] — Review pending. Inspect the reported result.
 - [AC07] · [T004] — Review pending. Inspect the reported result.
 - [AC08] · [T005] — Review pending. Inspect the reported result.
+- [AC10] · [T007] — Review pending. Inspect the reported result.
 
 Use /evospec.review for full reports and remaining decisions.
 

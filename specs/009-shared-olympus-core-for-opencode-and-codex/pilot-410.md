@@ -3,6 +3,70 @@
 **T006 blocked. AC09 unverified.** All four separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Supervisor references for five specialists
+
+2026-12-18, baseline 67ddd49, Windows CLI 0.179.0. This supersedes the
+Atlas-only exact-message experiment below. Only the disposable App Server
+and scripted local provider were used. T006 remains blocked at four attempts.
+
+### Contract
+
+Kael alone calls spawn and wait. The [supervisor](supervisor_410.py) observes
+and validates those launches. It neither chooses a specialist nor synthesizes
+an answer. The host_references option requires mediated rendering. Without
+the option the six standard and six mediated outputs each matched their
+respective baseline byte for byte. No change to Core, subscription admission,
+installation or the normal OpenCode route.
+
+Each delegated message contains a free question and an evidence object.
+The host supplies the fixed disclosure rule in the exercise instructions.
+The [hook](pilot_hook_410.py) checks the role, launch shape, order and typed
+evidence before launch. It rejects duplicate JSON keys, changed facts, extra
+fields and model-supplied assignment labels. Object ordering, whitespace and
+the wording of the question do not establish identity. The question conveys
+intent only and cannot grant permissions. This checks facts and identity,
+not the semantic correctness of arbitrary prose.
+
+| Role | Evidence from the pinned exercise | Result boundary |
+| --- | --- | --- |
+| Atlas | Original policy | Exactly four distinct correct decisions |
+| Veyra | Rule only, empty evidence object | Original findings on the unchanged candidate |
+| Talos | Original private row | Original assessment before Kovan may start |
+| Kovan | Original private row | Single mediated operation, verified effect and delivery |
+| Vera | Complete before and after tables | Frozen verified candidate and independent PASS required |
+
+The supervisor creates a one-use [binding](../../olympus/harnesses/codex/pilot_guard.py)
+for each validated child using its role, task, attempt, session, original
+candidate digest, native parent and turn, checked spawn call, child and turn.
+It checks the unchanged inventory before the edit and the exact approved
+postcondition for Kovan's result and Vera's admission and result. A receipt
+pairs the assignment fingerprint with the original reply digest. It records
+attribution even for a negative verdict. Reconciliation separately requires
+all five receipts, specialist closure, verified delivery and both verdicts.
+There is no fallback to text-based attribution when a check fails.
+
+### Reproduction and observations
+
+Use the [PowerShell rehearsal command](#third-supervisor-rehearsal) with these
+OLYMPUS_410_THIRD values. The host case now exercises the full set of roles.
+
+| Case | Observed in the isolated fixture |
+| --- | --- |
+| host | All five receipts, one verified edit, reconciled in 12 local requests |
+| host-reword | Different questions, key order and whitespace, same outcome in 12 requests |
+| host-scope | Changed policy denied before Atlas sampling |
+| host-wrong | Invalid Atlas decision stopped before Talos |
+| host-stale | Forged session label in Talos reply stopped before Kovan |
+| host-deny | Unauthorized Kovan tool denied, no edit |
+| host-review | Vera rejected after one verified edit, Kael PASS did not reconcile |
+
+The negative review kept the observed effect until disposable cleanup. No
+rollback or retry was inferred. Unit coverage includes changed coordinates,
+stale inventory, duplicate evidence keys, numeric substitutions for booleans,
+replay and mismatched roles. The isolated renderer suite in scripts/qualify.ps1
+passed 72 tests. Core qualification and 12 managed OpenCode outputs passed.
+These checks cannot establish live model adherence, token cost or AC09 acceptance.
+
 ## Offline Atlas reference audit
 
 2026-12-18 against 1f6d5eb, Windows CLI 0.179.0. No live model, personal

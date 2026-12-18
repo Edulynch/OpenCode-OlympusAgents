@@ -12,6 +12,11 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 · T006 / AC09 · Four spent Luna-only attempts
 
+[Supervisor references](pilot-410.md#supervisor-references-for-five-specialists)
+bind five original results to native identities and verified evidence. Only Kael
+dispatches. All 18 loopback cases and 72 renderer tests passed. The host option
+supersedes the Atlas-only experiment. No live submission or installation change.
+
 [Fourth result](pilot-410.md#fourth-live-luna-pilot) stopped at 7.969 s on the
 Atlas reference prefix. Kael launched Atlas and Veyra. No edit, 3/4 usages
 measured. T006 blocked, AC09 unverified. No retry. Earlier notes are historical.

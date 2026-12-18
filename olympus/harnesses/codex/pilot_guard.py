@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -164,28 +165,65 @@ def reference_shape(text, refs):
     return {"prefix": text.startswith(refs + " "), "fields": fields}
 
 
-def atlas_scope(rule, policy):
-    return (
-        "Return only four space-separated visibility.status=allow|deny entries. "
-        "Cross public/private with approved/pending. Derive the expected decisions from the rule. "
-        + rule + " " + policy
-    )
+# No assignment authority comes from model text. The host derives these
+# payloads from the pinned original and the one permitted postcondition.
+def role_evidence(before, after):
+    return {
+        "atlas": {"policy": before},
+        "veyra": {},
+        "talos": {"private": before["private"]},
+        "kovan": {"private": before["private"]},
+        "vera": {"before": before, "after": after},
+    }
 
 
-class AtlasBinding:
-    """Bind the original Atlas answer to one verified native assignment."""
+def unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Duplicate field")
+    return obj
 
-    def __init__(self, refs, session, parent, parent_turn, call, child, turn):
-        if not all((refs, session, parent, parent_turn, call, child, turn)) or parent == child:
-            raise ValueError("Incomplete Atlas binding")
-        self.key = (refs, session, parent, parent_turn, call, child, turn)
+
+def check_question(text, expected):
+    """Check typed evidence, leaving question wording to Kael."""
+    if not isinstance(text, str) or len(text) > 4096:
+        raise ValueError("Invalid assignment")
+    try:
+        obj = json.loads(text, object_pairs_hook=unique_fields)
+    except RecursionError as exc:
+        raise ValueError("Nested assignment") from exc
+    if not isinstance(obj, dict) or obj.keys() != {"question", "evidence"}:
+        raise ValueError("Invalid assignment fields")
+    check_content(obj["question"])
+    # JSON serialization keeps true distinct from 1 and false from 0.
+    if json.dumps(obj["evidence"], sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError("Unexpected role evidence")
+
+
+def check_content(text):
+    if not isinstance(text, str) or not text.strip() or re.search(
+        r"\b(?:task|attempt|session|candidate)\s*=", text, re.IGNORECASE
+    ):
+        raise ValueError("Empty content or model-supplied assignment references")
+
+
+class SpecialistBinding:
+    """One original result per verified native child. No dispatch capability."""
+
+    def __init__(self, role, refs, session, parent, parent_turn, call, child, turn):
+        self.key = (role, refs, session, parent, parent_turn, call, child, turn)
+        if (role not in ROLES - {"kael"} or parent == child
+                or not all(isinstance(v, str) and v.strip() for v in self.key)):
+            raise ValueError("Incomplete specialist binding")
         self.used = False
 
-    def accept(self, text, *, key, scope_matches, candidate_matches):
-        if self.used or key != self.key or not scope_matches or not candidate_matches:
-            raise ValueError("Unbound Atlas answer")
+    def accept(self, text, *, key, candidate_matches):
+        if self.used or key != self.key or not candidate_matches:
+            raise ValueError("Unbound specialist answer")
         self.used = True
-        validate_matrix(text)
+        check_content(text)
+        if self.key[0] == "atlas":
+            validate_matrix(text)
         return {
             "assignment": reference(json.dumps(self.key)),
             "answer": hashlib.sha256(text.encode()).hexdigest(),

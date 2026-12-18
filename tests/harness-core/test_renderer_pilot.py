@@ -9,7 +9,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from olympus.harnesses.codex.pilot_guard import (
-    AtlasBinding, correlate, deny_pre_tool, record_denial, reference_shape, root_response, validate_atlas,
+    SpecialistBinding, check_question, correlate, deny_pre_tool, record_denial, reference_shape, root_response, validate_atlas,
 )
 
 
@@ -108,9 +108,9 @@ class ResponseTests(unittest.TestCase):
         self.assertEqual(row["reported_reason"], "REVIEW")
 
 
-class AtlasBindingTests(unittest.TestCase):
+class SpecialistBindingTests(unittest.TestCase):
     refs = "task=T006 attempt=private-a session=private-s candidate=private-c"
-    key = (refs, "private-s", "root", "root-turn", "call", "child", "child-turn")
+    key = ("atlas", refs, "private-s", "root", "root-turn", "call", "child", "child-turn")
     cells = "public.approved=allow public.pending=deny private.approved=deny private.pending=deny"
 
     def test_diagnostics_distinguish_absent_changed_duplicate_and_misordered(self):
@@ -124,8 +124,8 @@ class AtlasBindingTests(unittest.TestCase):
         self.assertEqual(set(reordered["fields"].values()), {"match"})
 
     def test_scoped_receipt_preserves_original_and_rejects_replay(self):
-        binding = AtlasBinding(*self.key)
-        args = dict(key=self.key, scope_matches=True, candidate_matches=True)
+        binding = SpecialistBinding(*self.key)
+        args = dict(key=self.key, candidate_matches=True)
         receipt = binding.accept(self.cells, **args)
         self.assertEqual(receipt["answer"], hashlib.sha256(self.cells.encode()).hexdigest())
         self.assertNotIn("private-", json.dumps(receipt))
@@ -136,13 +136,41 @@ class AtlasBindingTests(unittest.TestCase):
         for i in range(len(self.key)):
             changed = self.key[:i] + ("stale",) + self.key[i+1:]
             with self.subTest(i=i), self.assertRaises(ValueError):
-                AtlasBinding(*self.key).accept(self.cells, key=changed, scope_matches=True, candidate_matches=True)
-        for scope, candidate in [(False, True), (True, False)]:
+                SpecialistBinding(*self.key).accept(self.cells, key=changed, candidate_matches=True)
+        with self.assertRaises(ValueError):
+            SpecialistBinding(*self.key).accept(self.cells, key=self.key, candidate_matches=False)
+
+    def test_all_five_bind_independent_originals_without_model_identifiers(self):
+        ids = set()
+        for role in ("atlas", "veyra", "talos", "kovan", "vera"):
+            key = (role, *self.key[1:])
+            message = self.cells if role == "atlas" else "Observed evidence."
+            bound = SpecialistBinding(*key)
+            ids.add(bound.accept(message, key=key, candidate_matches=True)["assignment"])
             with self.assertRaises(ValueError):
-                AtlasBinding(*self.key).accept(self.cells, key=self.key, scope_matches=scope, candidate_matches=candidate)
+                SpecialistBinding(*key).accept("session=forged evidence", key=key, candidate_matches=True)
+        self.assertEqual(len(ids), 5)
+        with self.assertRaises(ValueError):
+            SpecialistBinding("kael", *self.key[1:])
+
+    def test_question_is_free_but_evidence_is_typed_and_unique(self):
+        expected = {"private": {"approved": True, "pending": False}}
+        for question in ("Diagnose the rule.", "¿Qué límite se incumple?"):
+            check_question(json.dumps({"evidence": expected, "question": question}, sort_keys=True), expected)
+        for bad in (
+            '{"question":"Q","evidence":{"private":{"pending":false,"approved":1}}}',
+            '{"question":"Q","evidence":{"private":{"pending":false,"approved":false}}}',
+            '{"question":"Q","evidence":{},"evidence":{"private":{"approved":true,"pending":false}}}',
+            json.dumps({"question": " ", "evidence": expected}),
+            json.dumps({"question": "Q", "evidence": expected, "role": "other"}),
+            json.dumps({"question": "task=other", "evidence": expected}),
+            "not json",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                check_question(bad, expected)
 
     def test_host_never_repairs_supplied_identifiers_or_wrong_decisions(self):
         for bad in (self.refs + " " + self.cells, "task=other " + self.cells,
                     self.cells.replace("private.approved=deny", "private.approved=allow")):
             with self.assertRaises(ValueError):
-                AtlasBinding(*self.key).accept(bad, key=self.key, scope_matches=True, candidate_matches=True)
+                SpecialistBinding(*self.key).accept(bad, key=self.key, candidate_matches=True)

@@ -279,7 +279,7 @@ class FifthPilotTests(unittest.TestCase):
             self.fail("unexpected RPC")
         for kwargs in ({}, {"authorize": forbidden}, {"checkpoint": forbidden}):
             with self.assertRaises(RuntimeError):
-                self.launch["launch_seventh"](
+                self.launch["launch_eighth"](
                     provider="subscription", rpc=forbidden, client=None, project=None, lab=None,
                     inventory=forbidden, exe=None, **kwargs,
                 )
@@ -288,6 +288,9 @@ class FifthPilotTests(unittest.TestCase):
 
         with self.assertRaises(RuntimeError):
             self.launch["launch_fifth"](provider="subscription", authorize=forbidden, checkpoint=forbidden)
+
+        with self.assertRaises(RuntimeError):
+            self.launch["launch_seventh"](provider="subscription", authorize=forbidden, checkpoint=forbidden)
 
     def test_natural_pilot_rejects_subscription_before_rpc(self):
         with self.assertRaisesRegex(RuntimeError, "offline only"):
@@ -330,11 +333,11 @@ class FifthPilotTests(unittest.TestCase):
                     verify(project, client, cfg)
 
     def test_stale_receipts_cannot_authorize_a_new_submission(self):
-        check = self.launch["require_seventh_checkpoint"]
-        row = dict(attempt=7, status="OUTCOME_UNKNOWN", task_id="T-adfcaa57378f44538c27dba7c2882c15",
+        check = self.launch["require_eighth_checkpoint"]
+        row = dict(attempt=8, status="OUTCOME_UNKNOWN", task_id="T-adfcaa57378f44538c27dba7c2882c15",
                    feature_id="F-e397fc10ccc24e36a94f8c68fa33b29c")
         check(row)
-        for bad in (None, True, dict(row, attempt=6), dict(row, status="REPORTED"),
+        for bad in (None, True, dict(row, attempt=7), dict(row, status="REPORTED"),
                     dict(row, task_id="other"), dict(row, feature_id="other")):
             with self.assertRaises(RuntimeError):
                 check(bad)

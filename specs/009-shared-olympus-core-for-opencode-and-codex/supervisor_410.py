@@ -167,16 +167,16 @@ def check_subscription(cfg, account, rates, models):
     )
 
 
-def require_seventh_checkpoint(receipt):
+def require_eighth_checkpoint(receipt):
     """Accept only the execution returned by an atomic T006 begin."""
     if not (
         isinstance(receipt, dict)
-        and receipt.get("attempt") == 7
+        and receipt.get("attempt") == 8
         and receipt.get("status") == "OUTCOME_UNKNOWN"
         and receipt.get("task_id") == "T-adfcaa57378f44538c27dba7c2882c15"
         and receipt.get("feature_id") == "F-e397fc10ccc24e36a94f8c68fa33b29c"
     ):
-        raise RuntimeError("EvoSpec did not grant attempt seven")
+        raise RuntimeError("EvoSpec did not grant attempt eight")
 
 
 def launch_fifth(*, provider, **kwargs):
@@ -186,8 +186,17 @@ def launch_fifth(*, provider, **kwargs):
     _launch(provider=provider, ready=False, **kwargs)
 
 
-def launch_seventh(**kwargs):
-    _launch(ready=True, natural=False, **kwargs)
+def launch_seventh(*, provider, **kwargs):
+    if provider != "offline":
+        raise RuntimeError("Replay only")
+    _launch(provider=provider, ready=True, natural=False, **kwargs)
+
+
+def launch_eighth(*, provider, **kwargs):
+    """Separate one-shot subscription entry for the natural delegation pilot."""
+    if provider != "subscription":
+        raise RuntimeError("Subscription required")
+    _launch(provider=provider, ready=True, natural=True, **kwargs)
 
 
 def launch_natural(*, provider, **kwargs):
@@ -215,10 +224,10 @@ def _launch(
     """Use an already initialized disposable App Server. No login or credential loading."""
     if not __debug__ or provider not in {"offline", "subscription"}:
         raise RuntimeError("Invalid pilot provider")
-    if natural and (provider != "offline" or not ready):
-        raise RuntimeError("Natural pilot is offline only")
     live = provider == "subscription"
-    if live and (not ready or not callable(authorize) or not callable(checkpoint)):
+    if live and (
+        not natural or not ready or not callable(authorize) or not callable(checkpoint)
+    ):
         raise RuntimeError(
             "Fresh operator authorization and EvoSpec checkpoint required"
         )
@@ -240,8 +249,8 @@ def _launch(
         else "b453c137bace52d04fa0309894da9bae97fff6050f36ec8a4299c1d429090ea4"
     )
     candidate = digest(json.dumps(files, sort_keys=True).encode())
-    attempt = "live-7" if live else ("rehearsal-7" if ready else "rehearsal-5")
-    if natural:
+    attempt = "live-8" if live else ("rehearsal-7" if ready else "rehearsal-5")
+    if natural and not live:
         attempt = "natural-offline"
     if ready:
         verify_guide(project, client, cfg, natural=natural)
@@ -261,7 +270,7 @@ def _launch(
         if authorize(attempt, candidate) is not True:
             raise RuntimeError("Live submission not authorized")
         # Exclusive, per-lab reservation. The host also checkpoints across labs.
-        (lab / "live-7.claim").touch(exist_ok=False)
+        (lab / "live-8.claim").touch(exist_ok=False)
         check_subscription(
             cfg,
             rpc(6, "account/read", refreshToken=False)["account"],
@@ -344,8 +353,8 @@ def _supervise(
     if provider != "offline" and not (
         provider == "subscription"
         and host_references
-        and attempt == "live-7"
-        and prompt == FIFTH_PROMPT
+        and attempt == "live-8"
+        and prompt == NATURAL_PROMPT
         and callable(live_checkpoint)
     ):
         raise RuntimeError("Live admission not authorized")
@@ -416,10 +425,12 @@ def _supervise(
     if host_references:
         receipts = audit["receipts"] = {}
         scopes = pilot_guard.role_evidence(json.loads(base), json.loads(expected))
-        natural = attempt == "natural-offline"
+        natural = attempt in {"natural-offline", "live-8"}
         proofs = {}
         if natural:
-            assert provider == "offline" and prompt == NATURAL_PROMPT
+            assert prompt == NATURAL_PROMPT and (provider == "offline") == (
+                attempt == "natural-offline"
+            )
             for role, facts in scopes.items():
                 doc = project / ".codex/agents" / (role + ".toml")
                 guide = tomllib.loads(doc.read_text(encoding="utf8"))[
@@ -481,8 +492,8 @@ def _supervise(
 
         threading.Thread(target=watcher, daemon=True).start()
         if provider == "subscription":
-            require_seventh_checkpoint(live_checkpoint(attempt, candidate))
-        if attempt in {"live-7", "rehearsal-7", "natural-offline"}:
+            require_eighth_checkpoint(live_checkpoint(attempt, candidate))
+        if attempt in {"live-8", "rehearsal-7", "natural-offline"}:
             audit["readiness"] = {
                 "guide": "verified",
                 "supervisor": "ready",

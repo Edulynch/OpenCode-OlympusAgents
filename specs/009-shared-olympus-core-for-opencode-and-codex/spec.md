@@ -79,12 +79,16 @@ Non-goals include restoring retired roles, automatic review, a scheduler,
    MCP and missing controls offline. If a protected effect cannot be contained,
    the adapter must decline it. No recursive worker, duplicate consent or
    permission escalation.
+  <!-- evospec-check: review "Review synthetic Codex inherited authority and
+   isolation matrix" -->
 - <a name="C-3aeca3936dde45fab608ab85261cb438"></a>
    The #407 lifecycle reviewer traces task, attempt, session and candidate
    through delayed, duplicate, missing, stale and conflicting results. Preserve
    reservations and writer ownership until their respective gates clear. A
    missing result never becomes success or a blind retry. Reconcile original
    test evidence before completion.
+  <!-- evospec-check: review "Review Codex offline lifecycle and original test
+   evidence fixtures" -->
 - <a name="C-fba6f74b694140ae8bfaafb0d3bb9f28"></a>
    The #408 CLI owner proves preview, targeted installation, update, diagnosis,
    rollback and removal with existing and modified files in disposable homes.

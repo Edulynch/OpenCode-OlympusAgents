@@ -55,3 +55,28 @@ Trust, model availability and discovery were simulated. This does not demonstrat
 native activation, permission enforcement (#407), installation (#408) or behavior
 under inference (#410). No live inference, profile changes or installation writes.
 EvoSpec T002 and both reviews were reported. Human acceptance remains pending.
+
+## #407 · Codex isolation and lifecycle
+
+Implementation `6096da880bda897f765fcab857174993b453343d` against master
+`e465164cba05f02b84d6551f9e0247242c52aa87`. The
+[role matrix and entry gates](../../docs/HARNESSES.md#experimental-isolation-and-pilot-gates)
+distinguish static, simulated and blocked checks.
+
+- AC05. Five parsed specialist files reduce features and skills. Kael receives
+  Core authority and lifecycle rules in a 15,316-byte guide. Simulated scoped
+  reads, native ASK, denial, cancellation, prohibited targets, missing controls,
+  inherited MCP, recursion and supplied-only roles exercised offline.
+- AC06. Synthetic traces cover reservations, thread closure, independent review,
+  stable inputs, conflicting resources, stale identities, delayed activity,
+  duplicates, partial and conflicting results. The #354 regression preserves the
+  original selector, exit, counts and exact reported cleanup through a summary gap.
+  Simulated writer traces grant no write permission.
+- All 34 tests passed with
+  `python -B -m unittest discover -s tests/harness-core -p "test_renderer*.py"`.
+  The default check passed against all 12 outputs rendered from the base archive.
+  The documentation checker passed with six pre-existing historical exclusions.
+
+Effective client restrictions remain partial. Both native pilots remain blocked.
+No model calls, host permission changes, personal installations or real child
+sessions. EvoSpec recorded T003 and both evidence reports for human review.

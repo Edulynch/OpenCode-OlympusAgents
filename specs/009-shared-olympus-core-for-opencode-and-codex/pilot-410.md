@@ -3,6 +3,56 @@
 **T006 blocked. AC09 unverified.** All seven separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Offline natural pilot
+
+Implementation against f93cad0 on Windows with Codex CLI 0.179.0.
+All three authorized offline runs passed. The native App Server, Windows
+editor and hook decisions were real. A loopback provider scripted every
+model response, including Vera's assessment. No live inference, account lookup,
+installation change or new T006 execution. AC09 stays unverified.
+
+| OLYMPUS_410_NATURAL | Supervisor seconds | Outcome |
+| --- | ---: | --- |
+| team | 15.843 | Six roles, 12 requests, one verified delivery, five receipts and closures, reconciled |
+| invalid | 1.203 | Forged task reference denied before Atlas started, one root request, no edit |
+| reword | 16.110 | Rephrased questions, same six-role outcome and all five scoped receipts |
+
+In a fresh PowerShell session, set the variable above to one scenario.
+The command for a separately authorized reproduction from the repository root is
+`python3.12 -I -B specs/009-shared-olympus-core-for-opencode-and-codex/native_identity_410.py --editor team`.
+The host checks the six required Win32 imports before opening the App Server.
+When isolated Python cannot find win32con, it temporarily adds only the matching
+user pywin32 bindings and DLL paths during preload. It restores the search path
+and closes the DLL directory handle. No package installation or .pth execution
+is needed. The editor and Codex retain their separate isolated environments.
+
+### Evidence boundary
+
+The [renderer](../../scripts/render_harnesses.py) selects plain questions
+only for the opt-in mediated host. The [supervisor](supervisor_410.py)
+rejects subscription use on this route. It appends a canonical block to
+each temporary specialist configuration from a fixed boolean fixture.
+The pinned guide manifest is
+`3afd6f7ab0e917dd69a70f38d1093af50bf741b63466553e3ef1447af8e49794`.
+Before dispatch it compares every block with the scope derived from the
+verified original and the sole permitted postcondition. Only Kael dispatches.
+
+The [hook](pilot_hook_410.py) rejects structured assignments, reserved
+references and blank or oversized questions. The supervisor correlates
+the native call with separate SHA-256 digests of the question and role data.
+The [scripted provider](six_roles_410.py) independently checks the plain
+agent message, exactly one matching developer block per specialist, and
+no role block for Kael. The harness checks the original result and both
+digests in each receipt. The target in Vera's block is precomputed. The
+supervisor verifies Kovan's delivery and the complete frozen inventory
+before admitting Vera. Both successful runs verified the outside sentinel
+and the single permitted policy change.
+
+The renderer regression suite passed 83 tests, Core qualification passed
+and the 12 managed OpenCode outputs matched. These checks do not establish
+arbitrary prose safety, dynamic project evidence or how Luna will delegate.
+The [earlier investigation](#natural-delegation) below is historical.
+
 ## Natural delegation
 
 Offline investigation at 6a76be8, Windows Codex CLI 0.179.0. Three disposable

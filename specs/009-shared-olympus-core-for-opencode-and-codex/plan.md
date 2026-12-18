@@ -12,7 +12,8 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 · T006 / AC09 · Seven spent Luna-only attempts
 
-[Natural delegation](pilot-410.md#natural-delegation) 3/3 offline. Four roles, no Vera.
+[Natural pilot](pilot-410.md#offline-natural-pilot) 3/3 offline passed.
+No live retry. AC09 unverified.
 [Live 7](pilot-410.md#seventh-live-luna-pilot)
 [Sixth result](pilot-410.md#sixth-live-luna-pilot) · [Audit](pilot-410.md#spawn-denial-audit)
 

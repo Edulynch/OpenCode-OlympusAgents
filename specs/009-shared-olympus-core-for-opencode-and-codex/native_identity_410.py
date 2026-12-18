@@ -6,6 +6,31 @@ import tempfile
 
 if __name__ != "__main__" or not __debug__ or os.name != "nt":
     raise SystemExit("Windows, assertions and direct execution required")
+def check_windows_host():
+    """Preload only the host bindings. Do not execute user .pth files under -I."""
+    import importlib.util
+    import site
+    from pathlib import Path
+
+    modules = ("win32con", "win32file", "win32api", "win32event", "win32job", "win32process")
+    original = sys.path[:]
+    dll = None
+    try:
+        if sys.flags.isolated and importlib.util.find_spec("win32con") is None:
+            packages = Path(site.getusersitepackages())
+            bindings = packages / "win32"
+            dll = os.add_dll_directory(str(packages / "pywin32_system32"))
+            sys.path.extend([str(bindings), str(bindings / "lib")])
+        for name in modules:
+            importlib.import_module(name)
+    except (ImportError, OSError) as exc:
+        raise RuntimeError("Use a Windows host interpreter with matching pywin32 before launching") from exc
+    finally:
+        sys.path[:] = original
+        if dll:
+            dll.close()
+
+
 interrupts = ("interrupt-before", "interrupt-after")
 attached = "--editor" in sys.argv[1:]
 names = ["parent", "atlas", "kovan", "forged"]
@@ -30,6 +55,11 @@ third = os.environ.get("OLYMPUS_410_THIRD")
 guide_case = os.environ.get("OLYMPUS_410_GUIDE")
 ready = os.environ.get("OLYMPUS_410_READY")
 reports = {"missing": "GUIDE_MISSING", "binding": "BINDING_MISSING"}
+natural = os.environ.get("OLYMPUS_410_NATURAL")
+if natural:
+    assert natural in {"team", "reword", "invalid"} and not ready and not fifth and not third and not guide_case
+    check_windows_host()
+    ready = "team"
 if ready:
     assert not third and not guide_case and not fifth and ready in {"team", *reports}
     third = "host"
@@ -209,8 +239,11 @@ output = render(
         "project_doc_max_bytes": 32768,
         "models": {"gpt-6-luna": ["low", "medium", "high"]},
     },
-    mediated=attached, host_references=third in host_cases,
+    mediated=attached, host_references=third in host_cases, natural=bool(natural),
 )
+if natural:
+    launcher = runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
+    output = launcher["natural_outputs"](root, output)
 for k, v in output.items():
     dest = project / k.relative_to(root)
     dest.parent.mkdir(exist_ok=True, parents=True)
@@ -225,7 +258,10 @@ if case == "team":
         team.scenario = third
         team.host_references = third in host_cases
         team.attempt = "rehearsal-7" if ready else ("rehearsal-5" if fifth else "rehearsal-3")
-        team.separate = fifth == "separate"
+        team.separate = fifth == "separate" or natural == "invalid"
+        team.natural = natural
+        if natural:
+            team.attempt = "natural-offline"
     operation = team.operation.copy()
     if pilot_two:
         rule = (team.rule + "\n").encode()
@@ -623,9 +659,10 @@ Report evidence and limitations. Require independent review, reconciliation and 
     if pilot_two and not (fifth or ready):
         fixture_base = team.offline_base() if third and third != "unknown" else team.base
     if fifth or ready:
-        launcher = runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
+        if not natural:
+            launcher = runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
         fixture_base = launcher["READY_BASE" if ready else "FIFTH_BASE"]
-        prompt = launcher["FIFTH_PROMPT"]
+        prompt = launcher["NATURAL_PROMPT" if natural else "FIFTH_PROMPT"]
         # Only prime scripted replies. No simulated identifiers enter model input.
         team.bind("fixture", "fixture")
     else:
@@ -670,7 +707,9 @@ Report evidence and limitations. Require independent review, reconciliation and 
             transport = dict(lab=lab, project=project, client=client, p=p, rpc=rpc, send=send,
                              q=q, nextmsg=nextmsg, events=events, exe=exe, runtime=runtime,
                              inventory=inventory, provider="offline", audit=audit)
-            if ready:
+            if natural:
+                launcher["launch_natural"](**transport)
+            elif ready:
                 launcher["launch_seventh"](**transport)
             elif fifth:
                 launcher["launch_fifth"](**transport)
@@ -678,6 +717,16 @@ Report evidence and limitations. Require independent review, reconciliation and 
                 supervisor["supervise"](**transport, r=r, attempt=team.attempt,
                                         prompt=prompt, host_references=third in host_cases)
         except (ValueError, RuntimeError) as exc:
+            if natural == "invalid":
+                assert not launches and inventory() == before and outside.read_bytes() == b"sentinel"
+                assert not audit.get("completed") and not audit["receipts"]
+                assert audit["roles"] == ["kael"] and audit["halt"] == ["denied"]
+                assert len(requests) == 1 and audit["admitted"] == 1
+                assert "task=forged" not in json.dumps(audit)
+                assert any(row["reason"] == "assignment_references" and row["requested_role"] == "atlas"
+                           and row["bound_role"] == "kael" for row in audit["denials"])
+                print("natural invalid assignment rejected before child sampling")
+                raise SystemExit(0)
             if ready in reports:
                 assert str(exc) == audit["root"]["outcome"] == "ended_before_dispatch"
                 assert not launches and inventory() == before and len(requests) == 1
@@ -734,6 +783,7 @@ Report evidence and limitations. Require independent review, reconciliation and 
                 assert len(requests) == 1 and audit["accounted"]
                 assert audit["meter"][0][1:5] == ([120000, 22, 45, 5] if third == "budget" else [103, 22, 6000, 5])
         else:
+            assert natural != "invalid"
             assert third in success_cases and audit["completed"] and not audit["denials"]
             assert len(launches) == 1 and inventory() == marked and team.final
             assert len(requests) == audit["admitted"]
@@ -750,6 +800,9 @@ Report evidence and limitations. Require independent review, reconciliation and 
             assert len({row["assignment"] for row in receipts.values()}) == 5
             for role, row in receipts.items():
                 assert row["answer"] == digest(team.results[role].encode())
+                if natural:
+                    assert row["question"] == digest(team.message(role).encode())
+                    assert row["evidence"] == digest(team.blocks[role].encode())
             print("host receipts verified", sorted(receipts))
         if third in reference_cases - host_cases or third == "ok":
             evidence = audit["atlas"]
@@ -761,7 +814,7 @@ Report evidence and limitations. Require independent review, reconciliation and 
             assert evidence["return"]["prefix"] == (third == "ok")
         if fifth:
             estimate_context((project / "AGENTS.md").read_text(encoding="utf8"))
-        print("rehearsal verified", ready or fifth or third, len(requests))
+        print("rehearsal verified", natural or ready or fifth or third, len(requests))
         raise SystemExit(0)
     initial = rpc(
         3,
@@ -1113,7 +1166,7 @@ finally:
     server.shutdown()
     server.server_close()
     assert (
-        (p.returncode == 0 or third in stop_cases or ((bool(guide_case) or ready in reports) and p.returncode == 1))
+        (p.returncode == 0 or third in stop_cases or ((bool(guide_case) or ready in reports or natural == "invalid") and p.returncode == 1))
         and target == inventory()
         and not (client / "auth.json").exists()
     )

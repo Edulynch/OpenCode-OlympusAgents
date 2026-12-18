@@ -12,6 +12,7 @@ from pilot_guard import (
     check_question,
     deny_pre_tool,
     halt_once,
+    natural_assignment,
     reference,
     reference_shape,
 )
@@ -67,7 +68,10 @@ try:
             require(r in roles[1:], "spawn_role")
             require(args.get("task_name") == r, "spawn_task_name")
             require(args.get("fork_turns") == "none", "spawn_fork_turns")
-            require(set(args) <= {"agent_type", "task_name", "message", "fork_turns"}, "spawn_extra_fields")
+            require(
+                set(args) <= {"agent_type", "task_name", "message", "fork_turns"},
+                "spawn_extra_fields",
+            )
             req = {
                 "atlas": [],
                 "veyra": [],
@@ -80,9 +84,17 @@ try:
             require(not (base / "halt").exists(), "stop")
             scopes = base / "role-evidence"
             if scopes.exists():
-                check_question(args.get("message"), json.loads(scopes.read_text())[r])
+                data = json.loads(scopes.read_text())
+                if data.get("mode") == "natural":
+                    proof = natural_assignment(
+                        args.get("message"), r, data["scopes"][r]
+                    )
+                    checked = json.dumps(dict(proof, call=d["tool_use_id"]))
+                else:
+                    check_question(args.get("message"), data[r])
+                    checked = d["tool_use_id"]
                 with (base / ("checked-" + r)).open("x") as out:
-                    out.write(d["tool_use_id"])
+                    out.write(checked)
             elif r == "atlas":
                 refs = (base / "expected-refs").read_text()
                 with (base / "atlas-dispatch").open("x") as out:

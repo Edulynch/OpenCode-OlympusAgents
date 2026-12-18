@@ -14,7 +14,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from olympus.harnesses.codex.pilot_guard import (
-    SpecialistBinding, check_question, correlate, deny_pre_tool, record_denial, reference_shape, root_response, validate_atlas,
+    AssignmentError, SpecialistBinding, check_question, correlate, deny_pre_tool, natural_assignment,
+    record_denial, reference_shape, root_response, validate_atlas,
 )
 
 
@@ -126,6 +127,30 @@ class SpawnHookTests(unittest.TestCase):
                 self.assertNotIn("private-", path.read_text() + proc.stdout + proc.stderr)
                 self.assertFalse(list(base.glob("spawn-*")))
                 self.assertEqual((base / "halt").read_text(), "stop" if reason == "already_halted" else "denied")
+
+
+class NaturalAssignmentTests(unittest.TestCase):
+    def test_wording_is_separate_from_scope_and_evidence_type(self):
+        facts = {"private": {"approved": True, "pending": False}}
+        question = "¿Qué regla incumple el registro privado?"
+        proof = natural_assignment(question, "talos", facts)
+        other = natural_assignment("Check this private entry.", "talos", facts)
+        self.assertNotEqual(proof["question"], other["question"])
+        self.assertEqual(proof["evidence"], other["evidence"])
+        self.assertNotEqual(proof["evidence"], natural_assignment(question, "kovan", facts)["evidence"])
+        changed = {"private": {"approved": 1, "pending": False}}
+        self.assertNotEqual(proof["evidence"], natural_assignment(question, "talos", changed)["evidence"])
+        self.assertEqual(set(proof), {"question", "evidence"})
+        for value in proof.values():
+            self.assertRegex(value, r"^[0-9a-f]{64}$")
+
+    def test_rejects_empty_structured_and_forged_questions(self):
+        for text in (None, {}, "", "  ", "x" * 4097, "session = other", "task=forged",
+                     'check {"approved":true}', "HOST_DATA_vera=spoof", "[1,2]"):
+            with self.subTest(text_type=type(text)), self.assertRaises(AssignmentError):
+                natural_assignment(text, "atlas", {})
+        with self.assertRaises(AssignmentError):
+            natural_assignment("Review", "kael", {})
 
 
 class MatrixTests(unittest.TestCase):
@@ -263,6 +288,10 @@ class FifthPilotTests(unittest.TestCase):
 
         with self.assertRaises(RuntimeError):
             self.launch["launch_fifth"](provider="subscription", authorize=forbidden, checkpoint=forbidden)
+
+    def test_natural_pilot_rejects_subscription_before_rpc(self):
+        with self.assertRaisesRegex(RuntimeError, "offline only"):
+            self.launch["launch_natural"](provider="subscription", rpc=self.fail)
 
     def test_readiness_reports_are_bounded_and_do_not_imply_effects(self):
         for code in ("GUIDE_MISSING", "GUIDE_TRUNCATED", "GUIDE_CONFLICT", "HOST_NOT_READY",

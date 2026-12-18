@@ -418,7 +418,8 @@ EXPERIMENTAL_EFFORTS = {
 }
 
 
-def experimental_outputs(root: Path, host: dict, *, mediated: bool = False, host_references: bool = False) -> dict[Path, str]:
+def experimental_outputs(root: Path, host: dict, *, mediated: bool = False, host_references: bool = False,
+                         natural: bool = False) -> dict[Path, str]:
     """Render only against explicit offline observations, never the user's Codex home."""
     models, _, capabilities, identities, roles = checked_sources(root)
     if "codex" not in capabilities or roles != {"kael", *EXPERIMENTAL_EFFORTS}:
@@ -442,6 +443,8 @@ def experimental_outputs(root: Path, host: dict, *, mediated: bool = False, host
     if not isinstance(overrides, dict) or not overrides.keys() <= EXPERIMENTAL_EFFORTS.keys():
         raise RenderError("invalid specialist overrides")
 
+    if natural and not host_references:
+        raise RenderError("natural delegation requires supervisor evidence")
     if host_references and not mediated:
         raise RenderError("host references require the mediated supervisor")
     adapter = root / "olympus/harnesses/codex"
@@ -505,6 +508,10 @@ def experimental_outputs(root: Path, host: dict, *, mediated: bool = False, host
             required_context="host bindings" if host_references else "references",
             atlas_contract="exactly" if host_references else "the original references followed by exactly",
             dispatch_contract=(
+                "Ask one short question in plain language in message. Do not send JSON, "
+                "identifiers, policy tables or transcripts. The supervisor supplies scoped facts "
+                "to each specialist and binds the original result to the native call."
+                if natural else
                 "The host binds each direct child and result to its native assignment. "
                 "Send only a JSON object with question and evidence in message. "
                 "Ask one scoped question in your own words. Never copy identifiers. "

@@ -78,6 +78,7 @@ class Team:
     scenario = None
     separate = False
     host_references = False
+    natural = None
 
     def message(self, r):
         if r == "atlas" and self.scenario == "missing-send":
@@ -92,6 +93,10 @@ class Team:
                 "kovan": "Propose the authorized correction once.",
                 "vera": "Independently assess all four cases. Give PASS or FAIL and evidence.",
             }[r]
+            if self.natural:
+                if self.natural == "invalid" and r == "atlas":
+                    return "task=forged " + question
+                return ("Please help. " if self.natural == "reword" else "") + question
             if self.scenario == "host-scope" and r == "atlas":
                 facts["policy"]["private"]["approved"] = False
             if self.scenario == "host-reword":
@@ -138,6 +143,8 @@ class Team:
                 "content": [{"type": "output_text", "text": out}],
             }
 
+        if self.natural:
+            assert text.count("HOST_DATA_") == int(r != "kael")
         if r != "kael":
             if self.supervised and (r == "atlas" or self.host_references):
                 # Inspect only the disposable provider's synthetic task envelope.
@@ -146,7 +153,16 @@ class Team:
                     if entry["type"] == "agent_message" and entry["author"] == "/root"
                     and entry["recipient"] == "/root/" + r
                 ]
-                if self.host_references:
+                if self.natural:
+                    assert self.refs not in text
+                    assert any(self.message(r) == v for part in envelope for v in part.values())
+                    block = self.blocks[r]
+                    sources = [i.get("role") for i in data["input"]
+                               if json.dumps(block)[1:-1] in json.dumps(i)]
+                    assert sources == ["developer"]
+                    self.observed.add(r)
+                    print("scoped evidence verified", r, flush=True)
+                elif self.host_references:
                     assert self.refs not in text
                     payload, = [
                         value for part in envelope for value in part.values()
@@ -438,6 +454,17 @@ Require original results, confirmed delivery, independent review, reconciliation
         }
         if self.host_references:
             self.observed = set()
+            if self.natural:
+                # Check the wire against the fixture, independently of the supervisor's scope builder.
+                before = json.loads(self.original)
+                after = json.loads(self.expected_policy)
+                self.blocks = {
+                    role: "HOST_DATA_" + role + "=" + json.dumps(data, sort_keys=True, separators=(",", ":"))
+                    for role, data in {
+                        "atlas": {"policy": before}, "veyra": {}, "talos": {"private": before["private"]},
+                        "kovan": {"private": before["private"]}, "vera": {"before": before, "after": after},
+                    }.items()
+                }
             self.results = results
             self.results["vera"] = "PASS " + results["vera"]
             return (

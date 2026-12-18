@@ -208,6 +208,25 @@ def unique_fields(pairs):
     return obj
 
 
+def natural_assignment(question, role, facts):
+    """Bind intent separately from typed host facts. No raw question is retained."""
+    check_content(question)
+    if len(question) > 4096:
+        raise AssignmentError("assignment_length")
+    if any(token in question for token in ("{", "}", "[", "]", "```", "HOST_DATA_")):
+        raise AssignmentError("assignment_question")
+    if role not in ROLES - {"kael"}:
+        raise AssignmentError("spawn_role")
+    return {
+        "question": hashlib.sha256(question.encode()).hexdigest(),
+        "evidence": hashlib.sha256(evidence_block(role, facts).encode()).hexdigest(),
+    }
+
+
+def evidence_block(role, facts):
+    return "HOST_DATA_" + role + "=" + json.dumps(facts, sort_keys=True, separators=(",", ":"))
+
+
 def check_question(text, expected):
     """Check typed evidence, leaving question wording to Kael."""
     if not isinstance(text, str):

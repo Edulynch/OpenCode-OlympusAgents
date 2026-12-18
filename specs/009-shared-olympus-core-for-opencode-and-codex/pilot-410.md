@@ -1,7 +1,45 @@
 # #410 · Codex pilot and offline evidence
 
-**T006 blocked. AC09 unverified.** All nine separately authorized attempts are spent.
+**T006 blocked. AC09 unverified.** All ten separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
+
+## Tenth live Luna pilot
+
+**Blocked at Atlas collection.** Windows CLI 0.179.0, candidate 5c2a9fa,
+2026-12-18 at 21:47:19.951490 UTC. EvoSpec recorded T006 attempt ten at
+revision 123 and the blocker at 124. The 28 pilot and 14 Kovan unit tests
+passed. Preflight matched the [deferred fixture](#deferred-kovan-function),
+checked deferLoading on the nested function and found its name only in
+Kovan's generated instructions. No remote request bodies were captured.
+
+The operator authorized six Luna roles and one attempt with a 300-second
+limit, 294-second watchdog and possible last-response overrun of 120000
+inclusive input or 6000 output. ChatGPT Pro Lite reported 21% primary
+usage, no credits and zero balance. No paid API key, credit purchase,
+fallback or retry. No independent invoice was collected.
+
+| Seconds | Observed |
+| ---: | --- |
+| 0.578 | Kael started with Luna low, read-only and approval never |
+| 4.266 | Atlas started with Luna medium |
+| 7.641 | Atlas response arrived |
+| 7.656 | Veyra started with Luna low |
+| 8.172 | Atlas completed. The supervisor halted during result validation |
+| 8.265 | Disposable environment removed |
+
+The [validator](../../olympus/harnesses/codex/pilot_guard.py) reported
+unknown_case. At least one key did not match the four allowed names under
+ASCII case normalization. No raw key was retained. This does not establish
+whether the associated decision was correct. No PreToolUse denial, accepted
+receipt, final Kael answer or edit. Talos, Kovan and Vera never started.
+Autonomous use of the deferred function by Kovan remains unverified.
+
+Four requests were admitted. Two Kael responses and one Atlas response
+accounted for 21922 input tokens including 7428 cached and 107 output
+including zero reported reasoning. Veyra usage was missing at shutdown.
+These are partial counts. The fixture, outside sentinel and monitored
+personal file hashes matched. No temporary auth file appeared. AC09
+remains unverified. No further attempt is authorized.
 
 ## Deferred Kovan function
 

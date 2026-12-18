@@ -337,6 +337,71 @@ The source includes [upstream filtering tests](https://github.com/openai/codex/b
 They were inspected, not run. No custom binary was compiled and subscription
 behavior with that hypothetical extension remains unverified.
 
+## Native full-catalog context experiment
+
+2026-12-18, baseline 18a8739, Windows Codex CLI 0.179.0, same loopback team and
+local tokenizer as above. Both delivery scenarios met the 108000 input target
+offline without filtering tools. No live inference, credentials, installation,
+provider rewrite or change to the product defaults. The spent attempt remains spent.
+
+### Method
+
+[Run the comparison](compare_context_410.py) with the local prerequisites above.
+The control uses normal thread/start. The candidate supplies a fixture-specific
+baseInstructions string only for that disposable root. The pinned
+[thread contract](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/app-server-protocol/src/protocol/v2/thread.rs#L114-L119)
+accepts it and the [child configuration](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/agent/child_config.rs#L139-L150)
+inherits it. The [lab](native_identity_410.py) enforces loopback, no authentication
+and mutual exclusion with the role projection. No compact setting is persisted.
+
+```powershell
+python3.12 -B specs/009-shared-olympus-core-for-opencode-and-codex/compare_context_410.py
+```
+
+The first developer text fell from 3452 to 117 o200k_base tokens in all six roles.
+This replaces the general Codex base, including general work, permission guidance,
+style and skills instructions. The short exercise explicitly limits actions to
+the synthetic assignment. It is unsuitable as a general coding prompt. Keep other
+host controls in force. Preserve the complete project guide and specialist rules.
+
+The estimator checked equal hashes of tool definitions, guides and reasoning
+effort per role across controls and candidates, equal call counts and equal
+result carry-over. Catalog item IDs can change the serialized token count.
+Every run kept a read-only parent, five direct children, one verified host edit,
+review of the frozen result and verified closure. No live behavior is inferred.
+
+### Results
+
+| Final paired run | Joint | Split |
+| --- | ---: | ---: |
+| Requests | 11 | 12 |
+| Control serialized input | 128961 | 140990 |
+| Candidate serialized input including tools | 90566 | 99136 |
+| Candidate entire JSON including transport fields | 97586 | 106269 |
+| Control calibrated inclusive input | 124402 | 136419 |
+| Savings from repeated base text only | 36685 | 40020 |
+| Estimated candidate inclusive input | 87717 | 96399 |
+| Margin against 108000 | 20283 | 11601 |
+| With 100 extra tokens per carried result | 89117 | 97899 |
+| With only 75% of the base savings | 96889 | 106404 |
+
+Subtract 3335 per request from the matched historical calibration, counting cache
+in full. The historical first-input anchors alone cannot measure a changed base.
+The first paired run yielded 87613 and 96433. The differences reflect variable
+identifiers and history. The original estimator and separate projection mode
+also passed regression runs. The latter contributes no savings to these figures.
+
+One further wait at the measured split-minus-joint cost projects 105081 calibrated
+tokens or 107706 serialized input tokens. This is sensitivity analysis, not a
+thirteenth observed request. A later wait may carry more history. Do not combine
+the separate stress cases as guarantees. Live decisions, server-added context,
+reasoning, five-minute completion and the 6000 output limit remain unqualified.
+
+Before any separately authorized pilot, review the reduced base against the
+required behaviors and retain the original external isolation and budget gates.
+A scripted model cannot establish equivalent decision quality. T006 remains
+blocked and AC09 unverified.
+
 ## Baseline
 
 - OlympusAgents `143c3635030244bc580375f00a10abde5f44c731` from a Git archive.

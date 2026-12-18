@@ -76,6 +76,18 @@ The isolated dynamic route rejects the namespaced tool and native child binding.
 Keep the stock subscription transport unchanged. Prefer upstream support for
 per-role ceilings. T006 remains blocked and AC09 unverified.
 
+#### Native context experiment without tool filtering
+
+Measure repeated non-tool input under the pinned offline client. Compare default
+and bounded pilot instructions for joint and split delivery. Preserve all tool
+definitions, role guides, native identity checks, read-only sandbox, original
+results and closure. No credentials, live inference, retries or installation.
+
+[Native full-catalog experiment](pilot-410.md#native-full-catalog-context-experiment)
+observed 90566 and 99136 serialized input tokens with a temporary exercise-specific
+base. Estimated inclusive inputs were 87717 and 96399. Keep this lab-only until
+behavior is reviewed. No live budget guarantee, acceptance or additional attempt.
+
 #### Six-role offline validation
 
 [Native six-role record](pilot-410.md#six-native-roles-with-a-scripted-provider) at 62c6b4b

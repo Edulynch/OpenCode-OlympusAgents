@@ -16,15 +16,11 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 Kael reported FAIL GUIDE. T006 blocked, AC09 unverified. No retry.
 Earlier preparation and authorization notes are historical.
 
-[Supervisor references](pilot-410.md#supervisor-references-for-five-specialists)
-bind five original results to native identities and verified evidence. Only Kael
-dispatches. All 18 loopback cases and 72 renderer tests passed. The host option
-supersedes the Atlas-only experiment. No live submission or installation change.
-
-[Fifth launch preparation](pilot-410.md#fifth-pilot-preparation) measured
-97749 grouped, 105858 separate and 97900 reworded input proxies. All fit
-108000, but waits and reasoning can cross the stops. Shared launch and
-synthetic guards verified. No real admission, account access or T006 retry.
+[Guide audit](pilot-410.md#offline-guide-audit) found one complete guide in
+user context on loopback. All nine controls passed. Distinguish guide delivery
+and host readiness from child binding. Live cause unknown. No T006 retry.
+See [supervisor evidence](pilot-410.md#supervisor-references-for-five-specialists)
+and [budget](pilot-410.md#fifth-pilot-preparation).
 
 Prior evidence: [fourth pilot](pilot-410.md#fourth-live-luna-pilot),
 [Atlas audit](pilot-410.md#offline-atlas-reference-audit),

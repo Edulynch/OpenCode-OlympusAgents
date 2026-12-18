@@ -3,6 +3,84 @@
 **T006 blocked. AC09 unverified.** All five separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Offline GUIDE audit
+
+Baseline fb5ecd8, Windows CLI 0.179.0. The isolated App Server delivered one
+complete Kael guide to the local provider. The [fifth live pilot](#fifth-live-luna-pilot)
+retained no request body or free answer text. Its GUIDE code is a root report.
+The supervisor records that code from the answer and does not assign it after a
+failed filesystem check. The original cause remains undetermined.
+
+### Reproduction and source selection
+
+Run the [audit](guide_audit_410.py) from the repository root on the pinned
+Windows host with the native fixture prerequisites.
+
+```powershell
+python3.12 -B specs/009-shared-olympus-core-for-opencode-and-codex/guide_audit_410.py
+```
+
+The baseline ran launch_fifth with the original manifest, rendered guide
+and prompt hashes. The other cases used the offline supervisor with isolated
+source or config changes. The subscription gate was unchanged. Each successful
+request went to a scripted loopback provider that always returned FAIL GUIDE.
+That reply tests diagnostic handling only. It cannot demonstrate how Luna
+would classify either a present or a missing guide.
+
+| Control | Observed at first local request |
+| --- | --- |
+| Root, 32768 bytes | One complete guide, same content after trimming the final newline |
+| Missing project file | No project instruction block |
+| Project AGENTS.override.md | Only the override, original guide absent |
+| 512-byte project limit | Only the prefix, 511 bytes after trimming |
+| Zero project limit | No project instruction block |
+| Disposable home AGENTS.md | Home marker before the complete project guide |
+| Home override and home AGENTS.md | Home override replaced the home marker, project guide retained |
+| Explicit developerInstructions | Additional developer text after the base, project guide unchanged |
+| Nested thread cwd | Windows error 5 loading AGENTS.md before turn/start, zero requests |
+
+The nested control changed the thread working directory while leaving the
+server at the project root. This launch is outside the supported rendering
+contract. It does not establish nested text precedence. Its error occurred
+before any answer and cannot explain the recorded fifth terminal answer.
+An initial lab assertion expected normal server exit after the scripted
+early return. The audit now accounts for the supervisor terminating the
+incomplete run and still checks the specific terminal outcome and cleanup.
+
+### Instruction roles and interpretation
+
+In the baseline request, the first developer text contained FIFTH_BASE.
+Five more developer parts carried skill, permission, tool and multi-agent
+context. The native delegation constraint requires an explicit request for
+delegation. The last user request explicitly calls for both initial spawns.
+The runtime restriction alone does not establish a conflict here.
+
+The first user text contained the wrapped AGENTS.md instructions. The next
+was environment context, then FIFTH_PROMPT. The file was 6471 UTF-8 bytes and
+its trimmed body 6470 bytes. Neither the project guide nor the final request
+was a developer message. The developer-level host limits remain applicable
+to both. Order and role were measured on the local wire. No inference was
+used to test conflict resolution or hidden service-side processing.
+
+Two ambiguities remain in the [mediated guide](../../olympus/harnesses/codex/kael-mediated.md)
+and [launch instructions](supervisor_410.py). They require a discovered guide
+while prohibiting discovery calls. The pre-dispatch section says to stop on missing host bindings, although
+a concrete child binding is created only after the native child turn starts. A model could interpret these as missing prerequisites.
+Neither hypothesis is confirmed by the answer digest.
+
+Before a separately authorized trial, distinguish host readiness from later
+per-child binding. Have the host attest only checks it actually performed,
+tell Kael to use the supplied project block without reading files, and
+distinguish missing, truncated and conflicting guidance in bounded diagnostics.
+The developer control verified placement only. Do not promote arbitrary
+repository content into developer instructions or claim a delivery guarantee
+from a filesystem hash. No production prompt or live launch policy changed.
+
+All nine controls passed. The separate six-role scripted regression reconciled
+five receipts in 12 local requests. The renderer suite passed 76 tests, Core
+qualification passed and all 12 OpenCode managed outputs matched. No new
+T006 attempt, account access or installation change.
+
 ## Fifth live Luna pilot
 
 **Blocked before dispatch.** On 2026-12-18 at 10:38:10.448820 UTC, candidate

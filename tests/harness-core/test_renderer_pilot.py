@@ -445,11 +445,22 @@ class FifthPilotTests(unittest.TestCase):
 
     def test_stale_receipts_cannot_authorize_a_new_submission(self):
         check = self.launch["require_eleventh_checkpoint"]
-        row = dict(attempt=11, status="OUTCOME_UNKNOWN", task_id="T-adfcaa57378f44538c27dba7c2882c15",
-                   feature_id="F-e397fc10ccc24e36a94f8c68fa33b29c")
-        check(row)
-        for bad in (None, True, dict(row, attempt=10), dict(row, status="REPORTED"),
-                    dict(row, task_id="other"), dict(row, feature_id="other")):
+        feature = "F-e397fc10ccc24e36a94f8c68fa33b29c"
+        row = dict(attempt=11, status="OUTCOME_UNKNOWN", session_id="codex-olympus-404",
+                   task_id="T-adfcaa57378f44538c27dba7c2882c15")
+        entry = dict(row, feature_id=feature, started_revision=131, status="STARTED", mandate_id="m")
+
+        def begin(execution=row, history=entry):
+            task = dict(id=row["task_id"], attempts=11, attempt_history=[history])
+            owner = dict(id=feature, tasks=[task], mandate=dict(id="m"))
+            return dict(revision=131, execution=execution, selected_feature=owner)
+
+        check(begin())
+        for bad in (None, True, row, begin(dict(row, attempt=10)), begin(dict(row, status="REPORTED")),
+                    begin(dict(row, task_id="other")), begin(dict(row, feature_id="other")),
+                    begin(history=dict(entry, started_revision=130)), begin(history=dict(entry, attempt=10)),
+                    begin(history=dict(entry, session_id="other")), begin(history=dict(entry, mandate_id="other")),
+                    begin(history=dict(entry, feature_id="other")), begin(history=dict(entry, status="REPORTED"))):
             with self.assertRaises(RuntimeError):
                 check(bad)
 

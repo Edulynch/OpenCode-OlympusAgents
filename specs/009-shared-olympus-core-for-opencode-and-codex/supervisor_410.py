@@ -173,14 +173,32 @@ def check_subscription(cfg, account, rates, models):
     )
 
 
-def require_eleventh_checkpoint(receipt):
-    """Accept only the execution returned by an atomic T006 begin."""
+def require_eleventh_checkpoint(begin):
+    """Require the full EvoSpec begin response, including the owning attempt."""
+    try:
+        receipt = begin["execution"]
+        feature = begin["selected_feature"]
+        (task,) = (row for row in feature["tasks"] if row["id"] == receipt["task_id"])
+        entry = task["attempt_history"][-1]
+        bound = (
+            feature["id"] == entry["feature_id"]
+            and receipt.get("feature_id", feature["id"]) == feature["id"]
+            and entry["started_revision"] == begin["revision"]
+            and entry["mandate_id"] == feature["mandate"]["id"]
+            and entry["status"] == "STARTED"
+            and entry["session_id"] == receipt["session_id"] == "codex-olympus-404"
+            and entry["task_id"] == receipt["task_id"]
+            and entry["attempt"] == task["attempts"] == receipt["attempt"]
+        )
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+        raise RuntimeError("Incomplete EvoSpec checkpoint") from exc
     if not (
         isinstance(receipt, dict)
         and receipt.get("attempt") == 11
         and receipt.get("status") == "OUTCOME_UNKNOWN"
         and receipt.get("task_id") == "T-adfcaa57378f44538c27dba7c2882c15"
-        and receipt.get("feature_id") == "F-e397fc10ccc24e36a94f8c68fa33b29c"
+        and bound
+        and feature["id"] == "F-e397fc10ccc24e36a94f8c68fa33b29c"
     ):
         raise RuntimeError("EvoSpec did not grant attempt eleven")
 

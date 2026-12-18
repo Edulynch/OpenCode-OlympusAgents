@@ -1,7 +1,32 @@
 # #410 · Codex pilot and offline evidence
 
-**T006 blocked. AC09 unverified.** All ten separately authorized attempts are spent.
+**T006 blocked. AC09 unverified.** All eleven authorizations are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
+
+## Eleventh pilot
+
+**Blocked before inference.** At 2026-12-18 22:09:31 UTC the Windows host
+started the supervisor at a0191b1 with the [positional fixture](#atlas-positions-v1).
+The single six-role authorization covered Luna only, 300 seconds, zero extra
+charges, no retry and the possible final-response overrun of 120000 inclusive
+input or 6000 output tokens. Pro Lite reported 21% primary usage, no credits
+and zero balance. The CLI digest, inventory, deferred descriptor, guide,
+hooks and read-only parent passed preflight.
+
+EvoSpec recorded T006 attempt 11 at revision 131. The host forwarded only
+the execution object. That object lacked the feature ID required by the
+supervisor. The supervisor halted before turn/start. There were zero model
+admissions, zero usage records, no specialist dispatch and no edit. The
+temporary client was removed. The monitored personal file hashes and
+outside sentinel matched. No temporary auth file appeared.
+
+Offline verification against revision 131 confirmed that the selected
+feature and latest task attempt provide the missing ownership evidence.
+The checkpoint callback must return the full begin response. The guard
+cross-checks the execution, task, attempt, session, feature, mandate and
+starting revision. An execution object alone still fails closed. Revision
+132 recorded the blocker. No replay or new authorization. Atlas compliance
+with the positional contract remains untested on Luna.
 
 ## Atlas positions v1
 

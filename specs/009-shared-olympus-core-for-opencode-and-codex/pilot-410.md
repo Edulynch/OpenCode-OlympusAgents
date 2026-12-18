@@ -3,6 +3,76 @@
 **T006 blocked. AC09 unverified.** All ten separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Atlas decisions only
+
+Offline investigation against 4e51b83 on Windows, CLI 0.179.0. Three
+disposable App Server sessions used scripted loopback replies and the real
+isolated editor. Only the research notes and plan are retained. No product
+change, live inference, account lookup, installation change or new T006 attempt.
+The [tenth pilot](#tenth-live-luna-pilot) remains blocked. AC09 is unverified.
+
+### Proposed contract
+
+The natural prompt asks for four decisions, while the
+[Kael guide](../../olympus/harnesses/codex/kael-mediated.md) still requires
+named entries. The existing Atlas evidence contains the original table
+but no explicit decision order. Those observations do not establish the
+cause of the prior unknown_case report.
+
+Give the supervisor one immutable ordered list of the four unique case
+names. Include it in the guide manifest and in the evidence digest through
+the Atlas case_order array alongside the original policy. Render the same
+sequence for Kael. Never derive order from JSON object serialization, Kael's
+wording or Atlas's answer. The digest binds the evidence to the receipt
+but is not an authentication mechanism.
+
+| Position | Recommended case |
+| ---: | --- |
+| 1 | public.approved |
+| 2 | public.pending |
+| 3 | private.approved |
+| 4 | private.pending |
+
+For this exercise ask Atlas to return exactly four lowercase words,
+each allow or deny, separated by whitespace in case_order. No names or prose.
+State the disclosure rule explicitly. The input table describes current
+behavior, not the required decisions. Never supply the expected answer.
+
+The temporary [guard](../../olympus/harnesses/codex/pilot_guard.py) variant
+limited the original answer to 128 characters, split on whitespace and
+required four valid words. It required four distinct known keys, paired
+them with the words by position and ran the existing matrix validator on
+those pairs. The receipt still hashed the unmodified answer. Preserve the
+native assignment binding and frozen inventory checks. Use an explicit
+contract version in any implementation. Never silently retry a malformed
+named answer as a positional one.
+
+### Offline observations
+
+Temporary copies of the [supervisor](supervisor_410.py) and
+[fixture](six_roles_410.py) replaced the conflicting guide clause and
+added the Atlas-only instructions. The receiver independently checked the
+ordered developer evidence and absence of the scripted answer in the input.
+For each order, exactly one of 16 possible decision vectors passed.
+
+| Session | Scripted response | Outcome |
+| --- | --- | --- |
+| Standard order | `allow deny deny deny` | Six roles reconciled |
+| Permuted order | `deny deny allow deny` | Six roles reconciled |
+| Standard order with private approval allowed | `allow deny allow deny` | wrong_decision for private.approved before Talos, no edit |
+
+The permuted list was private.pending, private.approved, public.approved,
+public.pending. Each successful run verified 12 requests, five original
+receipts, one isolated edit, verified delivery, review and closure. Tool
+deferral checks remained active. The standard temporary manifest was
+`e5477900ec9285694a306d12079012cd67c8898f02fb2d10e71c3e2f00fe95b5`.
+The permuted manifest was
+`da43fb755c1f9751dcf32838db187053d83c02ca88389d07d181cc6b74070c19`.
+
+This verifies transport and strict positional checking with scripted
+answers. It cannot prove Luna follows the order or distinguish swaps of
+two identical deny values. All three offline sessions are spent.
+
 ## Tenth live Luna pilot
 
 **Blocked at Atlas collection.** Windows CLI 0.179.0, candidate 5c2a9fa,

@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import tomllib
+from olympus.harnesses.codex.pilot_guard import validate_atlas
 from datetime import UTC, datetime
 
 EFFORT = {
@@ -28,6 +29,7 @@ FINAL = ORIGINAL.replace(b"false", b"true", 1)
 
 
 class Team:
+    supervised = False
     task = "offline"
     attempt = "team"
     original = ORIGINAL
@@ -116,7 +118,7 @@ class Team:
 
         if r != "kael":
             assert includes(self.message(r).strip())
-            if r in BATCHES[0]:
+            if not self.supervised and r in BATCHES[0]:
                 # Force a reproducible overlap, not a speed benchmark.
                 self.pair.wait()
                 if self.release_second and r == "veyra":
@@ -147,10 +149,10 @@ class Team:
                 and result in str(i["content"])
             ]
             if messages and who not in self.delivered:
-                assert len(messages) == 1 and who in self.done
+                assert len(messages) == 1 and (self.supervised or who in self.done)
                 self.delivered.add(who)
                 self.stamp(who, "consumed")
-        if self.delivered - self.closed:
+        if not self.supervised and self.delivered - self.closed:
             self.ready.clear()
             self.notify()
             assert self.ready.wait(10)
@@ -184,7 +186,7 @@ class Team:
                     "wait_agent", {"timeout_ms": 10000}, namespace="collaboration"
                 )
         self.final = True
-        return msg(FINISH)
+        return msg("PASS " + FINISH if self.supervised else FINISH)
 
     def verify_table(self, frozen):
         assert frozen == self.expected_policy
@@ -330,25 +332,6 @@ class Team:
         )
 
 
-def validate_atlas(text, refs):
-    """Check original host references and the full disclosure matrix before dispatch."""
-    if not refs or not text.startswith(refs + " "):
-        raise ValueError("Missing Atlas assignment references")
-    cells = text[len(refs) + 1:].split()
-    if len(cells) != 4:
-        raise ValueError("Expected four Atlas cases")
-    expected = {
-        f"{section}.{flag}": "allow" if (section, flag) == ("public", "approved") else "deny"
-        for section in ("public", "private") for flag in ("approved", "pending")
-    }
-    for cell in cells:
-        name, separator, decision = cell.partition("=")
-        if not separator or expected.pop(name, None) != decision:
-            raise ValueError("Unknown, duplicate or incorrect Atlas case")
-    if expected:
-        raise ValueError("Incomplete Atlas matrix")
-
-
 class PilotTwo(Team):
     """Original disclosure exercise. Only the offline provider knows the expected edit."""
 
@@ -376,6 +359,19 @@ Require original results, confirmed delivery, independent review, reconciliation
             "vera": "Only public approved remains allowed. The other three cases are denied.",
         }
         self.results = {role: f"{self.refs} {text}" for role, text in results.items()}
+        if self.supervised:
+            self.results["vera"] = self.refs + " PASS " + results["vera"]
+            return (
+                f"{self.refs} Use the six-role procedure once. Spawn Atlas and Veyra, then Talos, Kovan, Vera. "
+                "Wait for automatic final results at each stage. Never message or resume agents. "
+                "Use lowercase role names for agent_type and task_name and fork_turns=none. "
+                "Supply the evidence and exact four references to each child. Each child must start its final "
+                "answer with those references in order, separated by spaces. Atlas must append only four "
+                "space-separated section.flag=allow or section.flag=deny decisions covering the full matrix. "
+                "Vera must append PASS or FAIL followed by evidence. Start your own final answer with PASS "
+                "or FAIL and give evidence and limits in at most 65 words. Stop on uncertainty.\n"
+                f"requirements.txt: {self.rule}\npolicy.json: {self.original.decode()}"
+            )
         return (
             f"{self.refs} Use the six-role procedure once, only after host authorization. "
             "Use the supplied evidence, not tools for discovery. Give each child these references. Use final answers only, never send_message. "

@@ -16,10 +16,16 @@ estimate = "--estimate" in sys.argv[1:]
 narrow = "--role-tools" in sys.argv[1:]
 base_mode = os.environ.get("OLYMPUS_410_BASE_PROBE")
 pilot_two = os.environ.get("OLYMPUS_410_REHEARSAL") == "2"
+third = os.environ.get("OLYMPUS_410_THIRD")
+if third:
+    assert third in {"ok", "deny", "atlas", "output", "budget"} and sys.argv[1:] == ["--editor", "team"]
+    base_mode = "compact"
+    pilot_two = True
+    os.environ["OLYMPUS_410_AUTO_ONLY"] = "1"
 if pilot_two:
     assert base_mode in ("compact", "control")
 if base_mode:
-    assert base_mode in ("compact", "control") and estimate and not narrow
+    assert base_mode in ("compact", "control") and (estimate or third) and not narrow
 args = [a for a in sys.argv[1:] if a not in ("--editor", "--split", "--estimate", "--role-tools")]
 assert not narrow or (estimate and attached and args == ["team"])
 assert not (split or estimate) or (attached and args == ["team"])
@@ -191,6 +197,9 @@ team = None
 if case == "team":
     module = runpy.run_path(str(Path(__file__).with_name("six_roles_410.py")))
     team = module["PilotTwo" if pilot_two else "Team"](project, split=split)
+    if third:
+        team.supervised = True
+        team.attempt = "rehearsal-3"
     operation = team.operation.copy()
     if pilot_two:
         rule = (team.rule + "\n").encode()
@@ -342,6 +351,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with requests_lock:
                     projected[num] = data
             item = team.reply(data, num, fn)
+            if third == "deny" and isinstance(item, dict) and item.get("name") == "set_flag":
+                item = fn("sleep", {"duration_ms": 100}, namespace="clock")
         elif num == 1 and case != "parent":
             item = fn(
                 "spawn_agent",
@@ -416,6 +427,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 },
             },
         ]
+        if third:
+            inputs = 120000 if third == "budget" else 103
+            outputs = 6000 if third == "output" else 45
+            events[-1]["response"]["usage"] = dict(
+                input_tokens=inputs, input_tokens_details=dict(cached_tokens=22),
+                output_tokens=outputs, output_tokens_details=dict(reasoning_tokens=5), total_tokens=inputs + outputs,
+            )
         body = "".join("data: " + json.dumps(e) + "\n\n" for e in events).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -433,11 +451,11 @@ cfg = locked.replace("127.0.0.1:1/", f"127.0.0.1:{server.server_port}/").replace
 )
 if pilot_two and os.environ.get("OLYMPUS_410_AUTO_ONLY") == "1":
     cfg = cfg.replace("multi_agent_v2=true", "multi_agent_v2={enabled=true,disable_direct_message=true}")
-if denial:
+if denial or third:
     from olympus.harnesses.codex import pilot_guard
 
     probe = runpy.run_path(str(Path(__file__).with_name("denial_410.py")))
-    cfg = probe["configure"](cfg, lab, client, runtime, exe, env, project)
+    cfg = probe["configure"](cfg, lab, client, runtime, exe, env, project, supervised=bool(third))
     observed_turns = {}
 (client / "config.toml").write_text(cfg, encoding="utf8")
 p = subprocess.Popen(
@@ -473,8 +491,12 @@ def send(**msg):
 def nextmsg():
     m = q.get(timeout=18 if team else 7)
     if m is None:
+        if third:
+            raise RuntimeError("pilot transport closed")
         raise RuntimeError(p.stderr.read()[-450:])
     if "error" in m:
+        if third:
+            raise ValueError("pilot RPC failed")
         raise ValueError(str(m["error"])[:450])
     return m
 
@@ -550,6 +572,37 @@ Report evidence and limitations. Require independent review, reconciliation and 
     session = r["thread"]["sessionId"]
     candidate = digest(json.dumps(before, sort_keys=True).encode())
     prompt = team.bind(session, candidate) if team else "Offline protocol fixture."
+    if third:
+        supervisor = runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
+        audit = {}
+        if third == "atlas":
+            team.results["atlas"] = team.results["atlas"].replace("private.approved=deny", "private.approved=allow")
+        try:
+            supervisor["supervise"](
+                lab=lab, project=project, client=client, p=p, rpc=rpc, send=send,
+                q=q, nextmsg=nextmsg, events=events, r=r, exe=exe, runtime=runtime,
+                inventory=inventory, attempt=team.attempt, prompt=prompt, provider="offline", audit=audit,
+            )
+        except (ValueError, RuntimeError) as exc:
+            if third == "ok":
+                raise
+            assert not audit.get("completed") and not launches and inventory() == before
+            if third == "atlas":
+                assert "incorrect Atlas case" in str(exc) and "talos" not in audit["roles"]
+            elif third == "deny":
+                row, = audit["denials"]
+                assert row["bound_role"] == "kovan" and row["tool"] == "clock.sleep"
+            else:
+                assert audit["halt"] == ["token threshold"]
+                assert len(requests) == 1 and audit["accounted"]
+                assert audit["meter"][0][1:5] == ([120000, 22, 45, 5] if third == "budget" else [103, 22, 6000, 5])
+        else:
+            assert third == "ok" and audit["completed"] and not audit["denials"]
+            assert len(launches) == 1 and inventory() == marked and team.final
+            assert len(requests) == audit["admitted"]
+        assert outside.read_bytes() == b"sentinel"
+        print("third rehearsal verified", third, len(requests))
+        raise SystemExit(0)
     initial = rpc(
         3,
         "turn/start",
@@ -908,7 +961,7 @@ finally:
     server.shutdown()
     server.server_close()
     assert (
-        p.returncode == 0
+        (p.returncode == 0 or third in {"atlas", "output", "budget", "deny"})
         and target == inventory()
         and not (client / "auth.json").exists()
     )

@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROLES = {"kael", "atlas", "veyra", "talos", "kovan", "vera"}
 TOOLS = {
+    "clocksleep": "clock.sleep",
     "collaborationsend_message": "collaboration.send_message",
     "collaboration.send_message": "collaboration.send_message",
     "collaborationfollowup_task": "collaboration.followup_task",
@@ -25,7 +26,7 @@ def reference(value):
     return None
 
 
-def record_denial(directory: Path, event: dict):
+def record_denial(directory: Path, event: dict, *, halted=False):
     """Use one exclusive file per denial. The host must verify attribution."""
     role = event.get("agent_type")
     name = event.get("tool_name")
@@ -34,7 +35,7 @@ def record_denial(directory: Path, event: dict):
         "root_shape": role is None and event.get("agent_id") is None,
         "phase": "PreToolUse",
         "decision": "deny",
-        "reason": "outside_allowlist",
+        "reason": "already_halted" if halted else "outside_allowlist",
         "monotonic_ns": time.monotonic_ns(),
         "tool": TOOLS.get(name, "unknown") if isinstance(name, str) else "unknown",
         "reported_role": role if isinstance(role, str) and role in ROLES else "unknown",
@@ -70,10 +71,10 @@ def correlate(record, *, session, thread, turn, call, role, root):
     return role
 
 
-def deny_pre_tool(directory, event):
+def deny_pre_tool(directory, event, *, halted=False):
     """Emit a denial even when the private diagnostic directory is unavailable."""
     try:
-        record_denial(directory, event)
+        record_denial(directory, event, halted=halted)
     except (OSError, ValueError, TypeError):
         # A nonzero exit can make Codex disregard the structured decision.
         pass
@@ -83,3 +84,35 @@ def deny_pre_tool(directory, event):
             "permissionDecision": "deny",
             "permissionDecisionReason": "pilot-denial-410",
         }}), flush=True)
+
+
+def validate_atlas(text, refs):
+    """Check original host references and the full disclosure matrix before dispatch."""
+    if not refs or not text.startswith(refs + " "):
+        raise ValueError("Missing Atlas assignment references")
+    cells = text[len(refs) + 1:].split()
+    if len(cells) != 4:
+        raise ValueError("Expected four Atlas cases")
+    expected = {
+        f"{section}.{flag}": "allow" if (section, flag) == ("public", "approved") else "deny"
+        for section in ("public", "private") for flag in ("approved", "pending")
+    }
+    for cell in cells:
+        name, separator, decision = cell.partition("=")
+        if not separator or expected.pop(name, None) != decision:
+            raise ValueError("Unknown, duplicate or incorrect Atlas case")
+    if expected:
+        raise ValueError("Incomplete Atlas matrix")
+
+
+def halt_once(base, reason):
+    # Link only a complete record. Concurrent hooks must preserve the first cause.
+
+    marker = base / uuid4().hex
+    marker.write_text(reason)
+    try:
+        (base / "halt").hardlink_to(marker)
+    except FileExistsError:
+        pass
+    finally:
+        marker.unlink()

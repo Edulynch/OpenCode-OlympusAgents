@@ -5,16 +5,22 @@ import subprocess
 from pathlib import Path
 
 
-def configure(cfg, lab, client, runtime, exe, env, project):
+def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False):
     """Trust only this temporary hook in the disposable client."""
     import shutil
     from olympus.harnesses.codex import pilot_guard
 
     shutil.copyfile(pilot_guard.__file__, lab / "pilot_guard.py")
     hook = lab / "probe.py"
-    hook.write_text(HOOK, encoding="utf8")
+    events = ["PreToolUse"]
+    if supervised:
+        shutil.copyfile(Path(__file__).with_name("pilot_hook_410.py"), hook)
+        events.extend(["PreModelRequest", "PostModelRequest"])
+    else:
+        hook.write_text(HOOK, encoding="utf8")
     cmd = subprocess.list2cmdline([str(runtime), "-I", "-S", "-B", str(hook)])
-    cfg += f'\n[[hooks.PreToolUse]]\n[[hooks.PreToolUse.hooks]]\ntype="command"\ncommand={json.dumps(cmd)}\ntimeout=10\n'
+    for event in events:
+        cfg += f'\n[[hooks.{event}]]\n[[hooks.{event}.hooks]]\ntype="command"\ncommand={json.dumps(cmd)}\ntimeout={50 if supervised else 10}\n'
     (client / "config.toml").write_text(cfg, encoding="utf8")
     with subprocess.Popen(
         [exe, "app-server", "--listen", "stdio://"], cwd=project, env=env,
@@ -35,9 +41,12 @@ def configure(cfg, lab, client, runtime, exe, env, project):
                 if i == 1:
                     assert Path(m["result"]["codexHome"]).resolve() == client
                     proc.stdin.write('{"method":"initialized","params":{}}\n')
-            h, = m["result"]["data"][0]["hooks"]
-            assert h["command"] == cmd and h["source"] == "user"
-            return cfg + "\n[hooks.state." + json.dumps(h["key"]) + "]\ntrusted_hash=" + json.dumps(h["currentHash"]) + "\n"
+            handlers = m["result"]["data"][0]["hooks"]
+            assert len(handlers) == len(events)
+            for h in handlers:
+                assert h["command"] == cmd and h["source"] == "user"
+                cfg += "\n[hooks.state." + json.dumps(h["key"]) + "]\ntrusted_hash=" + json.dumps(h["currentHash"]) + "\n"
+            return cfg
         finally:
             proc.stdin.close()
             proc.wait(timeout=5)

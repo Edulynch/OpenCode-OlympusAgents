@@ -2,13 +2,12 @@
 
 import io
 import json
-import runpy
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from olympus.harnesses.codex.pilot_guard import correlate, deny_pre_tool, record_denial
+from olympus.harnesses.codex.pilot_guard import correlate, deny_pre_tool, record_denial, validate_atlas
 
 
 class DenialTests(unittest.TestCase):
@@ -47,6 +46,11 @@ class DenialTests(unittest.TestCase):
         self.assertEqual(correlate(row, **root), "kael")
         self.assertEqual(correlate(row, **dict(root, turn=None)), "unknown")
 
+    def test_secondary_stop_is_distinct_from_unauthorized_tool(self):
+        row = record_denial(self.path, self.event, halted=True)
+        self.assertEqual(row["reason"], "already_halted")
+        self.assertEqual(correlate(row, **self.key), "kovan")
+
     def test_reporting_failure_does_not_cancel_denial(self):
         out = io.StringIO()
         with redirect_stdout(out):
@@ -57,8 +61,7 @@ class DenialTests(unittest.TestCase):
 
 class MatrixTests(unittest.TestCase):
     def test_acceptance_requires_all_four_distinct_correct_cells_and_references(self):
-        lab = Path(__file__).resolve().parents[2] / "specs/009-shared-olympus-core-for-opencode-and-codex"
-        check = runpy.run_path(str(lab / "six_roles_410.py"))["validate_atlas"]
+        check = validate_atlas
         refs = "task=T006 attempt=example session=s candidate=c"
         valid = "private.pending=deny public.pending=deny public.approved=allow private.approved=deny"
         check(refs + " " + valid, refs)

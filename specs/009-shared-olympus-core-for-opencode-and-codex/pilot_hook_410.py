@@ -1,0 +1,145 @@
+"""Host-installed only in the trusted disposable pilot directory."""
+
+import json
+import sys
+import time
+from pathlib import Path
+
+base = Path(__file__).parent
+sys.path.insert(0, str(base))
+from pilot_guard import deny_pre_tool, halt_once, reference
+
+d = json.load(sys.stdin)
+event = d["hook_event_name"]
+role = d.get("agent_type") or "kael"
+
+
+def deny(reason):
+    if event == "PreToolUse":
+        deny_pre_tool(base, d, halted=reason in {"stop", "halt"})
+        halt_once(base, "denied")
+        sys.exit(0)
+    halt_once(base, reason)
+    while not (base / "done").exists():
+        time.sleep(0.05)
+    sys.exit(0)
+
+
+def require(ok, reason):
+    if not ok:
+        deny(reason)
+
+
+def wait(test):
+    end = time.monotonic() + 43
+    while not test():
+        if (base / "done").exists() or (base / "halt").exists():
+            deny("stop")
+        require(time.monotonic() < end, "gate timeout")
+        time.sleep(0.015)
+
+
+try:
+    roles = ("kael", "atlas", "veyra", "talos", "kovan", "vera")
+    require(role in roles and d.get("model") == "gpt-6-luna", "role or model")
+    if event == "PreToolUse":
+        require(not (base / "halt").exists(), "halt")
+        require(
+            (base / ("valid-" + role)).read_text()
+            == (d.get("agent_id") or (base / "valid-kael").read_text()),
+            "identity",
+        )
+        require((base / ("turn-" + role)).read_text() == d["turn_id"], "turn")
+        require((base / "session").read_text() == d["session_id"], "session")
+        name = d["tool_name"]
+        args = d.get("tool_input")
+        if role == "kael" and name == "collaborationspawn_agent":
+            r = args["agent_type"]
+            require(
+                r in roles[1:]
+                and args["task_name"] == r
+                and args.get("fork_turns") == "none"
+                and set(args) <= {"agent_type", "task_name", "message", "fork_turns"},
+                "spawn shape",
+            )
+            req = {
+                "atlas": [],
+                "veyra": [],
+                "talos": ["atlas", "veyra"],
+                "kovan": ["talos"],
+                "vera": ["kovan"],
+            }[r]
+            require(all((base / ("spawn-" + a)).exists() for a in req), "order")
+            wait(lambda: all((base / ("closed-" + a)).exists() for a in req))
+            require(not (base / "halt").exists(), "stop")
+            with (base / ("spawn-" + r)).open("x") as f:
+                f.write(d["tool_use_id"])
+        elif (
+            role == "kael"
+            and name == "collaborationwait_agent"
+            or role == "kovan"
+            and name
+            in (
+                "olympus_policyset_flag",
+                "olympus_policy.set_flag",
+                "functionsexec",
+            )
+        ):
+            pass
+        else:
+            deny("outside allowlist")
+    elif event in ("PreModelRequest", "PostModelRequest"):
+        lock = base / "active"
+        request = d["request_id"]
+        require(
+            d["attempt_number"] == 1 and d["kind"] == "sampling", "retry or compaction"
+        )
+        if event == "PreModelRequest":
+            wait(lambda: (base / ("valid-" + role)).exists())
+            require(
+                (base / ("valid-" + role)).read_text() == d["thread_id"],
+                "thread mismatch",
+            )
+
+            def acquire():
+                try:
+                    lock.open("x").close()
+                    return True
+                except FileExistsError:
+                    return False
+
+            wait(acquire)
+            require(not (base / "halt").exists(), "stop")
+            lock.write_text(request)
+            with (base / "admitted").open("a") as f:
+                print(role, reference(request), file=f)
+        else:
+            require(lock.read_text() == request, "unpaired")
+            u = d["token_usage"]
+            require(
+                d["status"] == "completed"
+                and u
+                and u["input_tokens"] > 0
+                and u["output_tokens"] >= 0,
+                "no usage",
+            )
+            with (base / "meter").open("a") as f:
+                print(
+                    json.dumps(
+                        [
+                            role,
+                            u["input_tokens"],
+                            u["cached_input_tokens"],
+                            u["output_tokens"],
+                            u["reasoning_output_tokens"],
+                            reference(request),
+                        ]
+                    ),
+                    file=f,
+                )
+            rows = [json.loads(x) for x in (base / "meter").read_text().splitlines()]
+            if sum(x[1] for x in rows) >= 120000 or sum(x[3] for x in rows) >= 6000:
+                halt_once(base, "token threshold")
+            lock.unlink()
+except (OSError, ValueError, KeyError, TypeError) as e:
+    deny("hook " + type(e).__name__ + " " + event)

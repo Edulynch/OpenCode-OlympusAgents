@@ -3,6 +3,56 @@
 **T006 blocked. AC09 unverified.** Both separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Third supervisor rehearsal
+
+2026-12-18, starting at 907169e. Windows App Server with scripted loopback responses.
+No live submission, credentials, installation changes or T006 retry. The
+[supervisor](supervisor_410.py) takes the native transport and an existing thread.
+It rejects live admission. The [fixture](native_identity_410.py) supplies the
+disposable home, fixed exercise and local provider. No production defaults change.
+
+The host verifies V2 with disable_direct_message=true. Every local request must
+advertise spawn and wait without send_message or followup_task. Kael receives
+automatic results. The [hooks](pilot_hook_410.py) serialize sampling and gate
+delegation on prior closure. The host checks the original Atlas response against
+its own assignment references and all four expected cells before releasing Talos.
+Only Kovan can propose the scoped change. The host checks the effect, delivery,
+review verdict, accounting and specialist closure before reconciliation.
+
+| Fixture | Local requests | Observed outcome |
+| --- | ---: | --- |
+| ok | 12 | Six roles, five archived children, one verified edit, RECONCILED |
+| atlas | 2 | Wrong private.approved decision rejected before Talos, no edit |
+| deny | 8 | Injected clock.sleep attributed to Kovan, no editor launched |
+| budget | 1 | 120000 input including cached subset, stopped before next request |
+| output | 1 | 6000 output including reasoning subset, stopped before next request |
+
+Counts describe this run. Automatic delivery timing can change the number of waits.
+Denials require a unique native hook call, session, thread, turn and role match.
+Missing or ambiguous evidence remains unknown. The injected caller does not
+identify the sender in attempt two. An early budget probe exposed a competing
+stop overwriting the reason. The first complete stop record now wins atomically.
+
+Run from the repository root in a fresh PowerShell process on the pinned lab host.
+
+```powershell
+$spec = "specs/009-shared-olympus-core-for-opencode-and-codex"
+try {
+    foreach ($case in "ok", "atlas", "deny", "budget", "output") {
+        $env:OLYMPUS_410_THIRD = $case
+        python3.12 -B "$spec/native_identity_410.py" --editor team
+        if ($LASTEXITCODE) { throw "Failed rehearsal $case" }
+    }
+} finally {
+    Remove-Item Env:OLYMPUS_410_THIRD -ErrorAction SilentlyContinue
+}
+```
+
+Synthetic usage checks arithmetic and stopping after a response. It cannot
+predict live consumption or guarantee a hard ceiling on the last response.
+A new live attempt requires separate authorization and native subscription
+preflight. T006 remains blocked and AC09 remains unverified.
+
 ## Offline denial diagnosis and Atlas validation
 
 2026-12-18 against Olympus 590bf6f and the same pinned Windows CLI.

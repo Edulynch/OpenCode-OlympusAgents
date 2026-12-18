@@ -55,31 +55,21 @@ waits and longer replies. No inference, installation changes or T006 retry.
 at 124472 together or 136658 split. Neither establishes fit under 120000.
 Output remains sensitive to reasoning. Keep T006 blocked and AC09 pending.
 
-#### Role tool exposure experiment
+#### Tool exposure history
 
-Use the pinned offline App Server to inventory actual tools, narrow them to the
-operations required by each role and compare matched full requests against 108000
-inclusive input in joint and split scenarios. Distinguish native capabilities from
-simulated projections. Preserve Kovan identity and all host checks. No new attempt,
-real inference, installation changes or publication.
+[Paired catalogs](pilot-410.md#role-tool-exposure-experiment) were simulations.
+[Native limits](pilot-410.md#native-catalog-investigation) prevent general role
+filtering in the stock client. Keep the original provider transport and host gate.
 
-[Paired role catalogs](pilot-410.md#role-tool-exposure-experiment) yielded 81169
-and 90164 estimated input tokens at the scripted provider. The original native
-requests remain over target. A supported subscription path with verified role binding
-is unqualified. T006 remains blocked and AC09 pending.
+#### Third pilot preparation only
 
-#### Native tool selection investigation
+Connect the real host supervisor to redacted denial tracing, strict Atlas validation
+and V2 automatic results. Rehearse native success and failure on loopback. No live
+submission, credentials, installation changes, publication or new attempt.
 
-Check pinned client source and the App Server contract against isolated loopback
-requests. Require the subscription route, per-role selection before inference,
-native parent-child identity and the existing Kovan gate. No personal credentials,
-real inference, retry, installation change or publication.
-
-[Native catalog investigation](pilot-410.md#native-catalog-investigation) found a
-restrictive Rust host callback but no corresponding App Server 0.179.0 control.
-The isolated dynamic route rejects the namespaced tool and native child binding.
-Keep the stock subscription transport unchanged. Prefer upstream support for
-per-role ceilings. T006 remains blocked and AC09 unverified.
+[Third supervisor rehearsal](pilot-410.md#third-supervisor-rehearsal) uses the real
+App Server with scripted responses, three trusted hooks and direct messages disabled.
+Keep T006 blocked after two attempts. A separate decision is required for live submission.
 
 #### Native context experiment without tool filtering
 

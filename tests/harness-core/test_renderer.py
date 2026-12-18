@@ -10,6 +10,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from fnmatch import fnmatchcase
@@ -77,6 +78,94 @@ class CandidateRendererTests(unittest.TestCase):
 
     def assert_source_outputs_absent(self):
         self.assertTrue(all(not path.exists() for path in self.expected))
+
+    HOST = """trusted_root = true
+discovery = true
+launch_dir = "."
+project_doc_max_bytes = 32768
+[models]
+gpt-6-luna = ["low", "medium", "high"]
+"""
+
+    def experimental(self, action="render", host=None):
+        fixture = self.sandbox / "host.toml"
+        fixture.write_text(self.HOST if host is None else host, encoding="utf-8")
+        return self.invoke(action, "--harness", "codex", "--experimental-host", str(fixture),
+                           "--output-root", str(self.destination))
+
+    def test_experimental_native_schema_and_shared_sources(self):
+        self.assertEqual(self.experimental()[0], 0)
+        before = self.snapshot(self.destination)
+        self.assertEqual(self.experimental("check")[0], 0)
+        self.assertEqual(self.experimental()[0], 0)
+        self.assertEqual(before, self.snapshot(self.destination))
+        guide = (self.destination / "AGENTS.md").read_text(encoding="utf-8")
+        roles = self.source / "olympus/roles"
+        self.assertIn((roles / "kael.md").read_text(encoding="utf-8").strip(), guide)
+        routing = self.source / "olympus/policies/routing.md"
+        self.assertIn(renderer.markdown_section(routing.read_text(encoding="utf-8"),
+                                               "# Canonical routing policy", routing), guide)
+        expected = dict(atlas="medium", veyra="low", kovan="medium", vera="high", talos="high")
+        self.assertEqual({k for k, v in before.items() if v[0] == "file"},
+                         {"AGENTS.md", *(f".codex/agents/{role}.toml" for role in expected)})
+        descriptions = set()
+        for role, effort in expected.items():
+            doc = tomllib.loads((self.destination / f".codex/agents/{role}.toml").read_text(encoding="utf-8"))
+            self.assertEqual(set(doc), {"name", "description", "developer_instructions", "model",
+                                        "model_reasoning_effort"})
+            self.assertTrue(all(isinstance(v, str) and v.strip() for v in doc.values()))
+            self.assertEqual((doc["name"], doc["model"], doc["model_reasoning_effort"]),
+                             (role, "gpt-6-luna", effort))
+            self.assertIn((roles / f"{role}.md").read_text(encoding="utf-8").strip(),
+                          doc["developer_instructions"])
+            self.assertIn(doc["description"], guide)
+            descriptions.add(doc["description"])
+        self.assertEqual(len(descriptions), 5)
+        for entry in before.values():
+            if entry[0] == "file":
+                self.assertNotRegex(entry[1].decode(), r"(?i)opencode|task_id:|todowrite|task_status|task_cancel|\{\{")
+        self.assertEqual(renderer.outputs_for(self.source, "opencode", include_docs=True), self.expected)
+
+    def test_experimental_requires_verified_profile(self):
+        for host in ("", self.HOST.replace("trusted_root = true", "trusted_root = false"),
+                     self.HOST.replace("discovery = true", "discovery = false"),
+                     self.HOST.replace("gpt-6-luna", "other"), self.HOST.replace('"high"', '"max"'),
+                     self.HOST + '[overrides.kael]\nmodel = "other"',
+                     self.HOST + '[overrides.vera]\nmodel = "other"',
+                     self.HOST + '[overrides.atlas]\nmodel_reasoning_effort = "low"',
+                     self.HOST + '[overrides.unknown]\nmodel = "gpt-6-luna"'):
+            with self.subTest(host=host):
+                self.assertEqual(self.experimental(host=host)[0], 2)
+                self.assertFalse(self.destination.exists())
+        self.assertEqual(self.experimental(host=self.HOST + '[overrides.atlas]\nmodel = "gpt-6-luna"')[0], 0)
+
+    def test_experimental_discovery_budget_and_drift(self):
+        self.assertEqual(self.experimental()[0], 0)
+        guide = self.destination / "AGENTS.md"
+        size = guide.stat().st_size
+        self.assertEqual(self.experimental("check", self.HOST.replace("32768", str(size)))[0], 0)
+        self.assertEqual(self.experimental("check", self.HOST.replace("32768", str(size - 1)))[0], 2)
+        nested = self.destination / "sub/AGENTS.override.md"
+        nested.parent.mkdir()
+        nested.write_text("local", encoding="utf-8")
+        self.assertEqual(self.experimental("check", self.HOST.replace('"."', '"sub"'))[0], 2)
+        guide.write_bytes(guide.read_bytes()[:-1])
+        before = self.snapshot(self.destination)
+        self.assertEqual(self.experimental("check")[0], 1)
+        self.assertEqual(self.experimental()[0], 2)
+        self.assertEqual(self.snapshot(self.destination), before)
+
+    def test_experimental_conflicts_block_before_writes(self):
+        for name in ("AGENTS.md", "AGENTS.override.md", "CODEX.md", ".codex/config.toml",
+                     ".codex/agents/vera.toml", ".codex/agents/duplicate.toml"):
+            with self.subTest(name=name):
+                path = self.destination / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('name = "vera"', encoding="utf-8")
+                before = self.snapshot(self.destination)
+                self.assertEqual(self.experimental()[0], 2)
+                self.assertEqual(self.snapshot(self.destination), before)
+                path.unlink()
 
     def test_legacy_sources_render_identical_opencode_bytes(self):
         models = self.source / "olympus/core/models.toml"

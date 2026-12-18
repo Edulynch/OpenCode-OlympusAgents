@@ -74,8 +74,7 @@ python -B scripts/render_harnesses.py check --harness codex --output-root D:\sta
 The renderer writes only `olympus-contracts/codex/contract.json` for this
 selection. It contains canonical role intent, model identifiers, effort,
 capacity and capability declarations. It cannot activate Codex, install
-agents or apply a user profile. The experimental Luna-only profile belongs
-to the later runtime adapter. Never load this inventory as a client config.
+agents or apply a user profile. Never load this inventory as a client config.
 
 Every declared adapter needs a complete capability table and a mapping
 for every family. The renderer checks the shared role effort against the
@@ -87,6 +86,51 @@ Both selections may share a staging directory. Each checks and prunes only
 its own namespaces. The Codex directory reserves immediate JSON files with
 the renderer's ownership marker and adapter ID. An unmarked contract blocks
 replacement. Keep the staging directory under exclusive control.
+
+## Preview the Experimental Codex team offline
+
+Use a fresh disposable project outside this checkout. Save these **simulated**
+host observations as `host.toml` outside the candidate. They demonstrate the
+input format and do not establish account access, trust or runtime activation.
+
+```toml
+trusted_root = true
+discovery = true
+launch_dir = "."
+project_doc_max_bytes = 32768
+
+[models]
+gpt-6-luna = ["low", "medium", "high"]
+```
+
+```powershell
+$project = Join-Path ([IO.Path]::GetTempPath()) (New-Guid).Guid
+$options = @("--harness", "codex", "--experimental-host", "host.toml", "--output-root", $project)
+python -B scripts/render_harnesses.py render @options
+python -B scripts/render_harnesses.py check @options
+```
+
+The explicit host file selects Experimental instead of the inventory above.
+Review `AGENTS.md` for Kael and the five [custom agents](https://developers.openai.com/codex/subagents/)
+under `.codex/agents/`. Kael inherits the session model. All specialists use
+`gpt-6-luna`. Atlas and Kovan use medium effort, Veyra low, Vera and Talos high.
+To test a proposed launch, append an optional table such as `[overrides.vera]`
+with `model` and/or `model_reasoning_effort`. Any mismatch blocks the candidate.
+
+The [instruction discovery](https://developers.openai.com/codex/guides/agents-md/)
+check covers a trusted project launched at its root only. Supply the effective
+project byte budget and confirm discovery, including the absence of external
+name conflicts. Nested launches, root overrides, local client configuration,
+extra agent TOMLs and insufficient budgets block this preview. A fallback
+named `CODEX.md` also blocks rendering to avoid hiding its instructions. Use an empty
+fixture where no existing fallback is needed. Check reports byte drift.
+Render refuses to overwrite differing guides or agents. Use a new directory
+after source changes.
+
+This check reads supplied observations. It neither probes the client nor
+enforces host permissions. Reconfirm availability, trust and actual loaded
+instructions before any delegation. Runtime isolation and installation
+remain separate work.
 
 ## Generated outputs
 

@@ -413,6 +413,87 @@ def capability_doc(capabilities: dict) -> str:
     return "\n".join(lines)
 
 
+EXPERIMENTAL_EFFORTS = {
+    "atlas": "medium", "veyra": "low", "kovan": "medium", "vera": "high", "talos": "high",
+}
+
+
+def experimental_outputs(root: Path, host: dict) -> dict[Path, str]:
+    """Render only against explicit offline observations, never the user's Codex home."""
+    models, _, capabilities, identities, roles = checked_sources(root)
+    if "codex" not in capabilities or roles != {"kael", *EXPERIMENTAL_EFFORTS}:
+        raise RenderError("missing Codex adapter or incompatible Experimental roster")
+    if set(host) - {"launch_dir", "trusted_root", "discovery", "project_doc_max_bytes", "models", "overrides"}:
+        raise RenderError("unknown Experimental host field")
+    if host.get("trusted_root") is not True or host.get("discovery") is not True:
+        raise RenderError("trusted project root and agent discovery must be confirmed")
+    if host.get("launch_dir") != ".":
+        raise RenderError("only launch from the project root is supported, nested guides may override Kael")
+    limit = host.get("project_doc_max_bytes")
+    if type(limit) is not int or limit <= 0:
+        raise RenderError("missing or invalid project_doc_max_bytes")
+    model = models["families"].get("luna", {}).get("codex")
+    inventory = host.get("models")
+    available = inventory.get(model) if isinstance(inventory, dict) else None
+    if (model != "gpt-6-luna" or not isinstance(available, list)
+            or not all(isinstance(level, str) for level in available)):
+        raise RenderError("Experimental requires confirmed gpt-6-luna availability")
+    overrides = host.get("overrides", {})
+    if not isinstance(overrides, dict) or not overrides.keys() <= EXPERIMENTAL_EFFORTS.keys():
+        raise RenderError("invalid specialist overrides")
+
+    adapter = root / "olympus/harnesses/codex"
+
+    def instructions(role: str, template: str, **values: str) -> str:
+        source = adapter / template
+        body = read_text(root / "olympus/roles" / f"{role}.md").strip()
+        if not body:
+            raise RenderError(f"empty role: {role}")
+        text = replace_tokens(read_text(source), dict(identity=identities[role], role=body, **values), source)
+        if body not in text or any(value not in text for value in values.values()):
+            raise RenderError(f"incomplete Codex template: {source}")
+        return text
+
+    output = {}
+    roster = []
+    for role, effort in EXPERIMENTAL_EFFORTS.items():
+        if effort not in available or effort not in models["efforts"]["codex"].get(model, []):
+            raise RenderError(f"unavailable Experimental effort for {role}: {effort}")
+        pin = {"model": model, "model_reasoning_effort": effort}
+        override = overrides.get(role, {})
+        if not isinstance(override, dict) or any(pin.get(k) != v for k, v in override.items()):
+            raise RenderError(f"incompatible override for {role}")
+        fields = dict(name=role, description=identities[role],
+                      developer_instructions=instructions(role, "specialist.md"), **pin)
+        document = "".join(f"{key} = {json.dumps(value, ensure_ascii=False)}\n" for key, value in fields.items())
+        if tomllib.loads(document) != fields or not all(fields.values()):
+            raise RenderError(f"invalid Codex agent: {role}")
+        output[root / ".codex/agents" / f"{role}.toml"] = document
+        roster.append(f"- `{role}` ({identities[role]}) — `{model}`, `{effort}`")
+
+    source = root / "olympus/policies/routing.md"
+    routing = read_text(source)
+    guide = instructions("kael", "primary.md", roster="\n".join(roster),
+                         routing=markdown_section(routing, "# Canonical routing policy", source),
+                         dispatch=markdown_section(routing, "## Adaptive latency-first dispatch", source))
+    if len(guide.encode("utf-8")) > limit:
+        raise RenderError("Kael would be truncated by project_doc_max_bytes")
+    output[root / "AGENTS.md"] = guide
+    return output
+
+
+def check_experimental_root(root: Path, output: dict[Path, str]) -> None:
+    # Only an isolated project root is supported. Never merge, prune or replace local instructions.
+    for path in (root / "AGENTS.override.md", root / "CODEX.md", root / ".codex/config.toml"):
+        if os.path.lexists(path):
+            raise RenderError(f"potentially shadowed Experimental configuration: {path}")
+    agents = root / ".codex/agents"
+    if agents.exists():
+        for path in agents.iterdir():
+            if path.suffix.casefold() == ".toml" and path not in output:
+                raise RenderError(f"unverified additional agent: {path}")
+
+
 def outputs_for(root: Path, selected: str, max_children: int | None = None,
                 *, include_docs: bool = False) -> dict[Path, str]:
     if selected not in OUTPUT_NAMESPACES:
@@ -585,7 +666,10 @@ def _obsolete_outputs(root: Path, output: dict[Path, str], selected: str) -> dic
     return obsolete
 
 
-def run(root: Path, action: str, selected: str, output_root: Path | None = None) -> int:
+def run(root: Path, action: str, selected: str, output_root: Path | None = None,
+        experimental_host: Path | None = None) -> int:
+    if experimental_host is not None and selected != "codex":
+        raise RenderError("--experimental-host requires --harness codex")
     if selected == "codex" and output_root is None:
         raise RenderError("Codex contracts require an isolated --output-root")
     if output_root is None:
@@ -603,15 +687,30 @@ def run(root: Path, action: str, selected: str, output_root: Path | None = None)
         if _paths_overlap(source_root, resolved_destination):
             raise RenderError("--output-root must not overlap the source root")
 
-    output = outputs_for(source_root, selected, include_docs=True)
+    if experimental_host is not None:
+        output = experimental_outputs(source_root, read_toml(experimental_host))
+    else:
+        output = outputs_for(source_root, selected, include_docs=True)
     output = _candidate_output_paths(source_root, destination_root, resolved_destination, output)
-    obsolete = _obsolete_outputs(destination_root, output, selected)
+    if experimental_host is not None:
+        check_experimental_root(destination_root, output)
+        obsolete = {}
+    else:
+        obsolete = _obsolete_outputs(destination_root, output, selected)
 
     changes = []
     for path in sorted(output, key=lambda item: item.relative_to(destination_root).as_posix().casefold()):
         rel = path.relative_to(destination_root).as_posix()
         expected = output[path]
         exists = path.is_file()
+        if experimental_host is not None:
+            if exists and path.read_bytes() != expected.encode("utf-8"):
+                if action == "render":
+                    raise RenderError(f"refusing to replace existing project file: {path}")
+                changes.append((path, rel, "drift", expected))
+            elif not exists:
+                changes.append((path, rel, "missing", expected))
+            continue
         if exists and selected == "codex" and not _has_generated_header(path, CODEX_NAMESPACE):
             raise RenderError(f"refusing unowned contract: {path}")
         actual = read_text(path) if exists else None
@@ -632,7 +731,8 @@ def run(root: Path, action: str, selected: str, output_root: Path | None = None)
     # All sources and expected content were validated before the first write.
     for path, _, _, expected in changes:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(expected, encoding="utf-8", newline="\n")
+        with path.open("x" if experimental_host is not None else "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(expected)
     for path, namespace in sorted(obsolete.items()):
         try:
             _validate_output_path(path, directory=False, boundary=destination_root)
@@ -651,6 +751,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("action", choices=("render", "check", "kael", "primaries"),
                         help="render managed output, check drift, or print cap-specific primary prompt(s)")
     parser.add_argument("--harness", choices=tuple(OUTPUT_NAMESPACES), default="opencode")
+    parser.add_argument("--experimental-host", type=Path,
+                        help="opt into Codex Experimental using an offline host TOML fixture")
     parser.add_argument("--root", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--output-root", type=Path,
                         help="use an isolated candidate destination for render/check")
@@ -659,7 +761,7 @@ def main(argv: list[str] | None = None) -> int:
     root = (args.root or Path(__file__).resolve().parents[1]).resolve()
     try:
         if args.action in {"kael", "primaries"}:
-            if args.harness != "opencode":
+            if args.harness != "opencode" or args.experimental_host is not None:
                 parser.error("primary prompts require --harness opencode")
             if args.output_root is not None:
                 parser.error("--output-root is only supported with render/check")
@@ -674,8 +776,8 @@ def main(argv: list[str] | None = None) -> int:
                 # ASCII-safe JSON preserves the Unicode prompts across that boundary.
                 sys.stdout.write(json.dumps(rendered_primaries(root, args.max_children), ensure_ascii=True))
             return 0
-        return run(root, args.action, args.harness, args.output_root)
-    except RenderError as error:
+        return run(root, args.action, args.harness, args.output_root, args.experimental_host)
+    except (RenderError, OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
         print(f"HARNESS_RENDER: ERROR: {error}", file=sys.stderr)
         return 2
 

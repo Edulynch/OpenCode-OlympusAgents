@@ -55,7 +55,7 @@ document.documentElement.dataset.theme = startupTheme
 
 function ThemePicker({ language }: { language: Language }) {
   const t = messages[language]
-  const [theme, setTheme] = useState(startupTheme)
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme as Theme)
   function choose(value: Theme) {
     document.documentElement.dataset.theme = value
     setTheme(value)
@@ -75,6 +75,153 @@ function ThemePicker({ language }: { language: Language }) {
       ))}
     </div>
   )
+}
+
+type CodexState = {
+  target: string | null
+  installed: boolean
+  rollback: boolean
+  needsPrevious?: boolean
+  compatible?: boolean
+  matches?: boolean
+  efforts: Record<Exclude<Role, 'kael'>, string>
+  model: string
+  integrations: Record<string, string>
+}
+type Operation = 'install' | 'update' | 'uninstall' | 'rollback'
+type Plan = { operation: Operation; ticket: string; changes: string[]; target: string }
+
+function Platform({ codex, change, language }: { codex: boolean; change: () => void; language: Language }) {
+  return <div className="platform" role="group" aria-label={messages[language].platform}>
+    <button aria-pressed={!codex} onClick={() => codex && change()}>OpenCode</button>
+    <button aria-pressed={codex} onClick={() => !codex && change()}>Codex</button>
+  </div>
+}
+
+function CodexView({ language, picker, back, end }: {
+  language: Language; picker: React.ReactNode; back: () => Promise<void>; end: () => Promise<void>
+}) {
+  const t = messages[language]
+  const [state, setState] = useState<CodexState>()
+  const [plan, setPlan] = useState<Plan>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(false)
+  const [done, setDone] = useState(false)
+  const modal = useRef<HTMLDialogElement>(null)
+  const scope = sandbox ? t.temporaryProject : t.project
+  const label = (op: Operation) => op === 'update' ? t.refreshFiles : t[op]
+  const load = async () => setState(await rpc<CodexState>('load', { platform: 'codex' }))
+  async function run(fn: () => Promise<void>) {
+    setBusy(true)
+    setDone(false)
+    setError(false)
+    try { await fn() }
+    catch {
+      setPlan(undefined)
+      setState(undefined)
+      setError(true)
+    } finally { setBusy(false) }
+  }
+  useEffect(() => { void run(load) }, [])
+  useEffect(() => {
+    if (plan) modal.current?.showModal()
+    else modal.current?.close()
+  }, [plan])
+  function review(operation: Operation) {
+    void run(async () => {
+      const result = await rpc<Plan>('preview', { platform: 'codex', operation })
+      setPlan({ ...result, operation })
+    })
+  }
+  function cancel() {
+    void run(async () => {
+      await rpc('cancel', { platform: 'codex' })
+      setPlan(undefined)
+    })
+  }
+  function commit() {
+    void run(async () => {
+      await rpc('commit', { platform: 'codex', ticket: plan!.ticket })
+      setPlan(undefined)
+      await load()
+      setDone(true)
+    })
+  }
+  const supplied = Object.keys(state?.integrations ?? {}).filter(key => state?.integrations[key] === 'supplied evidence only')
+  return <main className="codex" aria-busy={busy}>
+    <aside inert={busy}>
+      <div className="brand"><img src={logo} alt="" /><div>Olympus<small>STUDIO · WEB</small></div></div>
+      <Platform codex language={language} change={() => void run(back)} />
+      <div className={sandbox ? 'mode demo' : 'mode'}>
+        <b>Codex · {scope}</b>
+        {state?.target && <span className="project-path">{state.target}</span>}
+      </div>
+      <nav>
+        <h3>{t.templates}</h3>
+        <div className="item selected line"><Layers /> Experimental</div>
+        <p className="empty">{t.permissions}</p>
+      </nav>
+      <div className="base">
+        {state && (supplied.length ? <><b>{t.evidence}</b>{supplied.map(key =>
+          <p key={key}><Check className="green" />{key === 'engram' ? 'Engram' : 'EvoSpec'}</p>)}</>
+          : <p>{t.noEvidence}</p>)}
+      </div>
+      <button className="end-session" onClick={() => void run(end)}>{t.end}</button>
+    </aside>
+    <section inert={busy}>
+      <header><SlidersHorizontal /> {t.breadcrumb} / <b>Codex</b><div className="spacer" />
+        <small className="gray">{t.offline}</small><ThemePicker language={language} />{picker}</header>
+      <div className="top">
+        <h1>Experimental</h1><small>GPT-6 Luna</small><div className="spacer" />
+        <button aria-label={t.reload} title={t.reload} onClick={() => void run(load)}><RefreshCw /></button>
+      </div>
+      {error && <div role="alert"><CircleAlert />{t.codexError}<button onClick={() => void run(load)}>{t.retry}</button></div>}
+      {state && <>
+        <p className="text">{t.fixed}</p>
+        <div className="card">
+          <div className="row head"><span>{t.agent}</span><span>{t.model}</span><span>{t.effort}</span></div>
+          {roles.map(role => {
+            const [name, x, y, width] = agents[role], scale = 42 / width
+            return <div key={role} className="row">
+              <div className="agent">
+                <div className="face" style={{ backgroundSize: 1672 * scale + 'px auto',
+                  backgroundPosition: 21 - x * scale + 'px ' + (21 - y * scale) + 'px' }} />
+                <div><b>{name}</b><div>{t[role]}</div></div>
+              </div>
+              <span>{role === 'kael' ? t.inherited : state.model}</span>
+              <span>{role === 'kael' ? t.inherited : state.efforts[role]}</span>
+            </div>
+          })}
+        </div>
+        <div className="info"><ShieldCheck />{!state.target ? t.noProject : state.installed ? t.codexInstalled : t.codexAbsent}</div>
+        {state.compatible === false && <div role="alert"><CircleAlert />{t.incompatible}</div>}
+        {state.needsPrevious && <p className="text">{t.prior}</p>}
+        {done && <p role="status">{t.codexDone}</p>}
+        {state.target && <footer>
+          {state.installed && <button onClick={() => review('uninstall')}>{t.uninstall}</button>}
+          {state.rollback && <button onClick={() => review('rollback')}><RotateCcw />{t.rollback}</button>}
+          <div className="spacer" />
+          <button className="primary" disabled={!state.compatible || state.matches}
+            title={state.matches ? t.noChanges : undefined} onClick={() => review(state.installed ? 'update' : 'install')}>
+            {t.apply}<ArrowRight />
+          </button>
+        </footer>}
+      </>}
+    </section>
+    <dialog ref={modal} onCancel={event => {event.preventDefault(); if (!busy) cancel()}}>
+      {plan && <fieldset disabled={busy}>
+        <h2>{label(plan.operation)}</h2>
+        <b>Codex · {scope}</b>
+        <p className="project-path">{plan.target}</p>
+        <p>{t.codexOnly}</p>
+        {plan.changes.length ? <><b>{t.changedFiles}</b><pre>{plan.changes.join('\n')}</pre></> : <p>{t.noChanges}</p>}
+        <div className="actions">
+          <button onClick={cancel}>{t.cancel}</button>
+          {!!plan.changes.length && <button className="primary" onClick={commit}>{label(plan.operation)}</button>}
+        </div>
+      </fieldset>}
+    </dialog>
+  </main>
 }
 
 function App() {
@@ -185,8 +332,20 @@ function App() {
         .catch((e) => setError(message(e)))
     })
   }
-  useEffect(load, [])
+  const [codex, setCodex] = useState(document.documentElement.dataset.platform === 'codex')
+  useEffect(() => { if (!codex && !state) load() }, [codex])
   if (closed) return <p role="status">{t.closed}</p>
+  if (codex) return <CodexView language={language} picker={picker} back={async () => {
+      await rpc('resume')
+      setCodex(false)
+    }}
+    end={async () => {
+      if (dirty && !window.confirm(t.confirmClose)) return
+      await rpc('close')
+      sessionStorage.removeItem('studio-token')
+      setClosed(true)
+    }} />
+  const platform = <Platform codex={false} language={language} change={() => setCodex(true)} />
   function mutate(action: string, params: object, selected: string, success: TextKey) {
     void task(action === 'apply' ? 'applying' : 'saving', async () => {
       const data = await rpc<Library>(action, { ...params, revision: state!.revision })
@@ -217,6 +376,7 @@ function App() {
         <img src={logo} alt="" />
         <h1>Olympus Studio</h1>
         {t[error || busy || 'opening']}
+        {error && platform}
         {error && picker}
         {error && <button onClick={load}>{t.retry}</button>}
       </div>
@@ -291,6 +451,7 @@ function App() {
             Olympus<small>STUDIO · WEB</small>
           </div>
         </div>
+        {platform}
         <div className={sandbox ? 'mode demo' : 'mode'}>
           <b>{sandbox ? t.sandbox : t.global}</b>
           <span>{sandbox ? t.sandboxHint : t.globalHint}</span>
@@ -489,6 +650,7 @@ function App() {
                 <X />
               </button>
             </div>
+            <small>OpenCode · {sandbox ? t.sandbox : t.global}</small>
             {['new', 'copy', 'edit'].includes(dialog) && (
               <form
                 onSubmit={(event) => {

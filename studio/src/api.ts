@@ -41,7 +41,7 @@ if (location.hash) {
 }
 
 export async function rpc<T>(action: string, payload: object = {}): Promise<T> {
-  const request = { action, ...payload }
+  const request = { action, ...(action === 'close' ? {} : { platform: 'opencode' }), ...payload }
   const response = await fetch('/api', {
     method: 'POST',
     mode: 'same-origin',

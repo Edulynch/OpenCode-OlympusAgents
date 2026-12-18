@@ -2,6 +2,7 @@
 import http.client
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -27,9 +28,9 @@ class WebTests(unittest.TestCase):
         (self.home / "index.html").write_text('<html lang="es">')
         (self.home / "assets/private.txt").write_text("secret")
 
-    def start(self, sandbox=True):
+    def start(self, sandbox=True, codex=None):
         session = studio_web.Sandbox(self.home) if sandbox else None
-        self.server = self.enterContext(studio_web.Preview(ROOT, self.home, session))
+        self.server = self.enterContext(studio_web.Preview(ROOT, self.home, session, codex))
         thread = threading.Thread(target=self.server.serve_forever, args=(0.05,))
         thread.start()
         self.addCleanup(thread.join)
@@ -107,6 +108,99 @@ class WebTests(unittest.TestCase):
         with patch.object(profiles, "validate", side_effect=ValueError("private-location")):
             result = self.request({"action": "validate", "team": {}}, status=422)
         self.assertEqual(result, b"")
+
+    def codex(self, action="load", status=200, **fields):
+        return self.request({"platform": "codex", "action": action, **fields}, status=status)
+
+    def test_project_preview_is_one_use_and_rejects_cross_platform_writes(self):
+        self.start()
+        before = self.request({"action": "load"})
+        target = self.home / "codex-project"
+        self.codex("preview", status=422, operation="install")
+        self.codex()
+        for action in ("save", "apply", "delete"):
+            self.codex(action, status=422)
+        self.request({"action": "save", "name": "Wrong", "team": before["current"],
+                      "revision": before["revision"]}, status=422)
+        self.codex("preview", status=422, operation="install", target=str(self.settings.parent))
+        plan = self.codex("preview", operation="install")
+        self.assertEqual(len(plan["changes"]), 7)
+        self.assertEqual(list(target.iterdir()), [])
+        self.codex("cancel")
+        self.codex("commit", status=422, ticket=plan["ticket"])
+        plan = self.codex("preview", operation="install")
+        guide = target / "AGENTS.md"
+        guide.write_text("preserve")
+        self.codex("commit", status=422, ticket=plan["ticket"])
+        self.assertEqual(guide.read_text(), "preserve")
+        guide.unlink()
+        plan = self.codex("preview", operation="install")
+        self.codex("commit", ticket=plan["ticket"])
+        self.codex("commit", status=422, ticket=plan["ticket"])
+        self.assertTrue(self.codex()["installed"])
+        self.assertTrue(self.codex()["matches"])
+        (self.home / "codex-host.toml").write_text("invalid = true")
+        self.assertFalse(self.codex()["compatible"])
+        self.codex("preview", status=422, operation="update")
+        self.assertEqual(self.request({"action": "load"}), before)
+        self.assertFalse(self.settings.parent.exists())
+
+    def test_explicit_project_cli_update_rollback_and_evidence(self):
+        from olympus.harnesses.codex import project
+        from argparse import Namespace
+
+        target = self.home / "proyecto ñ"
+        target.mkdir()
+        host = self.home / "host.toml"
+        host.write_text('trusted_root=true\ndiscovery=true\nlaunch_dir="."\nproject_doc_max_bytes=32768\n'
+                        '[models]\ngpt-6-luna=["low","medium","high"]\n')
+        snapshot = self.home / "snapshot.toml"
+        snapshot.write_text(f'project="{target.as_posix()}"\ncandidate="demo"\ninherited_mcp=[]\n'
+                            '[engram]\nrecipients=["kael"]\nreference="note"\nsummary="private-test"\n',
+                            encoding="utf-8")
+        old = self.home / "prior"
+        shutil.copytree(ROOT / "olympus", old / "olympus")
+        (old / "scripts").mkdir()
+        shutil.copy(ROOT / "scripts/render_harnesses.py", old / "scripts")
+        shutil.copy(ROOT / "install.ps1", old)
+        with (old / "olympus/harnesses/codex/primary.md").open("a") as stream:
+            stream.write("\nOlder template\n")
+        renderer = cli.load_renderer(old)
+        args = Namespace(target=target, host=host, action="install")
+        project.commit(target, project.plan(args, old, renderer, {}), renderer)
+        original = {p: p.read_bytes() for p in target.rglob("*") if p.is_file()}
+        self.settings.parent.mkdir()
+        self.settings.write_text("unrelated")
+        self.start(False, (target, host, old, snapshot, "demo"))
+        self.assertIn(b'data-platform="codex"', self.request(path="/"))
+        info = self.codex()
+        self.assertEqual(info["integrations"]["engram"], "supplied evidence only")
+        self.assertNotIn("private-test", str(info))
+        plan = self.codex("preview", operation="update")
+        self.assertEqual(plan["target"], str(target))
+        self.codex("commit", ticket=plan["ticket"])
+        self.assertTrue(self.codex()["rollback"])
+        self.assertNotEqual((target / "AGENTS.md").read_bytes(), original[target / "AGENTS.md"])
+        plan = self.codex("preview", operation="rollback")
+        self.codex("commit", ticket=plan["ticket"])
+        self.assertEqual(original, {p: p.read_bytes() for p in target.rglob("*") if p.is_file()})
+        self.assertEqual(self.settings.read_text(), "unrelated")
+
+    def test_opencode_root_cannot_be_used_as_a_codex_target(self):
+        target = self.settings.parent / "opencode"
+        target.mkdir(parents=True)
+        self.start(False, (target, self.home / "host.toml", None, None, None))
+        self.codex(status=422)
+        self.assertEqual(list(target.iterdir()), [])
+
+    def test_live_without_binding_and_sandbox_with_real_paths_fail_closed(self):
+        self.start(False)
+        self.assertIsNone(self.codex()["target"])
+        self.codex("preview", status=422, operation="install")
+        with patch.object(studio_web, "launch") as launch:
+            self.assertNotEqual(cli.main(["profiles", "--sandbox", "--codex-target", str(self.home),
+                                          "--codex-host", "host.toml"]), 0)
+            launch.assert_not_called()
 
     def test_profiles_always_launches_web(self):
         for flags in ([], ["--web"], ["--sandbox"], ["--no-browser"], ["--web", "--sandbox", "--no-browser"]):

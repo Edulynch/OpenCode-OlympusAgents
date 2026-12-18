@@ -112,6 +112,11 @@ def parser() -> Parser:
     profiles.add_argument("--web", action="store_true", help="open Studio in your browser (default)")
     profiles.add_argument("--sandbox", action="store_true", help="use disposable profiles without changing OpenCode")
     profiles.add_argument("--no-browser", action="store_true", help="print the private web link instead of opening it")
+    profiles.add_argument("--codex-target", type=Path, help="absolute disposable Codex project")
+    profiles.add_argument("--codex-host", type=Path, help="offline Codex host observations")
+    profiles.add_argument("--codex-previous", type=Path, help="trusted previous checkout for Codex rollback")
+    profiles.add_argument("--codex-evidence", type=Path, help="reviewed external integration snapshot")
+    profiles.add_argument("--codex-candidate", help="expected candidate ID for that snapshot")
     _set_help(profiles, profiles.description, "olympus profiles --web --sandbox")
     help_command = commands.add_parser(
         "help", help="show the command map and examples", allow_abbrev=False,
@@ -1648,6 +1653,18 @@ def _main(argv: list[str] | None = None) -> int:
             if args.source is not None:
                 raise CLIError("Studio manages the installed global team. Omit --source.", 2)
             from . import studio_web
+            options = (args.codex_target, args.codex_host, args.codex_previous,
+                       args.codex_evidence, args.codex_candidate)
+            if any(value is not None for value in options):
+                for flag in ("--codex-target", "--codex-host", "--codex-previous",
+                             "--codex-evidence", "--codex-candidate"):
+                    if sum(item.split("=", 1)[0] == flag for item in arguments) > 1:
+                        raise CLIError(f"Repeated {flag} is ambiguous.", 2)
+                if (args.sandbox or not args.codex_target or not args.codex_target.is_absolute()
+                        or not args.codex_host or (args.codex_evidence is None) != (args.codex_candidate is None)):
+                    raise CLIError("Use an absolute --codex-target with --codex-host outside sandbox. "
+                                   "Evidence requires a candidate.", 2)
+                return studio_web.launch(source, sandbox=False, browser=not args.no_browser, codex=options)
             return studio_web.launch(source, sandbox=args.sandbox, browser=not args.no_browser)
         if args.command == "completion":
             print(_COMPLETION_POWERSHELL if args.shell == "powershell" else _COMPLETION_BASH)

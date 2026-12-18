@@ -578,3 +578,28 @@ dialog,
     min-height: 48px;
   }
 }
+
+.platform {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  margin-bottom: 14px;
+  background: #071731;
+  border: 1px solid #ffffff24;
+  border-radius: 11px;
+}
+.platform button {
+  background: transparent;
+  color: #c9d8f5;
+  border: 0;
+  height: 34px;
+  padding: 0 8px;
+}
+.platform button:hover:enabled { background: #243d64; }
+.platform button[aria-pressed='true'] { background: #265adb; color: white; }
+.project-path { overflow-wrap: anywhere; }
+.codex .base p { line-height: 1.5; }
+.codex .row:not(.head) > span { font-size: 14px; }
+aside { overflow-y: auto; }
+aside nav { min-height: 120px; }
+.brand { padding-bottom: 18px; }

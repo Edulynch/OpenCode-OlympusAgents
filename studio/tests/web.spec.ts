@@ -36,8 +36,11 @@ test('web sandbox uses the Python bridge and forgets the session on close', asyn
     await page.reload()
     await expect(page.getByRole('button', { name: /Equipo sandbox/ })).toBeVisible()
     await page.screenshot({ path: 'test-results/web-sandbox.png' })
-    await page.getByText('Cerrar sesión web').click()
-    await expect(page.getByText(/Sesión cerrada/)).toBeVisible()
+    await page.getByRole('button', { name: 'English' }).click()
+    await expect(page.getByText('Sandbox · Temporary')).toBeVisible()
+    await expect(page.getByRole('button', { name: /Equipo sandbox/ })).toBeVisible()
+    await page.getByText('End web session').click()
+    await expect(page.getByText(/Session ended/)).toBeVisible()
     expect((await exit)[0]).toBe(0)
   } finally {
     if (server.exitCode === null) server.kill()

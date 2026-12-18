@@ -16,7 +16,7 @@ olympus profiles --sandbox
 ```
 
 🌍 **Use your global team.** Keep Olympus and OpenCode on your PATH. Saving a profile updates your
-library. Review the changes and confirm **Aplicar al equipo** to change the active assignments.
+library. Review the changes and confirm **Apply to team** to change the active assignments.
 The web preview checks for updates but cannot install them.
 
 ```sh
@@ -24,22 +24,25 @@ olympus profiles
 ```
 
 🔒 The browser opens on a random loopback port. Add `--no-browser` to print a private link instead.
-Keep it private. Choose **Cerrar sesión web** or press Ctrl+C to stop the server.
+Keep it private. Choose **End web session** or press Ctrl+C to stop the server.
 Closing a tab alone leaves the server running for up to 30 minutes after the last request.
 
 ## 🌙 Appearance and profiles
 
 🌓 Starting with v0.19.1, Studio opens in your browser by default. You can still add `--web`.
 
-Choose **Sistema** (system), **Claro** (light) or **Oscuro** (dark) in the header. Your edits stay in place.
-The browser remembers the theme on reload. A new port starts with the system theme.
+🌐 Studio uses your browser’s preferred supported language and defaults to English. Choose **EN** or
+**ES** in the header to switch languages. Profile names, model IDs and release notes stay as written.
 
-1. 💾 Use **Crear perfil** to snapshot your global team or **Duplicar** to copy a template.
-   **Guardar cambios** edits your saved copy. The **…** menu lets you rename or delete it.
-2. 🔍 **Revisar y aplicar** shows the differences. Confirm to apply all six assignments.
-   **Restaurar** recalls the last active team during this session. Start a new OpenCode session.
+🎨 Choose **System**, **Light** or **Dark**. Switching themes or languages keeps unsaved edits.
+Both choices survive a reload. A new port uses your browser language and system theme.
 
-Studio is in Spanish. It stores named profiles in `profiles.json` beside your global preferences.
+1. 💾 Use **Create profile** to snapshot your global team or **Duplicate** to copy a template.
+   **Save changes** edits your saved copy. The **…** menu lets you rename or delete it.
+2. 🔍 **Review and apply** shows the differences. Confirm to apply all six assignments.
+   **Restore** recalls the last active team during this session. Start a new OpenCode session.
+
+Studio stores named profiles in `profiles.json` beside your global preferences.
 Applying a profile writes explicit models and variants. Project overrides keep priority.
 Studio checks GitHub for OlympusAgents updates and reads OpenCode's model list without sending prompts.
 

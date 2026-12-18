@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Switch between English and Spanish in Studio Web without losing unsaved edits.
+
 ## v0.19.1
 
 ### Highlights

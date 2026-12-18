@@ -257,6 +257,10 @@ header {
   background: light-dark(#e6edff, #294779);
   color: light-dark(#1845bb, #dceaff);
 }
+.languages button {
+  font-size: 12px;
+  letter-spacing: 0.4px;
+}
 header b,
 header strong {
   color: light-dark(#182842, #e7ebf1);
@@ -514,6 +518,15 @@ dialog,
 }
 .splash img {
   width: 70px;
+}
+@media (max-width: 1120px) {
+  header .link {
+    padding: 4px;
+    border: none;
+    gap: 0;
+    font-size: 0;
+    min-width: 30px;
+  }
 }
 @media (max-width: 1060px) {
   header {

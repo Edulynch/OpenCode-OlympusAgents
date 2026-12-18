@@ -22,30 +22,20 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { activeName, agents, differences, displayModel, roles, rpc, sandbox } from './api'
+import { activeName, agents, differences, displayModel, roles, rpc, sandbox, StudioError } from './api'
 import type { Catalog, Library, Pair, Release, Role, Team } from './api'
+import { initialLanguage, messages, rememberLanguage } from './i18n'
+import type { Language, TextKey } from './i18n'
 import logo from '../logo.svg'
 import './style.css'
 
 type Dialog = 'new' | 'copy' | 'edit' | 'delete' | 'apply' | 'discard' | 'update' | 'restore' | 'reload'
-const title = (name: string) => (name === 'Current' ? 'Configuración actual' : name)
-const message = (e: unknown) => String(e).replace(/^Error: /, '')
-const dialogs = {
-  new: 'Crear perfil',
-  copy: 'Guardar como',
-  edit: 'Gestionar perfil',
-  delete: 'Eliminar perfil',
-  apply: 'Revisar cambios',
-  restore: 'Restaurar configuración anterior',
-  discard: 'Cambios sin guardar',
-  update: 'Actualización disponible',
-  reload: 'Recargar perfiles',
-}
+const message = (e: unknown): TextKey => e instanceof StudioError ? e.key : 'connectionError'
 
 const themes = [
-  ['system', 'Sistema', Monitor],
-  ['light', 'Claro', Sun],
-  ['dark', 'Oscuro', Moon],
+  ['system', Monitor],
+  ['light', Sun],
+  ['dark', Moon],
 ] as const
 type Theme = (typeof themes)[number][0]
 const themeKey = 'olympus-studio-theme'
@@ -63,7 +53,8 @@ function initialTheme(): Theme {
 const startupTheme = initialTheme()
 document.documentElement.dataset.theme = startupTheme
 
-function ThemePicker() {
+function ThemePicker({ language }: { language: Language }) {
+  const t = messages[language]
   const [theme, setTheme] = useState(startupTheme)
   function choose(value: Theme) {
     document.documentElement.dataset.theme = value
@@ -75,9 +66,9 @@ function ThemePicker() {
     }
   }
   return (
-    <div className="themes" role="group" aria-label="Tema">
-      {themes.map(([value, label, Icon]) => (
-        <button key={value} type="button" title={label} aria-label={label}
+    <div className="themes" role="group" aria-label={t.theme}>
+      {themes.map(([value, Icon]) => (
+        <button key={value} type="button" title={t[value]} aria-label={t[value]}
           aria-pressed={theme === value} onClick={() => choose(value)}>
           <Icon aria-hidden="true" />
         </button>
@@ -87,6 +78,28 @@ function ThemePicker() {
 }
 
 function App() {
+  const [language, setLanguage] = useState(initialLanguage)
+  const t = messages[language]
+  const title = (name: string) => name === 'Current' ? t.current : name
+  useEffect(() => {
+    document.documentElement.lang = language
+  }, [language])
+  const picker = (
+    <div className="themes languages" role="group" aria-label={t.language}>
+      {(['en', 'es'] as const).map(code => {
+        const label = code === 'en' ? 'English' : 'Español'
+        return (
+          <button key={code} type="button" lang={code} title={label} aria-label={label}
+            aria-pressed={language === code} onClick={() => {
+              setLanguage(code)
+              rememberLanguage(code)
+            }}>
+            {code.toUpperCase()}
+          </button>
+        )
+      })}
+    </div>
+  )
   const [closed, setClosed] = useState(false)
   const [state, setState] = useState<Library>()
   const [catalog, setCatalog] = useState<Catalog>()
@@ -98,9 +111,9 @@ function App() {
   const [dialog, setDialog] = useState<Dialog>()
   const [name, setName] = useState('')
   const [next, setNext] = useState('')
-  const [busy, setBusy] = useState('')
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState<TextKey | ''>('')
+  const [error, setError] = useState<TextKey | ''>('')
+  const [notice, setNotice] = useState<TextKey | ''>('')
   const [unknown, setUnknown] = useState<string[]>([])
   const modal = useRef<HTMLDialogElement>(null)
   const library: Record<string, Team> | undefined = state && {
@@ -119,14 +132,14 @@ function App() {
     setError('')
     setDialog(kind)
     if (kind === 'edit') setName(selection)
-    else if (kind === 'copy') setName(title(selection) + ' copia')
+    else if (kind === 'copy') setName(title(selection) + ' ' + t.copySuffix)
     else setName('')
   }
   useEffect(() => {
     if (dialog) modal.current?.showModal()
     else modal.current?.close()
   }, [dialog])
-  async function task(label: string, fn: () => Promise<void>) {
+  async function task(label: TextKey, fn: () => Promise<void>) {
     setError('')
     setNotice('')
     setBusy(label)
@@ -161,7 +174,7 @@ function App() {
     }
   }
   function load() {
-    void task('Cargando perfiles…', async () => {
+    void task('loading', async () => {
       const data = await rpc<Library>('load')
       setState(data)
       select(activeName(data), data)
@@ -173,9 +186,9 @@ function App() {
     })
   }
   useEffect(load, [])
-  if (closed) return <p role="status">Sesión cerrada. Ya puedes cerrar esta pestaña.</p>
-  function mutate(action: string, params: object, selected: string, success: string) {
-    void task(action === 'apply' ? 'Aplicando perfil…' : 'Guardando…', async () => {
+  if (closed) return <p role="status">{t.closed}</p>
+  function mutate(action: string, params: object, selected: string, success: TextKey) {
+    void task(action === 'apply' ? 'applying' : 'saving', async () => {
       const data = await rpc<Library>(action, { ...params, revision: state!.revision })
       if (action === 'apply') setUndo(state!.current)
       setState(data)
@@ -189,11 +202,11 @@ function App() {
       'save',
       { name: as.trim(), replace, team },
       as.trim(),
-      'Perfil guardado. La configuración activa se conserva.',
+      'saved',
     )
   }
   function review(kind: 'apply' | 'restore') {
-    void task('Validando…', async () => {
+    void task('validating', async () => {
       setUnknown(await rpc<string[]>('validate', { team: kind === 'restore' ? undo : draft }))
       open(kind)
     })
@@ -203,8 +216,9 @@ function App() {
       <div className="splash">
         <img src={logo} alt="" />
         <h1>Olympus Studio</h1>
-        {error || busy || 'Abriendo…'}
-        {error && <button onClick={load}>Reintentar</button>}
+        {t[error || busy || 'opening']}
+        {error && picker}
+        {error && <button onClick={load}>{t.retry}</button>}
       </div>
     )
 
@@ -220,7 +234,7 @@ function App() {
       >
         <Icon />
         <span className="truncate">{title(item)}</span>
-        {active === item && <small className="active">● Activo</small>}
+        {active === item && <small className="active">● {t.active}</small>}
       </button>
     )
   }
@@ -231,7 +245,7 @@ function App() {
       ? Object.keys(catalog?.models ?? {}).sort()
       : (catalog?.models[pair.model] ?? [])
     const values = Array.from(new Set([pair[key], ...options]))
-    const label = agents[role][0] + (isModel ? ' modelo' : ' razonamiento')
+    const label = agents[role][0] + ' ' + (isModel ? t.model : t.effort).toLowerCase()
     const change = (value: string) => {
       const variants = catalog?.models[value]
       const effort = isModel
@@ -265,7 +279,7 @@ function App() {
   const alert = error && (
     <div role="alert">
       <CircleAlert />
-      {error}
+      {t[error]}
     </div>
   )
   return (
@@ -278,30 +292,30 @@ function App() {
           </div>
         </div>
         <div className={sandbox ? 'mode demo' : 'mode'}>
-          <b>{sandbox ? 'Sandbox · Temporal' : 'Modo real · Global'}</b>
-          <span>{sandbox ? 'Los cambios se borran al cerrar el servidor.' : 'Aplicar cambia tu equipo de OpenCode.'}</span>
+          <b>{sandbox ? t.sandbox : t.global}</b>
+          <span>{sandbox ? t.sandboxHint : t.globalHint}</span>
         </div>
         <button className="create" onClick={() => open('new')}>
           <Plus />
-          Crear perfil
+          {t.new}
         </button>
         <nav>
           {active === 'Current' && (
             <>
-              <h3>En uso</h3>
+              <h3>{t.inUse}</h3>
               {nav('Current')}
             </>
           )}
-          <h3>Plantillas</h3>
+          <h3>{t.templates}</h3>
           {['Token Efficient', 'Balanced'].map(nav)}
-          <h3>Mis perfiles</h3>
+          <h3>{t.profiles}</h3>
           {Object.keys(state.saved).map(nav)}
           {!Object.keys(state.saved).length && (
-            <p className="empty">Guarda una copia del equipo para personalizarla.</p>
+            <p className="empty">{t.empty}</p>
           )}
         </nav>
         {!sandbox && <div className="base">
-          <b>Configuración global</b>
+          <b>{t.settings}</b>
           {['engram', 'evospec'].map((id, i) => (
             <p key={id}>
               {state.extensions.includes(id) ? <Check className="green" /> : <X />}
@@ -310,90 +324,92 @@ function App() {
           ))}
           <p>
             <Users />
-            Límite de {state.limit} agentes
+            {t.limit(state.limit)}
           </p>
         </div>}
         <button className="end-session" onClick={() => {
-          if (dirty && !window.confirm('¿Descartar los cambios sin guardar y cerrar la sesión?')) return
-          void task('Cerrando…', async () => {
+          if (dirty && !window.confirm(t.confirmClose)) return
+          void task('closing', async () => {
             await rpc('close')
             sessionStorage.removeItem('studio-token')
             setClosed(true)
           })
-        }}>Cerrar sesión web</button>
+        }}>{t.end}</button>
       </aside>
       <section inert={!!busy}>
         <header>
-          <span className="crumb"><SlidersHorizontal /> Perfiles /</span>
+          <span className="crumb"><SlidersHorizontal /> {t.breadcrumb} /</span>
           <b className="truncate">{title(selection)}</b>
           <strong>OlympusAgents {release?.installed || state.installed}</strong>
-          {sandbox ? <small className="gray">Sin conexión</small> : <>
+          {sandbox ? <small className="gray">{t.offline}</small> : <>
           <small
             className={available ? 'amber' : checking || release?.status !== 'current' ? 'gray' : 'ok'}
           >
             {checking ? (
-              'Buscando…'
+              t.checking
             ) : available ? (
-              release.latest + ' disponible'
+              release.latest + ' ' + t.available
             ) : release?.status === 'current' ? (
               <>
                 <Check />
-                Al día
+                {t.currentVersion}
               </>
             ) : (
-              'Sin verificar'
+              t.unchecked
             )}
           </small>
           <button
             className="link"
+            title={available ? t.viewUpdate : t.check}
             disabled={checking}
             onClick={() => (available ? open('update') : void check())}
           >
             <RefreshCw />
-            {available ? 'Ver actualización' : 'Buscar actualizaciones'}
+            {available ? t.viewUpdate : t.check}
           </button>
           </>}
-          <ThemePicker />
+          <ThemePicker language={language} />
+          {picker}
         </header>
         <div className="top">
           <h1 className="truncate" title={title(selection)}>
             {title(selection)}
             {dirty && ' *'}
           </h1>
-          <small>{saved ? 'Personalizado' : selection === 'Current' ? (sandbox ? 'Temporal' : 'Global') : 'Plantilla'}</small>
+          <small>{saved ? t.custom : selection === 'Current' ? (sandbox ? t.temporary : 'Global') : t.template}</small>
           <div className="spacer" />
           <button
-            aria-label="Recargar perfiles"
-            title="Recargar perfiles"
+            aria-label={t.reload}
+            title={t.reload}
             onClick={() => (dirty ? open('reload') : load())}
           >
             <RefreshCw />
           </button>
           <button onClick={() => open('copy')}>
             <Copy />
-            Duplicar
+            {t.duplicate}
           </button>
           {saved && (
-            <button aria-label="Gestionar perfil" onClick={() => open('edit')}>
+            <button aria-label={t.edit} onClick={() => open('edit')}>
               <Ellipsis />
             </button>
           )}
         </div>
         <p className="text">
-            {sandbox ? 'Catálogo incluido. Prueba los perfiles sin modificar OpenCode.' : catalog
+            {sandbox ? t.bundled : catalog
             ? catalog.live
-              ? 'Elige el modelo y el nivel de razonamiento de cada agente.'
-              : 'Catálogo local. No se pudo consultar OpenCode. Verifica la disponibilidad antes de aplicar.'
-            : 'Consultando los modelos de OpenCode…'}
+              ? t.choose
+              : t.fallback
+            : t.fetching}
         </p>
         <div className="card">
           <div className="row head">
-            <span>Agente</span>
-            <span>Modelo</span>
-            <span>Razonamiento</span>
+            <span>{t.agent}</span>
+            <span>{t.model}</span>
+            <span>{t.effort}</span>
           </div>
           {roles.map((role) => {
-            const [label, desc, x, y, w] = agents[role],
+            const [label, x, y, w] = agents[role],
               k = 42 / w
             return (
               <div className="row" key={role}>
@@ -407,7 +423,7 @@ function App() {
                   />
                   <div>
                     <b>{label}</b>
-                    <div>{desc}</div>
+                    <div>{t[role]}</div>
                   </div>
                 </div>
                 {field(role, 'model')}
@@ -418,33 +434,29 @@ function App() {
         </div>
         <div className="info">
           <b>
-            {changes.length
-              ? changes.length +
-                (changes.length === 1 ? ' cambio' : ' cambios') +
-                ' frente al perfil activo'
-              : 'Coincide con el perfil activo'}
+            {changes.length ? t.changes(changes.length) : t.matches}
           </b>
           <span className="spacer" />
           <ShieldCheck />
-          Se conservan las extensiones y el paralelismo.
+          {t.preserved}
         </div>
         {!dialog && alert}
-        {notice && <p role="status">{notice}</p>}
+        {notice && <p role="status">{t[notice]}</p>}
         <footer>
           <button onClick={() => open('copy')}>
             <Save />
-            Guardar como…
+            {t.saveAs}
           </button>
           {undo && (
             <button onClick={() => review('restore')} disabled={dirty}>
               <RotateCcw />
-              Restaurar
+              {t.undo}
             </button>
           )}
           <div className="spacer" />
           {saved && (
             <button disabled={!dirty} onClick={() => save(selection, selection)}>
-              Guardar cambios
+              {t.saveChanges}
             </button>
           )}
           <button
@@ -452,14 +464,14 @@ function App() {
             disabled={!changes.length || !catalog}
             onClick={() => review('apply')}
           >
-            Revisar y aplicar
+            {t.review}
             <ArrowRight />
           </button>
         </footer>
       </section>
-      {busy && (
+      {busy && !dialog && (
         <div className="progress" role="status">
-          {busy}
+          {t[busy]}
         </div>
       )}
       <dialog
@@ -472,8 +484,8 @@ function App() {
         {dialog && (
           <fieldset disabled={!!busy}>
             <div className="line">
-              <h2>{dialogs[dialog]}</h2>
-              <button aria-label="Cerrar" onClick={() => open()}>
+              <h2>{t[dialog]}</h2>
+              <button aria-label={t.close} onClick={() => open()}>
                 <X />
               </button>
             </div>
@@ -485,12 +497,12 @@ function App() {
                 }}
               >
                 <p>
-                  {dialog === 'new' && !dirty
-                    ? 'Parte de la configuración global activa.'
-                    : 'Se guardarán los seis modelos y sus variantes.'}
+                  {dialog === 'new' && !dirty && !sandbox
+                    ? t.base
+                    : t.saveHint}
                 </p>
                 <label>
-                  Nombre del perfil
+                  {t.name}
                   <input
                     autoFocus
                     maxLength={48}
@@ -502,29 +514,29 @@ function App() {
                 <div className="actions">
                   {dialog === 'edit' && (
                     <button type="button" className="danger" onClick={() => open('delete')}>
-                      Eliminar
+                      {t.remove}
                     </button>
                   )}
                   <button className="primary" disabled={!name.trim()}>
-                    Guardar perfil
+                    {t.save}
                   </button>
                 </div>
               </form>
             )}
             {dialog === 'delete' && (
               <>
-                <p>¿Eliminar «{selection}»? El equipo activo no cambiará.</p>
+                <p>{t.deletePrompt(selection)}</p>
                 <button
                   className="danger"
-                  onClick={() => mutate('delete', { name: selection }, '', 'Perfil eliminado.')}
+                  onClick={() => mutate('delete', { name: selection }, '', 'deleted')}
                 >
-                  Confirmar eliminación
+                  {t.confirmDelete}
                 </button>
               </>
             )}
             {(dialog === 'discard' || dialog === 'reload') && (
               <>
-                <p>Perderás los cambios del editor.</p>
+                <p>{t.lose}</p>
                 <button
                   onClick={() => {
                     if (dialog === 'discard') select(next)
@@ -534,15 +546,15 @@ function App() {
                     }
                   }}
                 >
-                  Descartar cambios
+                  {t.discardChanges}
                 </button>
               </>
             )}
             {(dialog === 'apply' || dialog === 'restore') && (
               <>
                 <p>
-                  {sandbox ? 'Solo cambiará el equipo temporal. Tu configuración global se conserva.'
-                    : 'Se actualizará el equipo global. Los proyectos con ajustes propios conservan su prioridad.'}
+                  {sandbox ? t.temporaryChange
+                    : t.globalChange}
                 </p>
                 {changes.map(({ role, key, from, to }) => (
                   <div key={role + key} className="change">
@@ -551,11 +563,11 @@ function App() {
                   </div>
                 ))}
                 {unknown.length > 0 && (
-                  <p className="warn">Sin verificar en Models.dev: {unknown.join(', ')}</p>
+                  <p className="warn">{t.unverified}: {unknown.join(', ')}</p>
                 )}
-                {dirty && <p>Aplicar no guarda una copia de tus cambios en la biblioteca.</p>}
+                {dirty && <p>{t.applyHint}</p>}
                 <div className="actions">
-                  <button onClick={() => open()}>Cancelar</button>
+                  <button onClick={() => open()}>{t.cancel}</button>
                   <button
                     className="primary"
                     onClick={() =>
@@ -563,11 +575,11 @@ function App() {
                         'apply',
                         { team: target, previous: state.current },
                         '',
-                        sandbox ? 'Equipo temporal actualizado.' : 'Equipo actualizado. Abre una sesión nueva de OpenCode.',
+                        sandbox ? 'updatedTemp' : 'updated',
                       )
                     }
                   >
-                    Aplicar al equipo
+                    {t.applyTeam}
                   </button>
                 </div>
               </>
@@ -578,10 +590,10 @@ function App() {
                   {release?.installed} → {release?.latest}
                 </p>
                 <pre>{release?.notes}</pre>
-                <p>Actualiza OlympusAgents desde la terminal.</p>
+                <p>{t.terminal}</p>
               </>
             )}
-            {busy && <p role="status">{busy}</p>}
+            {busy && <p role="status">{t[busy]}</p>}
             {alert}
           </fieldset>
         )}

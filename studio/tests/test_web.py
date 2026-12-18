@@ -106,7 +106,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(os.environ["OLYMPUS_CONFIG_FILE"], str(self.settings))
         with patch.object(profiles, "validate", side_effect=ValueError("private-location")):
             result = self.request({"action": "validate", "team": {}}, status=422)
-        self.assertNotIn(b"private-location", result)
+        self.assertEqual(result, b"")
 
     def test_profiles_always_launches_web(self):
         for flags in ([], ["--web"], ["--sandbox"], ["--no-browser"], ["--web", "--sandbox", "--no-browser"]):

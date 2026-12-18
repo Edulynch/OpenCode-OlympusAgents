@@ -232,6 +232,111 @@ error used baseline columns for projected totals. The renderer qualification
 suite covers missing and ambiguous catalogs, unknown roles and proposal removal
 after a call. All 58 renderer tests, Harness Core and OpenCode parity passed.
 
+## Native catalog investigation
+
+2026-12-18, Olympus candidate 6a0d2b9, Windows CLI 0.179.0, upstream tag
+`rust-v0.179.0` peeled to `def35dcf1e9d26e96d542cbe87d9db15d088cb6b`.
+**Decision: keep the standard client and block a new live pilot.** Its public
+App Server interface has no verified per-role filter for built-ins and dynamic
+tools together. The 81169 / 90164 projections remain provider simulations.
+
+### Native observations
+
+Used the pinned App Server with disposable homes, the offline fixture and
+scripted loopback replies. No personal credentials, provider forwarding, real
+inference, persistent settings, package installation or change to T006.
+The experimental JSON schema was generated in a temporary directory.
+These probes used in-memory variants of the existing
+[team lab](native_identity_410.py). No role projection was enabled.
+
+In the disposable parent configuration, replace the multi_agent_v2 boolean
+under features with the following settings, preserving dynamic tool inheritance.
+
+```toml
+[features]
+multi_agent_v2 = { enabled = true, disable_direct_message = true, hide_spawn_agent_metadata = true, expose_spawn_agent_model_overrides = false }
+multi_agent_v2_dynamic_tools = true
+sleep_tool = false
+omit_tool_namespace_descriptions = true
+```
+
+Add `multi_agent_v2 = { enabled = true, disable_native_tools = true }` under
+features in each temporary child file. Inspect the first additional_tools item
+for each role at the loopback receiver. Count entire serialized input arrays
+with the same local tokenizer as above. These are direct JSON counts, not
+provider usage or a recalibration of the historical first requests.
+
+| Scenario | Requests | Catalog tokens | Input array tokens | Result |
+| --- | ---: | ---: | ---: | --- |
+| Global reductions and child override | 11 | 44706 | 122626 | Five children closed, one verified edit |
+| Same with split delivery | 12 | 48933 | 134595 | Five children closed, one verified edit |
+| Global reductions and direct policy namespace | 11 | 44793 | 122881 | set_flag advertised to all six |
+
+Every specialist still received exec, wait, interrupt_agent, list_agents,
+spawn_agent and wait_agent. Visibility alone does not grant permission.
+The third variant omitted the child override and added
+`code_mode = { enabled = true, direct_only_tool_namespaces = ['olympus_policy'] }`
+under features. This changes presentation globally. Do not enable it alone.
+
+For a separate thread/start control, set isolatedDynamicTools and ephemeral true,
+supply explicit baseInstructions and developerInstructions, and set environments
+to an empty array. Omitting environments produced -32600. A single standalone
+set_flag was advertised under functions and a scripted text turn completed
+without any tool call. Supplying the actual olympus_policy namespace instead
+produced -32600 because the fixed catalog requires standalone functions.
+This mode excludes a parent thread and native spawning. A standalone name
+cannot replace the bound Kovan operation.
+
+### Why the stock route cannot apply the filter
+
+- [Role loading](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/agent/role.rs#L88-L101)
+  accepts child reductions for shell, apps, plugins, memory and permission requests.
+  It does not apply a multi-agent catalog override.
+- [V2 inheritance](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/agent/control/spawn.rs#L102-L112)
+  copies the parent's dynamic tools as a group or gives the child none.
+  Turning inheritance off also removes the legitimate proposal.
+- [Thread start](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/app-server-protocol/src/protocol/v2/thread.rs#L65-L172)
+  exposes dynamic tools and isolation. The [isolation checks](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/thread_manager.rs#L635-L696)
+  rule out a native direct child with the existing namespaced tool.
+- [Model request hooks](https://developers.openai.com/codex/hooks/#premodelrequest-and-postmodelrequest)
+  are diagnostic. They cannot rewrite input or guarantee a pre-send veto.
+  A tool-use denial occurs after the model has already seen the catalog.
+  Earlier watchdog observations do not establish a supported admission API.
+
+### Recommended upstream contract
+
+Request a restrictive-only policy in the [App Server](https://developers.openai.com/codex/app-server/).
+Keep [ChatGPT authentication](https://developers.openai.com/codex/auth/) and
+the existing transport inside Codex. Do not intercept provider traffic, transfer
+credentials, substitute API billing or create a second orchestrator.
+
+1. Bind an immutable role ceiling at thread creation in a trusted host. Resolve
+   [native thread source](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/protocol/src/protocol.rs#L3402-L3414)
+   against the registered root, child, depth, role, attempt and candidate.
+   A role string, prompt, recipient or tool name alone is insufficient.
+   Unknown or stale binding must deny all tools and stop the affected work.
+2. Use the internal Rust [HostToolPolicy](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/ext/extension-api/src/tool_policy.rs#L11-L87)
+   through the [extension registry](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/ext/extension-api/src/registry.rs#L163-L170).
+   Return Remove with an explicit list. An empty list denies everything.
+   None leaves ordinary selection in place. [Planning](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/tools/spec_plan.rs#L182-L210)
+   intersects the ceiling before [registration](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/tools/registry.rs#L589-L648).
+   This requires upstream support or a separately qualified custom build.
+   No equivalent callback was found in the installed JSON-RPC surface.
+3. Allow only collaboration.spawn_agent and collaboration.wait_agent for Kael,
+   no tools for Atlas, Veyra, Talos or Vera, and only direct olympus_policy.set_flag
+   for a registered Kovan before its first proposal. Verify direct exposure under
+   Luna's selected tool mode without allowing generic exec or wait wrappers.
+   Warmup and sampling can both query policy. Never consume a grant on lookup.
+4. Keep identity, single-use authorization, deadline, editor, receipt and closure
+   checks in the host. Reapply restrictions on resume or refuse resume.
+   Test denied calls and absent tools in every native outbound request, including
+   follow-up and interrupted steps. Repeat both budget scenarios without provider
+   projection before considering any separately authorized subscription test.
+
+The source includes [upstream filtering tests](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/tools/spec_plan_tests.rs#L502-L580).
+They were inspected, not run. No custom binary was compiled and subscription
+behavior with that hypothetical extension remains unverified.
+
 ## Baseline
 
 - OlympusAgents `143c3635030244bc580375f00a10abde5f44c731` from a Git archive.

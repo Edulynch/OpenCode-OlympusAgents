@@ -63,6 +63,19 @@ and 90164 estimated input tokens at the scripted provider. The original native
 requests remain over target. A supported subscription path with verified role binding
 is unqualified. T006 remains blocked and AC09 pending.
 
+#### Native tool selection investigation
+
+Check pinned client source and the App Server contract against isolated loopback
+requests. Require the subscription route, per-role selection before inference,
+native parent-child identity and the existing Kovan gate. No personal credentials,
+real inference, retry, installation change or publication.
+
+[Native catalog investigation](pilot-410.md#native-catalog-investigation) found a
+restrictive Rust host callback but no corresponding App Server 0.179.0 control.
+The isolated dynamic route rejects the namespaced tool and native child binding.
+Keep the stock subscription transport unchanged. Prefer upstream support for
+per-role ceilings. T006 remains blocked and AC09 unverified.
+
 #### Six-role offline validation
 
 [Native six-role record](pilot-410.md#six-native-roles-with-a-scripted-provider) at 62c6b4b

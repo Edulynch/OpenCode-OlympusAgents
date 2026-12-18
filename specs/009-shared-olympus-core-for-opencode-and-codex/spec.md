@@ -64,11 +64,15 @@ Non-goals include restoring retired roles, automatic review, a scheduler,
    instructions, higher precedence files, truncation, duplicate names or
    disabled discovery never lead to a false active status. A direct answer needs
    no delegation.
+  <!-- evospec-check: review "Review isolated Codex discovery, drift and role
+   fixtures in test_renderer.py" -->
 - <a name="C-505224099e77491eb0d43f49df6bfbea"></a>
    The #406 model owner verifies the Experimental profile preserves the parent
    model and pins gpt-6-luna for Atlas medium, Veyra low, Kovan medium, Vera
    high and Talos high. Missing or unverifiable mappings and incompatible
    overrides prevent the affected launch. No automatic substitution.
+  <!-- evospec-check: review "Review Experimental model and override preflight
+   fixtures in test_renderer.py" -->
 - <a name="C-1ae9e0945b724b35a5500e3bcf324c79"></a>
    The #407 authority reviewer distinguishes host-enforced controls from prompt
    requests for every role. Exercise allow, ask, denial, cancellation, inherited

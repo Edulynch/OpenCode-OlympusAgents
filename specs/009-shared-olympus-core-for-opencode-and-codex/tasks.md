@@ -5,9 +5,9 @@
 
 ## Progress
 
-- 0 of 9 tasks complete; 1 reported but not complete.
+- 0 of 9 tasks complete; 2 reported but not complete.
 - 0 of 11 criteria verified or review accepted.
-- 1 awaiting review · 10 need evidence or follow-up.
+- 3 awaiting review · 8 need evidence or follow-up.
 
 Feature remains open; task reports and checks do not close it.
 
@@ -18,11 +18,13 @@ Next: use /evospec.review to inspect each pending report.
 - [ ] [T001] #405 Shared renderer and parity — Reported.
   - Covers [AC02]
   - Review pending: [AC02]
-- [ ] [T002] #406 Kael discovery and specialist profiles — Ready.
+- [ ] [T002] #406 Kael discovery and specialist profiles — Reported.
   - Covers [AC03], [AC04] | Requires T001
-- [ ] [T003] #407 Authority and lifecycle — Waiting for T002.
+  - Review pending: [AC03]
+  - Review pending: [AC04]
+- [ ] [T003] #407 Authority and lifecycle — Ready.
   - Covers [AC05], [AC06] | Requires T002
-- [ ] [T004] #408 Reversible CLI — Waiting for T002.
+- [ ] [T004] #408 Reversible CLI — Ready.
   - Covers [AC07] | Requires T002
 - [ ] [T005] #409 Optional integrations — Waiting for T003.
   - Covers [AC08] | Requires T003
@@ -39,8 +41,8 @@ Next: use /evospec.review to inspect each pending report.
 
 - [ ] [AC01] Evidence pending · [T009]
 - [ ] [AC02] Review pending · [T001]
-- [ ] [AC03] Evidence pending · [T002]
-- [ ] [AC04] Evidence pending · [T002]
+- [ ] [AC03] Review pending · [T002]
+- [ ] [AC04] Review pending · [T002]
 - [ ] [AC05] Evidence pending · [T003]
 - [ ] [AC06] Evidence pending · [T003]
 - [ ] [AC07] Evidence pending · [T004]
@@ -52,6 +54,8 @@ Next: use /evospec.review to inspect each pending report.
 ### Verification evidence
 
 - [AC02] · [T001] — Review pending. Inspect the reported result.
+- [AC03] · [T002] — Review pending. Inspect the reported result.
+- [AC04] · [T002] — Review pending. Inspect the reported result.
 
 Use /evospec.review for full reports and remaining decisions.
 

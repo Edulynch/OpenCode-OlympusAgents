@@ -31,3 +31,27 @@ of its bytes and LF. Sort by path and hash the concatenated UTF-8 rows. Both inv
 
 EvoSpec recorded a scoped implementation report and review evidence. The human verdict and
 Feature closure remain separate. The earlier #404 research is in [research.md](research.md).
+
+## #406 · Experimental Codex team
+
+Implementation `591efe4b6e09e13f794d5826503486fe5c07c07d` against master
+`78d0ea432fb1055fb657d6af2debf23f57b8a4a3`. Reproduce with the
+[offline fixture](../../docs/HARNESSES.md#preview-the-experimental-codex-team-offline)
+and `python -B -m unittest discover -s tests/harness-core -p test_renderer.py`.
+
+- AC03. The detached root guide was 7,934 UTF-8 bytes. It includes Core routing,
+  direct answers and the native delegation boundary. Five project TOMLs parsed
+  with unique names, descriptions and shared role bodies. Repeat rendering and
+  check preserved bytes and timestamps. Disabled discovery, nested launch,
+  conflicting guides, agents and insufficient byte budgets blocked generation
+  or validation. A one-byte edit was detected and preserved.
+- AC04. No primary model setting was emitted. All five agents specify
+  `gpt-6-luna`, with Atlas and Kovan medium, Veyra low, Vera and Talos high.
+  Simulated model or effort absence and conflicting overrides failed before writes.
+- All 20 renderer tests and Harness Core qualification passed. All 12 default
+  OpenCode outputs matched the base render byte for byte.
+
+Trust, model availability and discovery were simulated. This does not demonstrate
+native activation, permission enforcement (#407), installation (#408) or behavior
+under inference (#410). No live inference, profile changes or installation writes.
+EvoSpec T002 and both reviews were reported. Human acceptance remains pending.

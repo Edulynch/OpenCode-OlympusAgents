@@ -112,21 +112,77 @@ def validate_atlas(text, refs):
     validate_matrix(text[len(refs) + 1:])
 
 
+ATLAS_DECISIONS = {
+    "public.approved": "allow",
+    "public.pending": "deny",
+    "private.approved": "deny",
+    "private.pending": "deny",
+}
+
+
+class AtlasMatrixError(ValueError):
+    """Only fixed codes and recognized case names may reach the audit."""
+
+    def __init__(self, reason, case=None):
+        self.reason = reason
+        self.case = case if case in ATLAS_DECISIONS else None
+        super().__init__("incorrect Atlas case" if reason == "wrong_decision" else reason)
+
+
+_ATLAS_CELL = re.compile(r"([\x60]?)([a-z]+\.[a-z]+)[ \t]*[=:][ \t]*([a-z]+)\1", re.ASCII | re.I)
+_ATLAS_SEPARATOR = re.compile(r"[ \t]*[,;][ \t\r\n]*|[ \t\r\n]+")
+
+
+def _atlas_pairs(text):
+    """Parse the entire response. Never search prose for a passing subset."""
+    if not isinstance(text, str) or len(text) > 4096:
+        raise AtlasMatrixError("invalid_format")
+    text = text.strip(" \t\r\n")
+    if text.startswith("{"):
+        try:
+            # Preserve every occurrence, including duplicate and escaped keys.
+            return json.loads(text, object_pairs_hook=list)
+        except (ValueError, RecursionError):
+            raise AtlasMatrixError("invalid_json") from None
+    if text.startswith(("- ", "* ")):
+        lines = text.replace("\r\n", "\n").split("\n")
+        if not all(line.startswith(text[:2]) for line in lines):
+            raise AtlasMatrixError("invalid_format")
+        text = "\n".join(line[2:] for line in lines)
+    pairs = []
+    pos = 0
+    while pos < len(text):
+        match = _ATLAS_CELL.match(text, pos)
+        if not match:
+            raise AtlasMatrixError("invalid_format")
+        pairs.append(match.group(2, 3))
+        pos = match.end()
+        if pos == len(text) or (pos == len(text) - 1 and text[pos] == "."):
+            break
+        separator = _ATLAS_SEPARATOR.match(text, pos)
+        if not separator or separator.end() == len(text):
+            raise AtlasMatrixError("invalid_format")
+        pos = separator.end()
+    return pairs
+
+
 def validate_matrix(text):
-    """Validate only the original decision payload, never fabricate a prefix."""
-    cells = text.split()
-    if len(cells) != 4:
-        raise ValueError("Expected four Atlas cases")
-    expected = {
-        f"{section}.{flag}": "allow" if (section, flag) == ("public", "approved") else "deny"
-        for section in ("public", "private") for flag in ("approved", "pending")
-    }
-    for cell in cells:
-        name, separator, decision = cell.partition("=")
-        if not separator or expected.pop(name, None) != decision:
-            raise ValueError("Unknown, duplicate or incorrect Atlas case")
-    if expected:
-        raise ValueError("Incomplete Atlas matrix")
+    """Normalize presentation only. Require every original, correctly decided case."""
+    seen = set()
+    for name, decision in _atlas_pairs(text):
+        if not name.isascii() or name.lower() not in ATLAS_DECISIONS:
+            raise AtlasMatrixError("unknown_case")
+        name = name.lower()
+        if name in seen:
+            raise AtlasMatrixError("duplicate_case", name)
+        if not isinstance(decision, str) or not decision.isascii() or decision.lower() not in ("allow", "deny"):
+            raise AtlasMatrixError("invalid_decision", name)
+        if decision.lower() != ATLAS_DECISIONS[name]:
+            raise AtlasMatrixError("wrong_decision", name)
+        seen.add(name)
+    for name in ATLAS_DECISIONS:
+        if name not in seen:
+            raise AtlasMatrixError("missing_case", name)
 
 
 def halt_once(base, reason):

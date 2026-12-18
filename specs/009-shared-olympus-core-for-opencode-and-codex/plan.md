@@ -12,7 +12,7 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 · T006 / AC09 · Eight spent Luna-only attempts
 
-[Live 8](pilot-410.md#eighth-live-luna-pilot) Atlas rejected. No retry.
+[Atlas](pilot-410.md#atlas-format-validation) 3/3 offline. [Live 8](pilot-410.md#eighth-live-luna-pilot) blocked.
 [Offline](pilot-410.md#offline-natural-pilot)
 [Live 7](pilot-410.md#seventh-live-luna-pilot)
 [Sixth result](pilot-410.md#sixth-live-luna-pilot) · [Audit](pilot-410.md#spawn-denial-audit)
@@ -20,7 +20,7 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 [Supervisor readiness](pilot-410.md#supervisor-readiness) passed offline.
 [Fifth result](pilot-410.md#fifth-live-luna-pilot) ended before dispatch.
 Kael reported FAIL GUIDE. T006 blocked, AC09 unverified. No retry.
-Earlier preparation and authorization notes are historical.
+Prior approvals spent.
 
 [Guide audit](pilot-410.md#offline-guide-audit) found one complete guide in
 user context on loopback. All nine controls passed. Distinguish guide delivery

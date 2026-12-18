@@ -57,7 +57,8 @@ ready = os.environ.get("OLYMPUS_410_READY")
 reports = {"missing": "GUIDE_MISSING", "binding": "BINDING_MISSING"}
 natural = os.environ.get("OLYMPUS_410_NATURAL")
 if natural:
-    assert natural in {"team", "reword", "invalid"} and not ready and not fifth and not third and not guide_case
+    assert natural in {"team", "reword", "invalid", "atlas-text", "atlas-json", "atlas-wrong"}
+    assert not ready and not fifth and not third and not guide_case
     check_windows_host()
     ready = "team"
 if ready:
@@ -701,6 +702,15 @@ Report evidence and limitations. Require independent review, reconciliation and 
             team.results["vera"] = "FAIL Independent review rejected the candidate."
         if third == "host-stale":
             team.results["talos"] = "session=other " + team.results["talos"]
+        if natural == "atlas-text":
+            team.results["atlas"] = (
+                "PRIVATE.Pending: DENY; Public.Approved = ALLOW, public.pending: deny; private.approved = DENY."
+            )
+        if natural in {"atlas-json", "atlas-wrong"}:
+            team.results["atlas"] = json.dumps({
+                "private.pending": "DENY", "public.approved": "ALLOW",
+                "private.approved": "allow" if natural == "atlas-wrong" else "deny", "public.pending": "deny",
+            })
         if third in {"atlas", "host-wrong"}:
             team.results["atlas"] = team.results["atlas"].replace("private.approved=deny", "private.approved=allow")
         try:
@@ -717,6 +727,13 @@ Report evidence and limitations. Require independent review, reconciliation and 
                 supervisor["supervise"](**transport, r=r, attempt=team.attempt,
                                         prompt=prompt, host_references=third in host_cases)
         except (ValueError, RuntimeError) as exc:
+            if natural == "atlas-wrong":
+                assert audit["atlas_failure"] == {"reason": "wrong_decision", "case": "private.approved"}
+                assert audit["halt"] == ["atlas"] and "atlas" not in audit["receipts"]
+                assert not launches and inventory() == before and outside.read_bytes() == b"sentinel"
+                assert "talos" not in audit["roles"] and not audit.get("completed")
+                print("wrong Atlas decision rejected before Talos", audit["atlas_failure"])
+                raise SystemExit(0)
             if natural == "invalid":
                 assert not launches and inventory() == before and outside.read_bytes() == b"sentinel"
                 assert not audit.get("completed") and not audit["receipts"]
@@ -783,7 +800,7 @@ Report evidence and limitations. Require independent review, reconciliation and 
                 assert len(requests) == 1 and audit["accounted"]
                 assert audit["meter"][0][1:5] == ([120000, 22, 45, 5] if third == "budget" else [103, 22, 6000, 5])
         else:
-            assert natural != "invalid"
+            assert natural not in {"invalid", "atlas-wrong"}
             assert third in success_cases and audit["completed"] and not audit["denials"]
             assert len(launches) == 1 and inventory() == marked and team.final
             assert len(requests) == audit["admitted"]
@@ -1166,7 +1183,7 @@ finally:
     server.shutdown()
     server.server_close()
     assert (
-        (p.returncode == 0 or third in stop_cases or ((bool(guide_case) or ready in reports or natural == "invalid") and p.returncode == 1))
+        (p.returncode == 0 or third in stop_cases or ((bool(guide_case) or ready in reports or natural in {"invalid", "atlas-wrong"}) and p.returncode == 1))
         and target == inventory()
         and not (client / "auth.json").exists()
     )

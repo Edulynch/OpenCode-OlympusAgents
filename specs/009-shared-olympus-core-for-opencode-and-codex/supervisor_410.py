@@ -812,7 +812,9 @@ def _supervise(
                         pilot_guard.validate_atlas(original[cid], refs)
                     else:
                         assert original[cid].startswith(refs + " ")
-                except ValueError:
+                except ValueError as exc:
+                    if isinstance(exc, pilot_guard.AtlasMatrixError):
+                        audit["atlas_failure"] = {"reason": exc.reason, "case": exc.case}
                     pilot_guard.halt_once(lab, role)
                     raise
                 trace("collected", role)

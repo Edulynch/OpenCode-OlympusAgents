@@ -3,6 +3,48 @@
 **T006 blocked. AC09 unverified.** All eight separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Atlas format validation
+
+Offline follow-up to f7772cd. The eighth pilot retained a digest, so this
+change cannot establish whether Atlas made a decision error or used a
+different format. T006 remains blocked and AC09 unverified.
+
+The [validator](../../olympus/harnesses/codex/pilot_guard.py) consumes
+the entire answer. It requires exactly one decision per case in any order.
+Only public.approved may be allow. Public.pending, private.approved and
+private.pending must all be deny. ASCII case is ignored. The canonical
+prompt, identity checks and digest of the original response are unchanged.
+
+Accepted presentations include plain entries with equals or colon, whitespace,
+commas or semicolons between entries, a final period, inline code around
+individual entries, consistent dash or star lists and flat JSON objects
+with dotted keys and string decisions. The limit is 4096 characters.
+Reject ambiguous prose, unknown or duplicate names including JSON keys,
+missing entries, booleans, nested values and incorrect decisions.
+The supervisor records a bounded reason and, when known, the recognized
+case name. It never repairs a wrong answer or saves the raw response.
+
+The [unit suite](../../tests/harness-core/test_renderer_pilot.py) exercised
+16 decision vectors in all 24 orders and four presentations. Exactly 96
+of 1536 variants passed, all encoding the same correct decisions.
+
+### Three native offline checks
+
+Windows CLI 0.179.0 with a scripted loopback provider, disposable project
+and the existing isolated editor. Scenarios use OLYMPUS_410_NATURAL with
+the [offline command](#offline-natural-pilot).
+
+| Scenario | Observed outcome |
+| --- | --- |
+| atlas-text | Mixed separators and case. Reconciled in 18.047 seconds. |
+| atlas-wrong | JSON allowed private.approved. Recorded wrong_decision for that case. Stopped before Talos without an edit. |
+| atlas-json | Correct flat JSON. Reconciled in 17.266 seconds. |
+
+Both positive runs verified all six roles, 12 simulated requests, five
+original receipts and closures, one isolated edit and verified delivery.
+All three authorized attempts were used. No live inference, account access,
+new T006 submission or installation change.
+
 ## Eighth live Luna pilot
 
 **Blocked at Atlas validation.** On 2026-12-18 at 20:10:44.323277 UTC the
@@ -30,7 +72,7 @@ The full disposable manifest was
 | 7.505 | Temporary environment removed |
 
 Both plain assignments passed the hook and native binding checks. No
-PreToolUse denial occurred. The [validator](../../olympus/harnesses/codex/pilot_guard.py#L127)
+PreToolUse denial occurred. The [validator](../../olympus/harnesses/codex/pilot_guard.py)
 saw four whitespace-separated entries and rejected at least one during
 name, separator, uniqueness or decision validation. The result digest
 alone cannot identify the failing entry. No specialist receipt, Kael final

@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+from itertools import permutations, product
 import json
 import runpy
 import shutil
@@ -14,8 +15,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from olympus.harnesses.codex.pilot_guard import (
-    AssignmentError, SpecialistBinding, check_question, correlate, deny_pre_tool, natural_assignment,
-    record_denial, reference_shape, root_response, validate_atlas,
+    AssignmentError, AtlasMatrixError, SpecialistBinding, check_question, correlate, deny_pre_tool, natural_assignment,
+    record_denial, reference_shape, root_response, validate_atlas, validate_matrix,
 )
 
 
@@ -154,6 +155,62 @@ class NaturalAssignmentTests(unittest.TestCase):
 
 
 class MatrixTests(unittest.TestCase):
+    cases = ("public.approved", "public.pending", "private.approved", "private.pending")
+    correct = ("allow", "deny", "deny", "deny")
+
+    def test_only_one_decision_vector_passes_in_every_order_and_encoding(self):
+        for vector in product(("allow", "deny"), repeat=4):
+            for pairs in permutations(zip(self.cases, vector)):
+                for text in (
+                    " ".join(f"{k}={v}" for k, v in pairs),
+                    "; ".join(f"{k} : {v}" for k, v in pairs).upper() + ".",
+                    json.dumps(dict(pairs)),
+                    "\r\n".join(f"- \x60{k}={v}\x60" for k, v in pairs),
+                ):
+                    if vector == self.correct:
+                        validate_matrix(text)
+                    else:
+                        with self.assertRaises(AtlasMatrixError) as caught:
+                            validate_matrix(text)
+                        self.assertEqual(caught.exception.reason, "wrong_decision")
+                        self.assertIn(caught.exception.case, self.cases)
+
+    def test_matrix_diagnostics_never_retain_unrecognized_content(self):
+        correct = dict(zip(self.cases, self.correct))
+        raw = json.dumps(correct)
+        plain = " ".join(f"{key}={value}" for key, value in correct.items())
+        for reason, bad in (
+            ("duplicate_case", raw[:-1] + ', "PUBLIC.APPROVED":"allow"}'),
+            ("duplicate_case", raw[:-1] + ', "private.pending":"allow"}'),
+            ("duplicate_case", plain + ", PRIVATE.PENDING=deny"),
+            ("unknown_case", plain.replace("private.pending", "secret.payload")),
+            ("missing_case", plain.rsplit(" ", 1)[0]),
+            ("invalid_decision", plain.replace("allow", "true")),
+            ("invalid_decision", raw.replace('"allow"', "true")),
+            ("invalid_decision", raw.replace('"allow"', '{"secret":"allow"}')),
+            ("invalid_decision", raw.replace('"allow"', '["allow"]')),
+            ("invalid_format", plain + " with secret text"),
+            ("invalid_format", plain + ";"),
+            ("invalid_format", "PASS " + plain),
+            ("invalid_format", plain.replace("private.", "рrivate.")),
+            ("invalid_format", plain + " " * 4096),
+            ("invalid_json", raw + raw),
+            ("invalid_json", raw[:-1]),
+        ):
+            with self.subTest(reason=reason), self.assertRaises(AtlasMatrixError) as caught:
+                validate_matrix(bad)
+            self.assertEqual(caught.exception.reason, reason)
+            self.assertNotIn("secret", str(caught.exception))
+            self.assertIn(caught.exception.case, (*self.cases, None))
+
+    def test_equivalent_forms_preserve_original_receipt_and_binding(self):
+        key = ("atlas", "refs", "session", "parent", "root-turn", "call", "child", "turn")
+        payload = json.dumps(dict(zip(self.cases, self.correct))).upper()
+        receipt = SpecialistBinding(*key).accept(payload, key=key, candidate_matches=True)
+        self.assertEqual(receipt["answer"], hashlib.sha256(payload.encode()).hexdigest())
+        with self.assertRaises(ValueError):
+            validate_atlas("other " + payload, "refs")
+
     def test_acceptance_requires_all_four_distinct_correct_cells_and_references(self):
         check = validate_atlas
         refs = "task=T006 attempt=example session=s candidate=c"

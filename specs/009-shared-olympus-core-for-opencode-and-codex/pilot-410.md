@@ -1,7 +1,47 @@
 # #410 · Codex pilot and offline evidence
 
-**T006 blocked. AC09 unverified.** All seven separately authorized attempts are spent.
+**T006 blocked. AC09 unverified.** All eight separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
+
+## Eighth live Luna pilot
+
+**Blocked at Atlas validation.** On 2026-12-18 at 20:10:44.323277 UTC the
+dedicated live-8 route ran once on Windows, CLI 0.179.0, commit 3edc761.
+EvoSpec recorded the checkpoint at revision 109 and the blocker at 110.
+The seven prior permissions remain spent. The offline natural entry
+continues to reject subscription routing. The 25 pilot unit tests passed.
+
+The operator authorized six Luna roles, one attempt, 300 seconds with a
+294-second watchdog, zero extra charges and a possible last-response
+overrun of 120000 inclusive input or 6000 output. The preflight observed
+ChatGPT Pro Lite at 18% primary usage, no credits and zero balance. No
+API key, paid fallback, credit purchase or retry. No independent billing
+statement was collected. The guides matched the [offline run](#offline-natural-pilot).
+The full disposable manifest was
+`314e8bed6e02f816a77314c5bb2c1bb6b1cfb964d8c280eca2d8c82d59892440`.
+
+| Seconds | Observed |
+| ---: | --- |
+| 0.531 | Kael started with Luna low, read-only and approval never |
+| 3.734 | Atlas started with Luna medium |
+| 6.891 | Atlas response arrived |
+| 7.078 | Veyra started with Luna low |
+| 7.422 | Atlas turn completed. The supervisor rejected the result during collection |
+| 7.505 | Temporary environment removed |
+
+Both plain assignments passed the hook and native binding checks. No
+PreToolUse denial occurred. The [validator](../../olympus/harnesses/codex/pilot_guard.py#L127)
+saw four whitespace-separated entries and rejected at least one during
+name, separator, uniqueness or decision validation. The result digest
+alone cannot identify the failing entry. No specialist receipt, Kael final
+answer or edit. Talos, Kovan and Vera did not start.
+
+Four requests were admitted. Two Kael responses and one Atlas response
+accounted for 22123 input tokens including 7495 cached and 114 output
+including zero reported reasoning. Veyra had no usage record at shutdown.
+These are partial counts. The disposable inventory and outside sentinel
+were unchanged, no temporary auth file appeared and the monitored personal
+file hashes matched. AC09 remains unverified. No further attempt authorized.
 
 ## Offline natural pilot
 

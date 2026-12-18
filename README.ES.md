@@ -101,6 +101,7 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 
 - 🧪 `olympus profiles --sandbox` abre una sesión temporal sin cambiar tu equipo.
 - 🌍 `olympus profiles` permite guardar perfiles y revisar los cambios antes de aplicarlos.
+- 🌐 Cambia entre **inglés** y **español** con **EN / ES** sin perder tus cambios.
 - 🌙 Elige **Sistema**, **Claro** u **Oscuro** arriba a la derecha.
 
 <a id="extensions"></a>

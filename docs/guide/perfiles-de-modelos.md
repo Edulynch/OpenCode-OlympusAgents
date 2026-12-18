@@ -31,8 +31,11 @@ Si solo cierras la pestaña, el servidor se detiene a los 30 minutos de la últi
 
 🌓 Desde v0.19.1, Studio se abre en el navegador de forma predeterminada. `--web` sigue disponible.
 
-Elige **Sistema**, **Claro** u **Oscuro** en el encabezado. Cambiar de tema conserva las ediciones.
-El navegador recuerda tu elección al recargar. Si cambia el puerto, Studio vuelve al tema del sistema.
+🌐 Studio usa el primer idioma compatible de tu navegador. Si ninguno coincide, usa inglés.
+Elige **EN** o **ES** en el encabezado. Los nombres de perfiles, modelos y notas de versión se conservan.
+
+🎨 Elige **Sistema**, **Claro** u **Oscuro**. Puedes cambiar de idioma y de tema sin perder tus cambios.
+Al recargar se conservan ambas preferencias. Un puerto nuevo usa el idioma del navegador y el tema del sistema.
 
 1. 💾 Usa **Crear perfil** para guardar tu equipo global o **Duplicar** para copiar una plantilla.
    **Guardar cambios** modifica tu copia. El menú **…** permite renombrarla o eliminarla.

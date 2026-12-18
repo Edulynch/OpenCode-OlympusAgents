@@ -98,6 +98,7 @@ If you ask Kael to fix the API, here’s what you might hear depending on the ou
 
 - 🧪 `olympus profiles --sandbox` opens a temporary session without changing your team.
 - 🌍 `olympus profiles` lets you save profiles and review changes before applying them.
+- 🌐 Switch between **English** and **Spanish** with **EN / ES** without losing edits.
 - 🎨 In the top right, choose 🖥️ **System**, ☀️ **Light** or 🌙 **Dark**.
 
 <a id="extensions"></a>

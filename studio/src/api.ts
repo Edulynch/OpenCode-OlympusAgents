@@ -1,10 +1,18 @@
+import type { TextKey } from './i18n'
+
+export class StudioError extends Error {
+  constructor(readonly key: TextKey) {
+    super(key)
+  }
+}
+
 export const agents = {
-  kael: ['Kael', 'Orquestador', 691, 201, 142],
-  atlas: ['Atlas', 'Planificador', 1003, 220, 140],
-  kovan: ['Kovan', 'Desarrollador', 259, 454, 140],
-  veyra: ['Veyra', 'Exploradora', 232, 196, 130],
-  vera: ['Vera', 'Revisora', 1453, 212, 139],
-  talos: ['Talos', 'Centinela', 1421, 451, 130],
+  kael: ['Kael', 691, 201, 142],
+  atlas: ['Atlas', 1003, 220, 140],
+  kovan: ['Kovan', 259, 454, 140],
+  veyra: ['Veyra', 232, 196, 130],
+  vera: ['Vera', 1453, 212, 139],
+  talos: ['Talos', 1421, 451, 130],
 } as const
 export type Role = keyof typeof agents
 export const roles = Object.keys(agents) as Role[]
@@ -45,9 +53,16 @@ export async function rpc<T>(action: string, payload: object = {}): Promise<T> {
     },
     body: JSON.stringify(request),
   })
-  if (response.status === 403) throw new Error('Abre el enlace privado de la sesión de Studio.')
-  const result = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(result.error || 'Solicitud no válida.')
+  if (response.status === 403) throw new StudioError('privateLink')
+  if (response.status === 410) throw new StudioError('closed')
+  if (response.status === 422) {
+    if (action === 'save') throw new StudioError('saveError')
+    if (action === 'validate') throw new StudioError('validateError')
+    if (action === 'apply') throw new StudioError('applyError')
+    throw new StudioError('operationError')
+  }
+  if (!response.ok) throw new StudioError(response.status === 400 ? 'invalid' : 'requestError')
+  const result = await response.json()
   return result.data
 }
 export function differences(a: Team, b: Team) {

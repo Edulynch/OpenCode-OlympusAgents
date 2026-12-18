@@ -80,6 +80,7 @@ _STATIC_FILES = (
     "studio/logo.svg",
     "studio/tsconfig.json",
     "studio/src/api.ts",
+    "studio/src/i18n.ts",
     "studio/src/main.tsx",
     "studio/src/style.css",
     "docs/assets/olympus-cover.png",

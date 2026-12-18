@@ -36,7 +36,7 @@ def build_ui(source: Path, work: Path) -> Path:
         # Install in a private directory, never in site-packages or the user's project.
         for name in ("studio/package.json", "studio/package-lock.json", "studio/index.html",
                      "studio/logo.svg", "studio/tsconfig.json", "studio/src/api.ts",
-                     "studio/src/main.tsx", "studio/src/style.css", "docs/assets/olympus-cover.png"):
+                     "studio/src/i18n.ts", "studio/src/main.tsx", "studio/src/style.css", "docs/assets/olympus-cover.png"):
             target = work / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / name, target)
@@ -174,15 +174,10 @@ class Handler(BaseHTTPRequestHandler):
         except (KeyError, TypeError, AttributeError, RecursionError):
             self.reply(400)
         except (ValueError, cli.CLIError):
-            messages = {
-                "save": "Comprueba el nombre y los modelos. Si el perfil cambió, recarga antes de guardar.",
-                "validate": "Revisa los modelos y los niveles de razonamiento de los seis agentes.",
-                "apply": "No se pudo confirmar el cambio. Recarga el equipo antes de volver a intentarlo.",
-            }
-            message = messages.get(request["action"], "No se pudo completar la operación. Recarga los perfiles.")
-            self.reply(422, json.dumps({"error": message}).encode())
+            # The client localizes the status and action without exposing exception details.
+            self.reply(422)
         except (OSError, subprocess.SubprocessError, RuntimeError):
-            self.reply(500, b'{"error":"Studio no pudo completar la solicitud."}')
+            self.reply(500)
 
 
 def launch(source: Path, *, sandbox: bool, browser: bool) -> int:

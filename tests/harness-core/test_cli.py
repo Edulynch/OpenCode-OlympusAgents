@@ -735,7 +735,9 @@ test ! -e "{sentinel}"
             intent = models["roles"][row["role"]]
             self.assertEqual(intent["family"], row["family"])
             self.assertEqual(intent["effort"], row["effort"])
-            self.assertEqual(models["families"][intent["family"]], row["models"])
+            # The public CLI still exposes only the installable OpenCode adapter.
+            family = models["families"][intent["family"]]
+            self.assertEqual({"opencode": family["opencode"]}, row["models"])
             for value in (row["role"], row["family"], row["effort"], *row["models"].values()):
                 self.assertIn(value, human.stdout)
         verbose = self.query("models", "list", "--verbose")

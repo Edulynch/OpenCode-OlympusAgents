@@ -5,9 +5,9 @@
 
 ## Progress
 
-- 0 of 9 tasks complete; 3 reported but not complete.
+- 0 of 9 tasks complete; 4 reported but not complete.
 - 0 of 11 criteria verified or review accepted.
-- 5 awaiting review · 6 need evidence or follow-up.
+- 6 awaiting review · 5 need evidence or follow-up.
 
 Feature remains open; task reports and checks do not close it.
 
@@ -26,13 +26,14 @@ Next: use /evospec.review to inspect each pending report.
   - Covers [AC05], [AC06] | Requires T002
   - Review pending: [AC05]
   - Review pending: [AC06]
-- [ ] [T004] #408 Reversible CLI — Ready.
+- [ ] [T004] #408 Reversible CLI — Reported.
   - Covers [AC07] | Requires T002
-- [ ] [T005] #409 Optional integrations — Ready.
+  - Review pending: [AC07]
+- [ ] [T005] #409 Optional integrations — Not eligible to start.
   - Covers [AC08] | Requires T003
-- [ ] [T006] #410 Authorized pilot — Waiting for T004.
+- [ ] [T006] #410 Authorized pilot — Not eligible to start.
   - Covers [AC09] | Requires T003, T004
-- [ ] [T007] #411 Studio Web — Waiting for T004, T005.
+- [ ] [T007] #411 Studio Web — Waiting for T005.
   - Covers [AC10] | Requires T004, T005
 - [ ] [T008] #412 Support decision — Waiting for T006, T007.
   - Covers [AC11] | Requires T006, T007
@@ -47,7 +48,7 @@ Next: use /evospec.review to inspect each pending report.
 - [ ] [AC04] Review pending · [T002]
 - [ ] [AC05] Review pending · [T003]
 - [ ] [AC06] Review pending · [T003]
-- [ ] [AC07] Evidence pending · [T004]
+- [ ] [AC07] Review pending · [T004]
 - [ ] [AC08] Evidence pending · [T005]
 - [ ] [AC09] Evidence pending · [T006]
 - [ ] [AC10] Evidence pending · [T007]
@@ -60,6 +61,7 @@ Next: use /evospec.review to inspect each pending report.
 - [AC04] · [T002] — Review pending. Inspect the reported result.
 - [AC05] · [T003] — Review pending. Inspect the reported result.
 - [AC06] · [T003] — Review pending. Inspect the reported result.
+- [AC07] · [T004] — Review pending. Inspect the reported result.
 
 Use /evospec.review for full reports and remaining decisions.
 

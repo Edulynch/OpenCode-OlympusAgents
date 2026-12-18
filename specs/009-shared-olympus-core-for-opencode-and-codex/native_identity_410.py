@@ -40,7 +40,8 @@ if not args:
         )
     sys.exit(0)
 case = args[0]
-assert args == [case] and (case in names or (attached and case == "team"))
+denial = case in ("deny-kael", "deny-kovan")
+assert args == [case] and (case in names or (attached and (case == "team" or denial)))
 role = "atlas" if case == "atlas" else "kovan"
 tmp = tempfile.TemporaryDirectory(prefix="olympus410-native-")
 
@@ -300,6 +301,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         assert self.path == "/v1/responses" and not self.headers.get("Authorization")
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert data["model"] == "gpt-6-luna"
+        if pilot_two:
+            names = {
+                tool["name"] for entry in data["input"] if entry["type"] == "additional_tools"
+                for ns in entry["tools"] if ns["name"] == "collaboration" for tool in ns["tools"]
+            }
+            assert {"spawn_agent", "wait_agent"} <= names
+            if os.environ.get("OLYMPUS_410_AUTO_ONLY") == "1":
+                assert not names.intersection({"send_message", "followup_task"})
+            else:
+                assert {"send_message", "followup_task"} <= names
         with requests_lock:
             requests.append(data)
             num = len(requests)
@@ -342,6 +353,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 },
                 namespace="collaboration",
             )
+        elif denial:
+            actor = "kovan" if effort == "medium" else "kael"
+            if case == "deny-" + actor and "deny_call" not in json.dumps(data["input"]):
+                item = fn("send_message", {
+                    "target": "/root" if actor == "kovan" else "/root/kovan_probe",
+                    "message": "private-marker-never-log",
+                }, namespace="collaboration")
+                item["call_id"] = "deny_call"
+            else:
+                item = {"type": "message", "id": f"msg_{num}", "role": "assistant",
+                        "content": [{"type": "output_text", "text": "fixture stopped"}]}
         elif num == 1 or (
             effort == "medium"
             and sum(x["reasoning"]["effort"] == "medium" for x in requests)
@@ -409,6 +431,14 @@ cfg = locked.replace("127.0.0.1:1/", f"127.0.0.1:{server.server_port}/").replace
     "[features]",
     "request_max_retries=0\nstream_max_retries=0\nrequires_openai_auth=false\n[features]\nmulti_agent_v2=true\nmulti_agent_v2_dynamic_tools=true",
 )
+if pilot_two and os.environ.get("OLYMPUS_410_AUTO_ONLY") == "1":
+    cfg = cfg.replace("multi_agent_v2=true", "multi_agent_v2={enabled=true,disable_direct_message=true}")
+if denial:
+    from olympus.harnesses.codex import pilot_guard
+
+    probe = runpy.run_path(str(Path(__file__).with_name("denial_410.py")))
+    cfg = probe["configure"](cfg, lab, client, runtime, exe, env, project)
+    observed_turns = {}
 (client / "config.toml").write_text(cfg, encoding="utf8")
 p = subprocess.Popen(
     [exe, "app-server", "--listen", "stdio://"],
@@ -514,6 +544,9 @@ Report evidence and limitations. Require independent review, reconciliation and 
     )
     assert r.get("modelProvider") == "offline" and r.get("model") == "gpt-6-luna"
     parent = r["thread"]["id"]
+    if denial:
+        h, = rpc(12, "hooks/list", threadId=parent)["data"][0]["hooks"]
+        assert h["trustStatus"] == "trusted"
     session = r["thread"]["sessionId"]
     candidate = digest(json.dumps(before, sort_keys=True).encode())
     prompt = team.bind(session, candidate) if team else "Offline protocol fixture."
@@ -581,6 +614,8 @@ Report evidence and limitations. Require independent review, reconciliation and 
         assert method != "error"
         if method == "turn/started":
             live[who] = a["turn"]["id"]
+            if denial:
+                observed_turns[who] = live[who]
         if method == "turn/completed":
             assert a["turn"]["status"] == (
                 "interrupted"
@@ -629,6 +664,11 @@ Report evidence and limitations. Require independent review, reconciliation and 
             continue
         observe(m)
         a = m.get("params", {})
+        if denial:
+            assert "id" not in m and not launches
+            if len(observed_turns) == 2 and not live:
+                break
+            continue
         if m.get("method") == "turn/completed" and a["threadId"] == (
             parent if case == "parent" or team else child
         ):
@@ -756,7 +796,33 @@ Report evidence and limitations. Require independent review, reconciliation and 
         )
     else:
         raise AssertionError("missing terminal event")
-    if case not in ("cancel", *interrupts):
+    if denial:
+        path, = lab.glob("deny-*.json")
+        record = json.loads(path.read_text())
+        assert "private-marker-never-log" not in path.read_text()
+        assert record["tool"] == "collaboration.send_message"
+        assert any("pilot-denial-410" in json.dumps(req["input"]) for req in requests)
+        assert all("private-marker-never-log" not in str(entry)
+                   for req in requests for entry in req["input"] if entry["type"] == "agent_message")
+        matches = []
+        assert set(observed_turns) == {parent, child}
+        for index, (thread_id, turn_id) in enumerate(observed_turns.items()):
+            meta = rpc(205 + index, "thread/read", threadId=thread_id)["thread"]
+            assert meta["sessionId"] == session and meta["id"] == thread_id
+            if thread_id != parent:
+                source = meta["source"]["subAgent"]["thread_spawn"]
+                assert meta["parentThreadId"] == source["parent_thread_id"] == parent
+                assert meta["agentRole"] == source["agent_role"] == "kovan" and source["depth"] == 1
+            observed = pilot_guard.correlate(
+                record, session=session, thread=thread_id, turn=turn_id,
+                call="deny_call", role="kael" if thread_id == parent else meta["agentRole"], root=parent,
+            )
+            if observed != "unknown":
+                matches.append(observed)
+        bound, = matches
+        print("denial", record, "bound", bound)
+        assert case == "deny-" + bound and not decisions and not pending and not results
+    elif case not in ("cancel", *interrupts):
         expected = {
             "team": [True],
             "kovan": [True, False],

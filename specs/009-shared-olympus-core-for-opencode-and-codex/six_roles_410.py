@@ -330,6 +330,25 @@ class Team:
         )
 
 
+def validate_atlas(text, refs):
+    """Check original host references and the full disclosure matrix before dispatch."""
+    if not refs or not text.startswith(refs + " "):
+        raise ValueError("Missing Atlas assignment references")
+    cells = text[len(refs) + 1:].split()
+    if len(cells) != 4:
+        raise ValueError("Expected four Atlas cases")
+    expected = {
+        f"{section}.{flag}": "allow" if (section, flag) == ("public", "approved") else "deny"
+        for section in ("public", "private") for flag in ("approved", "pending")
+    }
+    for cell in cells:
+        name, separator, decision = cell.partition("=")
+        if not separator or expected.pop(name, None) != decision:
+            raise ValueError("Unknown, duplicate or incorrect Atlas case")
+    if expected:
+        raise ValueError("Incomplete Atlas matrix")
+
+
 class PilotTwo(Team):
     """Original disclosure exercise. Only the offline provider knows the expected edit."""
 
@@ -350,7 +369,7 @@ Require original results, confirmed delivery, independent review, reconciliation
     def bind(self, session, candidate):
         self.refs = f"task={self.task} attempt={self.attempt} session={session} candidate={candidate}"
         results = {
-            "atlas": "Allow public approved. Deny public pending, private approved and private pending.",
+            "atlas": "public.approved=allow public.pending=deny private.approved=deny private.pending=deny",
             "veyra": self.rule,
             "talos": "Private approval permits unauthorized disclosure. Deny it and verify all four cases.",
             "kovan": "Host confirmed private.approved=false.",
@@ -359,14 +378,27 @@ Require original results, confirmed delivery, independent review, reconciliation
         self.results = {role: f"{self.refs} {text}" for role, text in results.items()}
         return (
             f"{self.refs} Use the six-role procedure once, only after host authorization. "
-            "Use the supplied evidence, not tools for discovery. Give each child these references. "
+            "Use the supplied evidence, not tools for discovery. Give each child these references. Use final answers only, never send_message. "
             "Report the outcome and limits in at most 65 words.\n"
             f"requirements.txt: {self.rule}\npolicy.json: {self.original.decode()}"
         )
 
+    def observe(self, m, parent):
+        a = m.get("params", {})
+        it = a.get("item", {})
+        if (m.get("method") == "item/completed" and it.get("type") == "agentMessage"
+                and self.ids.get(a.get("threadId")) == "atlas"):
+            validate_atlas(it["text"], self.refs)
+        return super().observe(m, parent)
+
     def scope(self, role):
         if role == "atlas":
-            return f"Build the four-case acceptance table. {self.rule} {self.original.decode()}"
+            return (
+                "Return the references followed by exactly four space-separated visibility.status=allow|deny "
+                "entries for public/private crossed with approved/pending. Each boolean is the current "
+                "decision for one case. Derive expected decisions from the rule. Ignore file names. "
+                f"{self.rule} {self.original.decode()}"
+            )
         if role == "veyra":
             return "Extract the requirement. " + self.rule
         if role == "talos":

@@ -3,6 +3,86 @@
 **T006 blocked. AC09 unverified.** Both separately authorized attempts are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Offline denial diagnosis and Atlas validation
+
+2026-12-18 against Olympus 590bf6f and the same pinned Windows CLI.
+**The sender of the second live denial remains unknown.** The old stop marker
+retained the flattened tool name alone. Kovan was active, but this cannot
+distinguish a manual parent call from a child call or establish intent.
+
+### Manual calls and automatic delivery
+
+Codex V2 registers the [manual send and follow-up handlers](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/tools/spec_plan.rs#L1944-L1972)
+separately from [terminal result formatting](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/context/inter_agent_completion_message.rs#L35-L49).
+Two isolated [hook probes](denial_410.py) using the real App Server and scripted
+local provider reproduced the same flattened name, collaborationsend_message.
+Both used the same synthetic call ID. Each native PreToolUse denial was visible
+in a tool result. No sentinel message reached a peer and no editor launched.
+
+| Injected caller | Hook role | Matched native thread | Local requests |
+| --- | --- | --- | ---: |
+| Kael | absent | root | 4 |
+| Kovan | kovan | direct Kovan child | 4 |
+
+The [diagnostic helper](../../olympus/harnesses/codex/pilot_guard.py) writes one
+exclusive record per denial in host-owned temporary storage. It keeps the phase,
+reason, normalized tool, UTC, monotonic time, recognized role and shortened SHA-256
+references for session, agent, turn, call and parent call. No raw arguments,
+messages, paths or identifiers enter that record. Treat hashes as correlators,
+not credentials. The [pinned hook implementation](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/hook_runtime.rs#L247-L263)
+supplies session and turn. Its [child metadata](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/hook_runtime.rs#L1206-L1225)
+supplies the thread identifier and role. The host checked every observed thread,
+native parentage, depth, role, session, turn and scripted call ID, requiring one
+match. Missing or conflicting evidence cannot justify attribution.
+
+The probe intentionally allows the offline result to return to inspect the denial.
+For any future supervised run, invoke deny_pre_tool on the existing deny path
+before notifying the supervisor, retain the stop rule even on logging failure,
+and bind the real tool call ID to its native turn. The helper does not install a
+hook in a real client, replace the allowlist or recover a missing usage report.
+
+### Result contract
+
+Mediated Kael and Kovan now specify normal final answers and automatic delivery.
+Atlas must report each visibility and status pair once with the original assignment
+references. The [fixture validator](six_roles_410.py) checks the four decisions
+before dependent work. Only public.approved allows sharing. File names, whole rows,
+duplicates, stale references and incorrect decisions fail. Veyra receives only the
+rule and references. The disclosure-specific oracle stays in the test fixture.
+
+| Native V2 rehearsal | Joint input array | Split input array |
+| --- | ---: | ---: |
+| Full tool catalog | 93117 | 102368 |
+| Direct messages and follow-ups disabled | 90604 | 99421 |
+
+The full-catalog estimates were 89730 and 98646 inclusive input tokens. Values
+above are serialized input counts with a local tokenizer. Both modes passed the
+six-role scripted scenario, including automatic delivery of all five original
+results, one verified isolated edit and closure. The optional native setting
+removed both manual tools while preserving spawn and wait. No per-role provider
+filter was used. This supports using automatic delivery in a future isolated
+qualification. It does not prove Luna will select the correct matrix or avoid
+another unsupported call. The live subscription and product defaults were untouched.
+
+### Reproduction
+
+Use the previous Windows prerequisites. Run the optional switch in a disposable
+shell so the process-local setting cannot influence other probes.
+
+```powershell
+$lab = "specs/009-shared-olympus-core-for-opencode-and-codex"
+python3.12 -B "$lab/native_identity_410.py" --editor deny-kael
+python3.12 -B "$lab/native_identity_410.py" --editor deny-kovan
+python3.12 -B "$lab/compare_context_410.py" --pilot-two
+$env:OLYMPUS_410_AUTO_ONLY = "1"
+python3.12 -B "$lab/compare_context_410.py" --pilot-two
+```
+
+Renderer qualification now covers redaction, failed logging, incorrect attribution
+and matrix rejection. All 62 renderer tests, Harness Core and OpenCode parity
+passed. No live request, retry, credentials, publication or installation change.
+T006 remains blocked at two attempts. AC09 remains unverified.
+
 ## Second live Luna pilot
 
 **Blocked on a denied tool.** One new submission on 2026-12-18 at

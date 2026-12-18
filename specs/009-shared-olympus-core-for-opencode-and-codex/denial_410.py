@@ -1,0 +1,54 @@
+"""Disposable Codex hook probe. Never connects to a remote model."""
+
+import json
+import subprocess
+from pathlib import Path
+
+
+def configure(cfg, lab, client, runtime, exe, env, project):
+    """Trust only this temporary hook in the disposable client."""
+    import shutil
+    from olympus.harnesses.codex import pilot_guard
+
+    shutil.copyfile(pilot_guard.__file__, lab / "pilot_guard.py")
+    hook = lab / "probe.py"
+    hook.write_text(HOOK, encoding="utf8")
+    cmd = subprocess.list2cmdline([str(runtime), "-I", "-S", "-B", str(hook)])
+    cfg += f'\n[[hooks.PreToolUse]]\n[[hooks.PreToolUse.hooks]]\ntype="command"\ncommand={json.dumps(cmd)}\ntimeout=10\n'
+    (client / "config.toml").write_text(cfg, encoding="utf8")
+    with subprocess.Popen(
+        [exe, "app-server", "--listen", "stdio://"], cwd=project, env=env,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf8",
+    ) as proc:
+        try:
+            for i, method, params in (
+                (1, "initialize", {"clientInfo": {"name": "audit410", "version": "1"},
+                                   "capabilities": {"experimentalApi": True}}),
+                (2, "hooks/list", {"cwds": [str(project)]}),
+            ):
+                proc.stdin.write(json.dumps(dict(id=i, method=method, params=params)) + "\n")
+                proc.stdin.flush()
+                while True:
+                    m = json.loads(proc.stdout.readline())
+                    if m.get("id") == i:
+                        break
+                if i == 1:
+                    assert Path(m["result"]["codexHome"]).resolve() == client
+                    proc.stdin.write('{"method":"initialized","params":{}}\n')
+            h, = m["result"]["data"][0]["hooks"]
+            assert h["command"] == cmd and h["source"] == "user"
+            return cfg + "\n[hooks.state." + json.dumps(h["key"]) + "]\ntrusted_hash=" + json.dumps(h["currentHash"]) + "\n"
+        finally:
+            proc.stdin.close()
+            proc.wait(timeout=5)
+
+
+HOOK = """import sys, json
+from pathlib import Path
+directory = Path(__file__).parent
+sys.path.insert(0, str(directory))
+from pilot_guard import deny_pre_tool
+event = json.load(sys.stdin)
+if event.get('tool_name') not in ('collaborationspawn_agent','collaborationwait_agent'):
+    deny_pre_tool(directory, event)
+"""

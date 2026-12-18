@@ -1,0 +1,85 @@
+"""Opt-in diagnostics for mediated Codex pilots. No credential or payload logging."""
+
+import hashlib
+import json
+import time
+from datetime import datetime, timezone
+from uuid import uuid4
+from pathlib import Path
+
+ROLES = {"kael", "atlas", "veyra", "talos", "kovan", "vera"}
+TOOLS = {
+    "collaborationsend_message": "collaboration.send_message",
+    "collaboration.send_message": "collaboration.send_message",
+    "collaborationfollowup_task": "collaboration.followup_task",
+    "collaborationspawn_agent": "collaboration.spawn_agent",
+    "collaborationwait_agent": "collaboration.wait_agent",
+    "olympus_policyset_flag": "olympus_policy.set_flag",
+    "functionsexec": "functions.exec",
+}
+
+
+def reference(value):
+    if isinstance(value, str) and value:
+        return hashlib.sha256(value.encode()).hexdigest()[:24]
+    return None
+
+
+def record_denial(directory: Path, event: dict):
+    """Use one exclusive file per denial. The host must verify attribution."""
+    role = event.get("agent_type")
+    name = event.get("tool_name")
+    record = {
+        "utc": datetime.now(timezone.utc).isoformat(),
+        "root_shape": role is None and event.get("agent_id") is None,
+        "phase": "PreToolUse",
+        "decision": "deny",
+        "reason": "outside_allowlist",
+        "monotonic_ns": time.monotonic_ns(),
+        "tool": TOOLS.get(name, "unknown") if isinstance(name, str) else "unknown",
+        "reported_role": role if isinstance(role, str) and role in ROLES else "unknown",
+        "session": reference(event.get("session_id")),
+        "agent": reference(event.get("agent_id")),
+        "turn": reference(event.get("turn_id")),
+        "call": reference(event.get("tool_use_id")),
+        "parent_call": reference(event.get("parent_tool_use_id")),
+    }
+    path = directory / f"deny-{uuid4().hex}.json"
+    with path.open("x", encoding="utf8") as out:
+        json.dump(record, out)
+    return record
+
+
+def correlate(record, *, session, thread, turn, call, role, root):
+    """Require a native host binding. Never infer the caller from timing."""
+    if not all(isinstance(v, str) and v for v in (session, thread, turn, call, root)):
+        return "unknown"
+    if record.get("phase") != "PreToolUse" or record.get("decision") != "deny":
+        return "unknown"
+    if role not in ROLES or any(
+        record.get(field) != reference(value)
+        for field, value in (("session", session), ("turn", turn), ("call", call))
+    ):
+        return "unknown"
+    if role == "kael":
+        if thread != root or record.get("root_shape") is not True or record.get("agent") is not None:
+            return "unknown"
+    elif (thread == root or record.get("root_shape") is not False
+          or record.get("agent") != reference(thread) or record.get("reported_role") != role):
+        return "unknown"
+    return role
+
+
+def deny_pre_tool(directory, event):
+    """Emit a denial even when the private diagnostic directory is unavailable."""
+    try:
+        record_denial(directory, event)
+    except (OSError, ValueError, TypeError):
+        # A nonzero exit can make Codex disregard the structured decision.
+        pass
+    finally:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": "pilot-denial-410",
+        }}), flush=True)

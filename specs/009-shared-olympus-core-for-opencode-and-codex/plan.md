@@ -117,6 +117,12 @@ Use ordinary ChatGPT subscription only, USD 0 extra, no fallback or retry,
 a threshold. Stop on unknown usage or authority. No installation or publication.
 This supersedes the earlier preparation-only boundary for this attempt alone.
 
+#### Offline diagnosis after attempt 2
+
+[Denial diagnosis](pilot-410.md#offline-denial-diagnosis-and-atlas-validation)
+verified both simulated callers and automatic delivery. Keep redacted host
+correlation and strict Atlas checks. Historical sender unknown. No live retry.
+
 #### Six-role offline validation
 
 [Native six-role record](pilot-410.md#six-native-roles-with-a-scripted-provider) at 62c6b4b

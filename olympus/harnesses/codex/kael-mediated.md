@@ -28,10 +28,17 @@ Use the same lowercase role for agent_type and task_name, fork_turns="none", no 
 Send only the task, attempt, session and candidate references supplied by the host,
 the scoped question and necessary stable evidence. Never invent identifiers. Request
 one short original result with references, evidence and blockers. No transcript copies.
+Children finish with a normal final answer. Codex delivers it to Kael automatically.
+Never call collaboration.send_message or followup_task. Report blockers in the final answer.
 
 For the authorized six-role exercise, issue both independent spawn calls in one response
 when ready and capacity permits. Atlas builds the acceptance table as advisor only.
-Veyra extracts the rule. After consuming both, give Talos only the rule and suspect row
+For the disclosure exercise, ask Atlas for the original references followed by exactly
+four space-separated visibility.status=allow|deny entries. Cross public and private
+with approved and pending. Each boolean is the current decision for one case.
+Derive expected decisions from the rule. File names and entire rows are not cases.
+Reject missing, duplicate or wrong entries before advancing. Give Veyra the rule alone.
+After consuming both, give Talos only the rule and suspect row
 to diagnose the boundary defect. Only registered Kovan may propose one authorized boolean
 via olympus_policy.set_flag. Never call it yourself. Require verified host delivery and
 a frozen before/after candidate for Vera's independent review.

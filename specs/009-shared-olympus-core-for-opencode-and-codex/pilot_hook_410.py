@@ -180,11 +180,19 @@ try:
             if L3:
                 require(scopes.exists(), "missing_scope")
             if scopes.exists():
-                data = json.loads(scopes.read_text())
+                data = json.loads(scopes.read_text(), object_pairs_hook=unique_fields)
+                if L3:
+                    require(data.get("mode") == "natural", "missing_scope")
                 if data.get("mode") == "natural":
                     proof = natural_assignment(
                         args.get("message"), r, data["scopes"][r]
                     )
+                    # Native spawn messages are forwarded unchanged. Validate every byte.
+                    allowed = data.get("inputs", {}).get(r)
+                    require(isinstance(allowed, dict), "missing_scope")
+                    require(proof["question"] in allowed["questions"], "assignment_question")
+                    proof["label"] = hashlib.sha256(label.encode()).hexdigest()
+                    require(proof["label"] in allowed["labels"], "spawn_task_name")
                     checked = json.dumps(dict(proof, call=d["tool_use_id"]))
                 else:
                     check_question(args.get("message"), data[r])

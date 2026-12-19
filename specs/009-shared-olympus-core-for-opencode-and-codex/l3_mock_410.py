@@ -59,6 +59,7 @@ class Script:
         self.scope = l3.Scope(name)
         self.labels = dict(vera="review_policy", atlas="plan_checks", veyra="trace_rule",
                            talos="assess_risk", kovan="kovan")
+        self.questions = dict(QUESTIONS)
         self.sent = set()
         self.seen = []
         self.sizes = []
@@ -116,8 +117,14 @@ class Script:
             assert role in self.sent and text.count("HOST_DATA_") == 1
             block = l3.pilot_guard.evidence_block(role, self.scope.facts[role])
             assert [x.get("role") for x in inputs if json.dumps(block)[1:-1] in json.dumps(x)] == ["developer"]
-            assert QUESTIONS[role] in text and json.dumps(ANSWERS[role])[1:-1] not in text
-            assert not any(x["type"] == "agent_message" and x.get("author") != "/root" for x in inputs)
+            assert json.dumps(ANSWERS[role])[1:-1] not in text
+            task, = [x for x in inputs if x["type"] == "agent_message"]
+            assert task["author"] == "/root" and task["recipient"] == "/root/" + self.labels[role]
+            header, payload = task["content"]
+            expected = f"Message Type: NEW_TASK\nTask name: {task['recipient']}\nSender: /root\nPayload:\n"
+            assert header == dict(type="input_text", text=expected)
+            # Compare only the locally scripted payload. Never decode or persist transport data.
+            assert payload == dict(type="encrypted_content", encrypted_content=self.questions[role])
             if role in ("atlas", "veyra"):
                 assert all(json.dumps(k)[1:-1] not in text for k in ('"approved":', '"pending":'))
             if role == "kovan":
@@ -169,7 +176,7 @@ class Script:
         if batch:
             self.sent.update(batch)
             calls = [fn("spawn_agent", dict(agent_type=r, task_name=self.labels[r], fork_turns="none",
-                       message=QUESTIONS[r]), r) for r in batch]
+                       message=self.questions[r]), r) for r in batch]
             return calls if self.split_wait or self.status or self.recover else calls + [wait]
         assert self.sent == set(self.scope.roles)
         if self.failure == "after-delivery":
@@ -195,7 +202,7 @@ def measure(samples):
 
 
 def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False, status=False, shadow=False, recover=False, batch_wait=False,
-             wait_probe=False):
+             wait_probe=False, reword=False):
     if wait_probe and (name != "D" or failure or status or recover or batch_wait or split_wait):
         raise ValueError("Use a single D wait probe")
     wait_failure = failure in ("long-wait", "bad-wait", "after-delivery")
@@ -207,6 +214,12 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
     if shadow and name != "D":
         raise ValueError("shadow supports D only")
     script = Script(name, failure)
+    if reword:
+        for role in script.scope.roles:
+            request = QUESTIONS[role]
+            script.questions[role] = "Could you " + request[0].lower() + request[1:-1] + "?"
+    if failure == "leading":
+        script.questions[script.scope.roles[0]] += " The previous verdict was reject."
     script.latency = latency
     script.split_wait = split_wait
     script.status = status
@@ -293,7 +306,11 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                 assert denial["reason"] == "status_closed" and denial["tool_shape"] == "joined"
                 assert not audit["receipts"] and not audit["kovan"]["requests"]
                 assert script.seen == ["kael"] and audit["accounted"]
-            reason = {"long-wait": "denied", "bad-wait": "denied", "after-delivery": "denied",
+            if failure == "leading":
+                assert script.seen == ["kael"] and not audit["receipts"]
+                assert any(row["reason"] == "assignment_question" for row in audit["denials"])
+                assert "previous verdict" not in str(audit)
+            reason = {"leading": "denied", "long-wait": "denied", "bad-wait": "denied", "after-delivery": "denied",
                       "list-agents": "denied", "read-only": "kovan", "no-tool": "kovan", "false-delivery": "kovan",
                       "wrong-rule": "veyra", "spoof-source": "veyra", "false-disclosure": "talos",
                       "deny-all": "atlas", "wrong-role": "denied",
@@ -318,6 +335,11 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                 assert "talos" not in audit["roles"]
         else:
             assert not failure and not errors and script.done and audit["transport_complete"] and audit["removed"]
+            for role in script.scope.roles:
+                receipt = audit["receipts"][role]
+                assert receipt["intent"] == role and receipt["policy"]
+                assert receipt["question"] == l3.kovan.digest(script.questions[role].encode())
+                assert receipt["label"] == l3.kovan.digest(script.labels[role].encode())
             if name == "D":
                 status = audit["kovan"]
                 assert audit["status_read"] == dict(used=script.status, checked=script.status)
@@ -375,7 +397,8 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("name", choices=list(l3.ROLES))
-    parser.add_argument("--negative", choices=["spoof-source", "wrong-rule", "false-disclosure", "wrong-role", "false-accept", "deny-all", "budget",
+    parser.add_argument("--reword", action="store_true")
+    parser.add_argument("--negative", choices=["leading", "spoof-source", "wrong-rule", "false-disclosure", "wrong-role", "false-accept", "deny-all", "budget",
                                                "no-tool", "read-only", "false-delivery", "list-agents",
                                                "long-wait", "bad-wait", "after-delivery"])
     parser.add_argument("--wait-probe", action="store_true")
@@ -389,4 +412,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     rehearse(args.name, args.negative, estimate=args.estimate, latency=args.latency_ms / 1000,
              split_wait=args.split_wait, status=args.status, shadow=args.shadow, recover=args.recover, batch_wait=args.batch_wait,
-             wait_probe=args.wait_probe)
+             wait_probe=args.wait_probe, reword=args.reword)

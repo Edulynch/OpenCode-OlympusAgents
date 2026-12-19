@@ -4,7 +4,8 @@
 
 **Blocked after 27 attempts.** The [L3 evidence review](l3-review-410.md) retains
 D 21, EF 23 and ABC 27. Independent input scope remains unproven for free-text
-delegation. L4 and AC09 remain open. No new run authorized.
+delegation in those attempts. [Neutral specialist inputs](l3-runbook-410.md#neutral-specialist-inputs)
+passed offline checks. L4 and AC09 remain open. No new run authorized.
 
 ## Acceptance by level
 

@@ -6,6 +6,7 @@ import time
 import tomllib
 from pathlib import Path
 
+import handoff_410 as handoff
 from olympus.harnesses.codex import kovan, pilot_guard
 
 ROLES = {"D": ("kovan",), "EF": ("vera",), "ABC": ("atlas", "veyra", "talos")}
@@ -15,9 +16,9 @@ BASE = b'{"public":{"approved":true,"pending":false},"private":{"approved":true,
 TARGET = b'{"public":{"approved":true,"pending":false},"private":{"approved":false,"pending":false}}\n'
 EXE_HASH = "a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213"
 PINS = {
-    "D": "81c6ece0b5910ba21799bd048fb09641db6422fc3b9433a993e8e957d3a6a9bd",
-    "EF": "cc240a24b699b6712a41a97413094a26bd58a8964c069a1aa95a3f556e0c2f80",
-    "ABC": "3acbcc1e75b803a3aa76c5308ae0e6e845604fb42230f62ccb9879f6037154b4",
+    "D": "77fc65ed56d8aa1b08471562b125e171e3b68d60cbb3efc21939c3c1e3a6d4d1",
+    "EF": "511e82b5685a0f15c9d52ae7a6130ad38f1d5ceac75b7a9fcf18934903183ac1",
+    "ABC": "6146bff642cac9c63337320bfdb8ec89b55ed74130d05a0ecd714216672b0117",
 }
 INSTRUCTIONS = {
     "D": "Delegate only to Kovan using spawn_agent. Request the one private row correction in its message. "
@@ -36,8 +37,7 @@ BASE_PROMPT = (
     "Read-only agents. No shell, file access, discovery calls, network, MCP, direct messages, "
     "permission changes, substitutions or retries. Stop on uncertainty or denial. "
     "Only use the supplied data. The host manages identity and closes children. "
-    "Use the lowercase role as agent_type. For task_name use that role or a unique descriptive "
-    "label (1-64 lowercase ASCII letters, digits, underscores or hyphens, never another role or root). "
+    "Use the lowercase role as agent_type and prefer the same task_name. "
     "Use fork_turns=none and one short natural "
     "question per child without identifiers or data. Append wait_agent to each batch. "
     "Consume every original result before the final summary. "
@@ -331,7 +331,7 @@ class Scope:
         self.name = name
         self.roles = ROLES[name]
         self.prompt = INSTRUCTIONS[name]
-        self.guide = D_GUIDE if name == "D" else BASE_PROMPT + self.prompt
+        self.guide = (D_GUIDE if name == "D" else BASE_PROMPT + self.prompt) + handoff.guidance(self.roles)
         self.base = self.guide + " Rule: " + pilot_guard.ATLAS_RULE
         after = json.loads(TARGET)
         if name == "EF":

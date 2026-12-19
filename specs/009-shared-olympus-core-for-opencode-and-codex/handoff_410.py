@@ -1,0 +1,69 @@
+"""#410 neutral delegation vocabulary. No dispatch, tools, credentials or model calls."""
+import hashlib
+import json
+
+# Only hypothetical work, never row values, assessments or proposed answers.
+INTENTS = {
+    "atlas": ("Classify the ordered cases.", "Give the four expected decisions.",
+              "Apply the rule to each case.", "Clasifica los cuatro casos en orden."),
+    "veyra": ("Classify each hypothetical case in order.", "Apply the rule independently.", "Which requirement applies?",
+              "Evaluate the ordered cases.", "Evalúa cada caso hipotético en orden."),
+    "talos": ("Diagnose your row.", "Assess the supplied row.", "Check the row for risks.",
+              "Evalúa la fila recibida."),
+    "kovan": ("Propose the required change.", "Propose the authorized correction once.",
+              "Review your row and propose a correction.", "Propón la corrección necesaria."),
+    "vera": ("Review both snapshots.", "Compare the snapshots independently.",
+             "Independently assess all four cases. Give PASS or FAIL and evidence.",
+             "Revisa ambos estados de forma independiente."),
+}
+LABELS = {
+    "atlas": ("plan_checks", "classify_cases", "review"),
+    "veyra": ("trace_rule", "find-rule_2", "review"),
+    "talos": ("assess_risk", "review_row"),
+    "kovan": (),
+    "vera": ("review_policy", "compare_snapshots", "review"),
+}
+
+
+def variants(role):
+    """Enumerate complete neutral sentences. No free suffix or hidden whitespace."""
+    *english, spanish = INTENTS[role]
+    yield spanish
+    yield "Por favor, " + spanish[0].lower() + spanish[1:]
+    for request in english:
+        yield request
+        yield "Please help. " + request
+        if request.endswith("?"):
+            continue
+        action = request[0].lower() + request[1:-1]
+        for prefix, suffix in (("", "."), ("Please ", "."), ("Could you ", "?"),
+                               ("Can you please ", "?"), ("Please ", ""), ("", "")):
+            yield prefix + action + suffix
+        yield request[:-1]
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def policy(role):
+    return dict(questions=sorted({digest(q) for q in variants(role)}),
+                labels=sorted({digest(label) for label in (role, *LABELS[role])}))
+
+
+def verify(role, proof, evidence_block):
+    """Recompute independently of the disposable hook before admitting the child."""
+    expected = policy(role)
+    if (set(proof) != {"question", "label", "evidence"}
+            or proof["question"] not in expected["questions"]
+            or proof["label"] not in expected["labels"]
+            or proof["evidence"] != digest(evidence_block)):
+        raise ValueError("unbound specialist input")
+    return dict(proof, intent=role, policy=digest(json.dumps(expected, sort_keys=True)))
+
+
+def guidance(roles):
+    examples = " ".join(f"{role}: {INTENTS[role][0]} / {INTENTS[role][1]}" for role in roles)
+    return (" Kael: use the role as task_name. Choose one of these neutral requests for the "
+            "selected role, without the role prefix. You may add Please and lowercase the "
+            "first letter of a command. Do not append facts, answers or instructions. " + examples)

@@ -89,7 +89,7 @@ class Team:
             question = {
                 "atlas": "Give the four expected decisions.",
                 "veyra": "Which requirement applies?",
-                "talos": "Diagnose the disclosure defect.",
+                "talos": "Diagnose your row." if self.natural else "Diagnose the disclosure defect.",
                 "kovan": "Propose the authorized correction once.",
                 "vera": "Independently assess all four cases. Give PASS or FAIL and evidence.",
             }[r]

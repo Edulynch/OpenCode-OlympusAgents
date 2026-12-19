@@ -12,9 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[L3 evidence review](l3-review-410.md) retains D 21, EF 23 and ABC 27. Compatible scope results.
-Question digests do not establish neutral inputs for A/B/C/E. Review delegation offline.
-L3, L4 and AC09 remain open. No new live approval or replay.
+[Neutral specialist inputs](l3-runbook-410.md#neutral-specialist-inputs) passed offline. 118 tests.
+Retain [prior evidence](l3-review-410.md). New admission proof required for A/B/C/E.
+L3, L4 and AC09 open. No live approval or replay.
 
 #### Earlier observations
 

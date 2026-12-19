@@ -229,7 +229,7 @@ assert (
 env.update(NO_PROXY="127.0.0.1,localhost", NO_COLOR="1")
 root = Path.cwd()
 if attached:
-    sys.path.insert(0, str(root))
+    sys.path[:0] = [str(root), str(Path(__file__).resolve().parent)]
     from olympus.harnesses.codex import kovan, kovan_windows
     from olympus.harnesses.codex.qualification import Assignment, Host
 

@@ -3,7 +3,8 @@
 [Decision matrix](qualification-410.md) · [Plan](plan.md) · [Tasks](tasks.md)
 
 **Current review.** [L3 evidence and compatibility](l3-review-410.md) covers
-attempts 21, 23 and 27, the remaining input gap and the L4 boundary.
+attempts 21, 23 and 27. See [neutral specialist inputs](#neutral-specialist-inputs)
+for the subsequent offline correction and remaining qualification boundary.
 
 **Offline baseline.** Baseline `41be647` plus this change. Feature 009, T006 and AC09 remain blocked.
 Twelve historical attempts are spent. No active approval, live result or guarantee of cost.
@@ -999,6 +1000,83 @@ sentinel intact, no client credential file, temporary workspace removed and
 Kael's summary digest alone cannot establish its semantic quality.
 Preserve D 21, EF 23 and ABC 27 for independent L3 review including changes
 between candidates. L4 and AC09 remain open. No further live approval.
+
+## Neutral specialist inputs
+
+Offline correction after the [L3 review](l3-review-410.md), baseline
+`6b64663`. This applies to the #410 natural handoff in the disposable
+supervisor. Historical grants are spent. The product installation is unchanged.
+
+### Who decides
+
+Kael alone chooses the specialist, dispatches the task, waits and reconciles.
+The supervisor never launches a replacement or decides the next assignment.
+Kael uses an ordinary sentence and the existing native spawn operation with
+fork_turns set to none. The host still supplies the evidence for each role.
+
+The [reviewed vocabulary](handoff_410.py) accepts multiple complete English
+and Spanish requests per role. Examples for Vera include `Review both snapshots.`
+and `Could you compare the snapshots independently?`. The role itself remains
+a valid task label. EF and ABC also admit pre-reviewed descriptive labels.
+This narrows the older descriptive-name policy. Arbitrary labels can convey
+a verdict even when the question is neutral.
+
+The earlier [native probe](pilot-410.md) showed that updatedInput alone
+did not replace a spawn message. Accordingly the hook admits or denies the
+entire original message. It never relies on redaction, substring matching,
+an extra model or a second coordinator. Unlisted wording, additional clauses,
+answer hints, cross-role requests and unreviewed labels fail closed. New
+legitimate phrasings need review before use. Selection among multiple valid
+forms cannot rule out covert signaling.
+
+### Evidence chain
+
+1. The supervisor supplies per-role question and label digest sets separately
+   from the pinned facts. The specialist guide still receives only its own
+   typed evidence block. Kael receives neutral examples in the L3 guide.
+2. The [hook](pilot_hook_410.py) checks the existing identity, role, order,
+   call shape and permissions, then validates the exact question and label.
+   Rejected input gets no checked assignment and no spawn receipt.
+3. Before releasing the child for sampling, the [supervisor](supervisor_410.py)
+   verifies the spawn call ID, recomputes role membership independently of
+   the hook file and checks the expected evidence digest. The bound receipt
+   carries intent, policy, question, label, evidence and original answer
+   digests or identifiers. No raw question or label is added to the audit.
+4. The [local simulator](l3_mock_410.py) verifies both parts of the received
+   native task, sender, recipient, exact synthetic payload, one role-specific
+   evidence block and the matching receipt. This is a wire check on the
+   loopback provider. Live receipts attest admission and binding only.
+
+### Offline results
+
+- Windows, 118 tests passed (16 closure, 28 effects, 28 L3, 46 pilot).
+  Read-only OpenCode parity passed for 12 managed outputs.
+- The previous four leading prompts and a Kovan answer hint were denied
+  by the disposable hook. An unreviewed task label, hidden suffix, wrong
+  specialist and altered proof were rejected. English paraphrases and Spanish
+  wording produced distinct question digests with unchanged role evidence.
+- Native App Server with a local scripted provider and no credentials.
+  Reworded EF passed. The leading EF control stopped at Kael before Vera.
+  Reworded ABC passed with 657 ms of open-turn overlap under 750 ms simulated
+  latency. This timing control carries no native inference claim.
+- D exercised the no-tool control only. Kovan received the neutral task and
+  no editor proposal occurred. The full team vocabulary was checked in memory
+  for both ordinary and reworded messages. No six-role run or write replay.
+
+```powershell
+$p = 'specs/009-shared-olympus-core-for-opencode-and-codex'
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" EF --reword
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" EF --negative leading
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --reword --latency-ms 750
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative no-tool
+```
+
+All three fixture pins changed with the Kael guides. Preserve D 21 delivery,
+EF 23 review and closure, and ABC 27 decisions and timing as historical
+observations. Their receipts predate this policy. Input independence for
+A/B/C/E needs new evidence under the revised contract. D delivery and F
+closure are separate observations. Do not infer retroactive proof, authorize
+another session or advance L4 from these offline results.
 
 ## Current D recovery
 

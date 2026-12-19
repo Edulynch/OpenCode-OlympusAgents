@@ -498,7 +498,10 @@ def _supervise(
                     "developer_instructions"
                 ]
                 assert guide.endswith(pilot_guard.evidence_block(role, facts))
-        data = {"mode": "natural", "scopes": scopes} if natural else scopes
+            import handoff_410 as handoff
+            data = dict(mode="natural", scopes=scopes, inputs={r: handoff.policy(r) for r in scopes})
+        else:
+            data = scopes
         (lab / "role-evidence").write_text(json.dumps(data))
     else:
         (lab / "expected-refs").write_text(refs)
@@ -666,13 +669,10 @@ def _supervise(
                 if host_references:
                     checked = (lab / ("checked-" + role)).read_text()
                     if natural:
-                        proof = json.loads(checked)
+                        proof = json.loads(checked, object_pairs_hook=pilot_guard.unique_fields)
                         assert proof.pop("call") == it["id"]
-                        assert set(proof) == {"question", "evidence"}
-                        assert re.fullmatch("[0-9a-f]{64}", proof["question"])
                         block = pilot_guard.evidence_block(role, scopes[role])
-                        assert proof["evidence"] == digest(block.encode())
-                        proofs[role] = proof
+                        proofs[role] = handoff.verify(role, proof, block)
                     else:
                         assert checked == it["id"]
                 elif role == "atlas":

@@ -1078,6 +1078,28 @@ A/B/C/E needs new evidence under the revised contract. D delivery and F
 closure are separate observations. Do not infer retroactive proof, authorize
 another session or advance L4 from these offline results.
 
+## Attempt 28
+
+**EF blocked before Vera started.** Candidate `76b124d`, Windows 10.0.26300,
+pinned EF fixture with neutral delegation. EvoSpec 236 included the authorized
+#409 isolation review, 237 checkpointed T006, 238 recorded the blocker
+and 239 updated the plan. The disposable environment excluded Engram, EvoSpec
+and the editor. Native Luna subscription and zero-credit checks passed.
+
+Kael low requested Vera via collaboration.spawn_agent. PreToolUse denied
+the request with `assignment_question`. This code covers missing or empty
+text, prohibited structured content and a question outside the reviewed set.
+No raw question was retained. This does not establish that Kael disclosed
+a verdict. No specialist receipt or new independence evidence was produced.
+
+One attempt, no fallback or retry. One of five requests admitted and metered.
+6,308 of 50,000 input tokens (zero cached), 38 of 3,000 output (zero reasoning).
+Supervisor elapsed 6.344 seconds within 300. Client exit was unclean.
+Inventory and sentinel matched, no client credential file persisted,
+temporary workspace removed, all 15 monitored personal entries matched.
+Preserve EF 23 as historical evidence. Review the rejection categories
+offline before considering any further authorization.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

@@ -12,8 +12,8 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Neutral specialist inputs](l3-runbook-410.md#neutral-specialist-inputs) passed offline. 118 tests.
-Retain [prior evidence](l3-review-410.md). New admission proof required for A/B/C/E.
+[EF 28](l3-runbook-410.md#attempt-28) blocked before Vera started. Review assignment_question offline.
+Preserve [prior evidence](l3-review-410.md). Neutral input proof remains pending for A/B/C/E.
 L3, L4 and AC09 open. No live approval or replay.
 
 #### Earlier observations

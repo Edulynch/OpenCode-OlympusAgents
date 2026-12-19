@@ -170,7 +170,7 @@ The first request's developer `additional_tools` block advertised nine functions
 Kael. Kovan saw the same set except request_user_input_async. The separate deferred
 namespace listing did not advertise the function schema for set_flag.
 
-| Native function | Current Kael policy | Assessment for D |
+| Native function | Kael policy at attempt 15 | Assessment for D |
 | --- | --- | --- |
 | collaboration.spawn_agent | Checked | Keep one assigned Kovan and existing identity and scope checks. |
 | collaboration.wait_agent | Allowed | Prefer this after spawn. It works in the same response or a subsequent one. |
@@ -188,12 +188,12 @@ namespace listing did not advertise the function schema for set_flag.
 | --- | ---: | --- |
 | Spawn and wait together | 4 | One verified delivery, Kovan closed and grant retired. |
 | Spawn then wait separately | 5 | Same verified result. |
-| Spawn then list_agents under current policy | 2 | Before the fix the denial was unknown. With the fix it was collaboration.list_agents, joined spelling, bound to Kael. No proposal or write. |
+| Spawn then list_agents under the earlier policy | 2 | Before the fix the denial was unknown. With the fix it was collaboration.list_agents, joined spelling, bound to Kael. No proposal or write. |
 | Spawn, one status check and wait in a temporary copy only | 6 | One verified delivery and closure. The reply contained only the two agent names and running states. The six-request ceiling was exhausted. |
 
 The fourth control changed only a temporary copy of the hook for D. It required Kael,
 empty arguments, an existing Kovan spawn, no Kovan closure and one exclusive status
-marker. That copy was removed. The committed hook still denies list_agents. No broader
+marker. That copy was removed. The hook at that revision denied list_agents. No broader
 permissions or additional calls were granted. Request counts are observations, not
 guarantees of scheduling or model behavior.
 
@@ -215,6 +215,45 @@ No raw unknown names, arguments or transcript paths enter the denial record.
 FAST Windows renderer tests check privacy, identity correlation and unchanged denial
 behavior. Native catalog checks run only in the local scripted harness.
 
+## D status exception and request budget
+
+Baseline `31654ec` plus this change. Supersedes the historical denial above only for
+D in the disposable Windows CLI lab. No installed policy changes. No native inference.
+
+Kael may optionally invoke `collaboration.list_agents` once with an empty object.
+The supervisor opens the window after binding Kovan's native thread and turn, then
+closes it on terminal notification. The existing model, role, session and turn checks
+still apply. The root must have no specialist identity override. An exclusive claim
+in the temporary session directory consumes the read before execution. A failed read
+cannot be repeated. No filters, specialist reads, or reads in EF, ABC or full-team runs.
+
+The D-specific PostToolUse matcher checks the same call fingerprint and requires
+exactly the running root and its running Kovan child, in either order, without other
+fields. A late response showing completion also stops the exercise. Kael cannot
+continue sampling after an unchecked read. Check `status_read.used` and
+`status_read.checked` in the bounded audit. Existing editor and receipt checks remain
+mandatory. This change cannot identify the tool from attempt 15 retrospectively.
+
+| Scripted Windows App Server run | Requests | Estimated input | Whole requests | Slots left |
+| --- | ---: | ---: | ---: | ---: |
+| Spawn and wait together | 4 | 25,698 | 28,284 | 2 |
+| Separate wait | 5 | 32,304 | 35,376 | 1 |
+| One status read then wait | 6 | 39,056 | 42,824 | 0 |
+
+The three positive runs each verified one delivery, retirement and cleanup. A status
+read before dispatch stopped with status_closed, no edit and no receipt. Local
+o200k_base estimates use the same method as the baseline table below. They exclude
+real reasoning and do not predict billing. The status path used the full request budget.
+Adding one more input of its largest observed size would yield 45,947 input tokens,
+but the host would reject request seven before sampling. Retain 6 / 60,000 / 3,000
+and prefer the combined wait. The exception is optional. Do not require polling or
+raise caps based on a single scripted timing. Any later increase requires a new grant.
+
+FAST Windows discovery includes six new hook tests covering the parent identity,
+scope, empty arguments, active window, exclusive claim, response verification,
+missing confirmation and seventh-call denial. Locally 117 tests, Core qualification
+and OpenCode parity passed. No new EvoSpec attempt. D and AC09 remain open.
+
 ## Reproduce without credentials
 
 From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12
@@ -228,6 +267,7 @@ python3.12 -I -B -X utf8 "$p/l3_mock_410.py" EF
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --latency-ms 750
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --split-wait
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --status --estimate
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative list-agents
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative wrong-role
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative budget

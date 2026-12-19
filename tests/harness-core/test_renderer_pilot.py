@@ -155,6 +155,119 @@ class SpawnHookTests(unittest.TestCase):
                 self.assertEqual((base / "halt").read_text(), "stop" if reason == "already_halted" else "denied")
 
 
+class StatusReadTests(unittest.TestCase):
+    """Run actual disposable hooks without starting Codex."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        root = Path(__file__).resolve().parents[2]
+        src = root / "specs/009-shared-olympus-core-for-opencode-and-codex/pilot_hook_410.py"
+        self.source = src.read_text(encoding="utf8")
+        self.script = self.base / "probe.py"
+        shutil.copyfile(root / "olympus/harnesses/codex/pilot_guard.py", self.base / "pilot_guard.py")
+        self.configure((("kovan",), 6, 60000, 3000))
+        for name, value in {"valid-kael": "root", "turn-kael": "turn", "session": "s",
+                            "valid-kovan": "child", "turn-kovan": "child-turn",
+                            "status-open": "", "spawn-kovan": "spawn"}.items():
+            (self.base / name).write_text(value)
+        self.event = dict(hook_event_name="PreToolUse", model="gpt-6-luna", session_id="s",
+                          turn_id="turn", tool_name="collaborationlist_agents", tool_use_id="call",
+                          tool_input={})
+        self.rows = [{"agent_name": path, "agent_status": "running"} for path in ("/root", "/root/kovan")]
+
+    def configure(self, settings):
+        self.script.write_text(self.source.replace("L3 = None", f"L3 = {settings!r}"), encoding="utf8")
+
+    def invoke(self, **changes):
+        return subprocess.run([sys.executable, "-I", "-S", "-B", str(self.script)],
+                              text=True, input=json.dumps(dict(self.event, **changes)),
+                              capture_output=True, check=True, timeout=8).stdout
+
+    def denied(self, reason, **changes):
+        decision = json.loads(self.invoke(**changes))["hookSpecificOutput"]
+        self.assertEqual(decision["permissionDecision"], "deny")
+        path, = self.base.glob("deny-*.json")
+        self.assertEqual(json.loads(path.read_text())["reason"], reason)
+        path.unlink()
+        (self.base / "halt").unlink()
+
+    def test_preconditions(self):
+        self.denied("session", session_id="other")
+        self.denied("turn", turn_id="other")
+        self.denied("status_identity", agent_type="kovan", agent_id="child", turn_id="child-turn")
+        self.denied("status_identity", agent_type="kael")
+        self.denied("status_arguments", tool_input={"path_prefix": "/root"})
+        self.denied("status_arguments", tool_input=None)
+        self.denied("outside_allowlist", tool_name="collaboration.list_agents")
+        (self.base / "status-open").unlink()
+        self.denied("status_closed")
+        (self.base / "closed-kovan").touch()
+        self.denied("status_closed")
+        self.assertFalse((self.base / "status-used").exists())
+
+    def test_only_scope_d(self):
+        for settings in (None, (("vera",), 5, 50000, 3000), (("atlas", "veyra", "talos"), 10, 100000, 6000)):
+            self.configure(settings)
+            self.denied("outside_allowlist")
+
+    def test_exclusive_claim_and_bound_result(self):
+        self.assertEqual(self.invoke(), "")
+        self.assertEqual(self.invoke(hook_event_name="PostToolUse",
+                                     tool_response=json.dumps({"agents": self.rows[::-1]})), "")
+        self.assertTrue((self.base / "status-checked").exists())
+        self.denied("status_repeat", tool_use_id="different")
+
+    def test_untrusted_or_mismatched_result_halts(self):
+        self.assertEqual(self.invoke(), "")
+        (self.base / "done").touch()  # model the host acknowledging the stop
+        for call, rows in (("different", self.rows), ("call", self.rows[:1]),
+                           ("call", self.rows + self.rows), ("call", [self.rows[0], self.rows[0]]),
+                           ("call", [self.rows[0], dict(self.rows[1], message="untrusted")]),
+                           ("call", [self.rows[0], dict(self.rows[1], agent_name="/root/other")])):
+            self.invoke(hook_event_name="PostToolUse", tool_use_id=call, tool_response=json.dumps({"agents": rows}))
+            self.assertEqual((self.base / "halt").read_text(), "status_call" if call != "call" else "status_response")
+            self.assertFalse((self.base / "status-checked").exists())
+            (self.base / "halt").unlink()
+
+    def test_status_does_not_grant_a_seventh_request(self):
+        import time
+
+        self.assertEqual(self.invoke(), "")
+        self.invoke(hook_event_name="PostToolUse", tool_response=json.dumps({"agents": self.rows}))
+        path = self.base / "admitted"
+        path.write_text("kael synthetic\n" * 5)
+        args = dict(hook_event_name="PreModelRequest", thread_id="root", attempt_number=1, kind="sampling")
+        self.invoke(**args, request_id="six")
+        self.invoke(hook_event_name="PostModelRequest", request_id="six", attempt_number=1,
+                    kind="sampling", status="completed", token_usage=dict(input_tokens=100,
+                    cached_input_tokens=0, output_tokens=5, reasoning_output_tokens=0))
+        self.assertEqual(len(path.read_text().splitlines()), 6)
+        event = dict(self.event, **args, request_id="seven")
+        with subprocess.Popen([sys.executable, "-I", "-S", "-B", str(self.script)],
+                              stdin=subprocess.PIPE, text=True) as proc:
+            try:
+                proc.stdin.write(json.dumps(event))
+                proc.stdin.close()
+                end = time.monotonic() + 5
+                while not (self.base / "halt").exists() and proc.poll() is None and time.monotonic() < end:
+                    time.sleep(0.02)
+            finally:
+                (self.base / "done").touch()
+                proc.wait(timeout=5)
+        self.assertEqual((self.base / "halt").read_text(), "request_limit")
+        self.assertEqual(len(path.read_text().splitlines()), 6)
+
+    def test_missing_post_stops_parent(self):
+        self.assertEqual(self.invoke(), "")
+        (self.base / "done").touch()
+        self.invoke(hook_event_name="PreModelRequest", thread_id="root", request_id="next",
+                    attempt_number=1, kind="sampling")
+        self.assertEqual((self.base / "halt").read_text(), "status_unchecked")
+        self.assertFalse((self.base / "admitted").exists())
+
+
 class NaturalAssignmentTests(unittest.TestCase):
     def test_wording_is_separate_from_scope_and_evidence_type(self):
         facts = {"private": {"approved": True, "pending": False}}

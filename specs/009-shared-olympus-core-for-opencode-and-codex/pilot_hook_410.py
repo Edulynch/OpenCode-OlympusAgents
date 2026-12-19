@@ -15,6 +15,7 @@ from pilot_guard import (
     natural_assignment,
     reference,
     reference_shape,
+    unique_fields,
 )
 
 # The host fixes this in the disposable copy before computing the trusted hook hash.
@@ -56,7 +57,7 @@ try:
         roles = ("kael", *selected)
     require(role in roles, "role")
     require(d.get("model") == "gpt-6-luna", "model")
-    if event == "PreToolUse":
+    if event in ("PreToolUse", "PostToolUse"):
         require(not (base / "halt").exists(), "halt")
         require(
             (base / ("valid-" + role)).read_text()
@@ -67,7 +68,35 @@ try:
         require((base / "session").read_text() == d["session_id"], "session")
         name = d["tool_name"]
         args = d.get("tool_input")
-        if role == "kael" and name == "collaborationspawn_agent":
+        if L3 and selected == ("kovan",) and name == "collaborationlist_agents":
+            # The parent event has no agent override. Check the original native shape.
+            call = reference(d.get("tool_use_id"))
+            require(role == "kael" and d.get("agent_type") is None and d.get("agent_id") is None
+                    and call, "status_identity")
+            require(args == {}, "status_arguments")
+            used = base / "status-used"
+            if event == "PreToolUse":
+                require((base / "status-open").is_file() and not (base / "closed-kovan").exists()
+                        and not (base / "done").exists(), "status_closed")
+                try:
+                    with used.open("x") as out:
+                        out.write(call)
+                except FileExistsError:
+                    deny("status_repeat")
+                require((base / "status-open").is_file(), "status_closed")
+            else:
+                require(used.read_text() == call, "status_call")
+                raw = d.get("tool_response")
+                require(isinstance(raw, str) and len(raw) <= 512, "status_response")
+                result = json.loads(raw, object_pairs_hook=unique_fields)
+                expected = [{"agent_name": path, "agent_status": "running"}
+                            for path in ("/root", "/root/kovan")]
+                require(result == {"agents": expected} or result == {"agents": expected[::-1]},
+                        "status_response")
+                (base / "status-checked").touch(exist_ok=False)
+        elif event == "PostToolUse":
+            deny("unexpected_post_tool")
+        elif role == "kael" and name == "collaborationspawn_agent":
             require(isinstance(args, dict), "spawn_input")
             r = args.get("agent_type")
             require(r in roles[1:], "spawn_role")
@@ -136,6 +165,9 @@ try:
                 (base / ("valid-" + role)).read_text() == d["thread_id"],
                 "thread mismatch",
             )
+
+            if L3 and selected == ("kovan",) and role == "kael" and (base / "status-used").exists():
+                require((base / "status-checked").exists(), "status_unchecked")
 
             def acquire():
                 try:

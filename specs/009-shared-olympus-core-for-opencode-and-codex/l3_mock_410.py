@@ -65,6 +65,7 @@ class Script:
         self.samples = []
         self.latency = 0
         self.split_wait = False
+        self.status = False
 
     def reply(self, data):
         inputs = data["input"]
@@ -91,9 +92,10 @@ class Script:
                          content=[dict(type="output_text", text=content)])]
 
         if self.failure == "list-agents":
-            assert role == "kael" and n <= 2
-            if n == 2:
-                return [fn("list_agents", {})]
+            assert role == "kael" and n == 1
+            return [fn("list_agents", {})]
+        if self.status and role == "kael" and self.seen.count(role) == 2:
+            return [fn("list_agents", {})]
         if role != "kael":
             assert role in self.sent and text.count("HOST_DATA_") == 1
             block = l3.pilot_guard.evidence_block(role, self.scope.facts[role])
@@ -142,7 +144,7 @@ class Script:
             self.sent.update(batch)
             calls = [fn("spawn_agent", dict(agent_type=r, task_name=r, fork_turns="none",
                        message=QUESTIONS[r]), r) for r in batch]
-            return calls if self.split_wait or self.failure == "list-agents" else calls + [wait]
+            return calls if self.split_wait or self.status else calls + [wait]
         assert self.sent == set(self.scope.roles)
         self.done = True
         return msg(FINAL[self.scope.name])
@@ -164,12 +166,14 @@ def measure(samples):
     return json.loads(subprocess.check_output(["node", "-e", js], input=json.dumps(samples).encode()))
 
 
-def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False):
-    if (split_wait and (failure or name != "D")) or (failure == "list-agents" and name != "D"):
+def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False, status=False):
+    if (status and split_wait) or ((split_wait or status) and (failure or name != "D")) or (
+            failure == "list-agents" and name != "D"):
         raise ValueError("Use a single D probe")
     script = Script(name, failure)
     script.latency = latency
     script.split_wait = split_wait
+    script.status = status
     audit = {}
     errors = []
 
@@ -229,9 +233,9 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False)
             if failure == "list-agents":
                 denial, = audit["denials"]
                 assert denial["tool"] == "collaboration.list_agents" and denial["bound_role"] == "kael"
-                assert denial["reason"] == "outside_allowlist" and denial["tool_shape"] == "joined"
+                assert denial["reason"] == "status_closed" and denial["tool_shape"] == "joined"
                 assert not audit["receipts"] and not audit["kovan"]["requests"]
-                assert script.seen == ["kael", "kael"] and audit["accounted"]
+                assert script.seen == ["kael"] and audit["accounted"]
             reason = {"list-agents": "denied", "read-only": "kovan", "no-tool": "kovan", "false-delivery": "kovan",
                       "deny-all": "atlas", "wrong-role": "denied",
                       "false-accept": "vera", "budget": "token threshold"}[failure]
@@ -241,6 +245,7 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False)
             assert not failure and not errors and script.done and audit["transport_complete"] and audit["removed"]
             if name == "D":
                 status = audit["kovan"]
+                assert audit["status_read"] == dict(used=script.status, checked=script.status)
                 assert status["outcome"] == "confirmed" and status["requests"] == 1
                 assert status["matched_call"] and status["verified"] and status["spent"]
                 assert status["answer"]["sha256"] == audit["receipts"]["kovan"]["answer"]
@@ -264,9 +269,10 @@ if __name__ == "__main__":
     parser.add_argument("name", choices=list(l3.ROLES))
     parser.add_argument("--negative", choices=["wrong-role", "false-accept", "deny-all", "budget",
                                                "no-tool", "read-only", "false-delivery", "list-agents"])
+    parser.add_argument("--status", action="store_true")
     parser.add_argument("--split-wait", action="store_true")
     parser.add_argument("--estimate", action="store_true")
     parser.add_argument("--latency-ms", type=int, choices=range(0, 2001), default=0, metavar="0..2000")
     args = parser.parse_args()
     rehearse(args.name, args.negative, estimate=args.estimate, latency=args.latency_ms / 1000,
-             split_wait=args.split_wait)
+             split_wait=args.split_wait, status=args.status)

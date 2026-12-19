@@ -46,6 +46,7 @@ def reference(value):
 
 
 DENIAL_CODES = frozenset({
+    "status_identity", "status_arguments", "status_closed", "status_repeat",
     "outside_allowlist", "role", "model", "identity", "turn", "session", "gate_timeout",
     "spawn_input", "spawn_role", "spawn_task_name", "spawn_fork_turns", "spawn_extra_fields",
     "spawn_order", "spawn_duplicate", "assignment_length", "assignment_json",

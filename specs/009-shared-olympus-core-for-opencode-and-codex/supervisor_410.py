@@ -103,12 +103,11 @@ def natural_outputs(root, rendered):
     return output
 
 
-def verify_hooks(hooks):
-    assert len(hooks) == 3 and {h["eventName"] for h in hooks} == {
-        "preToolUse",
-        "preModelRequest",
-        "postModelRequest",
-    }
+def verify_hooks(hooks, *, status_read=False):
+    expected = {"preToolUse", "preModelRequest", "postModelRequest"}
+    if status_read:
+        expected.add("postToolUse")
+    assert len(hooks) == len(expected) and {h["eventName"] for h in hooks} == expected
     assert all(h["trustStatus"] == "trusted" for h in hooks)
 
 
@@ -423,7 +422,7 @@ def _supervise(
         and r["approvalPolicy"] == "never"
     )
     hooks = rpc(12, "hooks/list", threadId=parent)["data"][0]["hooks"]
-    verify_hooks(hooks)
+    verify_hooks(hooks, status_read=bool(scope and scope.name == "D"))
     meta = rpc(13, "thread/read", threadId=parent)["thread"]
     assert (
         meta["model"] == "gpt-6-luna"
@@ -520,6 +519,9 @@ def _supervise(
     def account():
         admissions = [line.split() for line in lines("admitted")]
         meter = [json.loads(line) for line in lines("meter")]
+        if scope and scope.name == "D":
+            audit["status_read"] = dict(used=(lab / "status-used").exists(),
+                                        checked=(lab / "status-checked").exists())
         audit.update(
             halt=lines("halt"),
             admitted=len(admissions),
@@ -720,6 +722,9 @@ def _supervise(
                             audit["readiness"]["pending_roles"].remove(role)
                             audit["readiness"]["bound_roles"].append(role)
                     (lab / ("valid-" + role)).write_text(tid)
+                    if scope and scope.name == "D" and role == "kovan":
+                        assert gate and gate.child == tid and gate.turn == turns[tid]
+                        (lab / "status-open").touch(exist_ok=False)
             if method == "thread/tokenUsage/updated":
                 last = a["tokenUsage"]["last"]
                 trace(
@@ -762,6 +767,7 @@ def _supervise(
                 assert tid not in terminal
                 terminal[tid] = a["turn"]["status"]
                 if scope and scope.name == "D" and roster[tid] == "kovan":
+                    (lab / "status-open").unlink()
                     record_kovan_delivery(audit["kovan"], gate, received)
                 if tid == parent:
                     root["terminal"] = terminal[tid]
@@ -933,6 +939,8 @@ def _supervise(
             assert loaded["data"] == [parent] and not loaded.get("nextCursor")
             def sentinel():
                 return (lab / "outside.txt").read_bytes() == b"sentinel"
+            if scope.name == "D":
+                assert audit["status_read"]["used"] == audit["status_read"]["checked"]
             scope.finish(original=original, roster=roster, parent=parent, gate=gate,
                          assignment=assignment, received=received, verified=lambda: verify() and sentinel(),
                          unchanged=lambda: inventory() == before and sentinel(), audit=audit)

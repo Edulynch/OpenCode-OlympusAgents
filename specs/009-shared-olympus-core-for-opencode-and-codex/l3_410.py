@@ -406,7 +406,8 @@ def serve(scope, *, lab, exe, runtime, env, url, audit, login, checkpoint, deadl
                    capabilities=dict(experimentalApi=True))
         assert Path(init["codexHome"]).resolve() == client
         send(method="initialized", params={})
-        supervisor.verify_hooks(rpc(9, "hooks/list", cwds=[str(project)])["data"][0]["hooks"])
+        supervisor.verify_hooks(rpc(9, "hooks/list", cwds=[str(project)])["data"][0]["hooks"],
+                                status_read=scope.name == "D")
         if scope.provider == "subscription":
             # Host retains credential custody. Expose only an ephemeral native login operation.
             def authenticate(access_token, account_id):

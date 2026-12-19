@@ -23,11 +23,14 @@ def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False,
             assert source.count("L3 = None") == 1
             hook.write_text(source.replace("L3 = None", f"L3 = {settings!r}"), encoding="utf8")
         events.extend(["PreModelRequest", "PostModelRequest"])
+        if scope == "D":
+            events.append("PostToolUse")
     else:
         hook.write_text(HOOK, encoding="utf8")
     cmd = subprocess.list2cmdline([str(runtime), "-I", "-S", "-B", str(hook)])
     for event in events:
-        cfg += f'\n[[hooks.{event}]]\n[[hooks.{event}.hooks]]\ntype="command"\ncommand={json.dumps(cmd)}\ntimeout={50 if supervised else 10}\n'
+        matcher = 'matcher="^collaborationlist_agents$"\n' if event == "PostToolUse" else ""
+        cfg += f'\n[[hooks.{event}]]\n{matcher}[[hooks.{event}.hooks]]\ntype="command"\ncommand={json.dumps(cmd)}\ntimeout={50 if supervised else 10}\n'
     (client / "config.toml").write_text(cfg, encoding="utf8")
     with subprocess.Popen(
         [exe, "app-server", "--listen", "stdio://"], cwd=project, env=env,

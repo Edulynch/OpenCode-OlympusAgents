@@ -113,11 +113,8 @@ def apply(gate, *, codex: Path, python: Path, stop):
     import win32con
     import win32file
 
-    require(
-        gate.status == "RUNNING"
-        and gate.spent
-        and gate.owner.read_bytes() == gate.record == gate.receipt.read_bytes()
-    )
+    require(gate.status == "RUNNING")
+    gate.require_reservation()
     require(gate.grant.deadline > time.monotonic())
     for binary in (codex, python):
         require(

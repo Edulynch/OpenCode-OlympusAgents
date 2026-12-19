@@ -239,6 +239,84 @@ class KovanTests(unittest.TestCase):
         self.assertFalse(self.submit(self.ready()))
         self.assertEqual(self.launches, 0)
 
+    def test_revoked_read_does_not_consume_authorization(self):
+        gate = self.ready()
+
+        def read():
+            gate.revoke()
+            return self.meta, self.h
+
+        self.assertFalse(self.submit(gate, read=read, authorize=lambda _: self.fail("already revoked")))
+        self.assertEqual(gate.status, "DENIED")
+        self.assertFalse(gate.spent)
+        self.assertFalse(gate.owner.exists())
+        self.assertEqual(self.launches, 0)
+
+    def test_expiry_during_authorization_never_reserves(self):
+        from unittest.mock import patch
+
+        gate = self.ready()
+        with patch("olympus.harnesses.codex.kovan.time.monotonic", return_value=self.g.deadline - 1) as clock:
+            def authorize(_):
+                clock.return_value = self.g.deadline
+                return True
+
+            self.assertFalse(self.submit(gate, authorize=authorize))
+        self.assertFalse(gate.spent)
+        self.assertFalse(gate.owner.exists())
+        self.assertEqual(self.launches, 0)
+
+    def assert_unconfirmed(self, gate, verify):
+        self.assertFalse(self.submit(gate, verify=verify))
+        self.assertEqual(gate.status, "COMPLETION_UNCONFIRMED")
+        self.assertTrue(gate.owner.exists())
+        self.assertTrue(gate.spent)
+        self.assertFalse(self.submit(gate))
+        self.assertEqual(self.launches, 1)
+
+    def test_revocation_during_verification_cannot_report_success(self):
+        gate = self.ready()
+
+        def verify():
+            gate.revoke()
+            return True
+
+        self.assert_unconfirmed(gate, verify)
+
+    def test_expiry_during_verification_cannot_report_success(self):
+        from unittest.mock import patch
+
+        gate = self.ready()
+        with patch("olympus.harnesses.codex.kovan.time.monotonic", return_value=self.g.deadline - 1) as clock:
+            def verify():
+                clock.return_value = self.g.deadline
+                return True
+
+            self.assert_unconfirmed(gate, verify)
+
+    def test_missing_receipt_during_verification_cannot_report_success(self):
+        gate = self.ready()
+
+        def verify():
+            gate.receipt.unlink()
+            return True
+
+        self.assert_unconfirmed(gate, verify)
+
+    def test_lost_reservation_before_editor_stops_launch(self):
+        gate = self.ready()
+
+        def read():
+            if gate.spent:
+                gate.owner.write_bytes(b"unexpected")
+            return self.meta, self.h
+
+        self.assertFalse(self.submit(gate, read=read))
+        self.assertEqual(gate.status, "COMPLETION_UNCONFIRMED")
+        self.assertTrue(gate.spent)
+        self.assertEqual(self.launches, 0)
+        self.assertEqual(self.policy.read_bytes(), BASE)
+
     def test_dirty_or_replaced_target(self):
         gate = self.ready()
         self.policy.rename(self.root / "old")

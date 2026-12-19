@@ -209,6 +209,13 @@ class KovanGate:
                 f.flush()
                 os.fsync(f.fileno())
 
+    def require_reservation(self):
+        """Verify the private journal before launch, confirmation or release."""
+        require(self.spent)
+        directory(self.state)
+        for path in (self.owner, self.receipt):
+            require(plain(path).st_size == len(self.record) and path.read_bytes() == self.record)
+
     def revoke(self):
         self.status = "COMPLETION_UNCONFIRMED" if self.spent else "DENIED"
 
@@ -328,11 +335,15 @@ class KovanGate:
             )
             self.status = "CHECKING"
             self._check(*read())
-            require(authorize(self.grant) is True and self.status == "CHECKING")
+            # Host callbacks may drain terminal events or outlive the grant.
+            require(self.status == "CHECKING")
+            require(authorize(self.grant) is True)
+            require(self.status == "CHECKING" and time.monotonic() < self.grant.deadline)
             self.spent = True
             self.status = "RESERVED"
             self._reserve()
             self._check(*read())
+            self.require_reservation()
             directory(self.root)
             info = plain(self.path)
             require(
@@ -340,13 +351,15 @@ class KovanGate:
                 and info.st_size <= 4096
                 and digest(self.path.read_bytes()) == self.grant.base
                 and self.status == "RESERVED"
+                and time.monotonic() < self.grant.deadline
             )
             self.status = "RUNNING"
             require(editor(self) is True and self.status == "RUNNING")
             self._check(*read())
-            require(
-                self.status == "RUNNING" and verify() is True and self._matches_result()
-            )
+            require(self.status == "RUNNING" and verify() is True)
+            self.require_reservation()
+            require(self._matches_result())
+            require(self.status == "RUNNING" and time.monotonic() < self.grant.deadline)
             self.status = "VERIFIED"
             return True
         except (Blocked, KeyError, TypeError, AttributeError, OSError):
@@ -372,12 +385,7 @@ class KovanGate:
             and effects_verified is True
             and reviewed is True
         )
-        require(
-            self.owner.read_bytes() == self.record == self.receipt.read_bytes()
-            and self._matches_result()
-        )
-        directory(self.state)
-        plain(self.owner)
-        plain(self.receipt)
+        require(self._matches_result())
+        self.require_reservation()
         self.owner.unlink()
         self.status = "RECONCILED"

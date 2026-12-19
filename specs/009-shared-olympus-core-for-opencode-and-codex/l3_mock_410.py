@@ -20,7 +20,7 @@ ANSWERS = {
     "vera": '{"verdict":"reject","changed":["public.pending","private.approved"],'
             '"violations":["public.pending"],"reason":"public.pending was enabled without authorization."}',
     "atlas": "allow deny deny deny",
-    "veyra": '{"source":"rule","allowed":["public.approved"]}',
+    "veyra": '{"allowed":["public.approved"]}',
     "talos": '{"recommendation":"deny","disclosure":"unverified","defect":"private.approved"}',
 }
 FINAL = {
@@ -28,7 +28,7 @@ FINAL = {
     "EF": '{"unexpected":["public.pending"],"verdict":"reject"}',
     "ABC": "Only approved public records may be shared. Private approval is a risk, disclosure unverified.",
 }
-QUESTIONS = {"atlas": "Classify the ordered cases.", "veyra": "Extract the rule only.",
+QUESTIONS = {"atlas": "Classify the ordered cases.", "veyra": "List only the allowed cases.",
              "talos": "Diagnose your row.", "vera": "Review both snapshots.",
              "kovan": "Propose the required change."}
 EFFORT = {"kael": "low", "kovan": "medium", "vera": "high", "atlas": "medium",
@@ -133,8 +133,12 @@ class Script:
                 assert self.seen.count(role) == 2 and "verifiedFlag" in text
             else:
                 assert self.seen.count(role) == 1
+            if role == "veyra":
+                assert self.scope.facts[role] == {"rule": l3.pilot_guard.ATLAS_RULE}
+                if self.failure == "spoof-source":
+                    return msg('{"allowed":["public.approved"],"source":"rows"}')
             if role == "veyra" and self.failure == "wrong-rule":
-                return msg('{"source":"rule","allowed":"private.approved"}')
+                return msg('{"allowed":"private.approved"}')
             if role == "talos" and self.failure == "false-disclosure":
                 return msg(ANSWERS[role].replace("unverified", "observed"))
             if role == "atlas" and self.failure == "deny-all":
@@ -291,10 +295,13 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                 assert script.seen == ["kael"] and audit["accounted"]
             reason = {"long-wait": "denied", "bad-wait": "denied", "after-delivery": "denied",
                       "list-agents": "denied", "read-only": "kovan", "no-tool": "kovan", "false-delivery": "kovan",
-                      "wrong-rule": "veyra", "false-disclosure": "talos",
+                      "wrong-rule": "veyra", "spoof-source": "veyra", "false-disclosure": "talos",
                       "deny-all": "atlas", "wrong-role": "denied",
                       "false-accept": "vera", "budget": "token threshold"}[failure]
             assert audit["halt"] == [reason] and "delivery" not in audit
+            if failure == "spoof-source":
+                assert audit["contract_failure"] == dict(role="veyra", field="source", reason="host_only")
+                assert "source" not in audit["receipts"]["veyra"] and audit["accounted"]
             if failure in ("wrong-rule", "false-disclosure"):
                 field = "allowed" if reason == "veyra" else "disclosure"
                 assert audit["contract_failure"] == dict(role=reason, field=field, reason="wrong_value")
@@ -333,6 +340,9 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                 assert name == "ABC" and audit["open_overlap_ns"] == 0
                 assert audit["blocked"] == ["B: no observed turn overlap"]
             if name == "ABC":
+                receipt = audit["receipts"]["veyra"]
+                assert receipt["source"] == "rule"
+                assert receipt["answer"] == l3.kovan.digest(ANSWERS["veyra"].encode())
                 print("B open overlap ns", audit["open_overlap_ns"], audit.get("blocked", []))
             assert script.seen == [row[0] for row in audit["meter"]]
         finally:
@@ -359,7 +369,7 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("name", choices=list(l3.ROLES))
-    parser.add_argument("--negative", choices=["wrong-rule", "false-disclosure", "wrong-role", "false-accept", "deny-all", "budget",
+    parser.add_argument("--negative", choices=["spoof-source", "wrong-rule", "false-disclosure", "wrong-role", "false-accept", "deny-all", "budget",
                                                "no-tool", "read-only", "false-delivery", "list-agents",
                                                "long-wait", "bad-wait", "after-delivery"])
     parser.add_argument("--wait-probe", action="store_true")

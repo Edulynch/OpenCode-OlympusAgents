@@ -12,9 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Attempt 25](l3-runbook-410.md#attempt-25) ABC blocked on Veyra source wrong_value.
-Atlas passed. 438 ms open-turn overlap, 6/6 receipts matched. Review source offline. Talos pending.
-Preserve D and EF. AC09 open. No new live approval.
+[Supervisor-owned Veyra source](l3-runbook-410.md#supervisor-owned-veyra-source) after [attempt 25](l3-runbook-410.md#attempt-25).
+114 tests passed. ABC grades passed offline. Overlap only with simulated latency.
+Preserve D and EF. AC09 blocked pending live ABC. No new approval.
 
 #### Earlier observations
 

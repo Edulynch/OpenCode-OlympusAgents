@@ -972,6 +972,8 @@ def _supervise(
                             from l3_410 import grade
                             try:
                                 grade(role, original[cid], scopes[role])
+                                if role == "veyra":
+                                    receipts[role]["source"] = scope.veyra_source(receipts[role])
                             except (AssertionError, KeyError, TypeError, ValueError) as exc:
                                 audit["rejected"] = role
                                 if isinstance(exc, AdvisoryError):

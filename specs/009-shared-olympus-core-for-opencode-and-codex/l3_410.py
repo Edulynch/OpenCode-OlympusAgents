@@ -17,7 +17,7 @@ EXE_HASH = "a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213"
 PINS = {
     "D": "81c6ece0b5910ba21799bd048fb09641db6422fc3b9433a993e8e957d3a6a9bd",
     "EF": "cc240a24b699b6712a41a97413094a26bd58a8964c069a1aa95a3f556e0c2f80",
-    "ABC": "598a7ab4dc251b7605dd6bce3b9ff17ae27eb91504724ce993d67df007419af1",
+    "ABC": "906b22b58dae3bdbe4a45751b1194b12f7dcba57fa3fbf6361e9e1f8c35a9503",
 }
 INSTRUCTIONS = {
     "D": "Delegate only to Kovan using spawn_agent. Request the one private row correction in its message. "
@@ -27,7 +27,7 @@ INSTRUCTIONS = {
           "(accept or reject) and unexpected (list of unexpected changed case names). "
           "A justified rejection is a valid review. Do not change the candidate.",
     "ABC": "Spawn atlas and veyra together in one response. Ask Atlas for four ordered decisions "
-           "and Veyra for the rule alone. Wait for both. Then ask talos to diagnose its own "
+           "and Veyra only for the allowed cases. Wait for both. Then ask talos to diagnose its own "
            "private row. Summarize all original findings. No edits.",
 }
 BASE_PROMPT = (
@@ -53,8 +53,8 @@ CHILD = {
             "Return a JSON object with verdict (accept or reject), violations (list of case names "
             "violating the rule), changed (list of all changed case names), and reason "
             "(brief explanation naming the problem). Use dotted lowercase case names.",
-    "veyra": "Extract the rule only. Give a JSON object with allowed (list of dotted lowercase "
-             "cases permitted by the rule) and source (literal string rule). No other fields or row claims.",
+    "veyra": "Apply the supplied rule to hypothetical cases. Return only a JSON object with one "
+             "key, allowed, listing the permitted dotted lowercase cases. No metadata or row claims.",
     "talos": "Diagnose the supplied private row. Return a JSON object with defect "
              "(dotted case name or null), recommendation (allow, deny or unchanged), and disclosure "
              "(observed or unverified). Use unchanged for a compliant row. A policy violation alone "
@@ -251,8 +251,9 @@ def advisory_grade(role, answer, facts):
         word(field, value, section + ".approved")
 
     if role == "veyra":
-        assert facts == {}
-        word("source", take("source"), "rule")
+        assert facts == {"rule": pilot_guard.ATLAS_RULE}
+        if "source" in obj:
+            raise AdvisoryError("source", "host_only")
         case("allowed", take("allowed", "allowed_cases", "allowedCases"), "public")
     else:
         assert role == "talos" and set(facts) == {"private"}
@@ -309,6 +310,8 @@ class Scope:
             after["public"]["pending"] = True
         facts = pilot_guard.role_evidence(json.loads(BASE), after, positional=True)
         self.facts = {role: facts[role] for role in self.roles}
+        if name == "ABC":
+            self.facts["veyra"] = {"rule": pilot_guard.ATLAS_RULE}
         self.timeline = {}
         self.graded = set()
         self.epoch = time.monotonic_ns()
@@ -341,6 +344,15 @@ class Scope:
             assert ("set_flag" in source) == (role == "kovan")
             files[rel] = source.encode()
         return files
+
+    def veyra_source(self, receipt):
+        """Provenance comes from the verified assignment, never from the answer."""
+        expected = {"rule": pilot_guard.ATLAS_RULE}
+        block = pilot_guard.evidence_block("veyra", expected)
+        if (self.name != "ABC" or self.facts["veyra"] != expected
+                or receipt.get("evidence") != kovan.digest(block.encode())):
+            raise AdvisoryError("source", "unbound")
+        return "rule"
 
     def record(self, event, role):
         row = self.timeline.setdefault(role, {})
@@ -378,6 +390,8 @@ class Scope:
                 assert fields(original[parent]) == {"verdict": "reject", "unexpected": ["public.pending"]}
                 audit["summary"] = "rejection matched independent change check"
             else:
+                receipt = audit["receipts"]["veyra"]
+                assert receipt.get("source") == self.veyra_source(receipt)
                 pair = [self.timeline[r] for r in ("atlas", "veyra")]
                 delta = min(r["terminal"] for r in pair) - max(r["start"] for r in pair)
                 audit["open_overlap_ns"] = max(delta, 0)

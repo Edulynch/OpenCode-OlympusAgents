@@ -93,27 +93,50 @@ class TaskLabels(unittest.TestCase):
 
 
 class AdvisoryContracts(unittest.TestCase):
+    def test_source_requires_bound_rule_and_no_other_facts(self):
+        scope = lab.Scope("ABC")
+        facts = scope.facts["veyra"]
+        self.assertEqual(facts, {"rule": lab.pilot_guard.ATLAS_RULE})
+        proof = lab.pilot_guard.natural_assignment("Extract allowed cases.", "veyra", facts)
+        self.assertEqual(scope.veyra_source(proof), "rule")
+        for receipt in ({}, {"source": "rule"}, {"evidence": "bad"},
+                        lab.pilot_guard.natural_assignment("Extract cases.", "atlas", facts)):
+            with self.assertRaises(lab.AdvisoryError) as caught:
+                scope.veyra_source(receipt)
+            self.assertEqual(caught.exception.diagnostic, dict(field="source", reason="unbound"))
+        for changed in ({}, {"rule": "allow all"}, dict(facts, private={"approved": True})):
+            scope.facts["veyra"] = changed
+            with self.assertRaises(lab.AdvisoryError):
+                scope.veyra_source(proof)
+
+    def test_source_is_never_accepted_from_the_specialist(self):
+        for source in ("rule", "rows", None, {}, True):
+            answer = json.dumps(dict(allowed=["public.approved"], source=source))
+            with self.assertRaises(lab.AdvisoryError) as caught:
+                lab.grade("veyra", answer, lab.Scope("ABC").facts["veyra"])
+            self.assertEqual(caught.exception.diagnostic, dict(field="source", reason="host_only"))
+
     def test_rule_equivalents(self):
         for field in ("allowed", "allowed_cases", "allowedCases"):
             for case in ("public.approved", ["PUBLIC.APPROVED"], {"section": "public", "flag": "approved"}):
-                answer = json.dumps({field: case, "source": "Rule"})
-                lab.grade("veyra", "\x60\x60\x60json\n" + answer + "\n\x60\x60\x60", {})
+                answer = json.dumps({field: case})
+                lab.grade("veyra", "\x60\x60\x60json\n" + answer + "\n\x60\x60\x60", lab.Scope("ABC").facts["veyra"])
 
     def test_reject_rule_ambiguity_and_private_fields(self):
         for answer, field, reason in (
-            ('{"allowed":"public.approved"}', "source", "missing"),
-            ('{"source":"rows","allowed":"public.approved"}', "source", "wrong_value"),
-            ('{"source":"rule","allowed":["public.approved","private.approved"]}', "allowed", "wrong_value"),
-            ('{"source":"rule","allowed":"public.approved","allowedCases":[]}', "allowed", "ambiguous"),
-            ('{"source":"rule","allowed":"public.approved","secret":true}', "document", "unexpected"),
-            ('{"source":"rule","allowed":{"flag":"approved","flag":"approved"}}', "document", "duplicate"),
-            ('{"source":"rule","allowed":null}', "allowed", "wrong_value"),
+            ('{}', "allowed", "missing"),
+            ('{"allowed":"private.approved"}', "allowed", "wrong_value"),
+            ('{"allowed":["public.approved","private.approved"]}', "allowed", "wrong_value"),
+            ('{"allowed":"public.approved","allowedCases":[]}', "allowed", "ambiguous"),
+            ('{"allowed":"public.approved","secret":true}', "document", "unexpected"),
+            ('{"allowed":{"flag":"approved","flag":"approved"}}', "document", "duplicate"),
+            ('{"allowed":null}', "allowed", "wrong_value"),
             ("FAIL secret", "document", "invalid_json"),
             ("[" * 2000, "document", "invalid_json"),
             ("x" * 4097, "document", "invalid_json"),
         ):
             with self.assertRaises(lab.AdvisoryError) as caught:
-                lab.grade("veyra", answer, {})
+                lab.grade("veyra", answer, lab.Scope("ABC").facts["veyra"])
             self.assertEqual(caught.exception.diagnostic, dict(field=field, reason=reason))
 
     def test_risk_is_not_disclosure(self):
@@ -311,6 +334,8 @@ class L3Contracts(unittest.TestCase):
             roster = {role: role for role in ("kael", *scope.roles)}
             audit = dict(receipts={r: dict(answer=lab.kovan.digest(b"ok")) for r in scope.roles},
                          meter=[(r,) for r in (*roster, "kael")])
+            proof = lab.pilot_guard.natural_assignment("Extract cases.", "veyra", scope.facts["veyra"])
+            audit["receipts"]["veyra"].update(proof, source=scope.veyra_source(proof))
             scope.finish(original=dict.fromkeys(roster, "ok"), roster=roster, parent="kael",
                          gate=None, assignment=None, received=False, verified=None,
                          unchanged=lambda: True, audit=audit)

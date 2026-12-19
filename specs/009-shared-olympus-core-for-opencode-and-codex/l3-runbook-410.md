@@ -854,6 +854,38 @@ Inventory and sentinel matched, no client credential file persisted, the
 temporary workspace was removed and all 15 monitored personal entries
 matched. Preserve D and EF. Review source offline before any fresh approval.
 
+## Supervisor-owned Veyra source
+
+Offline follow-up to [attempt 25](#attempt-25), baseline `be6dd52`.
+For L3 ABC, Kael asks Veyra only for permitted cases. The canonical reply is
+`{"allowed":["public.approved"]}`. Equivalent case encodings and allowed-key
+aliases from [the earlier contract](#abc-contracts-and-late-usage) remain valid.
+The earlier model-supplied source requirement is retired. Any source field in
+the response is rejected as host_only, even when its value is rule.
+
+The pinned Veyra evidence contains only the exercise rule. The supervisor
+checks role, assignment, original answer and evidence digest. After grading
+it attaches `source=rule` to Veyra's receipt and checks the binding again at
+closure. The answer digest covers the original response. No policy rows or
+additional permissions were given to Veyra. Only the ABC fixture pin changed.
+
+Windows offline verification with the isolated App Server and local scripted
+responses, without credentials or model inference
+
+- Canonical ABC passed all grades and Talos ran. No spontaneous overlap.
+  The separate 750 ms latency control measured 766 ms open-turn overlap.
+- The spoof-source control rejected provenance from the model. The wrong-rule
+  control rejected private.approved at allowed with 4/4 receipts accounted for.
+- 114 tests passed across closure, effects, L3 and pilot suites. Tests include
+  altered rule, missing evidence, mismatched role, extra rows and ambiguous
+  decisions. All 12 managed OpenCode outputs matched.
+
+```powershell
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --negative spoof-source
+```
+
+Attempt 25 remains blocked. No new live authorization or replay.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

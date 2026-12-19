@@ -12,10 +12,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[D closure controls](l3-runbook-410.md#d-closure-controls-after-attempt-18).
-Final Kael slot reserved, bounded drain, paired summaries and per-slot audit.
-93 isolated tests and parity passed. No client or editor. Attempt 18 remains
-blocked after delivery. No replay or live approval. AC09 open.
+[Attempt 19](l3-runbook-410.md#attempt-19) blocked before editor dispatch.
+Kael unmapped tool fingerprint matches attempt 16. Both admissions metered,
+active lock at teardown. Investigate offline. AC09 open. No retry approval.
+[Attempt 18](l3-runbook-410.md#attempt-18) effect remains spent.
 
 #### Earlier observations
 

@@ -465,6 +465,31 @@ parity passed for 12 outputs. No native client, editor invocation, policy edit,
 live inference or new EvoSpec attempt. Native shutdown timing and actual Luna
 responses under the new summary contract remain unqualified. AC09 stays open.
 
+## Attempt 19
+
+**D blocked before an editor request.** Candidate `9cea7e5`, pinned D fixture,
+Windows 10.0.26300 and Codex CLI 0.179.0. EvoSpec 191 renewed T006 with its
+prerequisites, 192 checkpointed the new session and 193 recorded the blocker.
+Fresh disposable fixture, Luna only, Kael low and Kovan medium. Subscription,
+zero-credit and quota preflight passed. One attempt, no fallback or retry.
+Six requests, 60,000 inclusive input and 3,000 output with last-response
+overrun accepted. Elapsed 9.391 seconds within 300 including cleanup.
+
+Kael spawned Kovan. After Kovan started, the host correlated a PreToolUse
+denial to Kael. Reason outside_allowlist, shape unmapped, tool fingerprint
+`409fdb7f069b516fe4cde931` matches [attempt 16](#attempt-16). Neither the
+raw name nor arguments were retained. The match cannot establish the effect
+or justify allowing the operation. No status read or recovery. No Kovan
+editor request, final message or receipt. No parent terminal or closure drain.
+
+Both admitted slots belonged to Kael and were metered. Input 6,328 and 6,412
+(total 12,740 including 6,325 cached), output 62 and 34 (total 96 including
+zero reasoning). The admission lock was still present at teardown, so the
+aggregate accounting check remained false. No third admission was recorded.
+The host forced shutdown. Inventory and sentinel matched, no auth file
+persisted, the temporary root was removed and 15 personal checks matched.
+Review the recurring diagnostic and lock lifecycle offline before another run.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

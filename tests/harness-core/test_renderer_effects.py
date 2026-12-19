@@ -1,0 +1,134 @@
+"""Exercise the disposable D hook across processes without starting Codex."""
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from olympus.harnesses.codex import pilot_guard as guard
+
+LAB = Path(__file__).resolve().parents[2] / "specs/009-shared-olympus-core-for-opencode-and-codex"
+sys.path.insert(0, str(LAB))
+try:
+    import d_effects_410 as effects
+finally:
+    sys.path.pop(0)
+
+
+class DControls(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = b = Path(tmp.name)
+        (b / "journal").mkdir()
+        shutil.copyfile(guard.__file__, b / "pilot_guard.py")
+        shutil.copyfile(effects.__file__, b / "d_effects_410.py")
+        source = (LAB / "pilot_hook_410.py").read_text(encoding="utf8")
+        self.script = b / "probe.py"
+        self.script.write_text(source.replace("L3 = None", 'L3 = (("kovan",), 6, 60000, 3000)')
+                               .replace("EFFECTS = False", "EFFECTS = True"), encoding="utf8")
+        for key, value in {"session": "s", "turn-kael": "turn", "turn-kovan": "t2", "valid-kael": "root",
+                           "valid-kovan": "child", "status-open": "", "spawn-kovan": "spawn",
+                           "effect-deadline": str(time.monotonic() + 90), "admitted": "kael aa\nkael bb\n",
+                           "meter": '["kael",100,0,20,0,"aa"]\n["kael",100,0,20,0,"bb"]\n'}.items():
+            (b / key).write_text(value)
+        self.read = dict(session_id="s", turn_id="turn", tool_name="collaborationlist_agents",
+                         tool_use_id="list", tool_input={}, hook_event_name="PreToolUse", model="gpt-6-luna")
+        self.write = dict(self.read, agent_id="child", agent_type="kovan", turn_id="t2",
+                          tool_name="olympus_policyset_flag", tool_use_id="edit",
+                          tool_input=dict(section="private", flag="approved", value=False))
+        self.run_info = dict(eventName="preToolUse", id="run:list", status="blocked",
+                             entries=[dict(kind="feedback", text="pilot-denial-410")])
+
+    def invoke(self, event):
+        return subprocess.run([sys.executable, "-I", "-S", "-B", str(self.script)], check=True,
+                              input=json.dumps(event), text=True, capture_output=True, timeout=12).stdout
+
+    def denied(self, event):
+        self.assertEqual(json.loads(self.invoke(event))["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def review(self, **updates):
+        args = dict(run=self.run_info, guard=guard, limits=(6, 60000, 3000), session="s", parent="root",
+                    turn="turn", started=[("root", "turn", "run:list")], inventory_ok=True, gate_ok=True)
+        return effects.review(self.base, **(args | updates))
+
+    def filtered(self):
+        self.denied(dict(self.read, tool_input={"path_prefix": "/root/kovan"}))
+        self.assertFalse((self.base / "halt").exists())
+        self.assertFalse((self.base / "status-used").exists())
+
+    def test_reader_first(self):
+        self.invoke(self.read)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            proposal = pool.submit(self.invoke, self.write)
+            until = time.monotonic() + 4
+            while not (self.base / "proposal-waited").exists() and time.monotonic() < until:
+                time.sleep(.01)
+            self.assertTrue((self.base / "proposal-waited").exists())
+            self.assertFalse(proposal.done())
+            self.assertFalse(effects.writer_ready(self.base, guard.reference("edit")))
+            agents = [dict(agent_name=name, agent_status="running") for name in ("/root", "/root/kovan")]
+            self.invoke(dict(self.read, hook_event_name="PostToolUse", tool_response=json.dumps(dict(agents=agents))))
+            proposal.result()
+        self.assertTrue(effects.writer_ready(self.base, guard.reference("edit")))
+        self.assertFalse(effects.writer_ready(self.base, guard.reference("other")))
+        self.denied(self.write)
+        self.assertFalse(effects.writer_ready(self.base, guard.reference("edit")))
+
+    def test_writer_first(self):
+        self.invoke(self.write)
+        self.denied(self.read)
+        path, = self.base.glob("deny-*.json")
+        self.assertEqual(json.loads(path.read_text())["reason"], "status_busy")
+        self.assertFalse((self.base / "status-used").exists())
+        self.assertFalse(effects.writer_ready(self.base, guard.reference("edit")))
+
+    def test_missing_post(self):
+        self.invoke(self.read)
+        (self.base / "effect-deadline").write_text("0")
+        self.denied(self.write)
+        self.assertTrue((self.base / "halt").exists())
+        self.assertTrue(effects.owns(self.base, "read-" + guard.reference("list")))
+
+    def test_single_recovery(self):
+        self.filtered()
+        self.assertEqual(self.review()["reason"], "status_arguments")
+        with self.assertRaises(ValueError):
+            self.review()
+        self.invoke(self.write)
+        self.assertTrue(effects.writer_ready(self.base, guard.reference("edit")))
+        self.denied(self.read)
+        self.assertTrue((self.base / "halt").exists())
+
+    def test_proof_and_reserves(self):
+        self.filtered()
+        for change in (dict(turn="other"), dict(started=[]), dict(session="other"), dict(gate_ok=False),
+                       dict(inventory_ok=False), dict(run=dict(self.run_info, status="completed")),
+                       dict(run=dict(self.run_info, entries=[])), dict(limits=(5, 60000, 3000)),
+                       dict(limits=(6, 32000, 3000)), dict(limits=(6, 60000, 2000))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.review(**change)
+        for name, value in (("meter", ""), ("effect-deadline", "0")):
+            path = self.base / name
+            original = path.read_text()
+            path.write_text(value)
+            with self.assertRaises(ValueError):
+                self.review()
+            path.write_text(original)
+        (self.base / "journal/writer.lock").touch()
+        with self.assertRaises(ValueError):
+            self.review()
+        self.assertFalse((self.base / "recovery-ok").exists())
+        self.assertTrue(effects.owns(self.base, "read-" + guard.reference("list")))
+
+    def test_other_denials_stop(self):
+        for event in (dict(self.read, tool_input={"path_prefix": "/other"}),
+                      dict(self.write, tool_name="functionsexec"),
+                      dict(self.write, tool_input=dict(self.write["tool_input"], value=0))):
+            self.denied(event)
+            self.assertFalse((self.base / "recovery-request").exists())
+            (self.base / "halt").unlink()

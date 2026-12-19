@@ -21,6 +21,10 @@ def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False,
             settings = (ROLES[scope], *LIMITS[scope])
             source = hook.read_text(encoding="utf8")
             assert source.count("L3 = None") == 1
+            if scope == "D":
+                shutil.copyfile(Path(__file__).with_name("d_effects_410.py"), lab / "d_effects_410.py")
+                assert source.count("EFFECTS = False") == 1
+                source = source.replace("EFFECTS = False", "EFFECTS = True")
             hook.write_text(source.replace("L3 = None", f"L3 = {settings!r}"), encoding="utf8")
         events.extend(["PreModelRequest", "PostModelRequest"])
         if scope == "D":

@@ -194,3 +194,45 @@ The recovery path through cleanup has not been qualified. Retain the existing li
 FAST Windows discovery includes [focused shadow tests](../../tests/harness-core/test_renderer_l3.py).
 The complete matrix stays a separate offline command. Local validation passed 120
 renderer tests, Core qualification and OpenCode parity. AC09 remains open.
+
+### D status exclusion and controlled recovery
+
+This supersedes the recommendation above for supervised D only. The historical
+28-case comparison still uses the previous hook configuration. It reproduced
+11 differences. The observer remains offline and has no authority.
+
+[Arbitration](d_effects_410.py) uses exclusive creation in the disposable host
+directory. A read holds the slot until the matching post-hook validates the exact
+running pair. A single typed Kovan proposal waits up to eight seconds within the
+session deadline. A writer that wins first closes the read window for good.
+Dispatch and editor authorization both check the original call fingerprint.
+The isolated editor still requires its own live identity, single grant and inventory.
+A late read stops the session. It cannot undo a previously delivered edit.
+
+Only an otherwise valid Kael status call with the sole path_prefix /root or
+/root/kovan can enter review. The hook denies it before execution and retains
+the denial. The host requires one blocked native hook completion with the
+expected feedback, matching start, session, root, turn and call, untouched
+inventory and sentinel, live unspent child, empty journal and no prior read.
+No retry or renewed grant. Kael may wait and summarize after acknowledgment.
+Unknown operations, including the unresolved attempt 16, remain ineligible.
+
+The first rehearsal stopped with three admissions and only two receipts.
+The host now drains events for up to eight seconds and excludes new admissions
+while checking receipts. Allow only two Kael receipts, optionally followed by
+one Kovan receipt. Require at least 30 seconds and reserve four or three calls
+respectively at 8,000 input and 500 output tokens each. These are provisional
+admission margins, not predictions. Keep six calls, 60,000 input, 3,000 output
+and the five-minute ceiling. Scripted usage cannot prove real consumption.
+
+[Process tests](../../tests/harness-core/test_renderer_effects.py) force both
+orders, missing proof, replay, invalid proposals and insufficient reserves.
+On Windows, the native App Server with scripted loopback responses completed
+D in four calls, D with status in six and D with recovery in six. Each delivered
+once and cleaned up. Recovery retained one bound denial without a status result.
+The observer saw a deferred proposal during review. On a separate status trace it
+predicted deferral before the post-hook released the slot, while the actual
+proposal acquired it immediately. Sampling precedes acquisition. Other runs
+observed real contention. Early status, wrong role and budget controls stopped.
+No live inference, attempt increment or change to AC09 acceptance.
+EF passed. ABC showed no overlap at baseline and 688 ms with 750 ms scripted latency.

@@ -283,6 +283,10 @@ the synthetic admission matrix and the limits of the denial experiment.
 The [shadow comparison](capabilities-410.md#offline-shadow-comparison) includes an
 optional D-only replay and the separate synthetic matrix. Neither enables live shadow mode.
 
+Supervised D now enforces [status exclusion and controlled recovery](capabilities-410.md#d-status-exclusion-and-controlled-recovery).
+Only one host-confirmed blocked status filter can resume. Keep its denial in the audit.
+The scripted recovery command exercises this path without authorizing a live attempt.
+
 ## Reproduce without credentials
 
 From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12
@@ -297,6 +301,7 @@ python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --latency-ms 750
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --split-wait
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --status --estimate
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --recover --shadow
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative list-agents
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative wrong-role
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative budget
@@ -358,7 +363,7 @@ reconciled the editor. These observations do not establish native model behavior
    response digests, grading, timings, file effects, closure, cleanup and configuration comparison.
    A hash alone cannot prove answer quality. If supporting evidence is missing, keep that claim open.
    Report the outcome through EvoSpec against the owning attempt. Keep T006 blocked until full
-   acceptance. On denial, timeout or uncertain effects stop and reconcile before any further request.
+   acceptance. On unreviewed denial, timeout or uncertain effects stop and reconcile before any further request.
 
 ## #412 · CI and support boundaries
 

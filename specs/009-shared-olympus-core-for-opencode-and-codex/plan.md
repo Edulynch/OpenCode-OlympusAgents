@@ -13,9 +13,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 ### #410 / T006 / AC09 / Blocked
 
 [Attempt 16](l3-runbook-410.md#attempt-16) blocked. Unknown Kael operation.
-[Offline shadow comparison](capabilities-410.md#offline-shadow-comparison):
-28 pairs, 11 differences, no new permissions. Status validation can overlap writer
-reservation. Test serialization offline before promotion. No live approval. AC09 open.
+[D status exclusion and recovery](capabilities-410.md#d-status-exclusion-and-controlled-recovery)
+passed offline. One verified rejected filter only. D status and recovery each
+used six scripted calls. EF passed. ABC overlap only with simulated latency.
+126 tests passed. No live approval. AC09 open.
 
 #### Earlier observations
 

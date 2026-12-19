@@ -31,7 +31,9 @@ def snapshot(base, event, guard):
     opened = (base / "status-open").exists()
     used = (base / "status-used").exists()
     checked = (base / "status-checked").exists()
-    reserved = (base / "journal/writer.lock").exists()
+    used |= (base / "recovery-request").exists()
+    checked |= (base / "recovery-ok").exists()
+    reserved = (base / "journal/writer.lock").exists() or read("effect-owner").startswith("write-")
     spawned = bool(read("spawn-kovan"))
     closed = (base / "closed-kovan").exists()
     stage = ("closed" if closed else "reserved" if reserved else "checking" if used and not checked
@@ -131,9 +133,14 @@ def observe(base):
     try:
         runpy.run_path(str(base / "probe.py"), run_name="__main__")
         current = "pass"
+        if facts and facts.get("effect") == "propose" and (base / "proposal-waited").exists():
+            current = "defer"
     except SystemExit as exc:
         if exc.code == 0:
             current = "stop"
+            if (facts and facts.get("shape") == "filtered" and (base / "recovery-request").exists()
+                    and not (base / "halt").exists()):
+                current = "deny-review"
         raise
     finally:
         if facts is not None:
@@ -151,7 +158,7 @@ def collect(base):
 def compare(rows):
     results = []
     for row in rows:
-        if row.get("error") or row.get("current") not in ("pass", "stop"):
+        if row.get("error") or row.get("current") not in ("pass", "stop", "deny-review", "defer"):
             raise ValueError("incomplete observation")
         decision = candidate(row)
         results.append({key: row[key] for key in ("actor", "operation", "shape", "stage", "bound", "effect", "current")}

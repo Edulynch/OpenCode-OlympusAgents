@@ -505,6 +505,11 @@ def _supervise(
         atlas = audit["atlas"] = {"mode": "strict"}
     (lab / "session").write_text(session)
     (lab / "valid-kael").write_text(parent)
+    isolated_d = bool(scope and scope.name == "D")
+    recovered = pending = None
+    if isolated_d:
+        import d_effects_410 as effects
+        from l3_410 import LIMITS
     calls = []
     roster = {parent: "kael"}
     turns = {}
@@ -520,6 +525,7 @@ def _supervise(
         admissions = [line.split() for line in lines("admitted")]
         meter = [json.loads(line) for line in lines("meter")]
         if scope and scope.name == "D":
+            audit["proposal_waited"] = (lab / "proposal-waited").exists()
             audit["status_read"] = dict(used=(lab / "status-used").exists(),
                                         checked=(lab / "status-checked").exists())
         audit.update(
@@ -595,13 +601,18 @@ def _supervise(
         )
 
         def event(m):
-            nonlocal gate, index, grant, assignment
+            nonlocal gate, index, grant, assignment, pending
             method = m.get("method")
             a = m.get("params", {})
             tid = a.get("threadId")
             it = a.get("item", {})
             if method == "hook/started" and a["run"]["eventName"] == "preToolUse":
                 calls.append((tid, a["turnId"], a["run"]["id"]))
+            if (isolated_d and method == "hook/completed" and a["run"]["status"] == "blocked"
+                    and (lab / "recovery-request").exists()):
+                if recovered or pending or tid != parent or a["turnId"] != rootturn:
+                    raise RuntimeError("invalid recovery binding")
+                pending = (a["run"], time.monotonic() + 8)
             if method == "error":
                 trace(
                     "provider error",
@@ -810,6 +821,31 @@ def _supervise(
 
         drain()
         while parent not in terminal:
+            if pending:
+                run, end = pending
+                if time.monotonic() >= end or (lab / "halt").exists():
+                    raise RuntimeError("unconfirmed recovery")
+                # Exclude new admissions while accounting. Drain native events while
+                # an earlier response is still being metered by the hook process.
+                lock = lab / "active"
+                try:
+                    lock.touch(exist_ok=False)
+                except FileExistsError:
+                    if q.empty():
+                        time.sleep(0.01)
+                        continue
+                else:
+                    try:
+                        recovered = effects.review(
+                            lab, run, guard=pilot_guard, limits=LIMITS["D"], session=session,
+                            parent=parent, turn=rootturn, started=calls,
+                            inventory_ok=inventory() == before and (lab / "outside.txt").read_bytes() == b"sentinel",
+                            gate_ok=gate and not gate.spent and gate.status in ("WAITING", "LIVE")
+                            and gate.child in active and not received and not closed)
+                        pending = None
+                        audit["recovery"] = "denied status filter verified"
+                    finally:
+                        lock.unlink()
             m = nextmsg()
             event(m)
             drain()
@@ -818,6 +854,7 @@ def _supervise(
             if m.get("method") == "item/tool/call":
                 if scope and scope.name == "D" and gate and m["params"].get("threadId") == gate.child:
                     audit["kovan"]["requests"] += 1
+                    assert effects.writer_ready(lab, pilot_guard.reference(m["params"]["callId"]))
                 ok = False
                 if gate:
                     ok = kovan_windows.dispatch(
@@ -828,6 +865,7 @@ def _supervise(
                         authorize=lambda grant_: (
                             grant_ == grant and (
                                 scope.name == "D" and scope.roles == ("kovan",) and not closed
+                                and effects.writer_ready(lab, pilot_guard.reference(m["params"]["callId"]))
                                 and inventory() == before if scope else {"atlas", "veyra", "talos"} <= closed
                             )
                         ),
@@ -930,9 +968,12 @@ def _supervise(
                 drain()
         assert not (lab / "halt").exists()
         account()
-        assert (
-            audit["accounted"] and audit["meter"] and not any(lab.glob("deny-*.json"))
-        )
+        denials = [json.loads(path.read_text()) for path in lab.glob("deny-*.json")]
+        assert audit["accounted"] and audit["meter"]
+        assert denials == ([recovered] if recovered else [])
+        if isolated_d:
+            assert (lab / "recovery-request").exists() == (recovered is not None)
+            assert (lab / "recovery-ok").exists() == (recovered is not None)
         if scope:
             assert closed == set(efforts) and not active and not audit["halt"]
             loaded = rpc(index + 1, "thread/loaded/list")
@@ -944,7 +985,8 @@ def _supervise(
             scope.finish(original=original, roster=roster, parent=parent, gate=gate,
                          assignment=assignment, received=received, verified=lambda: verify() and sentinel(),
                          unchanged=lambda: inventory() == before and sentinel(), audit=audit)
-            root["outcome"] = "partial" if audit.get("blocked") else "scope_checked"
+            root["outcome"] = ("recovered" if recovered else
+                               "partial" if audit.get("blocked") else "scope_checked")
             audit["completed"] = not audit.get("blocked")
             audit["transport_complete"] = True
             return
@@ -1028,6 +1070,6 @@ def _supervise(
             assert (
                 audit["accounted"]
                 and audit["meter"]
-                and not audit["denials"]
+                and audit["denials"] == ([dict(recovered, bound_role="kael")] if recovered else [])
                 and not audit["halt"]
             )

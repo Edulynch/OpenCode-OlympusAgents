@@ -20,6 +20,7 @@ from pilot_guard import (
 
 # The host fixes this in the disposable copy before computing the trusted hook hash.
 L3 = None
+EFFECTS = False
 d = json.load(sys.stdin)
 event = d["hook_event_name"]
 role = d.get("agent_type") or "kael"
@@ -55,6 +56,9 @@ try:
     if L3:
         selected, max_calls, max_input, max_output = L3
         roles = ("kael", *selected)
+    if EFFECTS:
+        require(L3 and selected == ("kovan",), "hook_state")
+        import d_effects_410 as effects
     require(role in roles, "role")
     require(d.get("model") == "gpt-6-luna", "model")
     if event in ("PreToolUse", "PostToolUse"):
@@ -68,16 +72,30 @@ try:
         require((base / "session").read_text() == d["session_id"], "session")
         name = d["tool_name"]
         args = d.get("tool_input")
+        if EFFECTS and role == "kael" and event == "PreToolUse" and (base / "recovery-request").exists():
+            require(name == "collaborationwait_agent" and (base / "recovery-ok").exists(), "status_repeat")
         if L3 and selected == ("kovan",) and name == "collaborationlist_agents":
             # The parent event has no agent override. Check the original native shape.
             call = reference(d.get("tool_use_id"))
             require(role == "kael" and d.get("agent_type") is None and d.get("agent_id") is None
                     and call, "status_identity")
-            require(args == {}, "status_arguments")
+            filtered = (EFFECTS and event == "PreToolUse" and args in
+                        ({"path_prefix": "/root"}, {"path_prefix": "/root/kovan"}))
+            require(args == {} or filtered, "status_arguments")
             used = base / "status-used"
             if event == "PreToolUse":
                 require((base / "status-open").is_file() and not (base / "closed-kovan").exists()
                         and not (base / "done").exists(), "status_closed")
+                if EFFECTS:
+                    require(not (base / "recovery-request").exists() and not used.exists(), "status_repeat")
+                    require(effects.claim(base, "read-" + call), "status_busy")
+                    require((base / "status-open").exists() and not (base / "halt").exists(), "status_closed")
+                    if filtered:
+                        with (base / "recovery-request").open("x") as out:
+                            out.write(call)
+                        # Reject the operation unconditionally. Only the host may clear the hold.
+                        deny_pre_tool(base, d, reason="status_arguments")
+                        sys.exit(0)
                 try:
                     with used.open("x") as out:
                         out.write(call)
@@ -94,6 +112,13 @@ try:
                 require(result == {"agents": expected} or result == {"agents": expected[::-1]},
                         "status_response")
                 (base / "status-checked").touch(exist_ok=False)
+                if EFFECTS:
+                    effects.release_read(base, call)
+        elif EFFECTS and event == "PreToolUse" and role == "kovan":
+            require(name in ("olympus_policyset_flag", "olympus_policy.set_flag"), "outside_allowlist")
+            require(args == {"section": "private", "flag": "approved", "value": False}
+                    and args["value"] is False, "proposal_shape")
+            effects.admit_writer(base, reference(d.get("tool_use_id")), require, wait)
         elif event == "PostToolUse":
             deny("unexpected_post_tool")
         elif role == "kael" and name == "collaborationspawn_agent":
@@ -166,12 +191,18 @@ try:
                 "thread mismatch",
             )
 
+            if EFFECTS and (base / "recovery-request").exists():
+                wait(lambda: (base / "recovery-ok").exists())
             if L3 and selected == ("kovan",) and role == "kael" and (base / "status-used").exists():
                 require((base / "status-checked").exists(), "status_unchecked")
 
             def acquire():
                 try:
                     lock.open("x").close()
+                    if (EFFECTS and (base / "recovery-request").exists()
+                            and not (base / "recovery-ok").exists()):
+                        lock.unlink()
+                        return False
                     return True
                 except FileExistsError:
                     return False

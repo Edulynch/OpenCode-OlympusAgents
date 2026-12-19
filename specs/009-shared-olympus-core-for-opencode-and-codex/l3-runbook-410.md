@@ -758,6 +758,31 @@ clean transport exit, no client authentication file, temporary home removed.
 All 15 monitored personal configuration entries matched. Preserve D and EF.
 ABC requires separate authorization.
 
+## Attempt 24
+
+**ABC blocked at Veyra grading.** Candidate `1502a54`, pinned ABC fixture,
+Windows 10.0.26300. EvoSpec 215 included the authorized #409 isolation check,
+216 checkpointed T006, 217 recorded the blocker and 218 updated the plan.
+Only Atlas, Veyra and Talos were configured under Kael. No Engram, EvoSpec
+or editor in the fixture. Native Luna subscription and zero-credit checks
+passed. One attempt, no fallback or retry. Supervisor elapsed 13.187 s of 300.
+
+Atlas passed the positional decisions and closed. On the host timeline
+Atlas ran from 6,719 to 10,360 ms and Veyra from 9,875 to 13,610 ms.
+Their open turns overlapped by 485 ms. This does not prove simultaneous
+sampling or satisfy the full B claim. Both answer receipts were bound.
+Veyra failed the grade check at supervisor_410.py line 970. The expected
+object is `{"source":"rule","allowed":["public.approved"]}`. No raw response
+or field diagnostic was retained. Talos never started. No Kael final answer.
+
+Six of ten requests admitted, five metered. Partial usage was 30,864 input
+including 18,396 cached and 138 output. Usage for the remaining admission
+is unknown. The 100,000 input and 6,000 output limits cannot be reconciled
+from this partial record. No tool denial. Client exit was unclean. Inventory,
+sentinel, no credential file, temporary workspace removal and all 15 personal
+configuration checks passed. Preserve D and EF. Review grading and accounting
+offline before any new authorization.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

@@ -12,9 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Attempt 23](l3-runbook-410.md#attempt-23) EF passed. Vera and Kael correctly rejected public.pending.
-Preserve [D success](l3-runbook-410.md#attempt-21) and EF. AC09 remains blocked pending live ABC.
-No further live approval or replay.
+[Attempt 24](l3-runbook-410.md#attempt-24) ABC blocked. Atlas passed, 485 ms turn overlap.
+Review Veyra grading and missing usage offline. Talos pending. Preserve [D](l3-runbook-410.md#attempt-21)
+and [EF](l3-runbook-410.md#attempt-23). No live approval or replay.
 
 #### Earlier observations
 

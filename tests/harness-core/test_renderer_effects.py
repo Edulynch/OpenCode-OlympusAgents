@@ -189,3 +189,49 @@ class DControls(unittest.TestCase):
             self.assertFalse(audit["effect"]["retry"])
             self.assertFalse(audit["completed"])
             self.assertTrue(owner.exists() and receipt.exists() and gate.spent)
+
+    def enable_wait_probe(self):
+        self.script.write_text(self.script.read_text(encoding="utf8").replace(
+            "WAIT_PROBE = False", "WAIT_PROBE = True"), encoding="utf8")
+        return dict(self.read, tool_name="collaborationwait_agent", tool_input={"timeout_ms": 3600000})
+
+    def test_wait_probe_requires_host_and_permits_only_one_short_wait(self):
+        event = self.enable_wait_probe()
+        self.denied(event)
+        self.assertFalse((self.base / "halt").exists())
+        with self.assertRaises(ValueError):
+            self.review()
+        with self.assertRaises(ValueError):
+            self.review(wait_probe=True, limits=(5, 60000, 3000))
+        self.assertFalse((self.base / "recovery-ok").exists())
+        self.assertEqual(self.review(wait_probe=True)["reason"], "wait_budget")
+        short = dict(event, tool_use_id="short", tool_input={"timeout_ms": 10000})
+        self.assertFalse(self.invoke(short))
+        self.denied(dict(short, tool_use_id="repeat"))
+        self.assertTrue((self.base / "halt").exists())
+
+    def test_wait_probe_does_not_accept_another_long_wait(self):
+        event = self.enable_wait_probe()
+        self.denied(event)
+        self.review(wait_probe=True)
+        self.denied(dict(event, tool_use_id="again"))
+        self.assertTrue((self.base / "halt").exists())
+        self.assertFalse((self.base / "short-wait").exists())
+
+    def test_wait_probe_cannot_interrupt_a_writer(self):
+        event = self.enable_wait_probe()
+        self.invoke(self.write)
+        self.denied(event)
+        self.assertTrue((self.base / "halt").exists())
+        self.assertFalse((self.base / "recovery-request").exists())
+
+    def test_wait_probe_preserves_denials_without_reserve_or_valid_shape(self):
+        event = self.enable_wait_probe()
+        for args in ({"timeout_ms": 3600001}, {"timeout_ms": 3600000, "extra": 1}, {"timeout_ms": True}):
+            self.denied(dict(event, tool_input=args))
+            (self.base / "halt").unlink()
+            self.assertFalse((self.base / "recovery-request").exists())
+        (self.base / "effect-deadline").write_text(str(time.monotonic() + 20))
+        self.denied(event)
+        self.assertTrue((self.base / "halt").exists())
+        self.assertFalse((self.base / "recovery-request").exists())

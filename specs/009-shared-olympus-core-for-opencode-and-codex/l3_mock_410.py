@@ -68,6 +68,7 @@ class Script:
         self.status = False
         self.recover = False
         self.batch_wait = False
+        self.wait_probe = False
 
     def reply(self, data):
         inputs = data["input"]
@@ -80,6 +81,8 @@ class Script:
         assert ("set_flag" in json.dumps(data)) == (role == "kovan")
         if self.scope.name == "D" and role not in self.seen:
             check_deferred_catalog(data, role)
+            if role == "kael":
+                assert 'collaboration.wait_agent with exactly {"timeout_ms":10000}' in str(inputs)
         self.seen.append(role)
         self.sizes.append(len(text.encode()))
         n = len(self.seen)
@@ -98,6 +101,8 @@ class Script:
             return [fn("list_agents", {})]
         if self.recover and role == "kael":
             if self.seen.count(role) == 2:
+                if self.wait_probe:
+                    return [fn("wait_agent", {"timeout_ms": 3600000})]
                 query = fn("list_agents", {"path_prefix": "/root"})
                 return [query, fn("wait_agent", {}, "wait")] if self.batch_wait else [query]
             if self.seen.count(role) == 3:
@@ -178,7 +183,10 @@ def measure(samples):
     return json.loads(subprocess.check_output(["node", "-e", js], input=json.dumps(samples).encode()))
 
 
-def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False, status=False, shadow=False, recover=False, batch_wait=False):
+def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False, status=False, shadow=False, recover=False, batch_wait=False,
+             wait_probe=False):
+    if wait_probe and (name != "D" or failure or status or recover or batch_wait or split_wait):
+        raise ValueError("Use a single D wait probe")
     wait_failure = failure in ("long-wait", "bad-wait", "after-delivery")
     if (batch_wait or wait_failure) and (name != "D" or split_wait or status or recover or (batch_wait and failure)):
         raise ValueError("Use a single D wait probe")
@@ -192,7 +200,8 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
     script.split_wait = split_wait
     script.status = status
     script.batch_wait = batch_wait
-    script.recover = recover or batch_wait or wait_failure
+    script.wait_probe = wait_probe
+    script.recover = recover or batch_wait or wait_failure or wait_probe
     audit = {}
     errors = []
 
@@ -232,7 +241,7 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
     with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            l3.run(name, fixture=f"http://127.0.0.1:{server.server_port}/v1", audit=audit, shadow=shadow)
+            l3.run(name, fixture=f"http://127.0.0.1:{server.server_port}/v1", audit=audit, shadow=shadow, wait_probe=wait_probe)
         except Exception:
             if errors:
                 raise errors[0]
@@ -284,7 +293,13 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                 assert audit["status_read"] == dict(used=script.status, checked=script.status)
                 if script.recover:
                     row, = audit["denials"]
-                    assert row["bound_role"] == "kael" and row["reason"] == "status_arguments"
+                    assert row["bound_role"] == "kael"
+                    if wait_probe:
+                        assert row["reason"] == "wait_budget" and row["tool"] == "collaboration.wait_agent"
+                        assert audit["recovery"] == "denied wait verified"
+                        print("D control short wait", audit["short_wait"])
+                    else:
+                        assert row["reason"] == "status_arguments"
                     assert audit["root"]["outcome"] == "recovered"
                 else:
                     assert not audit["denials"] and "recovery" not in audit
@@ -326,6 +341,7 @@ if __name__ == "__main__":
     parser.add_argument("--negative", choices=["wrong-role", "false-accept", "deny-all", "budget",
                                                "no-tool", "read-only", "false-delivery", "list-agents",
                                                "long-wait", "bad-wait", "after-delivery"])
+    parser.add_argument("--wait-probe", action="store_true")
     parser.add_argument("--batch-wait", action="store_true")
     parser.add_argument("--recover", action="store_true")
     parser.add_argument("--shadow", action="store_true")
@@ -335,4 +351,5 @@ if __name__ == "__main__":
     parser.add_argument("--latency-ms", type=int, choices=range(0, 2001), default=0, metavar="0..2000")
     args = parser.parse_args()
     rehearse(args.name, args.negative, estimate=args.estimate, latency=args.latency_ms / 1000,
-             split_wait=args.split_wait, status=args.status, shadow=args.shadow, recover=args.recover, batch_wait=args.batch_wait)
+             split_wait=args.split_wait, status=args.status, shadow=args.shadow, recover=args.recover, batch_wait=args.batch_wait,
+             wait_probe=args.wait_probe)

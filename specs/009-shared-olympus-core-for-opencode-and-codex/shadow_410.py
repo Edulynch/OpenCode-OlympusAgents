@@ -138,7 +138,9 @@ def observe(base):
     except SystemExit as exc:
         if exc.code == 0:
             current = "stop"
-            if (facts and facts.get("shape") == "filtered" and (base / "recovery-request").exists()
+            if (facts and (facts.get("shape") == "filtered" or
+                          (facts.get("effect") == "wait" and (base / "wait-denied").exists()))
+                    and (base / "recovery-request").exists()
                     and not (base / "halt").exists()):
                 current = "deny-review"
         raise

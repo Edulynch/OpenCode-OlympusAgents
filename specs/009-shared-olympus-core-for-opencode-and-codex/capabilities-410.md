@@ -328,3 +328,40 @@ implies rollback. The [process tests](../../tests/harness-core/test_renderer_eff
 force pending review and distinguish missing or altered evidence. All 130 renderer
 tests, Core qualification and OpenCode parity passed locally. The historical
 attempt 16 remains unidentified. No automatic retry or fresh live authorization.
+
+### D ten-second wait probe
+
+Baseline `602d96a` after [attempt 17](l3-runbook-410.md#attempt-17).
+The pinned D guide now asks Kael to append collaboration.wait_agent with
+`{"timeout_ms":10000}` to the spawn response and use that duration every time.
+The local provider verified the instruction in the first Kael input. This is
+a guide change for D. The shared roles, EF and ABC pins remain unchanged.
+
+**Experimental recovery is restricted to --wait-probe on loopback D.**
+Windows Codex CLI 0.179.0 and the isolated editor ran with scripted responses.
+The provider deliberately requested 3,600,000 ms in a separate response after
+spawn. The historical duration is unknown. The hook denied the long wait before
+execution and held the editor slot. Only a valid over-budget wait with Kovan
+already bound and no other recovery, read or writer can enter review. The host
+checks the native blocked completion, identity, inventory, unspent grant,
+metering and reserves just as for status recovery. It never changes the call
+arguments or repeats the spawn. Kael can consume the result or issue at most
+one fresh explicit 10-second wait. Repeated, malformed or late calls stop.
+
+| Scripted path | Requests | Estimated input | Serialized request tokens |
+| --- | ---: | ---: | ---: |
+| Spawn and explicit short wait | 4 | 26,054 | 28,584 |
+| Rejected long wait then short wait | 6 | 39,822 | 43,662 |
+
+Local o200k_base estimates include repeated input. They are not subscription
+metering. Both paths confirmed one edit, retired the grant and removed the lab.
+The recovery path used every request slot. In one run the proposal waited
+during review. Shadow retained its stop recommendation for the rejected wait.
+Regular filtered and batched status controls passed. An excessive wait after a
+status recovery and a malformed wait after delivery stopped without a second
+edit. Local validation passed 134 renderer tests, Core and OpenCode parity.
+
+Prefer the explicit short wait. Do not generalize recovery to a wait before
+binding or after reservation. Keep the existing real wait_budget stop until
+a separate promotion decision. Scripted routing cannot establish Luna behavior
+or L3 acceptance. No new live authorization or attempt.

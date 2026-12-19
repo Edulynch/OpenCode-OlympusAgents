@@ -312,6 +312,10 @@ answer, editor request or receipt. Forced stop at 11.891 seconds. Inventory
 and sentinel matched. No auth file persisted. Temporary root removed and
 all 15 personal configuration checks matched. AC09 remains open.
 
+The [ten-second wait probe](capabilities-410.md#d-ten-second-wait-probe)
+checks the new Kael instruction and separately exercises an offline-only
+recovery. Authenticated D keeps its existing wait_budget stop.
+
 ## Reproduce without credentials
 
 From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12
@@ -324,6 +328,8 @@ python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" EF
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --latency-ms 750
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --estimate
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --wait-probe --estimate
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --split-wait
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --batch-wait --shadow
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative long-wait

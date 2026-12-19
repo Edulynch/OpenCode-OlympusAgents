@@ -30,6 +30,26 @@ def classify_failure(audit):
     audit["blocked"] = ["D: spent grant, no replay"]
 
 
+def hold_excessive_wait(base, args, call):
+    """Loopback experiment only. Hold the editor before denying a known, valid long wait."""
+    if not isinstance(args, dict) or set(args) != {"timeout_ms"}:
+        return False
+    ms = args["timeout_ms"]
+    if type(ms) is not int or not 10000 < ms <= 3600000:
+        return False
+    remaining = float((base / "effect-deadline").read_text()) - time.monotonic()
+    if (remaining < 30 or ms / 1000 + 6 <= remaining
+            or not (base / "status-open").is_file() or not (base / "spawn-kovan").is_file()
+            or any((base / key).exists() for key in ("recovery-request", "status-used", "done",
+                                                      "closed-kovan", "halt", "journal/writer.lock"))
+            or not claim(base, "read-" + call)):
+        return False
+    for name in ("wait-denied", "recovery-request"):
+        with (base / name).open("x") as out:
+            out.write(call)
+    return True
+
+
 def admit_wait(base, args, require, wait):
     """Only a bounded parent wait. Never hold the event pump during review."""
     require(isinstance(args, dict) and set(args) <= {"timeout_ms"}, "wait_shape")
@@ -114,11 +134,11 @@ def admit_writer(base, call, require, wait):
     # thread, exact Boolean, inventory and ownership independently.
 
 
-def review(base, run, *, guard, limits, session, parent, turn, started, inventory_ok, gate_ok):
-    """A single rejected read may be acknowledged. No exceptions for other denials."""
+def review(base, run, *, guard, limits, session, parent, turn, started, inventory_ok, gate_ok, wait_probe=False):
+    """Review one denied status filter or one explicitly enabled loopback wait probe."""
     def check(condition):
         if not condition:
-            raise ValueError("unverified status denial")
+            raise ValueError("unverified denial")
 
     check(run["eventName"] == "preToolUse" and run["status"] == "blocked"
           and run["entries"] == [{"kind": "feedback", "text": "pilot-denial-410"}])
@@ -126,7 +146,11 @@ def review(base, run, *, guard, limits, session, parent, turn, started, inventor
     path, = base.glob("deny-*.json")
     row = json.loads(path.read_text())
     call = (base / "recovery-request").read_text()
-    check(row["reason"] == "status_arguments" and row["tool"] == "collaboration.list_agents"
+    expected = ("status_arguments", "collaboration.list_agents")
+    if (base / "wait-denied").exists():
+        check(wait_probe and (base / "wait-denied").read_text() == call)
+        expected = ("wait_budget", "collaboration.wait_agent")
+    check((row["reason"], row["tool"]) == expected
           and row["tool_shape"] == "joined" and row["call"] == call and row["parent_call"] is None)
     matches = [guard.correlate(row, session=session, thread=parent, turn=turn, call=run["id"][i+1:],
                                role="kael", root=parent) for i, ch in enumerate(run["id"]) if ch == ":"]

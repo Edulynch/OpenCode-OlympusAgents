@@ -100,6 +100,8 @@ class L3Contracts(unittest.TestCase):
                                   ("D", dict(fixture="https://example.invalid/v1"))):
                 with self.assertRaises(ValueError):
                     lab.run(name, audit={}, shadow=True, **options)
+                with self.assertRaises(ValueError):
+                    lab.run(name, audit={}, wait_probe=True, **options)
             start.assert_not_called()
 
     def test_shadow_is_observational_and_uses_only_bounded_labels(self):
@@ -125,6 +127,8 @@ class L3Contracts(unittest.TestCase):
             with self.subTest(name=name):
                 files = lab.Scope(name).render(ROOT, experimental_outputs, vars(supervisor))
                 self.assertEqual(lab.fingerprint(files), lab.PINS[name])
+                self.assertEqual(b'collaboration.wait_agent with exactly {"timeout_ms":10000}' in files["AGENTS.md"],
+                                 name == "D")
                 self.assertEqual({Path(k).stem for k in files if k.endswith(".toml")}, set(roles))
                 self.assertEqual([k for k, v in files.items() if b"set_flag" in v],
                                  [".codex/agents/kovan.toml"] if name == "D" else [])

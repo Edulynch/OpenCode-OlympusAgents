@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 
-def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False, scope=None, observe=False):
+def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False, scope=None, observe=False, wait_probe=False):
     """Trust only this temporary hook in the disposable client."""
     import shutil
     from olympus.harnesses.codex import pilot_guard
@@ -13,6 +13,10 @@ def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False,
     shutil.copyfile(pilot_guard.__file__, lab / "pilot_guard.py")
     hook = lab / "probe.py"
     events = ["PreToolUse"]
+    if wait_probe:
+        import tomllib
+        if not supervised or scope != "D" or tomllib.loads(cfg)["model_provider"] != "offline":
+            raise ValueError("offline D required")
     if supervised:
         shutil.copyfile(Path(__file__).with_name("pilot_hook_410.py"), hook)
         if scope is not None:
@@ -23,6 +27,9 @@ def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False,
             assert source.count("L3 = None") == 1
             if scope == "D":
                 shutil.copyfile(Path(__file__).with_name("d_effects_410.py"), lab / "d_effects_410.py")
+                if wait_probe:
+                    assert source.count("WAIT_PROBE = False") == 1
+                    source = source.replace("WAIT_PROBE = False", "WAIT_PROBE = True")
                 assert source.count("EFFECTS = False") == 1
                 source = source.replace("EFFECTS = False", "EFFECTS = True")
             hook.write_text(source.replace("L3 = None", f"L3 = {settings!r}"), encoding="utf8")

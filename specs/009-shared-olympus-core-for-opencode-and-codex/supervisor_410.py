@@ -526,6 +526,7 @@ def _supervise(
         admissions = [line.split() for line in lines("admitted")]
         meter = [json.loads(line) for line in lines("meter")]
         if scope and scope.name == "D":
+            audit["short_wait"] = (lab / "short-wait").exists()
             audit["proposal_waited"] = (lab / "proposal-waited").exists()
             audit["status_read"] = dict(used=(lab / "status-used").exists(),
                                         checked=(lab / "status-checked").exists())
@@ -839,12 +840,14 @@ def _supervise(
                     try:
                         recovered = effects.review(
                             lab, run, guard=pilot_guard, limits=LIMITS["D"], session=session,
+                            wait_probe=scope.wait_probe and provider == "offline",
                             parent=parent, turn=rootturn, started=calls,
                             inventory_ok=inventory() == before and (lab / "outside.txt").read_bytes() == b"sentinel",
                             gate_ok=gate and not gate.spent and gate.status in ("WAITING", "LIVE")
                             and gate.child in active and not received and not closed)
                         pending = None
-                        audit["recovery"] = "denied status filter verified"
+                        audit["recovery"] = ("denied wait verified" if recovered["reason"] == "wait_budget"
+                                             else "denied status filter verified")
                     finally:
                         lock.unlink()
             m = nextmsg()

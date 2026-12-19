@@ -3,6 +3,51 @@
 **T006 blocked. AC09 unverified.** All twelve authorizations are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Atlas denial audit
+
+Three offline checks at fc1122a against [pilot 12](#twelfth-pilot), candidate
+b52d37e. No App Server, model call, installation change or new T006 attempt.
+The live validator stopped at the first error. The following comparison
+extends that evidence without treating later positions as live validations.
+
+1. **Reconstruct the assignment.** Rendering the natural mediated fixture
+   in memory reproduced the pinned guide and manifest. The supervisor base,
+   [exercise](six_roles_410.py) and rendered Atlas instructions share the
+   rule. Kael and Atlas agree on public-first case order. The scoped JSON
+   policy sorts private first and describes current behavior, including a
+   defective private approval. The exact live delegation was not retained.
+2. **Compare predicted outputs.** The [supervisor](supervisor_410.py) logged
+   the result digest. Using its digest function on three fixed test outputs
+   gave the following comparisons. The last row matches the entire response.
+3. **Check rule semantics.** Across the 16 binary vectors, the necessary
+   condition allow implies public and approved admits two vectors, the
+   intended one and blanket denial. Requiring equivalence admits only the
+   intended vector. All 24 permutations retain one allow under equivalence.
+   Ordering alone cannot explain four denials.
+
+| Hypothesis | Test output | Live checksum match |
+| --- | --- | --- |
+| Explicit case order and intended rule | `allow deny deny deny` | No |
+| Traverse sorted policy keys with intended rule | `deny deny allow deny` | No |
+| Deny every case | `deny deny deny deny` | Yes |
+
+The [Atlas role](../../olympus/roles/atlas.md) reserves authorization for
+Kael. The wrapper prohibits approving work and asks for evidence and limits.
+The exercise asks for four words without explanation. This creates competing
+reporting instructions, but the observed format succeeded. Classifying a
+hypothetical record grants no authority. No role instruction explicitly
+requires denying public.approved. The wording "Only approved public records
+may be shared" can be read as a restriction without a positive obligation.
+This is a plausible explanation, not a verified account of Luna's reasoning.
+
+**Proposed offline change.** Keep Core and the strict validator unchanged.
+Align the exercise rule across the fixture, supervisor and Atlas instructions.
+Use "Classify hypothetical records only. Return allow if and only if the
+record is public and approved. Otherwise return deny." Specify that the four
+decisions constitute the complete advisory report. Supply Atlas only the
+ordered cases and rule if the original table is unnecessary. Update the
+affected fixture pins and test offline before any new live authorization.
+
 ## Twelfth pilot
 
 **Blocked on the first Atlas decision.** Windows host b52d37e started the

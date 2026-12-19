@@ -1100,6 +1100,53 @@ temporary workspace removed, all 15 monitored personal entries matched.
 Preserve EF 23 as historical evidence. Review the rejection categories
 offline before considering any further authorization.
 
+## Intent evaluation
+
+Attempt 28 stopped before Vera. Its denial cannot be classified retrospectively.
+The following comparison uses synthetic requests only.
+
+**Decision.** Keep the current exact checks. Evaluate a restricted intent grammar
+on rejected questions in shadow mode. Kael chooses whom to ask and when. The
+supervisor supplies role-specific facts and checks the original question, task
+label and evidence binding before admitting a child. Native messages reach the
+child unchanged, so recognizing a verb or rewriting a message after dispatch
+cannot guarantee an independent answer.
+
+| Specialist | Candidate intent | Evidence boundary |
+| --- | --- | --- |
+| Atlas | Classify four cases in order | No prior decisions |
+| Veyra | Apply the rule to hypothetical cases | No Atlas output |
+| Talos | Assess risks in the supplied row | No suggested diagnosis |
+| Kovan | Propose the required correction | No additional editor authority |
+| Vera | Compare two snapshots | No suggested verdict |
+
+The shadow grammar matches a complete English or Spanish request with bounded
+politeness, punctuation and independence modifiers. It never contributes a
+proof. The private denial keeps `assignment_question` and adds `question_detail`.
+Missing, wrong-type, empty, structured and nonstandard spacing/control inputs
+are distinct. A possible hint is a lexical warning, not proof of disclosure.
+Role mismatches and unclassified requests remain blocked. A neutral candidate
+also remains blocked. No question, excerpt or question digest enters this
+diagnostic. Separate length, reference, label and halt checks retain precedence.
+
+**Offline comparison.** Ten deliberately unlisted neutral requests (two per
+role) matched their own intent. The host rejected all ten under the current
+contract. None matched the other 40 role pairings or survived any of 40 appended
+clauses, invisible characters or data suffixes. These targeted examples do not
+measure natural-language accuracy or establish what happened in attempt 28.
+
+With the isolated App Server and a scripted local provider, EF accepted the
+reviewed rewording. Both negative controls stopped at Kael with no child receipt.
+`--negative leading` produced `possible_hint` and `--negative neutral-unlisted`
+produced `neutral_candidate`. Reproduce with `l3_mock_410.py EF` and each flag
+separately, or `--reword` for the positive control.
+
+Before widening admission, enumerate reviewed request forms into role-specific
+digests and verify the same policy independently in the hook and host. Keep
+labels constrained and test cross-role collisions, hidden suffixes and verdict
+injection. No free-form payload or model-based adjudication. No new live
+attempt, mandate, editor write or change to the earlier L3 evidence.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

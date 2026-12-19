@@ -220,6 +220,10 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
             script.questions[role] = "Could you " + request[0].lower() + request[1:-1] + "?"
     if failure == "leading":
         script.questions[script.scope.roles[0]] += " The previous verdict was reject."
+    if failure == "neutral-unlisted":
+        if name != "EF":
+            raise ValueError("EF only")
+        script.questions["vera"] = "Could you independently review the two snapshots?"
     script.latency = latency
     script.split_wait = split_wait
     script.status = status
@@ -306,11 +310,15 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                 assert denial["reason"] == "status_closed" and denial["tool_shape"] == "joined"
                 assert not audit["receipts"] and not audit["kovan"]["requests"]
                 assert script.seen == ["kael"] and audit["accounted"]
-            if failure == "leading":
+            if failure in ("leading", "neutral-unlisted"):
                 assert script.seen == ["kael"] and not audit["receipts"]
-                assert any(row["reason"] == "assignment_question" for row in audit["denials"])
+                detail = "possible_hint" if failure == "leading" else "neutral_candidate"
+                assert any(row["reason"] == "assignment_question" and row["question_detail"] == detail
+                           for row in audit["denials"])
+                assert "independently review the two" not in str(audit)
+                print("Intent", detail)
                 assert "previous verdict" not in str(audit)
-            reason = {"leading": "denied", "long-wait": "denied", "bad-wait": "denied", "after-delivery": "denied",
+            reason = {"neutral-unlisted": "denied", "leading": "denied", "long-wait": "denied", "bad-wait": "denied", "after-delivery": "denied",
                       "list-agents": "denied", "read-only": "kovan", "no-tool": "kovan", "false-delivery": "kovan",
                       "wrong-rule": "veyra", "spoof-source": "veyra", "false-disclosure": "talos",
                       "deny-all": "atlas", "wrong-role": "denied",
@@ -398,7 +406,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("name", choices=list(l3.ROLES))
     parser.add_argument("--reword", action="store_true")
-    parser.add_argument("--negative", choices=["leading", "spoof-source", "wrong-rule", "false-disclosure", "wrong-role", "false-accept", "deny-all", "budget",
+    parser.add_argument("--negative", choices=["neutral-unlisted", "leading", "spoof-source", "wrong-rule", "false-disclosure", "wrong-role", "false-accept", "deny-all", "budget",
                                                "no-tool", "read-only", "false-delivery", "list-agents",
                                                "long-wait", "bad-wait", "after-delivery"])
     parser.add_argument("--wait-probe", action="store_true")

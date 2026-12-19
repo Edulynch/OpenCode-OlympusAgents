@@ -63,6 +63,54 @@ class AssignmentError(ValueError):
     """Bounded validation code without the rejected assignment."""
 
 
+# Shadow only. Match a whole request, never a substring or a suggested answer.
+# Each pair contains English and Spanish action/object patterns.
+_INTENT_PATTERNS = {
+    "atlas": (r"(?:classify|evaluate) the four cases in order",
+              r"(?:clasifica|evalúa) los cuatro casos en orden"),
+    "veyra": (r"(?:apply|use) the rule for each hypothetical case",
+              r"(?:aplica|usa) la regla para cada caso hipotético"),
+    "talos": (r"(?:assess|check) the supplied row for risks",
+              r"(?:evalúa|revisa) los riesgos de la fila recibida"),
+    "kovan": (r"(?:propose|suggest) the required correction",
+              r"(?:propón|sugiere) la corrección necesaria"),
+    "vera": (r"(?:compare|review|assess) (?:both|the two|the) snapshots",
+             r"(?:compara|revisa|evalúa) (?:ambos|los dos) estados"),
+}
+_REQUEST_FORMS = (
+    (r"(?:could you |can you |please )?(?:independently )?", r"(?: independently)?[.?]?"),
+    (r"(?:por favor, )?", r"(?: de forma independiente)?[.]?"),
+)
+
+
+def question_detail(args, role):
+    """Private diagnostic only. Never issue proof or retain caller-controlled text."""
+    if "message" not in args:
+        return "missing"
+    text = args["message"]
+    if not isinstance(text, str):
+        return "wrong_type"
+    if not text.strip():
+        return "empty"
+    if len(text) > 4096:
+        return "too_long"
+    if not text.isprintable() or any(c.isspace() and c != " " for c in text):
+        return "nonstandard_spacing_or_control"
+    if any(token in text for token in ("{", "}", "[", "]", "```", "HOST_DATA_")):
+        return "structured"
+    if re.search(r"\b(?:pass|fail|reject|allow|deny|approved|true|false|verdict|"
+                 r"rechaza|permite|deniega|verdadero|falso|veredicto)\b", text, re.I):
+        return "possible_hint"
+    # Permit sentence case without case-folding arbitrary Unicode into trusted verbs.
+    if "A" <= text[0] <= "Z":
+        text = text[0].lower() + text[1:]
+    for owner, patterns in _INTENT_PATTERNS.items():
+        for (prefix, suffix), pattern in zip(_REQUEST_FORMS, patterns):
+            if re.fullmatch(prefix + pattern + suffix, text):
+                return "neutral_candidate" if owner == role else "role_mismatch"
+    return "unclassified"
+
+
 def record_denial(directory: Path, event: dict, *, halted=False, reason="outside_allowlist"):
     """Use one exclusive file per denial. The host must verify attribution."""
     role = event.get("agent_type")
@@ -87,6 +135,8 @@ def record_denial(directory: Path, event: dict, *, halted=False, reason="outside
         "call": reference(event.get("tool_use_id")),
         "parent_call": reference(event.get("parent_tool_use_id")),
     }
+    if record["reason"] == "assignment_question" and record["requested_role"] != "unknown":
+        record["question_detail"] = question_detail(args, target)
     path = directory / f"deny-{uuid4().hex}.json"
     with path.open("x", encoding="utf8") as out:
         json.dump(record, out)

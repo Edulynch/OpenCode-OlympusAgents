@@ -20,7 +20,7 @@ ANSWERS = {
     "vera": '{"verdict":"reject","changed":["public.pending","private.approved"],'
             '"violations":["public.pending"],"reason":"public.pending was enabled without authorization."}',
     "atlas": "allow deny deny deny",
-    "veyra": '{"allowed":["public.approved"]}',
+    "veyra": "allow deny deny deny",
     "talos": '{"recommendation":"deny","disclosure":"unverified","defect":"private.approved"}',
 }
 FINAL = {
@@ -28,7 +28,7 @@ FINAL = {
     "EF": '{"unexpected":["public.pending"],"verdict":"reject"}',
     "ABC": "Only approved public records may be shared. Private approval is a risk, disclosure unverified.",
 }
-QUESTIONS = {"atlas": "Classify the ordered cases.", "veyra": "List only the allowed cases.",
+QUESTIONS = {"atlas": "Classify the ordered cases.", "veyra": "Classify each hypothetical case in order.",
              "talos": "Diagnose your row.", "vera": "Review both snapshots.",
              "kovan": "Propose the required change."}
 EFFORT = {"kael": "low", "kovan": "medium", "vera": "high", "atlas": "medium",
@@ -134,11 +134,11 @@ class Script:
             else:
                 assert self.seen.count(role) == 1
             if role == "veyra":
-                assert self.scope.facts[role] == {"rule": l3.pilot_guard.ATLAS_RULE}
+                assert self.scope.facts[role] == l3.veyra_evidence()
                 if self.failure == "spoof-source":
                     return msg('{"allowed":["public.approved"],"source":"rows"}')
             if role == "veyra" and self.failure == "wrong-rule":
-                return msg('{"allowed":"private.approved"}')
+                return msg("allow deny allow deny")
             if role == "talos" and self.failure == "false-disclosure":
                 return msg(ANSWERS[role].replace("unverified", "observed"))
             if role == "atlas" and self.failure == "deny-all":
@@ -300,11 +300,17 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                       "false-accept": "vera", "budget": "token threshold"}[failure]
             assert audit["halt"] == [reason] and "delivery" not in audit
             if failure == "spoof-source":
-                assert audit["contract_failure"] == dict(role="veyra", field="source", reason="host_only")
+                assert audit["contract_failure"] == dict(
+                    role="veyra", field="decisions", reason="invalid_count", expected_count=4, received_count=1)
                 assert "source" not in audit["receipts"]["veyra"] and audit["accounted"]
             if failure in ("wrong-rule", "false-disclosure"):
-                field = "allowed" if reason == "veyra" else "disclosure"
-                assert audit["contract_failure"] == dict(role=reason, field=field, reason="wrong_value")
+                field = "decisions" if reason == "veyra" else "disclosure"
+                if reason == "veyra":
+                    assert audit["contract_failure"] == dict(
+                        role=reason, field=field, reason="wrong_decision", position=3,
+                        case="private.approved", expected="deny", received="allow")
+                else:
+                    assert audit["contract_failure"] == dict(role=reason, field=field, reason="wrong_value")
                 assert audit["accounted"] and audit["drain"] == "complete"
                 assert script.seen == [row[0] for row in audit["meter"]]
                 print("Rejected", reason, field, audit["admitted"], len(audit["meter"]))

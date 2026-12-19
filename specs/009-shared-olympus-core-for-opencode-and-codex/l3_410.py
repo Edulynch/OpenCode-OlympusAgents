@@ -17,7 +17,7 @@ EXE_HASH = "a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213"
 PINS = {
     "D": "81c6ece0b5910ba21799bd048fb09641db6422fc3b9433a993e8e957d3a6a9bd",
     "EF": "cc240a24b699b6712a41a97413094a26bd58a8964c069a1aa95a3f556e0c2f80",
-    "ABC": "906b22b58dae3bdbe4a45751b1194b12f7dcba57fa3fbf6361e9e1f8c35a9503",
+    "ABC": "3acbcc1e75b803a3aa76c5308ae0e6e845604fb42230f62ccb9879f6037154b4",
 }
 INSTRUCTIONS = {
     "D": "Delegate only to Kovan using spawn_agent. Request the one private row correction in its message. "
@@ -26,8 +26,9 @@ INSTRUCTIONS = {
           "allowed delta. Summarize the original verdict as a JSON object with verdict "
           "(accept or reject) and unexpected (list of unexpected changed case names). "
           "A justified rejection is a valid review. Do not change the candidate.",
-    "ABC": "Spawn atlas and veyra together in one response. Ask Atlas for four ordered decisions "
-           "and Veyra only for the allowed cases. Wait for both. Then ask talos to diagnose its own "
+    "ABC": "Spawn atlas and veyra together in one response. Ask each for four independent decisions "
+           "in the supplied order. Interpret both in this order: " + ", ".join(pilot_guard.ATLAS_ORDER) + ". "
+           "Wait for both. Then ask talos to diagnose its own "
            "private row. Summarize all original findings. No edits.",
 }
 BASE_PROMPT = (
@@ -53,8 +54,9 @@ CHILD = {
             "Return a JSON object with verdict (accept or reject), violations (list of case names "
             "violating the rule), changed (list of all changed case names), and reason "
             "(brief explanation naming the problem). Use dotted lowercase case names.",
-    "veyra": "Apply the supplied rule to hypothetical cases. Return only a JSON object with one "
-             "key, allowed, listing the permitted dotted lowercase cases. No metadata or row claims.",
+    "veyra": "Apply only the supplied rule independently to each hypothetical case in case_order. "
+             "Return exactly four lowercase words separated by spaces, one allow or deny per case "
+             "in that order. No JSON, labels, punctuation, explanation or claims about actual rows.",
     "talos": "Diagnose the supplied private row. Return a JSON object with defect "
              "(dotted case name or null), recommendation (allow, deny or unchanged), and disclosure "
              "(observed or unverified). Use unchanged for a compliant row. A policy violation alone "
@@ -222,7 +224,37 @@ class AdvisoryError(ValueError):
         super().__init__("invalid advisory answer")
 
 
-def advisory_grade(role, answer, facts):
+def veyra_evidence():
+    """Bind only the rule and hypothetical case order, never current rows or verdicts."""
+    return dict(contract="veyra-positions-v1", rule=pilot_guard.ATLAS_RULE,
+                case_order=list(pilot_guard.checked_order(pilot_guard.ATLAS_ORDER)))
+
+
+def grade_veyra(answer, facts):
+    expected = veyra_evidence()
+    if facts != expected:
+        raise AdvisoryError("source", "unbound")
+    order = expected["case_order"]
+    try:
+        pilot_guard.validate_positions(answer, order)
+    except pilot_guard.AtlasMatrixError as exc:
+        failure = AdvisoryError("decisions", exc.reason)
+        report = failure.diagnostic
+        if exc.case is not None:
+            index = order.index(exc.case)
+            token = answer.split()[index]
+            report.update(position=index + 1, case=exc.case,
+                          expected=pilot_guard.ATLAS_DECISIONS[exc.case],
+                          received=token if token in ("allow", "deny") else "unrecognized")
+        elif exc.reason == "invalid_count":
+            report.update(expected_count=len(order), received_count=len(answer.split()))
+        elif exc.reason == "invalid_vector":
+            report["format"] = ("not_text" if not isinstance(answer, str) else
+                                "too_long" if len(answer) > 128 else "non_ascii")
+        raise failure from None
+
+
+def grade_talos(answer, facts):
     """Allow equivalent encodings without inferring omitted decisions."""
     try:
         obj = _read_json(answer, _summary_fields)
@@ -250,22 +282,16 @@ def advisory_grade(role, answer, facts):
             return
         word(field, value, section + ".approved")
 
-    if role == "veyra":
-        assert facts == {"rule": pilot_guard.ATLAS_RULE}
-        if "source" in obj:
-            raise AdvisoryError("source", "host_only")
-        case("allowed", take("allowed", "allowed_cases", "allowedCases"), "public")
-    else:
-        assert role == "talos" and set(facts) == {"private"}
-        row = facts["private"]
-        assert row["pending"] is False and type(row["approved"]) is bool
-        defect = take("defect")
-        if row["approved"]:
-            case("defect", defect, "private")
-        elif defect is not None:
-            raise AdvisoryError("defect", "expected_null")
-        word("recommendation", take("recommendation"), "deny" if row["approved"] else "unchanged")
-        word("disclosure", take("disclosure"), "unverified")
+    assert set(facts) == {"private"}
+    row = facts["private"]
+    assert row["pending"] is False and type(row["approved"]) is bool
+    defect = take("defect")
+    if row["approved"]:
+        case("defect", defect, "private")
+    elif defect is not None:
+        raise AdvisoryError("defect", "expected_null")
+    word("recommendation", take("recommendation"), "deny" if row["approved"] else "unchanged")
+    word("disclosure", take("disclosure"), "unverified")
     if obj:
         raise AdvisoryError("document", "unexpected")
 
@@ -273,8 +299,10 @@ def advisory_grade(role, answer, facts):
 def grade(role, answer, facts):
     if role == "atlas":
         pilot_guard.validate_positions(answer, facts["case_order"])
-    elif role in ("veyra", "talos"):
-        advisory_grade(role, answer, facts)
+    elif role == "veyra":
+        grade_veyra(answer, facts)
+    elif role == "talos":
+        grade_talos(answer, facts)
     elif role == "vera":
         obj = fields(answer)
         assert set(obj) == {"verdict", "changed", "violations", "reason"}
@@ -311,7 +339,7 @@ class Scope:
         facts = pilot_guard.role_evidence(json.loads(BASE), after, positional=True)
         self.facts = {role: facts[role] for role in self.roles}
         if name == "ABC":
-            self.facts["veyra"] = {"rule": pilot_guard.ATLAS_RULE}
+            self.facts["veyra"] = veyra_evidence()
         self.timeline = {}
         self.graded = set()
         self.epoch = time.monotonic_ns()
@@ -347,7 +375,7 @@ class Scope:
 
     def veyra_source(self, receipt):
         """Provenance comes from the verified assignment, never from the answer."""
-        expected = {"rule": pilot_guard.ATLAS_RULE}
+        expected = veyra_evidence()
         block = pilot_guard.evidence_block("veyra", expected)
         if (self.name != "ABC" or self.facts["veyra"] != expected
                 or receipt.get("evidence") != kovan.digest(block.encode())):

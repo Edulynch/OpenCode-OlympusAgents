@@ -12,9 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Attempt 26](l3-runbook-410.md#attempt-26) ABC blocked on Veyra allowed wrong_value. Rule evidence verified.
-Atlas passed, 922 ms turn overlap, 6/6 receipts matched. Review allowed offline. Talos pending.
-Preserve D and EF. AC09 open. No new live approval.
+[Positional Veyra decisions](l3-runbook-410.md#positional-veyra-decisions) after [attempt 26](l3-runbook-410.md#attempt-26).
+115 tests passed. ABC grades passed offline. Overlap only with simulated latency.
+Preserve D and EF. AC09 blocked pending live ABC. No new approval.
 
 #### Earlier observations
 

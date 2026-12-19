@@ -96,7 +96,8 @@ class AdvisoryContracts(unittest.TestCase):
     def test_source_requires_bound_rule_and_no_other_facts(self):
         scope = lab.Scope("ABC")
         facts = scope.facts["veyra"]
-        self.assertEqual(facts, {"rule": lab.pilot_guard.ATLAS_RULE})
+        self.assertEqual(facts, dict(rule=lab.pilot_guard.ATLAS_RULE, contract="veyra-positions-v1",
+                                     case_order=list(lab.pilot_guard.ATLAS_ORDER)))
         proof = lab.pilot_guard.natural_assignment("Extract allowed cases.", "veyra", facts)
         self.assertEqual(scope.veyra_source(proof), "rule")
         for receipt in ({}, {"source": "rule"}, {"evidence": "bad"},
@@ -109,35 +110,51 @@ class AdvisoryContracts(unittest.TestCase):
             with self.assertRaises(lab.AdvisoryError):
                 scope.veyra_source(proof)
 
-    def test_source_is_never_accepted_from_the_specialist(self):
-        for source in ("rule", "rows", None, {}, True):
-            answer = json.dumps(dict(allowed=["public.approved"], source=source))
-            with self.assertRaises(lab.AdvisoryError) as caught:
-                lab.grade("veyra", answer, lab.Scope("ABC").facts["veyra"])
-            self.assertEqual(caught.exception.diagnostic, dict(field="source", reason="host_only"))
+    def rejected_vector(self, answer):
+        with self.assertRaises(lab.AdvisoryError) as caught:
+            lab.grade("veyra", answer, lab.Scope("ABC").facts["veyra"])
+        return caught.exception.diagnostic
 
-    def test_rule_equivalents(self):
-        for field in ("allowed", "allowed_cases", "allowedCases"):
-            for case in ("public.approved", ["PUBLIC.APPROVED"], {"section": "public", "flag": "approved"}):
-                answer = json.dumps({field: case})
-                lab.grade("veyra", "\x60\x60\x60json\n" + answer + "\n\x60\x60\x60", lab.Scope("ABC").facts["veyra"])
-
-    def test_reject_rule_ambiguity_and_private_fields(self):
-        for answer, field, reason in (
-            ('{}', "allowed", "missing"),
-            ('{"allowed":"private.approved"}', "allowed", "wrong_value"),
-            ('{"allowed":["public.approved","private.approved"]}', "allowed", "wrong_value"),
-            ('{"allowed":"public.approved","allowedCases":[]}', "allowed", "ambiguous"),
-            ('{"allowed":"public.approved","secret":true}', "document", "unexpected"),
-            ('{"allowed":{"flag":"approved","flag":"approved"}}', "document", "duplicate"),
-            ('{"allowed":null}', "allowed", "wrong_value"),
-            ("FAIL secret", "document", "invalid_json"),
-            ("[" * 2000, "document", "invalid_json"),
-            ("x" * 4097, "document", "invalid_json"),
-        ):
-            with self.assertRaises(lab.AdvisoryError) as caught:
+    def test_all_vectors_and_first_disagreement(self):
+        cases = ("public.approved", "public.pending", "private.approved", "private.pending")
+        correct = ["allow", "deny", "deny", "deny"]
+        for mask in range(16):
+            words = ["allow" if mask & (1 << i) else "deny" for i in range(4)]
+            answer = " ".join(words)
+            if words == correct:
                 lab.grade("veyra", answer, lab.Scope("ABC").facts["veyra"])
-            self.assertEqual(caught.exception.diagnostic, dict(field=field, reason=reason))
+                continue
+            i = next(i for i in range(4) if words[i] != correct[i])
+            self.assertEqual(self.rejected_vector(answer), dict(
+                field="decisions", reason="wrong_decision", position=i + 1,
+                case=cases[i], expected=correct[i], received=words[i]))
+
+    def test_invalid_value_is_redacted(self):
+        for token in ("secret", "ALLOW", "deny,", "true"):
+            result = self.rejected_vector("allow deny " + token + " deny")
+            self.assertEqual(result, dict(field="decisions", reason="invalid_decision",
+                                         position=3, case="private.approved",
+                                         expected="deny", received="unrecognized"))
+
+    def test_vector_boundaries_and_no_json_fallback(self):
+        for answer, count in (("", 0), ("allow deny", 2), ("allow deny deny deny extra", 5),
+                              ('{"allowed":["public.approved"]}', 1),
+                              ('{"source":"rule","allowed":["public.approved"]}', 1)):
+            self.assertEqual(self.rejected_vector(answer), dict(
+                field="decisions", reason="invalid_count", expected_count=4, received_count=count))
+        for answer, reason in ((None, "not_text"), ("x" * 129, "too_long"),
+                               ("allow deny d\u0435ny deny", "non_ascii")):
+            self.assertEqual(self.rejected_vector(answer), dict(
+                field="decisions", reason="invalid_vector", format=reason))
+
+    def test_no_reordering_or_injected_decisions(self):
+        facts = lab.veyra_evidence()
+        for changed in (dict(facts, case_order=facts["case_order"][::-1]),
+                        dict(facts, contract=lab.pilot_guard.ATLAS_CONTRACT),
+                        dict(facts, decisions=["allow"] * 4)):
+            with self.assertRaises(lab.AdvisoryError) as caught:
+                lab.grade("veyra", mock.ANSWERS["veyra"], changed)
+            self.assertEqual(caught.exception.diagnostic, dict(field="source", reason="unbound"))
 
     def test_risk_is_not_disclosure(self):
         facts = lab.Scope("ABC").facts["talos"]

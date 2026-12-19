@@ -911,6 +911,47 @@ Output 147 of 6,000. Inventory and sentinel matched, no client credential
 file persisted, the temporary workspace was removed and all 15 monitored
 personal entries matched. Preserve D and EF. Review allowed offline.
 
+## Positional Veyra decisions
+
+Offline follow-up to [attempt 26](#attempt-26), baseline `2ae0c32`.
+Only the L3 ABC fixture pin changed. Veyra now uses `veyra-positions-v1`.
+The earlier JSON allowed contract is retired. Kael interprets Atlas and
+Veyra in the same order. Both answer independently. The supervisor binds
+each original answer to its own role, evidence and native child identity.
+Veyra receives the rule and ordered hypothetical case names without current
+row values, expected decisions or Atlas's answer. The supervisor retains
+source ownership and verifies the evidence digest again at closure.
+
+| Position | Hypothetical case |
+| --- | --- |
+| 1 | public.approved |
+| 2 | public.pending |
+| 3 | private.approved |
+| 4 | private.pending |
+
+Require four lowercase allow/deny words in the supplied order, up to 128
+ASCII characters. No JSON fallback or missing-value inference. The shared
+positional validator reports the first disagreement. The sanitized
+`contract_failure` includes role, field, reason and, when applicable, the
+one-based position, case, expected decision and received decision. Only
+allow and deny can be retained as values. Unknown words are unrecognized.
+Wrong counts report both lengths. Invalid vectors report a format category.
+No attempt to reconstruct the rejected value from attempt 26 was made.
+
+Windows offline checks with scripted loopback responses and no credentials
+
+- 115 tests passed across closure, effects, L3 and pilot suites. All 16
+  decision combinations were checked. OpenCode parity passed for 12 outputs.
+- Canonical ABC passed all three grades, with Talos after both closures.
+  No unforced overlap. The 750 ms latency control measured 718 ms of open
+  turn overlap. This does not establish live parallelism.
+- The wrong-rule control reported position 3, private.approved, expected
+  deny and received allow. All four admissions were metered. The legacy
+  JSON spoof-source control failed without attaching provenance.
+
+EvoSpec retains 26 attempts. AC09 remains open pending live ABC and review.
+No live approval, credential access by the fixture or replay.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

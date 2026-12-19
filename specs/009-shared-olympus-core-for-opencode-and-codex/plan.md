@@ -15,7 +15,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 [Attempt 14](l3-runbook-410.md#attempt-14) on 4af0b36 blocked D.
 Kovan reported BLOCKED, unknown reason, zero dispatches. No hook denial.
 T010 reviewed the evidence only. 18096 input, 304 output. No live approval remains.
-Keep AC09 open. Assess bounded reason parsing offline before any new request.
+[Offline review](l3-runbook-410.md#offline-review-after-attempt-14) separated
+Kael duties from Kovan proposals. Explicit codes and topic mentions are distinct.
+Four D controls and 109 tests passed. Cause remains unknown. Keep AC09 open.
 
 #### Earlier observations
 

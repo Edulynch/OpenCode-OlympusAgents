@@ -93,6 +93,44 @@ sentinel matched, no auth file persisted, temporary state was removed, and all 1
 personal configuration checks matched. T010 reviews the diagnostic only. D and AC09
 remain blocked. No further inference is authorized.
 
+## Offline review after attempt 14
+
+Baseline `298b9aa` plus the revised D fixture. Windows CLI 0.179.0, real App Server,
+loopback scripted provider. No account, model inference or new task attempt.
+
+Inspection of synthetic requests showed two ambiguities. Kovan inherited the base
+coordination directions and project guide addressed to Kael. Its specialist instructions
+also said to decline writes and external calls while the mediated guide requested a
+function call. The actual capabilities are compatible. A local typed proposal grants
+no filesystem permission. The host alone checks identity, target, grant and effect.
+The host confirmation with Kael's FAIL format was present in the parent developer
+context only. The child received its own BLOCKED format. The cause of attempt 14
+cannot be inferred from its hash.
+
+Only D now labels each actor's duties in both inherited locations and clarifies the
+local call in the disposable Kovan guide. The host editor still owns every write.
+The new D digest is `2fb7c77c53e17d3f5d5ff6f5c0cf8eef5e032c9e0fa041d38ad5ea6d0b927a89`.
+EF, ABC, deferred loading, hooks, read-only permissions and delivery checks are unchanged.
+
+Read `kovan.answer.reason_format` alongside `reported_reason`. Recognized prefixes
+can include punctuation and simple Markdown. Missing, ambiguous and unrecognized
+codes stay unknown. Literal topic mentions in the first 4,096 characters are bounded
+labels and can include negations. Never promote them to causes. The digest covers
+the full answer. No answer text is persisted. Compare with the separate dispatcher,
+grant and hook evidence before drawing conclusions.
+
+| Scripted D case | Result |
+| --- | --- |
+| Direct proposal | One verified change, closed child and retired ownership. Four requests, estimated 25,697 input tokens. |
+| Prose referring to a read-only sandbox | Unknown reason, read_only and permission mentions, no dispatch. |
+| BLOCKED TOOLS followed by a colon | Explicit TOOLS self-report, no dispatch. |
+| PASS without a proposal | No delivery accepted. |
+
+All three negative cases preserved the inventory and sentinel without a receipt.
+All four disposable roots were removed. FAST Windows renderer discovery includes the
+new isolation, normalization and privacy tests. Local renderer suite 109 passed,
+Core qualification and OpenCode parity passed. Model behavior remains unverified.
+
 ## Reproduce without credentials
 
 From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12
@@ -108,6 +146,7 @@ python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --latency-ms 750
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative wrong-role
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative budget
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative no-tool
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative read-only
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative false-delivery
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" EF --negative false-accept
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --negative deny-all

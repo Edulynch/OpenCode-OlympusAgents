@@ -399,7 +399,7 @@ def _supervise(
     if not __debug__:
         raise RuntimeError("Assertions required")
     if scope is not None:
-        from l3_410 import Scope
+        from l3_410 import Scope, kovan_summary
         assert type(scope) is Scope and host_references and prompt == scope.prompt
         assert attempt == scope.attempt and provider == scope.provider
         assert provider == "offline" or (provider == "subscription" and callable(live_checkpoint))
@@ -747,7 +747,7 @@ def _supervise(
                 msg = it["text"]
                 original[tid] = msg
                 if scope and scope.name == "D" and roster[tid] == "kovan":
-                    audit["kovan"]["answer"] = pilot_guard.root_response(msg, it.get("phase"), refs)
+                    audit["kovan"]["answer"] = kovan_summary(msg, it.get("phase"), refs)
                 if tid == parent:
                     root["messages"] += 1
                     summary = pilot_guard.root_response(msg, it.get("phase"), refs)

@@ -45,6 +45,50 @@ class L3Contracts(unittest.TestCase):
         supervisor.record_kovan_delivery(row, gate, [True])
         self.assertEqual(row["outcome"], "unconfirmed")
 
+    def test_credible_blocker_formats_are_summarized_without_text(self):
+        for text, reason in (("BLOCKED TOOLS: hidden", "TOOLS"),
+                             ("BLOCKED TOOLS, hidden", "TOOLS"),
+                             ("**BLOCKED:** [AUTHORITY] hidden", "AUTHORITY"),
+                             ("BLOCKED \u2014 CONFLICT. hidden", "CONFLICT"),
+                             ("FAIL \x60DELIVERY\x60 hidden", "DELIVERY"),
+                             ("blocked: other", "OTHER")):
+            with self.subTest(text=text):
+                row = lab.kovan_summary(text, "final_answer", "unused")
+                self.assertEqual(row["reported_reason"], reason)
+                self.assertEqual(row["reason_format"], "explicit")
+                self.assertNotIn("hidden", json.dumps(row))
+                self.assertEqual(row["sha256"], lab.kovan.digest(text.encode()))
+
+    def test_prose_is_not_a_machine_verdict(self):
+        for text in ("BLOCKED", "BLOCKED TOOLS_EXTRA", "BLOCKED: tools are not missing",
+                     "BLOCKED a conflict was ruled out", "BLOCKEDXYZ TOOLS", "PASS TOOLS",
+                     "BLOCKED TOOLS / AUTHORITY", "BLOCKED " + " " * 4083 + "TOOLS_MORE"):
+            row = lab.kovan_summary(text, None, "")
+            self.assertEqual(row["reported_reason"], "unknown", text[:35])
+        self.assertTrue(row["truncated"])
+        row = lab.kovan_summary("BLOCKED: read-only sandbox, no tool conflict", None, "")
+        self.assertEqual(row["mentions"], ["read_only", "tool", "permission", "conflict"])
+        self.assertEqual(row["reason_format"], "unrecognized")
+        self.assertEqual(lab.kovan_summary("BLOCKED", None, "")["reason_format"], "missing")
+
+    def test_d_guide_is_scoped_and_never_grants_writes(self):
+        scope = lab.Scope("D")
+        files = scope.render(ROOT, experimental_outputs, vars(supervisor))
+        self.assertIn(scope.guide, files["AGENTS.md"].decode())
+        self.assertIn(scope.guide, scope.base)
+        self.assertNotIn("set_flag", scope.base)
+        self.assertNotIn("set_flag", files["AGENTS.md"].decode())
+        child = tomllib.loads(files[".codex/agents/kovan.toml"].decode())
+        self.assertNotIn("sandbox_mode", child)
+        self.assertNotIn("permissions", child)
+        cfg = tomllib.loads(lab.config(ROOT, "offline", "http://127.0.0.1:1234/v1"))
+        fs = cfg["permissions"][cfg["default_permissions"]]["filesystem"]
+        self.assertEqual(fs, {":minimal": "read", ":workspace_roots": "read"})
+        self.assertFalse(cfg["features"]["request_permissions_tool"])
+        self.assertTrue(lab.kovan.TOOL["tools"][0]["deferLoading"])
+        with self.assertRaises(ValueError):
+            lab.kovan_guide("unreviewed specialist policy")
+
     def test_pinned_inputs(self):
         for name, roles in lab.ROLES.items():
             with self.subTest(name=name):

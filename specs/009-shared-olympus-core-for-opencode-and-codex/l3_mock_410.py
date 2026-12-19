@@ -93,7 +93,9 @@ class Script:
             if role == "kovan":
                 if self.seen.count(role) == 1:
                     if self.failure == "no-tool":
-                        return msg("BLOCKED TOOLS synthetic private detail")
+                        return msg("BLOCKED TOOLS: synthetic private detail")
+                    if self.failure == "read-only":
+                        return msg("BLOCKED: the read-only sandbox prevents this synthetic private detail")
                     if self.failure == "false-delivery":
                         return msg("PASS synthetic private detail")
                     return [fn("set_flag", dict(section="private", flag="approved", value=False),
@@ -199,13 +201,16 @@ def rehearse(name, failure=None, *, estimate=False, latency=0):
                 raise
             assert not audit.get("completed") and audit["inventory"] and audit["sentinel"]
             assert audit["no_auth_file"] and audit["removed"]
-            if failure in ("no-tool", "false-delivery"):
+            if failure in ("no-tool", "read-only", "false-delivery"):
                 status = audit["kovan"]
                 assert status["outcome"] == "no_dispatch" and not status["requests"]
                 assert not status["matched_call"] and not status["verified"] and not status["spent"]
                 assert status["answer"]["reported_reason"] == ("TOOLS" if failure == "no-tool" else "unknown")
+                if failure == "read-only":
+                    assert status["answer"]["mentions"] == ["read_only", "permission"]
+                    assert status["answer"]["reported_reason"] == "unknown"
                 assert "synthetic private detail" not in str(audit) and not audit["receipts"]
-            reason = {"no-tool": "kovan", "false-delivery": "kovan",
+            reason = {"read-only": "kovan", "no-tool": "kovan", "false-delivery": "kovan",
                       "deny-all": "atlas", "wrong-role": "denied",
                       "false-accept": "vera", "budget": "token threshold"}[failure]
             assert audit["halt"] == [reason] and "delivery" not in audit
@@ -236,7 +241,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("name", choices=list(l3.ROLES))
     parser.add_argument("--negative", choices=["wrong-role", "false-accept", "deny-all", "budget",
-                                               "no-tool", "false-delivery"])
+                                               "no-tool", "read-only", "false-delivery"])
     parser.add_argument("--estimate", action="store_true")
     parser.add_argument("--latency-ms", type=int, choices=range(0, 2001), default=0, metavar="0..2000")
     args = parser.parse_args()

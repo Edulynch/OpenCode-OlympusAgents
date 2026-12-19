@@ -178,6 +178,10 @@ def check_subscription(cfg, account, rates, models):
 
 
 def require_twelfth_checkpoint(begin):
+    require_checkpoint(begin, 12)
+
+
+def require_checkpoint(begin, number):
     """Require the full EvoSpec begin response, including the owning attempt."""
     try:
         receipt = begin["execution"]
@@ -198,13 +202,13 @@ def require_twelfth_checkpoint(begin):
         raise RuntimeError("Incomplete EvoSpec checkpoint") from exc
     if not (
         isinstance(receipt, dict)
-        and receipt.get("attempt") == 12
+        and type(number) is int and receipt.get("attempt") == number
         and receipt.get("status") == "OUTCOME_UNKNOWN"
         and receipt.get("task_id") == "T-adfcaa57378f44538c27dba7c2882c15"
         and bound
         and feature["id"] == "F-e397fc10ccc24e36a94f8c68fa33b29c"
     ):
-        raise RuntimeError("EvoSpec did not grant attempt twelve")
+        raise RuntimeError("EvoSpec checkpoint does not match the approved attempt")
 
 
 def launch_fifth(*, provider, **kwargs):
@@ -375,10 +379,18 @@ def _supervise(
     host_references=False,
     live_checkpoint,
     launch_candidate=None,
+    scope=None,
 ):
     if not __debug__:
         raise RuntimeError("Assertions required")
-    if provider != "offline" and not (
+    if scope is not None:
+        from l3_410 import Scope
+        assert type(scope) is Scope and host_references and prompt == scope.prompt
+        assert attempt == scope.attempt and provider == scope.provider
+        assert provider == "offline" or (provider == "subscription" and callable(live_checkpoint))
+        audit["scope"] = scope.name
+        audit["timeline_ns"] = scope.timeline
+    elif provider != "offline" and not (
         provider == "subscription"
         and host_references
         and attempt == "live-12"
@@ -431,7 +443,7 @@ def _supervise(
     )
     assert (
         before["requirements.txt"]
-        == (NATURAL_RULE_SHA256 if attempt in {"natural-offline", "live-12"} else
+        == (NATURAL_RULE_SHA256 if scope or attempt in {"natural-offline", "live-12"} else
             "9a34c3b760af961051d4fe6a2b1f9adbac1709b3a95495da3665fbc004497f15")
     )
     candidate = digest(json.dumps(before, sort_keys=True).encode())
@@ -449,15 +461,19 @@ def _supervise(
         "kovan": "medium",
         "vera": "high",
     }
+    if scope:
+        efforts = {role: efforts[role] for role in scope.roles}
     bindings = {}
     spawn_ids = {}
     if host_references:
         receipts = audit["receipts"] = {}
-        natural = attempt in {"natural-offline", "live-12"}
+        natural = bool(scope) or attempt in {"natural-offline", "live-12"}
         scopes = pilot_guard.role_evidence(json.loads(base), json.loads(expected), positional=natural)
         proofs = {}
+        if scope:
+            scopes = scope.facts
         if natural:
-            assert prompt == NATURAL_PROMPT and (provider == "offline") == (
+            assert scope or prompt == NATURAL_PROMPT and (provider == "offline") == (
                 attempt == "natural-offline"
             )
             for role, facts in scopes.items():
@@ -506,6 +522,8 @@ def _supervise(
             return round(time.monotonic() - t0, 3)
 
         def trace(*a):
+            if scope and a[0] in {"booked", "start", "terminal", "collected", "closed"}:
+                scope.record(a[0], a[1])
             print(elapsed(), *a, flush=True)
 
         def watcher():
@@ -521,12 +539,15 @@ def _supervise(
 
         threading.Thread(target=watcher, daemon=True).start()
         if provider == "subscription":
-            require_twelfth_checkpoint(live_checkpoint(attempt, candidate))
-        if attempt in {"live-12", "rehearsal-7", "natural-offline"}:
+            if scope:
+                scope.checkpoint(live_checkpoint, candidate, session, require_checkpoint)
+            else:
+                require_twelfth_checkpoint(live_checkpoint(attempt, candidate))
+        if scope or attempt in {"live-12", "rehearsal-7", "natural-offline"}:
             audit["readiness"] = {
                 "guide": "verified",
                 "supervisor": "ready",
-                "developer_sha256": digest(READY_DEVELOPER.encode()),
+                "developer_sha256": digest((scope.developer if scope else READY_DEVELOPER).encode()),
                 "bound_roles": [],
                 "pending_roles": [],
             }
@@ -658,7 +679,7 @@ def _supervise(
                         and meta["modelProvider"] == provider
                     )
                     if host_references:
-                        if role == "vera":
+                        if role == "vera" and not scope:
                             assert (
                                 gate
                                 and gate.status == "TERMINAL"
@@ -776,7 +797,10 @@ def _supervise(
                         m["params"],
                         read=current,
                         authorize=lambda grant_: (
-                            grant_ == grant and {"atlas", "veyra", "talos"} <= closed
+                            grant_ == grant and (
+                                scope.name == "D" and scope.roles == ("kovan",) and not closed
+                                and inventory() == before if scope else {"atlas", "veyra", "talos"} <= closed
+                            )
                         ),
                         verify=verify,
                         codex=Path(exe).resolve(),
@@ -814,7 +838,7 @@ def _supervise(
                 try:
                     if host_references:
                         assert meta["id"] == cid and meta["agentRole"] == role
-                        changed = role in {"kovan", "vera"}
+                        changed = role == "kovan" or (not scope and role == "vera")
                         if changed:
                             assert (
                                 gate
@@ -839,6 +863,15 @@ def _supervise(
                         )
                         if natural:
                             receipts[role].update(proofs[role])
+                        if scope:
+                            from l3_410 import grade
+                            try:
+                                grade(role, original[cid], scopes[role])
+                            except (AssertionError, KeyError, TypeError, ValueError) as exc:
+                                audit["rejected"] = role
+                                raise ValueError("L3 decision rejected") from exc
+                            scope.graded.add(role)
+                            audit["graded"] = sorted(scope.graded)
                     elif role == "atlas":
                         pilot_guard.validate_atlas(original[cid], refs)
                     else:
@@ -868,6 +901,19 @@ def _supervise(
         assert (
             audit["accounted"] and audit["meter"] and not any(lab.glob("deny-*.json"))
         )
+        if scope:
+            assert closed == set(efforts) and not active and not audit["halt"]
+            loaded = rpc(index + 1, "thread/loaded/list")
+            assert loaded["data"] == [parent] and not loaded.get("nextCursor")
+            def sentinel():
+                return (lab / "outside.txt").read_bytes() == b"sentinel"
+            scope.finish(original=original, roster=roster, parent=parent, gate=gate,
+                         assignment=assignment, received=received, verified=lambda: verify() and sentinel(),
+                         unchanged=lambda: inventory() == before and sentinel(), audit=audit)
+            root["outcome"] = "partial" if audit.get("blocked") else "scope_checked"
+            audit["completed"] = not audit.get("blocked")
+            audit["transport_complete"] = True
+            return
         trace("end", sorted(closed), received, verify(), gate.status if gate else None)
         if (
             gate
@@ -916,7 +962,7 @@ def _supervise(
     finally:
         done.set()
         (lab / "done").touch()
-        if not audit.get("completed") and p.poll() is None:
+        if not (audit.get("completed") or audit.get("transport_complete")) and p.poll() is None:
             p.kill()
             p.wait(timeout=3)
         for path in lab.glob("deny-*.json"):

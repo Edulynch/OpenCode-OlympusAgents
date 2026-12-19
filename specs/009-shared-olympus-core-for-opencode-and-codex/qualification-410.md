@@ -217,13 +217,17 @@ and request only the remaining scope after offline diagnosis.
 
 ### Preflight before requesting L3
 
+The [L3 runbook](l3-runbook-410.md) records the separate launcher, offline results,
+negative controls and proposed budgets. Use it for the next decision.
+The following checklist documents the original design constraints.
+
 The [fixture runner](independent_410.py) requires loopback, uses programmed replies
 and expects scripted wording. The [team supervisor](supervisor_410.py) still
 targets spent attempt 12. The [team hook](pilot_hook_410.py) requires Talos
 before Kovan and Kovan before Vera. None is an independent native launcher.
 Do not swap providers, reuse attempt 12 or synthesize predecessor receipts.
 
-- Prepare separate scope-specific admission and grant checks, preserving the
+- Maintain separate scope-specific admission and grant checks, preserving the
   full-team gates. Exercise the three proposed shapes offline, including the
   unrelated-change reviewer case and the combined advisory sequence without
   the simulator barrier. Test denial, missing evidence and cleanup paths.

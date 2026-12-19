@@ -12,10 +12,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Minimum L3 evidence](qualification-410.md#minimum-native-evidence-for-l3)
-consolidates twelve attempts and six scripted sessions. Propose D, E+F,
-then A+B+C. Prepare isolated admission and validate the grouped scopes offline
-before asking for a new budget. No live approval. L4 remains separate.
+[L3 runbook](l3-runbook-410.md) and [matrix](qualification-410.md).
+Offline D and EF passed. ABC retained A/C. B lacked overlap except with synthetic latency.
+104 tests passed. Estimated input 91742 across 14 scripted calls. No native approval.
+Twelve historical attempts. Request D separately. L4 remains separate.
 
 #### Earlier observations
 

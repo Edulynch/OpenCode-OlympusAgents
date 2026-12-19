@@ -1,0 +1,96 @@
+# #410 · L3 Windows CLI rehearsal and operator checklist
+
+[Decision matrix](qualification-410.md) · [Plan](plan.md) · [Tasks](tasks.md)
+
+**Offline only.** Baseline `41be647` plus this change. Feature 009, T006 and AC09 remain blocked.
+Twelve historical attempts are spent. No active approval, live result or guarantee of cost.
+The [launcher](l3_410.py) has no automatic live entry point. Kael remains the sole orchestrator.
+
+## Reproduce without credentials
+
+From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12
+with pywin32 and the Python 3.13 hook runtime, run the following in PowerShell.
+The [scripted provider](l3_mock_410.py) uses loopback and disposable homes only.
+
+```powershell
+$p = 'specs/009-shared-olympus-core-for-opencode-and-codex'
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" EF
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --latency-ms 750
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative wrong-role
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative budget
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" EF --negative false-accept
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --negative deny-all
+```
+
+## Evidence and proposed thresholds
+
+| Scope | Observed scripted result | Calls | Input | Whole requests | Replies | Input + largest call | Proposed calls / input / output |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| D | Kovan delivered exactly one correction, host verified and retired ownership | 4 | 25,616 | 28,130 | 246 | 32,432 | 6 / 60,000 / 3,000 |
+| E+F | Vera rejected the unrelated public.pending change and Kael agreed | 3 | 19,413 | 21,228 | 223 | 26,276 | 5 / 50,000 / 3,000 |
+| A+B+C | Atlas and Talos passed, B lacked overlap on this run | 7 | 46,713 | 51,022 | 512 | 54,269 | 10 / 100,000 / 6,000 |
+| Total | Three independent sessions | 14 | 91,742 | 100,380 | 981 | 112,977 | 21 / 210,000 / 12,000 |
+
+Use `--estimate` when Node can resolve tiktoken 1.0.22. Counts use o200k_base on reserialized
+request input arrays, whole request bodies (already including those arrays) and scripted response
+items. Include children and continuations. These are alternative estimates, never additive or billed
+usage. Replies lack hidden reasoning. The extra column repeats the largest input once per session.
+A live turn can be longer. Request limits count model calls, not user sessions.
+
+In ABC the unforced gap was 110 ms. The separate latency control yielded 672 ms of open-turn
+overlap without a barrier (7 requests, 46,828 input). This tests detection only. Never add artificial
+latency to a live check. Record B as pending if overlap is absent. Retain independent A and C evidence.
+The negatives stopped wrong delegation, threshold exhaustion, a false acceptance and blanket denial.
+Temporary roots were removed. The legacy six-role scripted run also verified all five receipts and
+reconciled the editor. These observations do not establish native model behavior.
+
+## Before each future session
+
+1. Request a fresh approval for **one** row, in order D, EF, ABC. Include Luna only, native
+   subscription, USD 0 extra, one attempt, zero retries, 300 seconds including cleanup and
+   that row's thresholds. Usage arrives after responses. Obtain explicit acceptance of potential
+   overrun from the last response and already in-flight work or stop. Never transfer unused budget.
+2. Check a clean tracked candidate, SHA, Windows build, CLI digest (`EXE_HASH`), matching
+   role files (`PINS`), trusted hooks, guide, read-only permissions and the expected tools.
+   Record a read-only baseline for subsequent personal configuration comparison if permitted.
+   Require fresh EvoSpec status with no active execution. Use the [bridge](l3_evospec_410.py)
+   with the installed continuity API. If T006 is blocked, renew only the approved partial mandate
+   via `renew(execute, root, revision, next_attempt)`. EF can include a separately scoped #409
+   isolation review via `include_integrations=True`. Never change scope merely to regain eligibility.
+   Stop on an identical blocked mandate. Re-read status before building the grant.
+3. Use a trusted isolated host from the repo root with the root and this directory on the import
+   path. Supply the exact fields checked by `authorize`, including the new revision, attempt, HEAD
+   and fixture digest. Supply a single-use `login(authenticate)` callback from an approved native
+   session in memory. Never log, persist or pass credentials on the command line. Require eligible
+   Pro Lite entitlement, zero credits, quota headroom, no API fallback and Luna efforts.
+   If unavailable, stop. The host wiring for one approved scope is
+   `l3_410.run(name, grant=grant, login=login, checkpoint=bridge.checkpoint(evo_python, grant), audit=audit)`.
+   Use an empty audit dictionary. No batch loop. The bridge requires a fresh full begin receipt
+   bound to the session before the first turn. A disposable ledger copy exercised 13, 14 and 15
+   with synthetic blocked reports and rejected callback reuse. No real attempt was opened.
+4. Inspect the audit even on exception. Compare admissions with usage including cached input
+   and reasoning within output. Record unknown usage as unknown. Review identities, original
+   response digests, grading, timings, file effects, closure, cleanup and configuration comparison.
+   A hash alone cannot prove answer quality. If supporting evidence is missing, keep that claim open.
+   Report the outcome through EvoSpec against the owning attempt. Keep T006 blocked until full
+   acceptance. On denial, timeout or uncertain effects stop and reconcile before any further request.
+
+## #412 · CI and support boundaries
+
+The FAST Windows harness discovery pattern `test_renderer*.py` picks up
+[offline contract checks](../../tests/harness-core/test_renderer_l3.py). Run locally with
+`python -B -m unittest discover -s tests/harness-core -p 'test_renderer*.py'`.
+Keep CI credential-free. Scripted Windows App Server and editor checks remain a separate lab step.
+Preserve OpenCode parity. Windows CLI is experimental pending reviewed L3 and separate L4.
+Desktop, Linux CLI and WSL remain unqualified. No badge or release change.
+
+## Guía rápida en español
+
+Los comandos anteriores usan respuestas simuladas. Para una sesión real se necesita autorización
+individual, una revisión vigente de EvoSpec y acceso temporal a la suscripción. Primero se comprueba
+la entrega de Kovan. Después se comprueba que Vera detecte un cambio indebido y Kael lo comunique.
+Finalmente se evalúan Atlas, Veyra y Talos. Si los turnos de Atlas y Veyra no coinciden, B queda
+pendiente. Conserva los resultados válidos, registra el consumo y verifica la limpieza antes de
+continuar. Ninguna sesión autoriza la siguiente. L4 requiere una decisión aparte.

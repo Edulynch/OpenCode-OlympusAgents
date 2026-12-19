@@ -17,6 +17,8 @@ from pilot_guard import (
     reference_shape,
 )
 
+# The host fixes this in the disposable copy before computing the trusted hook hash.
+L3 = None
 d = json.load(sys.stdin)
 event = d["hook_event_name"]
 role = d.get("agent_type") or "kael"
@@ -49,6 +51,9 @@ def wait(test):
 
 try:
     roles = ("kael", "atlas", "veyra", "talos", "kovan", "vera")
+    if L3:
+        selected, max_calls, max_input, max_output = L3
+        roles = ("kael", *selected)
     require(role in roles, "role")
     require(d.get("model") == "gpt-6-luna", "model")
     if event == "PreToolUse":
@@ -79,10 +84,14 @@ try:
                 "kovan": ["talos"],
                 "vera": ["kovan"],
             }[r]
+            if L3 and selected in (("kovan",), ("vera",)):
+                req = []  # Independent, host-seeded task. No predecessor receipts.
             require(all((base / ("spawn-" + a)).exists() for a in req), "spawn_order")
             wait(lambda: all((base / ("closed-" + a)).exists() for a in req))
             require(not (base / "halt").exists(), "stop")
             scopes = base / "role-evidence"
+            if L3:
+                require(scopes.exists(), "missing_scope")
             if scopes.exists():
                 data = json.loads(scopes.read_text())
                 if data.get("mode") == "natural":
@@ -137,6 +146,10 @@ try:
 
             wait(acquire)
             require(not (base / "halt").exists(), "stop")
+            if L3:
+                require(not (base / "halt").exists() and not (base / "done").exists(), "stop")
+                path = base / "admitted"
+                require(not path.exists() or len(path.read_text().splitlines()) < max_calls, "request_limit")
             lock.write_text(request)
             with (base / "admitted").open("a") as f:
                 print(role, reference(request), file=f)
@@ -165,7 +178,10 @@ try:
                     file=f,
                 )
             rows = [json.loads(x) for x in (base / "meter").read_text().splitlines()]
-            if sum(x[1] for x in rows) >= 120000 or sum(x[3] for x in rows) >= 6000:
+            if L3:
+                require(all(type(x) is int and x >= 0 for x in rows[-1][1:5]), "invalid_usage")
+                require(rows[-1][2] <= rows[-1][1] and rows[-1][4] <= rows[-1][3], "invalid_usage")
+            if sum(x[1] for x in rows) >= (max_input if L3 else 120000) or sum(x[3] for x in rows) >= (max_output if L3 else 6000):
                 halt_once(base, "token threshold")
             lock.unlink()
 except AssignmentError as exc:

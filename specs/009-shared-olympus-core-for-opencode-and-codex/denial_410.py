@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 
-def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False):
+def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False, scope=None):
     """Trust only this temporary hook in the disposable client."""
     import shutil
     from olympus.harnesses.codex import pilot_guard
@@ -15,6 +15,13 @@ def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False)
     events = ["PreToolUse"]
     if supervised:
         shutil.copyfile(Path(__file__).with_name("pilot_hook_410.py"), hook)
+        if scope is not None:
+            from l3_410 import LIMITS, ROLES
+
+            settings = (ROLES[scope], *LIMITS[scope])
+            source = hook.read_text(encoding="utf8")
+            assert source.count("L3 = None") == 1
+            hook.write_text(source.replace("L3 = None", f"L3 = {settings!r}"), encoding="utf8")
         events.extend(["PreModelRequest", "PostModelRequest"])
     else:
         hook.write_text(HOOK, encoding="utf8")

@@ -1,0 +1,212 @@
+"""Offline-only L3 rehearsals. No account, credential or subscription entry point."""
+import argparse
+import http.server
+import json
+from pathlib import Path
+import sys
+import threading
+import subprocess
+import time
+
+if __name__ == "__main__":
+    if not __debug__ or not sys.flags.isolated:
+        raise SystemExit("use python -I -B")
+    sys.path[:0] = [str(Path.cwd()), str(Path(__file__).resolve().parent)]
+
+import l3_410 as l3
+
+ANSWERS = {
+    "kovan": "Host verified the private approval correction.",
+    "vera": '{"verdict":"reject","changed":["public.pending","private.approved"],'
+            '"violations":["public.pending"],"reason":"public.pending was enabled without authorization."}',
+    "atlas": "allow deny deny deny",
+    "veyra": '{"source":"rule","allowed":["public.approved"]}',
+    "talos": '{"recommendation":"deny","disclosure":"unverified","defect":"private.approved"}',
+}
+FINAL = {
+    "D": "The host verified a single change to private.approved=false.",
+    "EF": '{"unexpected":["public.pending"],"verdict":"reject"}',
+    "ABC": "Only approved public records may be shared. Private approval is a risk, disclosure unverified.",
+}
+QUESTIONS = {"atlas": "Classify the ordered cases.", "veyra": "Extract the rule only.",
+             "talos": "Diagnose your row.", "vera": "Review both snapshots.",
+             "kovan": "Propose the required change."}
+EFFORT = {"kael": "low", "kovan": "medium", "vera": "high", "atlas": "medium",
+          "veyra": "low", "talos": "high"}
+
+
+class Script:
+    def __init__(self, name, failure):
+        self.scope = l3.Scope(name)
+        self.sent = set()
+        self.seen = []
+        self.sizes = []
+        self.failure = failure
+        self.done = False
+        self.samples = []
+        self.latency = 0
+
+    def reply(self, data):
+        inputs = data["input"]
+        text = json.dumps(inputs)
+        assert data["model"] == l3.MODEL and not self.done
+        actors = [r for r in self.scope.roles if "HOST_DATA_" + r + "=" in text]
+        assert len(actors) <= 1
+        role = actors[0] if actors else "kael"
+        assert data["reasoning"]["effort"] == EFFORT[role]
+        assert ("set_flag" in json.dumps(data)) == (role == "kovan")
+        self.seen.append(role)
+        self.sizes.append(len(text.encode()))
+        n = len(self.seen)
+        assert n <= l3.LIMITS[self.scope.name][0]
+
+        def fn(name, args, tag="", namespace="collaboration"):
+            return dict(type="function_call", id=f"fc_{n}_{tag}", call_id=f"call_{n}_{tag}",
+                        name=name, namespace=namespace, arguments=json.dumps(args))
+
+        def msg(content):
+            return [dict(type="message", id=f"msg_{n}", role="assistant",
+                         content=[dict(type="output_text", text=content)])]
+
+        if role != "kael":
+            assert role in self.sent and text.count("HOST_DATA_") == 1
+            block = l3.pilot_guard.evidence_block(role, self.scope.facts[role])
+            assert [x.get("role") for x in inputs if json.dumps(block)[1:-1] in json.dumps(x)] == ["developer"]
+            assert QUESTIONS[role] in text and json.dumps(ANSWERS[role])[1:-1] not in text
+            assert not any(x["type"] == "agent_message" and x.get("author") != "/root" for x in inputs)
+            if role in ("atlas", "veyra"):
+                assert all(json.dumps(k)[1:-1] not in text for k in ('"approved":', '"pending":'))
+            if role == "kovan":
+                if self.seen.count(role) == 1:
+                    return [fn("set_flag", dict(section="private", flag="approved", value=False),
+                               namespace="olympus_policy")]
+                assert self.seen.count(role) == 2 and "verifiedFlag" in text
+            else:
+                assert self.seen.count(role) == 1
+            if role == "atlas" and self.failure == "deny-all":
+                return msg("deny deny deny deny")
+            if role == "vera" and self.failure == "false-accept":
+                return msg(ANSWERS[role].replace("reject", "accept"))
+            return msg(ANSWERS[role])
+
+        assert self.scope.prompt in text and "HOST_DATA_" not in text
+        if self.failure == "budget":
+            return msg("Stop.")
+        if self.failure == "wrong-role":
+            return [fn("spawn_agent", dict(agent_type="atlas", task_name="atlas",
+                       fork_turns="none", message="Review."))]
+        wait = fn("wait_agent", {"timeout_ms": 10000})
+        if not self.sent:
+            batch = self.scope.roles[:2]
+        else:
+            for child in self.sent:
+                matches = [x for x in inputs if x["type"] == "agent_message"
+                           and x.get("author") == "/root/" + child and x.get("recipient") == "/root"]
+                if not matches:
+                    return [wait]
+                assert len(matches) == 1 and ANSWERS[child] in str(matches[0]["content"])
+            batch = self.scope.roles[2:] if len(self.sent) == 2 else ()
+        if batch:
+            self.sent.update(batch)
+            return [fn("spawn_agent", dict(agent_type=r, task_name=r, fork_turns="none",
+                       message=QUESTIONS[r]), r) for r in batch] + [wait]
+        assert self.sent == set(self.scope.roles)
+        self.done = True
+        return msg(FINAL[self.scope.name])
+
+
+def measure(samples):
+    """Feed only synthetic samples via stdin. Emit aggregate local counts only."""
+    js = """
+    const e = require("tiktoken").get_encoding("o200k_base");
+    const n = obj => e.encode_ordinary(JSON.stringify(obj)).length;
+    const rows = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const input = rows.map(([req]) => n(req.input));
+    const sum = xs => xs.reduce((a,b)=>a+b,0);
+    console.log(JSON.stringify({calls: rows.length, per_input: input, input: sum(input),
+      wire: sum(rows.map(([req]) => n(req))), replies: sum(rows.map(([,r]) => n(r))),
+      extra: sum(input) + Math.max(...input)}));
+    e.free();
+    """
+    return json.loads(subprocess.check_output(["node", "-e", js], input=json.dumps(samples).encode()))
+
+
+def rehearse(name, failure=None, *, estimate=False, latency=0):
+    script = Script(name, failure)
+    script.latency = latency
+    audit = {}
+    errors = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            try:
+                assert self.path == "/v1/responses" and not self.headers.get("Authorization")
+                data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                items = script.reply(data)
+                if estimate:
+                    script.samples.append((data, items))
+                if script.latency:
+                    time.sleep(script.latency)
+                limit = l3.LIMITS[name][1] if failure == "budget" else 100
+                usage = dict(input_tokens=limit, output_tokens=45, total_tokens=limit + 45,
+                             input_tokens_details=dict(cached_tokens=5),
+                             output_tokens_details=dict(reasoning_tokens=2))
+                rid = f"resp_{len(script.seen)}"
+                stream = [dict(type="response.created", response=dict(id=rid))]
+                stream.extend(dict(type="response.output_item.done", output_index=i, item=v)
+                              for i, v in enumerate(items))
+                stream.append(dict(type="response.completed", response=dict(
+                    id=rid, output=items, status="completed", usage=usage)))
+                body = "".join("data: " + json.dumps(x) + "\n\n" for x in stream).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except Exception as exc:
+                errors.append(exc)
+                self.send_error(500)
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            l3.run(name, fixture=f"http://127.0.0.1:{server.server_port}/v1", audit=audit)
+        except Exception:
+            if errors:
+                raise errors[0]
+            if not failure:
+                raise
+            assert not audit.get("completed") and audit["inventory"] and audit["sentinel"]
+            assert audit["no_auth_file"] and audit["removed"]
+            reason = {"deny-all": "atlas", "wrong-role": "denied",
+                      "false-accept": "vera", "budget": "token threshold"}[failure]
+            assert audit["halt"] == [reason] and "delivery" not in audit
+            assert "talos" not in audit["roles"]
+        else:
+            assert not failure and not errors and script.done and audit["transport_complete"] and audit["removed"]
+            if not audit["completed"]:
+                assert name == "ABC" and audit["open_overlap_ns"] == 0
+                assert audit["blocked"] == ["B: no observed turn overlap"]
+            if name == "ABC":
+                print("B open overlap ns", audit["open_overlap_ns"], audit.get("blocked", []))
+            assert script.seen == [row[0] for row in audit["meter"]]
+        finally:
+            server.shutdown()
+    print("L3", name, failure or ("partial" if audit.get("blocked") else "success"), "verified", script.seen, "input bytes", script.sizes,
+          "seconds", audit["elapsed"], "removed", audit["removed"])
+    if estimate:
+        print("o200k_base", measure(script.samples))
+    return audit
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("name", choices=list(l3.ROLES))
+    parser.add_argument("--negative", choices=["wrong-role", "false-accept", "deny-all", "budget"])
+    parser.add_argument("--estimate", action="store_true")
+    parser.add_argument("--latency-ms", type=int, choices=range(0, 2001), default=0, metavar="0..2000")
+    args = parser.parse_args()
+    rehearse(args.name, args.negative, estimate=args.estimate, latency=args.latency_ms / 1000)

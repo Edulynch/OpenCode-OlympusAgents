@@ -601,6 +601,31 @@ invocation or replay. Six requests remain the ceiling. Native model behavior
 and AC09 remain unqualified.
 Local checks passed 100 tests and read-only parity for 12 OpenCode outputs.
 
+## Attempt 20
+
+**D blocked after verified delivery.** Candidate `fcc910b`, pinned D fixture,
+Windows 10.0.26300, Codex CLI 0.179.0. EvoSpec 197 renewed the partial mandate
+with diagnostic review T010, 198 checkpointed T006 and 199 recorded the blocker.
+Fresh disposable workspace. Luna only, Kael low and Kovan medium. Native
+subscription, zero-credit and quota checks passed. No fallback or retry.
+Limits were six requests, 60,000 inclusive input and 3,000 output with final
+overrun accepted. The single session lasted 17.046 seconds including cleanup.
+
+T010 review confirmed one matched editor request, spent grant and verified
+journal receipt. Inventory matched the target with private.approved changed
+from true to false. Kovan reached terminal and returned a 46-byte final answer.
+Its digest matched the bound specialist receipt. The D grade rejected it at
+supervisor_410.py line 968 before child archival and Kael's final summary.
+The validator requires exactly two Boolean fields, verified true and the
+literal key private.approved false. The retained metadata cannot identify
+which check failed. No raw answer was retained. Do not replay the edit.
+
+Both Kael requests and all three Kovan requests were metered. Input 31,519
+including 18,658 cached. Output 148 including zero reasoning. The lock was
+idle and accounting matched. No tool denial, status query or recovery.
+Slot six was unused. Forced shutdown. Sentinel intact, no auth file persisted,
+temporary root removed, 15 personal checks matched. AC09 remains open.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

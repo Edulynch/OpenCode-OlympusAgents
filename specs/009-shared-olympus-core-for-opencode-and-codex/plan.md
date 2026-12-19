@@ -12,10 +12,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[D admission controls](l3-runbook-410.md#d-admission-and-interaction-controls).
-Direct the question only to Kovan. Bare input tool labeled and still denied.
-Stop-aware reservations and owner/phase diagnostics passed 100 local tests
-and parity. Six calls. Attempt 19 blocked. AC09 open. No live approval or replay.
+[Attempt 20](l3-runbook-410.md#attempt-20) blocked after verified delivery.
+Kovan terminal and receipt matched. D rejected the final summary before Kael.
+Five metered, lock idle. Review the summary contract offline. AC09 open.
+No live approval or replay.
 
 #### Earlier observations
 

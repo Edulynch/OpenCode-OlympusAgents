@@ -2,7 +2,9 @@
 
 [Feature 009](spec.md) · [T006 and AC09](tasks.md) · [Historical evidence](pilot-410.md)
 
-**Blocked.** Sixteen recorded attempts, fifteen with model requests, zero integrated successes. No new run authorized.
+**Blocked after 27 attempts.** The [L3 evidence review](l3-review-410.md) retains
+D 21, EF 23 and ABC 27. Independent input scope remains unproven for free-text
+delegation. L4 and AC09 remain open. No new run authorized.
 
 ## Acceptance by level
 
@@ -14,6 +16,9 @@
 | L4 | Final pinned Windows CLI candidate | Require one separately authorized integrated success with all six roles and independent verification before recommending support to #412. |
 
 ## Historical evidence
+
+This section records the assessment through attempt 16. See the
+[L3 runbook](l3-runbook-410.md) for later attempts.
 
 | Attempt | Revision | Recorded input / output | Last useful observation and stop |
 | ---: | --- | ---: | --- |
@@ -59,7 +64,7 @@ These demonstrate scripted behavior only. Native Atlas v2 remains unverified.
 | E | Give Vera independently seeded before/after snapshots and the rule, without a prior verdict. | Verify all four outcomes and the sole permitted change. Require a reasoned verdict. | A remaining private approval or unrelated change must fail review. |
 | F | Give Kael a bounded read-only assignment and one real child result. | Collect the original once, close the child, release its slot and give an accurate bounded summary. | Missing, duplicate or stale results cannot produce completion. |
 
-All six checks now have offline fixtures. Native model behavior still needs evidence.
+All six checks have offline fixtures. See the [current native findings](l3-review-410.md).
 Current team ordering and prerequisite gates still apply. Use a distinct disposable
 test scope with explicit fixture provenance. Never forge predecessor receipts, relax
 production checks or give a child write access. If the host cannot safely isolate a

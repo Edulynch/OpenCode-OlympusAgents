@@ -12,9 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[ABC 27](l3-runbook-410.md#attempt-27) passed with 718 ms unforced overlap.
-Preserve [D 21](l3-runbook-410.md#attempt-21) and [EF 23](l3-runbook-410.md#attempt-23).
-AC09 blocked pending independent L3 evidence review and L4. No further live approval.
+[L3 evidence review](l3-review-410.md) retains D 21, EF 23 and ABC 27. Compatible scope results.
+Question digests do not establish neutral inputs for A/B/C/E. Review delegation offline.
+L3, L4 and AC09 remain open. No new live approval or replay.
 
 #### Earlier observations
 

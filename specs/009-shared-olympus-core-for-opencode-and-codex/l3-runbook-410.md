@@ -2,6 +2,9 @@
 
 [Decision matrix](qualification-410.md) · [Plan](plan.md) · [Tasks](tasks.md)
 
+**Current review.** [L3 evidence and compatibility](l3-review-410.md) covers
+attempts 21, 23 and 27, the remaining input gap and the L4 boundary.
+
 **Offline baseline.** Baseline `41be647` plus this change. Feature 009, T006 and AC09 remain blocked.
 Twelve historical attempts are spent. No active approval, live result or guarantee of cost.
 The [launcher](l3_410.py) has no automatic live entry point. Kael remains the sole orchestrator.

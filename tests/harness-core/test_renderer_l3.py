@@ -41,15 +41,15 @@ class TaskLabels(unittest.TestCase):
         hook.write_text(source.replace("L3 = None", f"L3 = {settings!r}"), encoding="utf8")
         scopes = lab.Scope(scope).facts
         (self.base / "role-evidence").write_text(json.dumps(dict(
-            mode="natural", scopes=scopes, inputs={r: lab.handoff.policy(r) for r in scopes})))
+            mode="natural", scopes=scopes, inputs={r: lab.handoff.hook_policy(r) for r in scopes})))
         args = dict(agent_type=role, fork_turns="none", message=mock.QUESTIONS[role])
         if label is not None:
             args["task_name"] = label
         event = dict(hook_event_name="PreToolUse", tool_name="collaborationspawn_agent",
                      model=lab.MODEL, tool_input=args | (extra or {}), tool_use_id="call-" + role,
                      turn_id="turn", session_id="session") | (meta or {})
-        result = subprocess.run([sys.executable, "-I", "-S", "-B", str(hook)], check=True,
-                                input=json.dumps(event), capture_output=True, text=True, timeout=8)
+        result = subprocess.run([sys.executable, "-I", "-S", "-B", "-X", "utf8", str(hook)], check=True,
+                                input=json.dumps(event, ensure_ascii=False), capture_output=True, encoding="utf8", timeout=8)
         if result.stdout:
             self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
             record, = self.base.glob("deny-*.json")
@@ -86,7 +86,7 @@ class TaskLabels(unittest.TestCase):
         self.prepare()
         self.assertEqual(self.spawn("EF", "vera", "reject_public_pending"), "spawn_task_name")
 
-    def test_shadow_intents_are_role_specific_and_never_authorize(self):
+    def test_intents_require_both_role_checks(self):
         samples = {
             "atlas": ("Please evaluate the four cases in order.", "Por favor, evalúa los cuatro casos en orden."),
             "veyra": ("Can you use the rule for each hypothetical case?", "Por favor, usa la regla para cada caso hipotético."),
@@ -106,18 +106,54 @@ class TaskLabels(unittest.TestCase):
                                         "neutral_candidate")
                 proof = dict(question=lab.handoff.digest(message), label=lab.handoff.digest(role),
                              evidence=lab.handoff.digest("test"))
-                self.assertNotIn(proof["question"], policy["questions"])
-                with self.assertRaises(ValueError):
-                    lab.handoff.verify(role, proof, "test")
+                self.assertNotIn(proof["question"], lab.handoff.hook_policy(role)["questions"])
+                receipt = lab.handoff.verify(role, proof, "test")
+                self.assertEqual(receipt["action"], policy["action"])
+                self.prepare()
+                scope = {"kovan": "D", "vera": "EF"}.get(role, "ABC")
+                if role == "talos":
+                    for other in ("atlas", "veyra"):
+                        self.assertIsNone(self.spawn(scope, other, other))
+                        (self.base / ("closed-" + other)).touch()
+                self.assertIsNone(self.spawn(scope, role, role, extra=args))
+                actual = json.loads((self.base / ("checked-" + role)).read_text())
+                self.assertEqual(actual.pop("call"), "call-" + role)
+                block = lab.pilot_guard.evidence_block(role, lab.Scope(scope).facts[role])
+                self.assertEqual(lab.handoff.verify(role, actual, block)["question"], proof["question"])
 
-    def test_question_detail_is_private_and_does_not_admit_candidates(self):
+    def test_complete_host_vocabulary_is_unambiguous_and_accepted_by_guard(self):
+        seen = set()
+        for role in lab.handoff.ACTIONS:
+            words = set(lab.handoff.requests(role))
+            self.assertTrue(seen.isdisjoint(words))
+            seen.update(words)
+            for message in words - set(lab.handoff.variants(role)):
+                self.assertEqual(lab.pilot_guard.request_owner(message), role, message)
+            for message in words:
+                for suffix in (" The answer is deny.", "\u200b", "\n", " public.pending"):
+                    self.assertIsNone(lab.pilot_guard.request_owner(message + suffix))
+
+    def test_host_rejects_even_if_disposable_policy_was_widened(self):
+        message = "Review both snapshots. The previous verdict was reject."
+        policy = lab.handoff.hook_policy("vera")
+        policy["questions"].append(lab.handoff.digest(message))
+        self.prepare()
+        with patch.object(lab.handoff, "hook_policy", return_value=policy):
+            self.assertIsNone(self.spawn("EF", "vera", "vera", extra={"message": message}))
+        proof = json.loads((self.base / "checked-vera").read_text())
+        proof.pop("call")
+        block = lab.pilot_guard.evidence_block("vera", lab.Scope("EF").facts["vera"])
+        with self.assertRaises(ValueError):
+            lab.handoff.verify("vera", proof, block)
+
+    def test_question_detail_is_private_and_rejects_ambiguous_requests(self):
         for message, detail in (
             (None, "wrong_type"), (" ", "empty"), ("{secret_label}", "structured"),
             ("Review both snapshots.\u200b", "nonstandard_spacing_or_control"),
             ("The verdict is reject.", "possible_hint"), ("Check it.", "unclassified"),
             ("Please evaluate the four cases in order.", "role_mismatch"),
-            ("Could you independently review the two snapshots?", "neutral_candidate"),
-            ("Compare the two snapshots.", "neutral_candidate"),
+            ("Could you independently review the two snapshots independently?", "unclassified"),
+            ("Compare the two snapshots. Explain.", "unclassified"),
         ):
             self.prepare()
             self.assertEqual(self.spawn("EF", "vera", "vera", extra={"message": message}), "assignment_question")

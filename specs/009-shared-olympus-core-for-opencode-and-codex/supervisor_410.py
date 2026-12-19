@@ -499,7 +499,7 @@ def _supervise(
                 ]
                 assert guide.endswith(pilot_guard.evidence_block(role, facts))
             import handoff_410 as handoff
-            data = dict(mode="natural", scopes=scopes, inputs={r: handoff.policy(r) for r in scopes})
+            data = dict(mode="natural", scopes=scopes, inputs={r: handoff.hook_policy(r) for r in scopes})
         else:
             data = scopes
         (lab / "role-evidence").write_text(json.dumps(data))
@@ -662,21 +662,22 @@ def _supervise(
                     and it["reasoningEffort"] == efforts[role]
                 )
                 cid = it["agentThreadId"]
-                roster[cid] = role
-                active.add(cid)
                 assert it["id"] not in spawn_ids.values()
-                spawn_ids[role] = it["id"]
                 if host_references:
                     checked = (lab / ("checked-" + role)).read_text()
                     if natural:
                         proof = json.loads(checked, object_pairs_hook=pilot_guard.unique_fields)
-                        assert proof.pop("call") == it["id"]
+                        if not isinstance(proof, dict) or proof.pop("call", None) != it["id"]:
+                            raise ValueError("unbound specialist call")
                         block = pilot_guard.evidence_block(role, scopes[role])
                         proofs[role] = handoff.verify(role, proof, block)
                     else:
                         assert checked == it["id"]
                 elif role == "atlas":
                     atlas["dispatch"] = json.loads((lab / "atlas-dispatch").read_text())
+                roster[cid] = role
+                active.add(cid)
+                spawn_ids[role] = it["id"]
                 if role == "kovan":
                     assignment = Assignment(
                         "T006", attempt, candidate, role, str(project), True

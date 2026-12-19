@@ -16,9 +16,9 @@ BASE = b'{"public":{"approved":true,"pending":false},"private":{"approved":true,
 TARGET = b'{"public":{"approved":true,"pending":false},"private":{"approved":false,"pending":false}}\n'
 EXE_HASH = "a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213"
 PINS = {
-    "D": "77fc65ed56d8aa1b08471562b125e171e3b68d60cbb3efc21939c3c1e3a6d4d1",
-    "EF": "511e82b5685a0f15c9d52ae7a6130ad38f1d5ceac75b7a9fcf18934903183ac1",
-    "ABC": "6146bff642cac9c63337320bfdb8ec89b55ed74130d05a0ecd714216672b0117",
+    "D": "6e16ae3bceb3fd424202450ed891916c80b5cce9629c13b0c8cd38496c12eac4",
+    "EF": "eb36d60ba76a9f15141b41870fcef0e83b8ec595aa97a02a78ee8066fcc28557",
+    "ABC": "2dcaff64b70e38aa97e09125757d5ab1de4444bd432d7fc8d4d1be194a94e1a0",
 }
 INSTRUCTIONS = {
     "D": "Delegate only to Kovan using spawn_agent. Request the one private row correction in its message. "

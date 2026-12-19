@@ -15,6 +15,7 @@ from pilot_guard import (
     deny_pre_tool,
     halt_once,
     natural_assignment,
+    request_owner,
     reference,
     reference_shape,
     unique_fields,
@@ -190,7 +191,8 @@ try:
                     # Native spawn messages are forwarded unchanged. Validate every byte.
                     allowed = data.get("inputs", {}).get(r)
                     require(isinstance(allowed, dict), "missing_scope")
-                    require(proof["question"] in allowed["questions"], "assignment_question")
+                    require(proof["question"] in allowed["questions"]
+                            or request_owner(args["message"]) == r, "assignment_question")
                     proof["label"] = hashlib.sha256(label.encode()).hexdigest()
                     require(proof["label"] in allowed["labels"], "spawn_task_name")
                     checked = json.dumps(dict(proof, call=d["tool_use_id"]))

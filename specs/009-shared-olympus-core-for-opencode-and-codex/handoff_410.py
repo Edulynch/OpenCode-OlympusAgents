@@ -1,6 +1,7 @@
 """#410 neutral delegation vocabulary. No dispatch, tools, credentials or model calls."""
 import hashlib
 import json
+from itertools import product
 
 # Only hypothetical work, never row values, assessments or proposed answers.
 INTENTS = {
@@ -46,24 +47,62 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def policy(role):
+def hook_policy(role):
     return dict(questions=sorted({digest(q) for q in variants(role)}),
                 labels=sorted({digest(label) for label in (role, *LABELS[role])}))
 
 
+# Independent host vocabulary. Never import the hook matcher or trust its classification.
+ACTIONS = {
+    "atlas": ("classify_cases", ("classify", "evaluate"), ("the four cases in order",),
+              ("clasifica", "evalúa"), ("los cuatro casos en orden",)),
+    "veyra": ("apply_rule", ("apply", "use"), ("the rule for each hypothetical case",),
+              ("aplica", "usa"), ("la regla para cada caso hipotético",)),
+    "talos": ("assess_risk", ("assess", "check"), ("the supplied row for risks",),
+              ("evalúa", "revisa"), ("los riesgos de la fila recibida",)),
+    "kovan": ("propose_correction", ("propose", "suggest"), ("the required correction",),
+              ("propón", "sugiere"), ("la corrección necesaria",)),
+    "vera": ("compare_snapshots", ("compare", "review", "assess"),
+             ("both snapshots", "the two snapshots", "the snapshots"),
+             ("compara", "revisa", "evalúa"), ("ambos estados", "los dos estados")),
+}
+
+
+def requests(role):
+    """Enumerate every permitted byte sequence independently of the disposable guard."""
+    yield from variants(role)
+    _, verbs, objects, verbos, objetos = ACTIONS[role]
+    for actions, targets, starts, modifiers, endings in (
+        (verbs, objects, ("", "please ", "could you ", "can you "),
+         (("", ""), ("independently ", ""), ("", " independently")), ("", ".", "?")),
+        (verbos, objetos, ("", "por favor, "), (("", ""), ("", " de forma independiente")), ("", ".")),
+    ):
+        for prefix, (before, after), verb, target, end in product(starts, modifiers, actions, targets, endings):
+            text = f"{prefix}{before}{verb} {target}{after}{end}"
+            yield text
+            yield text[0].upper() + text[1:]
+
+
+def policy(role):
+    return dict(action=ACTIONS[role][0], questions=sorted({digest(q) for q in requests(role)}),
+                labels=hook_policy(role)["labels"])
+
+
 def verify(role, proof, evidence_block):
     """Recompute independently of the disposable hook before admitting the child."""
+    if not isinstance(role, str) or role not in ACTIONS or not isinstance(proof, dict):
+        raise ValueError("unknown specialist or proof")
     expected = policy(role)
     if (set(proof) != {"question", "label", "evidence"}
             or proof["question"] not in expected["questions"]
             or proof["label"] not in expected["labels"]
             or proof["evidence"] != digest(evidence_block)):
         raise ValueError("unbound specialist input")
-    return dict(proof, intent=role, policy=digest(json.dumps(expected, sort_keys=True)))
+    return dict(proof, intent=role, action=expected["action"], policy=digest(json.dumps(expected, sort_keys=True)))
 
 
 def guidance(roles):
     examples = " ".join(f"{role}: {INTENTS[role][0]} / {INTENTS[role][1]}" for role in roles)
-    return (" Kael: use the role as task_name. Choose one of these neutral requests for the "
-            "selected role, without the role prefix. You may add Please and lowercase the "
-            "first letter of a command. Do not append facts, answers or instructions. " + examples)
+    return (" Kael: use the role as task_name. Use a short neutral request for the "
+            "selected role in English or Spanish. Follow these examples without the role prefix. "
+            "Do not append facts, answers or instructions. " + examples)

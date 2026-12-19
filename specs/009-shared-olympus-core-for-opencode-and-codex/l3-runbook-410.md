@@ -1138,7 +1138,7 @@ measure natural-language accuracy or establish what happened in attempt 28.
 With the isolated App Server and a scripted local provider, EF accepted the
 reviewed rewording. Both negative controls stopped at Kael with no child receipt.
 `--negative leading` produced `possible_hint` and `--negative neutral-unlisted`
-produced `neutral_candidate`. Reproduce with `l3_mock_410.py EF` and each flag
+produced `neutral_candidate`. Reproduce at `0a0eb64` with `l3_mock_410.py EF` and each flag
 separately, or `--reword` for the positive control.
 
 Before widening admission, enumerate reviewed request forms into role-specific
@@ -1146,6 +1146,61 @@ digests and verify the same policy independently in the hook and host. Keep
 labels constrained and test cross-role collisions, hidden suffixes and verdict
 injection. No free-form payload or model-based adjudication. No new live
 attempt, mandate, editor write or change to the earlier L3 evidence.
+
+## Intent authorization
+
+This supersedes the shadow decision above for future #410 lab sessions. Kael
+still chooses the specialist and timing. A request must be a complete reviewed
+utterance for that role. Free text, additional clauses, verdict hints, role
+swaps and hidden suffixes receive no new permission.
+
+1. PreToolUse checks the native identity, order, label and isolation settings.
+   It recognizes the original requests or a full English or Spanish action
+   and object with bounded modifiers. Diagnostic categories never grant access.
+2. The supervisor binds the proof to the native call and independently enumerates
+   permitted messages from its own vocabulary. It checks the original message
+   digest, label and role-specific evidence before registering the thread or
+   granting Kovan editor access. It derives the action locally. The disposable
+   hook cannot supply an action or a policy in its proof.
+3. The trusted hook remains responsible for hashing the actual native message.
+   The supervisor verifies membership of that digest without reading raw text.
+   This assumes the integrity of the hook and its private receipt directory.
+
+| Role | Prior requests | Total distinct requests | Supervisor action |
+| --- | ---: | ---: | --- |
+| Atlas | 29 | 203 | classify_cases |
+| Veyra | 31 | 207 | apply_rule |
+| Talos | 29 | 205 | assess_risk |
+| Kovan | 29 | 203 | propose_correction |
+| Vera | 29 | 757 | compare_snapshots |
+
+The 1,575 forms include punctuation and casing variants. They share no
+exact messages across roles. All additional forms matched their intended
+guard pattern. Four suffix mutations per form failed the matcher. A deliberately
+widened disposable policy accepted a leading question in a unit test and the
+independent host rejected its proof.
+
+Only the Kael guidance in the generated AGENTS.md changed in D, EF and ABC.
+The previous fingerprints reproduced before updating all three. Specialist
+inputs, sandbox settings, model limits and exercise data were byte-identical.
+
+The Windows pipe defaulted to CP1252 and changed the accented Veyra request.
+The disposable hook now runs with explicit UTF-8. Raw UTF-8 unit inputs and
+the same ABC rehearsal passed. No system encoding or installation changed.
+
+Offline results with the local scripted provider and isolated App Server
+(`l3_mock_410.py` arguments below):
+
+- `ABC --intent --latency-ms 750` and `EF --intent` completed with new
+  request digests and independently derived actions.
+- `EF --intent --negative leading` and `EF --negative ambiguous` stopped
+  before Vera with possible_hint and unclassified respectively.
+- `D --intent --negative no-tool` reached Kovan and verified the expected
+  no-tool stop without an editor write.
+
+All 122 synthetic tests passed and 12 managed OpenCode outputs matched.
+No real inference or renewed mandate. Attempt 28 remains the last live
+attempt. Independent live evidence for A/B/C/E is still pending.
 
 ## Current D recovery
 

@@ -63,7 +63,7 @@ class AssignmentError(ValueError):
     """Bounded validation code without the rejected assignment."""
 
 
-# Shadow only. Match a whole request, never a substring or a suggested answer.
+# Match a whole request, never a substring or a suggested answer.
 # Each pair contains English and Spanish action/object patterns.
 _INTENT_PATTERNS = {
     "atlas": (r"(?:classify|evaluate) the four cases in order",
@@ -81,6 +81,19 @@ _REQUEST_FORMS = (
     (r"(?:could you |can you |please )?(?:independently )?", r"(?: independently)?[.?]?"),
     (r"(?:por favor, )?", r"(?: de forma independiente)?[.]?"),
 )
+
+
+def request_owner(text):
+    """Only a complete bounded utterance can identify a specialist intent."""
+    if not isinstance(text, str) or not 1 <= len(text) <= 256:
+        return None
+    if "A" <= text[0] <= "Z":
+        text = text[0].lower() + text[1:]
+    for owner, patterns in _INTENT_PATTERNS.items():
+        for (prefix, suffix), pattern in zip(_REQUEST_FORMS, patterns):
+            if re.fullmatch(prefix + pattern + suffix, text) and text.count("independently") <= 1:
+                return owner
+    return None
 
 
 def question_detail(args, role):
@@ -101,13 +114,9 @@ def question_detail(args, role):
     if re.search(r"\b(?:pass|fail|reject|allow|deny|approved|true|false|verdict|"
                  r"rechaza|permite|deniega|verdadero|falso|veredicto)\b", text, re.I):
         return "possible_hint"
-    # Permit sentence case without case-folding arbitrary Unicode into trusted verbs.
-    if "A" <= text[0] <= "Z":
-        text = text[0].lower() + text[1:]
-    for owner, patterns in _INTENT_PATTERNS.items():
-        for (prefix, suffix), pattern in zip(_REQUEST_FORMS, patterns):
-            if re.fullmatch(prefix + pattern + suffix, text):
-                return "neutral_candidate" if owner == role else "role_mismatch"
+    owner = request_owner(text)
+    if owner:
+        return "neutral_candidate" if owner == role else "role_mismatch"
     return "unclassified"
 
 

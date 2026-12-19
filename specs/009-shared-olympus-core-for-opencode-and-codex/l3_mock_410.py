@@ -202,7 +202,7 @@ def measure(samples):
 
 
 def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False, status=False, shadow=False, recover=False, batch_wait=False,
-             wait_probe=False, reword=False):
+             wait_probe=False, reword=False, intent=False):
     if wait_probe and (name != "D" or failure or status or recover or batch_wait or split_wait):
         raise ValueError("Use a single D wait probe")
     wait_failure = failure in ("long-wait", "bad-wait", "after-delivery")
@@ -218,12 +218,20 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
         for role in script.scope.roles:
             request = QUESTIONS[role]
             script.questions[role] = "Could you " + request[0].lower() + request[1:-1] + "?"
+    if intent:
+        if reword:
+            raise ValueError("choose one request style")
+        script.questions.update(atlas="Please evaluate the four cases in order.",
+                                veyra="Por favor, usa la regla para cada caso hipotético.",
+                                talos="Please check the supplied row for risks.",
+                                kovan="Could you suggest the required correction?",
+                                vera="Could you independently review the two snapshots?")
     if failure == "leading":
         script.questions[script.scope.roles[0]] += " The previous verdict was reject."
-    if failure == "neutral-unlisted":
+    if failure == "ambiguous":
         if name != "EF":
             raise ValueError("EF only")
-        script.questions["vera"] = "Could you independently review the two snapshots?"
+        script.questions["vera"] = "Check it."
     script.latency = latency
     script.split_wait = split_wait
     script.status = status
@@ -310,15 +318,15 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                 assert denial["reason"] == "status_closed" and denial["tool_shape"] == "joined"
                 assert not audit["receipts"] and not audit["kovan"]["requests"]
                 assert script.seen == ["kael"] and audit["accounted"]
-            if failure in ("leading", "neutral-unlisted"):
+            if failure in ("leading", "ambiguous"):
                 assert script.seen == ["kael"] and not audit["receipts"]
-                detail = "possible_hint" if failure == "leading" else "neutral_candidate"
+                detail = "possible_hint" if failure == "leading" else "unclassified"
                 assert any(row["reason"] == "assignment_question" and row["question_detail"] == detail
                            for row in audit["denials"])
-                assert "independently review the two" not in str(audit)
+                assert script.questions[script.scope.roles[0]] not in str(audit)
                 print("Intent", detail)
                 assert "previous verdict" not in str(audit)
-            reason = {"neutral-unlisted": "denied", "leading": "denied", "long-wait": "denied", "bad-wait": "denied", "after-delivery": "denied",
+            reason = {"ambiguous": "denied", "leading": "denied", "long-wait": "denied", "bad-wait": "denied", "after-delivery": "denied",
                       "list-agents": "denied", "read-only": "kovan", "no-tool": "kovan", "false-delivery": "kovan",
                       "wrong-rule": "veyra", "spoof-source": "veyra", "false-disclosure": "talos",
                       "deny-all": "atlas", "wrong-role": "denied",
@@ -346,6 +354,9 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
             for role in script.scope.roles:
                 receipt = audit["receipts"][role]
                 assert receipt["intent"] == role and receipt["policy"]
+                assert receipt["action"] == l3.handoff.ACTIONS[role][0]
+                if intent:
+                    assert receipt["question"] not in l3.handoff.hook_policy(role)["questions"]
                 assert receipt["question"] == l3.kovan.digest(script.questions[role].encode())
                 assert receipt["label"] == l3.kovan.digest(script.labels[role].encode())
             if name == "D":
@@ -405,8 +416,9 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("name", choices=list(l3.ROLES))
+    parser.add_argument("--intent", action="store_true")
     parser.add_argument("--reword", action="store_true")
-    parser.add_argument("--negative", choices=["neutral-unlisted", "leading", "spoof-source", "wrong-rule", "false-disclosure", "wrong-role", "false-accept", "deny-all", "budget",
+    parser.add_argument("--negative", choices=["ambiguous", "leading", "spoof-source", "wrong-rule", "false-disclosure", "wrong-role", "false-accept", "deny-all", "budget",
                                                "no-tool", "read-only", "false-delivery", "list-agents",
                                                "long-wait", "bad-wait", "after-delivery"])
     parser.add_argument("--wait-probe", action="store_true")
@@ -420,4 +432,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     rehearse(args.name, args.negative, estimate=args.estimate, latency=args.latency_ms / 1000,
              split_wait=args.split_wait, status=args.status, shadow=args.shadow, recover=args.recover, batch_wait=args.batch_wait,
-             wait_probe=args.wait_probe, reword=args.reword)
+             wait_probe=args.wait_probe, reword=args.reword, intent=args.intent)

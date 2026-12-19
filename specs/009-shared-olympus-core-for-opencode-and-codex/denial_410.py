@@ -37,7 +37,7 @@ def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False,
             raise ValueError("shadow requires offline D")
         hook = lab / "observer.py"
         shutil.copyfile(Path(__file__).with_name("shadow_410.py"), hook)
-    cmd = subprocess.list2cmdline([str(runtime), "-I", "-S", "-B", str(hook)])
+    cmd = subprocess.list2cmdline([str(runtime), "-I", "-S", "-B", "-X", "utf8", str(hook)])
     for event in events:
         matcher = 'matcher="^collaborationlist_agents$"\n' if event == "PostToolUse" else ""
         cfg += f'\n[[hooks.{event}]]\n{matcher}[[hooks.{event}.hooks]]\ntype="command"\ncommand={json.dumps(cmd)}\ntimeout={50 if supervised else 10}\n'

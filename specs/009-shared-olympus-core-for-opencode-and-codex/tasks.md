@@ -5,7 +5,7 @@
 
 ## Progress
 
-- 0 of 9 tasks complete; 6 reported but not complete.
+- 0 of 10 tasks complete; 8 reported but not complete.
 - 0 of 11 criteria verified or review accepted.
 - 8 awaiting review · 3 need evidence or follow-up.
 
@@ -32,15 +32,19 @@ Next: use /evospec.review to inspect each pending report.
 - [ ] [T005] #409 Optional integrations — Reported.
   - Covers [AC08] | Requires T003
   - Review pending: [AC08]
-- [ ] [T006] #410 Authorized pilot — Ready.
+- [ ] [T006] #410 Authorized pilot — Not eligible to start.
   - Covers [AC09] | Requires T003, T004
 - [ ] [T007] #411 Studio Web — Reported.
   - Covers [AC10] | Requires T004, T005
   - Review pending: [AC10]
 - [ ] [T008] #412 Support decision — Waiting for T006.
   - Covers [AC11] | Requires T006, T007
-- [ ] [T009] #404 Historical capability assessment — Ready.
+- [ ] [T009] #404 Historical capability assessment — Reported.
   - Covers [AC01]
+  - Evidence pending: [AC01]
+- [ ] [T010] #410 D delivery diagnostic review — Reported.
+  - Covers [AC09] | Requires T003, T004
+  - Evidence pending: [AC09]
 
 ### Acceptance
 
@@ -52,7 +56,7 @@ Next: use /evospec.review to inspect each pending report.
 - [ ] [AC06] Review pending · [T003]
 - [ ] [AC07] Review pending · [T004]
 - [ ] [AC08] Review pending · [T005]
-- [ ] [AC09] Evidence pending · [T006]
+- [ ] [AC09] Evidence pending · [T006], [T010]
 - [ ] [AC10] Review pending · [T007]
 - [ ] [AC11] Evidence pending · [T008]
 
@@ -78,6 +82,7 @@ Use /evospec.review for full reports and remaining decisions.
 [T007]: #T-f5f19c1202dc4db0bd7f90e281ba5e49
 [T008]: #T-ab6c2abf806248e68b489dc12dbc2c4f
 [T009]: #T-47178d0e0bea4fa1aaf6e0ad62518a92
+[T010]: #T-f49222b1c9b840a9888c5c8a47f339a2
 [AC01]: spec.md#C-c08069bf4bcd40058c746b2cfab051d7
 [AC02]: spec.md#C-f99297febd3f4c10a78f7df178dbd21e
 [AC03]: spec.md#C-5db36a2495b34912998b71ab2e2e7c7d
@@ -177,6 +182,15 @@ Use /evospec.review for full reports and remaining decisions.
 -->
 <!-- evospec-task-description -->
   The #404 specification owner links the retired adapter, current Core, official client references and a capability matrix with evidence owners, failure behavior and separate CLI, Desktop and OS claims. A historical observation cannot qualify the current adapter.
+
+### <a name="T-f49222b1c9b840a9888c5c8a47f339a2"></a> #410 D delivery diagnostic review
+<!-- evospec-task-references
+- Increment: `none`
+- Criteria: `C-1a8e8f1631594488b7a155dd8699c55b`
+- Depends on: `T-49dcb0ab645845618d26d9298dc16c41`, `T-0998dfe019a24b998dcecfbf3407ba83`
+-->
+<!-- evospec-task-description -->
+  Compare the new bounded Kovan answer summary with the native dispatch count, matched call, spent grant, verified delivery, cleanup and metering for the authorized D session. Retain failure evidence without raw answers. This review cannot accept AC09 or initiate inference.
 
 <!-- evospec-notes:start -->
 <!-- evospec-notes:end -->

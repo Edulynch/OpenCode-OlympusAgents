@@ -2,12 +2,14 @@
 
 Maintainer-facing, directional, evidence-driven and subject to validation. This is not a release promise, an implementation specification, a commitment to every proposed command, or permission to implement later phases automatically. **SHIPPED** describes delivered capabilities; **IN VALIDATION** identifies work with qualification still in progress; **PLANNED** is future work; **EXPLORATION** is an uncommitted UX idea. Qualification and review precede any promotion of status.
 
-## Support direction — 2026-11-16
+## Support direction — 2026-12-19
 
 - **OpenCode — the only currently supported Olympus runtime.** Prioritize it for every new feature, agent, command, architectural improvement, and runtime capability.
-- Do not add Codex support, compatibility fallbacks, or parity gates. Historical Codex components, evaluations, and release claims remain dated evidence only; they do not define current support or compatibility.
+- **Codex — experimental project files.** [Feature 009](../specs/009-shared-olympus-core-for-opencode-and-codex/spec.md)
+  shares Core with OpenCode. Keep the [support decision](../specs/009-shared-olympus-core-for-opencode-and-codex/support-412.md)
+  scoped to each client. The historical global adapter stays retired.
 - Preserve OpenCode capability limits and evidence dates. Do not generalize a scoped runtime result to untested versions or platforms.
-- The current candidate has six Core roles: Kael and Atlas as separate primaries and four Kael specialists.
+- OpenCode maps the six Core roles to two primaries, Kael and Atlas, and four Kael specialists.
 - Olympus provides no task slash commands. Ordinary work goes to Kael in plain language; adaptive concurrency has a default prompt ceiling of 10, configurable from 1 to 20.
 
 ## Current foundation — SHIPPED

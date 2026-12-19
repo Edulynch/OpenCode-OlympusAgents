@@ -1,5 +1,8 @@
 # Shared renderer qualification
 
+[Review all 11 criteria](#feature-009-review-index) ·
+[Native pilot](qualification-410.md) · [Support decision](support-412.md)
+
 [Issue #405](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/405) · Feature 009 · T001 · AC02
 
 ## Matched OpenCode output
@@ -163,3 +166,26 @@ Implementation `7555baf972f4daa3cdfd76c476c9d435a1fd0f12` against master
 
 EvoSpec T007 and AC10 were reported for human review. The separate #410 pilot
 remains gated by authorization and containment evidence.
+
+## Feature 009 review index
+
+Use the [specification](spec.md) and [task status](tasks.md) with the records below.
+Each row names the scope a reviewer can check. This index records no human verdict.
+
+| Criterion | Issue | Review material |
+| --- | --- | --- |
+| AC01 | #404 | [Historical audit](research.md) and [client matrix](research.md#capability-matrix). Keep the retired adapter separate. |
+| AC02 | #405 | [OpenCode byte comparison](#matched-opencode-output) and [render checks](../../tests/harness-core/test_renderer.py). |
+| AC03 | #406 | [Project discovery and drift](../../tests/harness-core/test_renderer.py). Rendering cannot prove activation. |
+| AC04 | #406 | [Specialist pins and inherited primary](../../docs/guide/codex.md) and [override checks](../../tests/harness-core/test_renderer.py). |
+| AC05 | #407 | [Host permissions](../../tests/harness-core/test_renderer_codex.py), [writer limits](kovan-isolation.md) and [revocation](support-412.md#writer-review). |
+| AC06 | #407 | [Result lifecycle](../../tests/harness-core/test_renderer_codex.py), [closure](../../tests/harness-core/test_renderer_closure.py) and [effect controls](../../tests/harness-core/test_renderer_effects.py). |
+| AC07 | #408 | [Project ownership](../../tests/harness-core/test_renderer_project.py) and [installed CLI migration](../../tests/uv_distribution.py). |
+| AC08 | #409 | [Snapshot isolation and consent](../../tests/harness-core/test_renderer_project.py) and [live isolation scope](l3-runbook-410.md#attempt-30). |
+| AC09 | #410 | [Native review](l3-review-410.md), [input blocker](l3-runbook-410.md#native-input-evidence-gate) and [L4 prerequisites](qualification-410.md#final-acceptance). Open. |
+| AC10 | #411 | [Studio project binding](../../studio/tests/test_web.py) and [browser flows](../../studio/tests/web.spec.ts). |
+| AC11 | #412 | [Support decision, CI and recovery](support-412.md). A documented no-go leaves AC09 open. |
+
+The project can publish a compatibility assessment while the pilot is blocked.
+T008 still depends on T006 in EvoSpec. The assessment does not change task dependencies
+or supply the human verdicts required for formal acceptance.

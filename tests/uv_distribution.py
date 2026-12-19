@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -245,7 +246,10 @@ class UvDistributionQualification(unittest.TestCase):
     def _copy_source(self, name: str, version: str) -> Path:
         destination = self.sandbox / name
         destination.mkdir()
+        package_data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf8"))[
+            "tool"]["setuptools"]["package-data"]["olympus.source"]
         for relative in (
+            *(item for item in package_data if item.startswith(("studio/", "docs/assets/"))),
             ".project-version", "README.md", "LICENSE", "MANIFEST.in",
             "pyproject.toml", "install.ps1",
             "scripts/bootstrap.ps1", "scripts/global-install.ps1",
@@ -367,6 +371,60 @@ class UvDistributionQualification(unittest.TestCase):
         )
         return user_file
 
+    def _codex(self, action: str, *, execute: bool = False, previous: bool = False) -> dict:
+        # Use the installed entry point outside both source trees. No provider or client.
+        args = ["--source", str(self.baseline_source)] if previous else []
+        root = self.sandbox / "Codex staging"
+        args.extend(["codex", action, "--target", str(root), "--json"])
+        if action not in ("uninstall", "profiles"):
+            args.extend(["--host", str(self.sandbox / "host.toml")])
+        if execute:
+            args.append("--execute")
+        result = self._cli(*args)
+        self._require_success(result, f"packaged Codex {action}")
+        report = json.loads(result.stdout)
+        self.assertEqual("blocked", report["pilot"])
+        self.assertEqual([], report["settings_changed"])
+        return report
+
+    def _install_codex_fixture(self) -> dict[str, bytes]:
+        root = self.sandbox / "Codex staging"
+        root.mkdir()
+        (root / "opencode.jsonc").write_bytes(b"{}\n")
+        (self.sandbox / "host.toml").write_text(
+            'trusted_root=true\ndiscovery=true\nlaunch_dir="."\nproject_doc_max_bytes=32768\n'
+            '[models]\ngpt-6-luna=["low","medium","high"]\n', encoding="utf8",
+        )
+        initial = _tree_snapshot(root)
+        self.assertEqual(7, len(self._codex("install")["changes"]))
+        self.assertEqual(initial, _tree_snapshot(root))
+        self._codex("install", execute=True)
+        doctor = self._codex("doctor")
+        self.assertEqual(6, len(doctor["owned"]))
+        self.assertTrue(doctor["matches_source"])
+        self.assertEqual("disabled", doctor["live_integrations"])
+        self.assertEqual("gpt-6-luna", self._codex("profiles")["model"])
+        files = _tree_snapshot(root)
+        self.assertEqual(set(files), {
+            "opencode.jsonc", "AGENTS.md", ".olympus-codex.json",
+            *(f".codex/agents/{role}.toml" for role in ("atlas", "veyra", "talos", "kovan", "vera")),
+        })
+        return files
+
+    def _migrate_codex_fixture(self, baseline: dict[str, bytes]) -> None:
+        root = self.sandbox / "Codex staging"
+        self.assertEqual(baseline, _tree_snapshot(root))
+        self.assertEqual(7, len(self._codex("update")["changes"]))
+        self.assertEqual(baseline, _tree_snapshot(root))
+        self._codex("update", execute=True)
+        self.assertTrue(self._codex("doctor")["rollback_available"])
+        self.assertNotEqual(baseline, _tree_snapshot(root))
+        self._codex("rollback", execute=True, previous=True)
+        self.assertEqual(baseline, _tree_snapshot(root))
+        self._codex("uninstall", execute=True)
+        self.assertEqual({"opencode.jsonc": b"{}\n"}, _tree_snapshot(root))
+        self.assertFalse((root / ".codex").exists())
+
     def test_real_uv_distribution_and_lifecycle(self) -> None:
         # Exercise the current uv source and a synthetic next-patch upgrade.
         self.assertIn(
@@ -416,6 +474,17 @@ class UvDistributionQualification(unittest.TestCase):
                 "atlas = (source / '.opencode/agents/atlas.md').read_bytes()\n"
                 "assert b'\\r\\n' not in atlas and b'\\n' in atlas, 'materialized renderer output must use LF'\n"
                 "assert is_materialized_source(source), source\n"
+                "from olympus.studio_web import CodexSession\n"
+                "view = CodexSession(None, None).dispatch(source, dict(action='load', platform='codex'))\n"
+                "assert view['model'] == 'gpt-6-luna' and len(view['efforts']) == 5 and not view['installed']\n"
+                "assets = files('olympus.source')\n"
+                "for asset in ('studio/index.html', 'studio/package-lock.json', 'studio/src/main.tsx', "
+                "'studio/src/i18n.ts', 'docs/assets/olympus-cover.png'):\n"
+                # Python 3.11 namespace packages accept one path component per joinpath.
+                "    resource = assets\n"
+                "    for part in asset.split('/'):\n"
+                "        resource = resource.joinpath(part)\n"
+                "    assert resource.is_file(), asset\n"
                 "assert not missing, f'missing installed payload: {missing}'\n"
                 "print(source)\n",
             ],
@@ -499,7 +568,16 @@ class UvDistributionQualification(unittest.TestCase):
 
         # This is the same plain uv source-install operation used by the release
         # installer, with an explicit newer local source and no public-release fetch.
+        protected = [self.project, self.global_root, self.preferences.parent, self.home / ".codex"]
+        snapshots = [_tree_snapshot(path) for path in protected]
+        codex_baseline = self._install_codex_fixture()
+        self.assertEqual(snapshots, [_tree_snapshot(path) for path in protected])
+        for template in ("primary", "specialist"):
+            with (self.newer_source / "olympus/harnesses/codex" / f"{template}.md").open("a", encoding="utf8") as dst:
+                dst.write("\nSynthetic adapter update.\n")
         self._install_source(self.newer_source, self.newer_version)
+        self._migrate_codex_fixture(codex_baseline)
+        self.assertEqual(snapshots, [_tree_snapshot(path) for path in protected])
         version_result = self._cli("--version", "--json")
         self._require_success(version_result, "installed Olympus version outside checkout")
         version_data = json.loads(version_result.stdout)

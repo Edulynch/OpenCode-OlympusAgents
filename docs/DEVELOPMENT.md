@@ -457,7 +457,10 @@ Olympus Core defines canonical role responsibilities, model intent, routing, aut
 
 ### Current support and adapter contract
 
-- **OpenCode — only supported runtime.** Design new features, agents, commands, architectural improvements, and runtime capabilities for OpenCode. Do not add Codex support or compatibility fallbacks.
+- **OpenCode — only supported runtime.** Preserve the installed contract and generated outputs.
+- **Codex — experimental project files.** Keep [adapter changes](HARNESSES.md#reversible-codex-project-cli)
+  isolated. Use the shared Core and check the [support decision](../specs/009-shared-olympus-core-for-opencode-and-codex/support-412.md)
+  before making claims about a client or platform.
 - Public install/update/uninstall is global/OpenCode-only. Project-scoped OpenCode configuration, overrides, apply/recovery, status, and read-only doctor remain separate CLI behavior, not project installation.
 - Use current OpenCode evidence for runtime qualification; static checks do not establish live runtime behavior.
 
@@ -801,7 +804,14 @@ begin with the smallest focused check that establishes the changed contract.
 
 FAST, FULL, and RUNTIME retain their current behavior, and these rules do not replace existing mandatory validation. RUNTIME does not replace FULL, nor FULL RUNTIME. Do not omit failures or report unrun checks as PASS. Avoid unnecessary FULL repetitions without imposing a rigid limit when material changes warrant further validation. Present the relevant diff and evidence for human review at the end; add no separate automated review stage unless required or justified by risk.
 
-Some profile scripts still invoke legacy Codex or dual-harness fixtures. These guard historical test contracts only; they do not establish or imply current Codex support.
+For Core or Codex changes, check both adapters without provider credentials.
+Run `python -B tests/harness-core/qualify.py` and
+`python -B -m unittest discover -s tests/harness-core -p 'test_renderer*.py'`.
+Use `python -B tests/uv_distribution.py` for the installed package, project lifecycle
+and OpenCode isolation. Run Studio's browser suite for profile or UI changes.
+The hosted Windows offline job, Windows and Linux uv jobs and Studio workflow
+cover these layers. Keep the [Windows lab](../specs/009-shared-olympus-core-for-opencode-and-codex/qualification-410.md)
+separate. A scripted provider cannot qualify native behavior.
 
 Use the following existing checks as starting points for development validation from the source checkout root. This selection does not replace mandatory project, CI, integration, or release gates. Run affected integration checks when shared contracts or installer behavior are affected. Use an existing RUNTIME slice or native smoke when correctness depends on actual harness, process, or UI behavior; static checks alone do not establish native behavior.
 

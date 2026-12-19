@@ -31,7 +31,8 @@ Si solo cierras la pestaña, el servidor se detiene a los 30 minutos de la últi
 
 ## 🔀 Cambia de plataforma en Studio
 
-🧪 Inicia `olympus profiles --sandbox` y selecciona **Codex** en la barra lateral.
+🧪 Desde el repositorio, ejecuta `python -B -m olympus profiles --web --sandbox`. Elige **Codex**
+en la barra lateral. Consulta los comandos y los límites en la [guía de Codex](codex-es.md).
 El proyecto temporal usa datos simulados. Vuelve a **OpenCode** para retomar tu borrador.
 La biblioteca global y sus extensiones se mantienen separadas.
 

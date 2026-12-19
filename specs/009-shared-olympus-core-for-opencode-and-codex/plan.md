@@ -12,11 +12,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Attempt 16](l3-runbook-410.md#attempt-16) blocked. Unknown Kael operation.
-[D status exclusion and recovery](capabilities-410.md#d-status-exclusion-and-controlled-recovery)
-passed offline. One verified rejected filter only. D status and recovery each
-used six scripted calls. EF passed. ABC overlap only with simulated latency.
-126 tests passed. No live approval. AC09 open.
+[Attempt 16](l3-runbook-410.md#attempt-16) blocked. Unknown operation.
+[Offline review](capabilities-410.md#native-recovery-coverage) after D exclusion
+and recovery. Hold D. Bound waits, handle batches and reconcile failure after
+delivery. No live approval. AC09 open.
 
 #### Earlier observations
 

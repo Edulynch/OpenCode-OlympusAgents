@@ -236,3 +236,54 @@ proposal acquired it immediately. Sampling precedes acquisition. Other runs
 observed real contention. Early status, wrong role and budget controls stopped.
 No live inference, attempt increment or change to AC09 acceptance.
 EF passed. ABC showed no overlap at baseline and 688 ms with 750 ms scripted latency.
+
+### Native recovery coverage
+
+**Hold the next D pilot.** Reviewed local candidate `a35e901` with Windows Codex
+CLI 0.179.0. Only the in-memory scripted provider replies changed. The native App
+Server, supervised D hooks, shadow observer and isolated editor ran unchanged.
+No credentials, live inference, installation updates or new T006 attempt.
+The cases below are selected controls, not a sample of model behavior.
+
+The catalog supplied to the local provider allows an optional string path_prefix
+without a trailing slash. It does not specify a canonical relative form. Native
+wait_agent allows an optional numeric timeout_ms from 10,000 to 3,600,000 with
+30,000 default. Neither schema accepts extra fields. A valid native timeout can
+still exceed the remaining D session.
+
+To reproduce, use [D rehearsal](l3_mock_410.py) in a disposable process. For the
+first row use D with an empty wait object. For the others start from D --recover
+--shadow and vary only the second Kael reply or the subsequent wait arguments.
+For blocked cases inspect the audit after the supervisor stops. Keep failure
+separate from the editor receipt. All temporary roots were removed.
+
+| Scripted variation | Observed outcome |
+| --- | --- |
+| Spawn with default wait | Completed with one confirmed change |
+| Replace /root with /root/kovan | Denied read, deferred proposal, verified recovery and one confirmed change |
+| Relative kovan or null prefix, separately | Both stopped before delivery. No evidence either is a valid alias |
+| Append wait_agent({}) to the filtered call in the same response | Both runs stopped before delivery. The wait was labeled status_repeat while review was pending |
+| After recovery wait 3,600,000 ms | Active hook passed, shadow stopped. Child finished early and D completed. No hour-long delay observed |
+| After recovery wait with only unknown=true | Both runs failed with a confirmed temporary change. Hook admitted the malformed wait twice |
+
+In the instrumented extra-field replay, the sixth request saw a native unknown-field
+error and the script issued the malformed wait again. The request limit stopped a
+seventh admission. All six receipts matched. Kovan had one matched, verified and
+spent grant. Inventory differed from baseline after delivery, the sentinel was
+intact and no auth file persisted. This is a failed session with an effect, never
+a reason to replay the edit. The observed ordering cannot prove that an earlier
+wait check would prevent an already authorized delivery.
+
+**Before reconsidering live D**
+
+1. Enforce the wait schema, bound the delay by remaining time with cleanup reserve,
+   and reject invalid waits before returning native argument errors to Kael.
+2. Distinguish a same-response wait during review from a second status query.
+   Test safe deferral with the event pump running, or explicitly stop with a
+   distinct reason if the native client cannot complete review in that order.
+3. Preserve a distinct failed-after-delivery outcome. Verify no retry, no second
+   grant, exact final inventory and cleanup. Repeat these controls offline.
+4. Keep the two exact filters and current budget. Shadow classifies any string
+   prefix as filtered and checks slots only for recovery. It cannot authorize
+   other prefixes. The real attempt 16 was unmapped, not a recognized filter.
+   None of attempts 13–16 proves this exception would have resolved its blocker.

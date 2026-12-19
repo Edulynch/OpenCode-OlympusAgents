@@ -2,7 +2,7 @@
 
 [Feature 009](spec.md) · [T006 and AC09](tasks.md) · [Historical evidence](pilot-410.md)
 
-**Blocked.** Fourteen recorded attempts, thirteen with model requests, zero integrated successes. No new run authorized.
+**Blocked.** Fifteen recorded attempts, fourteen with model requests, zero integrated successes. No new run authorized.
 
 ## Acceptance by level
 
@@ -31,6 +31,7 @@
 | [12](pilot-410.md#twelfth-pilot) | b52d37e | 21963 / 89* | Full checkpoint accepted. Atlas denied all four cases. Guard stopped before Talos. |
 | [13](l3-runbook-410.md#attempt-13) | a7352eb | 18083 / 100 | L3 D only. Kovan completed without verified delivery. No receipt. |
 | [14](l3-runbook-410.md#attempt-14) | 4af0b36 | 18096 / 304 | D only. Kovan reported BLOCKED with unknown reason. No dispatch or hook denial. |
+| [15](l3-runbook-410.md#attempt-15) | 6b70924 | 12247 / 82 | D only. Kael tool denied after spawn. No Kovan sampling or delivery. |
 
 An asterisk marks incomplete metering. Input includes cache and output includes reasoning. These counts are not a bill. Revisions identify the experimental workstream.
 

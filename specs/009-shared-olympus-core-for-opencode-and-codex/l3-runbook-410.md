@@ -131,6 +131,29 @@ All four disposable roots were removed. FAST Windows renderer discovery includes
 new isolation, normalization and privacy tests. Local renderer suite 109 passed,
 Core qualification and OpenCode parity passed. Model behavior remains unverified.
 
+## Attempt 15
+
+**D blocked.** Candidate `6b70924`, Windows 10.0.26300, CLI 0.179.0 and the D digest
+from the offline review above. EvoSpec renewed the partial mandate for T006 and its
+prerequisites at revision 163, preserving the T010 report. Revision 164 checkpointed
+attempt 15 and 165 recorded the blocker. Only Luna, Kael low and Kovan medium configured.
+Native subscription preflight passed with no credits, fallback or retries. One attempt,
+limits of 60,000 inclusive input and 3,000 output, 300 seconds including cleanup.
+Elapsed 9.219 seconds.
+
+Kael spawned Kovan. The child turn started, then PreToolUse denied a call attributed
+to Kael by host correlation. Reason `outside_allowlist`, tool `unknown`. The diagnostic
+map does not identify the original name. There is no evidence that it was set_flag.
+The supervisor stopped the client without a clean exit. Kovan had no terminal answer,
+editor request or receipt. This run cannot assess the revised Kovan answer format.
+
+Both admitted requests were metered for Kael (6,089 and 6,158 input, 47 and 35 output).
+Total 12,247 input including 6,086 cached, 82 output including zero reasoning.
+No Kovan model request was admitted. Inventory and outside sentinel matched, temporary
+state was removed, no auth file persisted and all 15 personal checks matched.
+Investigate parent tool classification offline before any new authorization.
+Keep D and AC09 open.
+
 ## Reproduce without credentials
 
 From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12

@@ -12,12 +12,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Attempt 14](l3-runbook-410.md#attempt-14) on 4af0b36 blocked D.
-Kovan reported BLOCKED, unknown reason, zero dispatches. No hook denial.
-T010 reviewed the evidence only. 18096 input, 304 output. No live approval remains.
-[Offline review](l3-runbook-410.md#offline-review-after-attempt-14) separated
-Kael duties from Kovan proposals. Explicit codes and topic mentions are distinct.
-Four D controls and 109 tests passed. Cause remains unknown. Keep AC09 open.
+[Attempt 15](l3-runbook-410.md#attempt-15) on 6b70924 blocked D.
+Kael hit PreToolUse outside_allowlist after spawning Kovan. Tool unknown.
+No Kovan result or edit. Two Kael calls, 12247 input and 82 output.
+Investigate parent tool diagnostics offline. No live approval remains. AC09 open.
 
 #### Earlier observations
 

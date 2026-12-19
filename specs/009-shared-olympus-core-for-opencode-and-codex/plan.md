@@ -12,9 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[D summary contract](l3-runbook-410.md#d-summary-contract) accepts equivalent Boolean reports and records bounded field errors.
-102 offline tests and OpenCode parity passed. [Attempt 20](l3-runbook-410.md#attempt-20) stays blocked after verified delivery.
-No live approval or replay. AC09 open.
+[Attempt 21](l3-runbook-410.md#attempt-21) D passed with the [nested contract](l3-runbook-410.md#d-summary-contract).
+Verified delivery retired, 6/6 accounted. Preserve D evidence. AC09 blocked pending EF and ABC.
+No further live approval or replay.
 
 #### Earlier observations
 

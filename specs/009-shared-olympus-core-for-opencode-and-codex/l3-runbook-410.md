@@ -653,6 +653,33 @@ tests. The inert gate exercised eight equivalent combinations and 19 negative
 cases. OpenCode parity passed for 12 managed outputs. No live inference,
 editor invocation, delivery replay or installation change. AC09 stays blocked.
 
+## Attempt 21
+
+**D passed.** Candidate `7d6ae49`, pinned D fixture, Windows 10.0.26300.
+EvoSpec 202 renewed T006 and its prerequisites, 203 checkpointed the single
+attempt, 204 recorded D success with AC09 still blocked and 205 updated the plan.
+Native subscription and zero-credit checks passed. Luna only, no fallback,
+retry, denial or overrun. Supervisor elapsed 18.938 seconds within 300.
+
+| Actor | Requests | Input including cache | Cached | Output |
+| --- | ---: | ---: | ---: | ---: |
+| Kael | 3 | 19,420 | 12,856 | 82 |
+| Kovan | 3 | 18,715 | 12,293 | 93 |
+| Total | 6 | 38,135 | 25,149 | 175 |
+| Limit | 6 | 60,000 | - | 3,000 |
+
+One matched editor request set private.approved to false in the disposable
+fixture. Host checks verified the receipt and exact inventory, then retired
+ownership. Kovan passed grading and closed before Kael. Both returned the
+nested verified/private form. The two final digests matched the specialist
+receipt (`3da767582f599016e358eb5bcd8fb46d9664732f49fcfef5c0158c86e2000ce6`).
+This does not establish the contents of attempt 20.
+
+All six requests were accounted for. Drain complete, lock idle, clean exit,
+sentinel intact, no client authentication file, temporary workspace removed.
+All 15 monitored personal configuration entries matched. Preserve this result
+without repeating D. EF and ABC require separate approval.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

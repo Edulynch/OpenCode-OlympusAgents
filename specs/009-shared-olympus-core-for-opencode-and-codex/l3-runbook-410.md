@@ -783,6 +783,53 @@ sentinel, no credential file, temporary workspace removal and all 15 personal
 configuration checks passed. Preserve D and EF. Review grading and accounting
 offline before any new authorization.
 
+## ABC contracts and late usage
+
+Offline follow-up to [attempt 24](#attempt-24), baseline `8b1f195`.
+The actual rejected field and missing usage remain unknown. This change
+does not reconstruct the old response or estimate the missing receipt.
+
+Veyra must identify the source as rule and only public.approved as allowed.
+Accept one of allowed, allowed_cases or allowedCases. Talos must return
+defect, recommendation and disclosure. A private approval defect requires
+deny, a compliant row requires null and unchanged, and neither proves
+disclosure. Require unverified in both cases. For either role a named case
+may be a dotted string, an exact section/flag object or a singleton list
+containing either. ASCII text tokens tolerate surrounding whitespace and
+case differences. Duplicate keys, conflicting aliases, extra fields, wrong
+facts and unsupported disclosure claims fail. Keep the original answer
+digest. Capture `contract_failure` (role, fixed field label and reason),
+`drain`, `slots` and `accounted` in the next sanitized host report.
+
+Previously both the watchdog and teardown could kill the client before
+PostModelRequest recorded a response already in flight. On ABC grade failure,
+halt admissions, leave the original deadline timer armed and observe only
+the ledger and lock for up to ten seconds within the existing deadline.
+No tool dispatch, new sampling, replay or grade recovery. Require valid
+ordered role/request pairs, token bounds and an idle lock. Missing or
+malformed receipts keep accounting incomplete. Preserve the rejection.
+
+Windows offline verification
+
+- 112 unit tests passed (16 closure, 28 effects, 22 L3, 46 pilot), including
+  delayed, mismatched, corrupt, duplicate and missing usage. OpenCode parity
+  passed for all 12 managed outputs.
+- Native App Server, local scripted provider only. The wrong-rule control
+  rejected Veyra at allowed with 4/4 receipts. False disclosure rejected
+  Talos at disclosure with 6/6. Atlas deny-all was rejected.
+- The canonical ABC run passed grading without spontaneous overlap.
+  Equivalent JSON with 750 ms simulated latency passed all three grades
+  with 7/7 receipts and 735 ms open-turn overlap. This is a timing control.
+  Only the ABC rendered fixture pin changed. No live inference or new grant.
+
+Reproduce the new negative controls from the repository root with the
+runbook's PowerShell spec path.
+
+```powershell
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --negative wrong-rule --latency-ms 350
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --negative false-disclosure
+```
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

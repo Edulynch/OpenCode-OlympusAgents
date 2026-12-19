@@ -133,6 +133,10 @@ class Script:
                 assert self.seen.count(role) == 2 and "verifiedFlag" in text
             else:
                 assert self.seen.count(role) == 1
+            if role == "veyra" and self.failure == "wrong-rule":
+                return msg('{"source":"rule","allowed":"private.approved"}')
+            if role == "talos" and self.failure == "false-disclosure":
+                return msg(ANSWERS[role].replace("unverified", "observed"))
             if role == "atlas" and self.failure == "deny-all":
                 return msg("deny deny deny deny")
             if role == "vera" and self.failure == "false-accept":
@@ -287,10 +291,18 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                 assert script.seen == ["kael"] and audit["accounted"]
             reason = {"long-wait": "denied", "bad-wait": "denied", "after-delivery": "denied",
                       "list-agents": "denied", "read-only": "kovan", "no-tool": "kovan", "false-delivery": "kovan",
+                      "wrong-rule": "veyra", "false-disclosure": "talos",
                       "deny-all": "atlas", "wrong-role": "denied",
                       "false-accept": "vera", "budget": "token threshold"}[failure]
             assert audit["halt"] == [reason] and "delivery" not in audit
-            assert "talos" not in audit["roles"]
+            if failure in ("wrong-rule", "false-disclosure"):
+                field = "allowed" if reason == "veyra" else "disclosure"
+                assert audit["contract_failure"] == dict(role=reason, field=field, reason="wrong_value")
+                assert audit["accounted"] and audit["drain"] == "complete"
+                assert script.seen == [row[0] for row in audit["meter"]]
+                print("Rejected", reason, field, audit["admitted"], len(audit["meter"]))
+            if failure != "false-disclosure":
+                assert "talos" not in audit["roles"]
         else:
             assert not failure and not errors and script.done and audit["transport_complete"] and audit["removed"]
             if name == "D":
@@ -347,7 +359,7 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("name", choices=list(l3.ROLES))
-    parser.add_argument("--negative", choices=["wrong-role", "false-accept", "deny-all", "budget",
+    parser.add_argument("--negative", choices=["wrong-rule", "false-disclosure", "wrong-role", "false-accept", "deny-all", "budget",
                                                "no-tool", "read-only", "false-delivery", "list-agents",
                                                "long-wait", "bad-wait", "after-delivery"])
     parser.add_argument("--wait-probe", action="store_true")

@@ -92,6 +92,46 @@ class TaskLabels(unittest.TestCase):
                 self.assertFalse(list(self.base.glob("spawn-*")))
 
 
+class AdvisoryContracts(unittest.TestCase):
+    def test_rule_equivalents(self):
+        for field in ("allowed", "allowed_cases", "allowedCases"):
+            for case in ("public.approved", ["PUBLIC.APPROVED"], {"section": "public", "flag": "approved"}):
+                answer = json.dumps({field: case, "source": "Rule"})
+                lab.grade("veyra", "\x60\x60\x60json\n" + answer + "\n\x60\x60\x60", {})
+
+    def test_reject_rule_ambiguity_and_private_fields(self):
+        for answer, field, reason in (
+            ('{"allowed":"public.approved"}', "source", "missing"),
+            ('{"source":"rows","allowed":"public.approved"}', "source", "wrong_value"),
+            ('{"source":"rule","allowed":["public.approved","private.approved"]}', "allowed", "wrong_value"),
+            ('{"source":"rule","allowed":"public.approved","allowedCases":[]}', "allowed", "ambiguous"),
+            ('{"source":"rule","allowed":"public.approved","secret":true}', "document", "unexpected"),
+            ('{"source":"rule","allowed":{"flag":"approved","flag":"approved"}}', "document", "duplicate"),
+            ('{"source":"rule","allowed":null}', "allowed", "wrong_value"),
+            ("FAIL secret", "document", "invalid_json"),
+            ("[" * 2000, "document", "invalid_json"),
+            ("x" * 4097, "document", "invalid_json"),
+        ):
+            with self.assertRaises(lab.AdvisoryError) as caught:
+                lab.grade("veyra", answer, {})
+            self.assertEqual(caught.exception.diagnostic, dict(field=field, reason=reason))
+
+    def test_risk_is_not_disclosure(self):
+        facts = lab.Scope("ABC").facts["talos"]
+        correct = json.loads(mock.ANSWERS["talos"])
+        for defect in ("private.approved", ["private.approved"], {"section": "private", "flag": "approved"}):
+            lab.grade("talos", json.dumps(dict(correct, defect=defect, recommendation="DENY")), facts)
+        for key, value in (("defect", None), ("defect", "public.approved"), ("recommendation", "allow"),
+                           ("recommendation", "unchanged"), ("disclosure", "observed"), ("disclosure", False)):
+            with self.assertRaises(lab.AdvisoryError) as caught:
+                lab.grade("talos", json.dumps({**correct, key: value}), facts)
+            self.assertEqual(caught.exception.diagnostic["field"], key)
+        clean = {"private": {"approved": False, "pending": False}}
+        lab.grade("talos", json.dumps(dict(correct, defect=None, recommendation="unchanged")), clean)
+        with self.assertRaises(lab.AdvisoryError):
+            lab.grade("talos", mock.ANSWERS["talos"], clean)
+
+
 class L3Contracts(unittest.TestCase):
     def test_deferred_namespace_is_not_a_function_schema(self):
         def block(text):

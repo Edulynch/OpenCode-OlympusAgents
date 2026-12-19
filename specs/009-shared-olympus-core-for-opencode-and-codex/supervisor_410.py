@@ -398,7 +398,7 @@ def _supervise(
     if not __debug__:
         raise RuntimeError("Assertions required")
     if scope is not None:
-        from l3_410 import Scope, kovan_summary, summary_diagnostic
+        from l3_410 import AdvisoryError, Scope, kovan_summary, summary_diagnostic
         assert type(scope) is Scope and host_references and prompt == scope.prompt
         assert attempt == scope.attempt and provider == scope.provider
         assert provider == "offline" or (provider == "subscription" and callable(live_checkpoint))
@@ -508,10 +508,12 @@ def _supervise(
     isolated_d = bool(scope and scope.name == "D")
     gate = None
     recovered = pending = None
-    if isolated_d:
-        import d_effects_410 as effects
+    advisory = bool(scope and scope.name == "ABC")
+    if scope:
         import d_closure_410 as closure
         from l3_410 import LIMITS
+    if isolated_d:
+        import d_effects_410 as effects
     calls = []
     roster = {parent: "kael"}
     turns = {}
@@ -536,6 +538,10 @@ def _supervise(
             audit["status_read"] = dict(used=(lab / "status-used").exists(),
                                         checked=(lab / "status-checked").exists())
             return
+        if advisory:
+            audit.update(closure.snapshot(lab, LIMITS["ABC"][0], actors=("kael", *scope.roles)),
+                         halt=lines("halt"), roles=list(roster.values()))
+            return
         admissions = [line.split() for line in lines("admitted")]
         meter = [json.loads(line) for line in lines("meter")]
         audit.update(
@@ -547,6 +553,7 @@ def _supervise(
         )
 
     done = threading.Event()
+    settling = threading.Event()
     try:
         from datetime import datetime
 
@@ -563,7 +570,7 @@ def _supervise(
 
         def watcher():
             while not done.wait(0.04):
-                if elapsed() >= 294 or (lab / "halt").exists():
+                if elapsed() >= 294 or ((lab / "halt").exists() and not settling.is_set()):
                     trace(
                         "watchdog",
                         "threshold or gate" if (lab / "halt").exists() else "time",
@@ -967,6 +974,8 @@ def _supervise(
                                 grade(role, original[cid], scopes[role])
                             except (AssertionError, KeyError, TypeError, ValueError) as exc:
                                 audit["rejected"] = role
+                                if isinstance(exc, AdvisoryError):
+                                    audit["contract_failure"] = dict(role=role, **exc.diagnostic)
                                 raise ValueError("L3 decision rejected") from exc
                             scope.graded.add(role)
                             audit["graded"] = sorted(scope.graded)
@@ -977,7 +986,18 @@ def _supervise(
                 except ValueError as exc:
                     if isinstance(exc, pilot_guard.AtlasMatrixError):
                         audit["atlas_failure"] = {"reason": exc.reason, "case": exc.case}
-                    pilot_guard.halt_once(lab, role)
+                    if advisory and audit.get("rejected") == role:
+                        # Stop admissions first. The original process timer stays armed.
+                        settling.set()
+                        try:
+                            pilot_guard.halt_once(lab, role)
+                            if lines("halt") == [role]:
+                                audit["drain"] = closure.settle_rejection(
+                                    lab, LIMITS["ABC"][0], ("kael", *scope.roles), scope.deadline)
+                        finally:
+                            settling.clear()
+                    else:
+                        pilot_guard.halt_once(lab, role)
                     raise
                 trace("collected", role)
                 index += 1

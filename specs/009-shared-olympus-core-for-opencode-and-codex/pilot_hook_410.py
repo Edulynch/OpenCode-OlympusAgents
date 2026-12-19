@@ -243,7 +243,10 @@ try:
                         return False
 
                 wait(acquire)
-                require(not (base / "halt").exists(), "stop")
+                if (base / "halt").exists():
+                    # Only this pending admission owns the newly created empty lock.
+                    lock.unlink()
+                    deny("stop")
                 if L3:
                     require(not (base / "done").exists(), "stop")
                     path = base / "admitted"

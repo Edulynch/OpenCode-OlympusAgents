@@ -15,6 +15,53 @@ with patch.object(sys, "path", [str(LAB), *sys.path]):
     import l3_410 as lab
 
 
+class RejectionAccounting(unittest.TestCase):
+    actors = ("kael", "atlas", "veyra", "talos")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.lock = self.base / "active"
+        self.lock.write_text("private-id")
+        (self.base / "halt").write_text("veyra")
+        (self.base / "admitted").write_text("veyra first\nkael second\n")
+        self.meter = self.base / "meter"
+        self.meter.write_text('["veyra",10,0,2,0,"first"]\n')
+
+    def test_late_receipt_is_collected_after_rejection(self):
+        def finish(_):
+            with self.meter.open("a") as stream:
+                print(json.dumps(["kael", 12, 5, 6, 1, "second"]), file=stream)
+            self.lock.unlink()
+
+        self.assertEqual(closure.settle_rejection(self.base, 10, self.actors, 50,
+                                                 clock=lambda: 1, sleep=finish), "complete")
+        state = closure.snapshot(self.base, 10, actors=self.actors)
+        self.assertTrue(state["accounted"])
+        self.assertEqual(state["admitted"], 2)
+        self.assertEqual((self.base / "halt").read_text(), "veyra")
+
+    def test_missing_usage_stays_unknown_at_deadline(self):
+        sleep = Mock()
+        outcome = closure.settle_rejection(self.base, 10, self.actors, 1.01,
+                                           clock=Mock(side_effect=[1, 1, 1.02]), sleep=sleep)
+        self.assertEqual(outcome, "timeout")
+        self.assertAlmostEqual(sleep.call_args.args[0], .01)
+        state = closure.snapshot(self.base, 10, actors=self.actors)
+        self.assertEqual(len(state["meter"]), 1)
+        self.assertFalse(state["accounted"])
+        self.assertNotIn("private-id", str(state))
+
+    def test_unpaired_or_corrupt_usage_never_counts_as_complete(self):
+        self.lock.unlink()
+        first = self.meter.read_text()
+        for line in (first, '["kael",12,0,1,0,"other"]', '["talos",12,0,1,0,"second"]',
+                     '["kael",12,13,1,0,"second"]', '["kael",12,'):
+            self.meter.write_text(first + line)
+            self.assertEqual(closure.settle_rejection(self.base, 10, self.actors, 50), "incomplete")
+
+
 class Closure(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

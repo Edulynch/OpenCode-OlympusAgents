@@ -5,7 +5,7 @@
 
 ## Progress
 
-- 0 of 10 tasks complete; 6 reported but not complete.
+- 0 of 10 tasks complete; 7 reported but not complete.
 - 0 of 11 criteria verified or review accepted.
 - 8 awaiting review · 3 need evidence or follow-up.
 
@@ -34,7 +34,7 @@ Next: use /evospec.review to inspect each pending report.
   - Review pending: [AC08]
 - [ ] [T006] #410 Authorized pilot — Blocked.
   - Covers [AC09] | Requires T003, T004
-  - Attempt 13 reported a blocker. Read Core status before resuming.
+  - Attempt 14 reported a blocker. Read Core status before resuming.
 - [ ] [T007] #411 Studio Web — Reported.
   - Covers [AC10] | Requires T004, T005
   - Review pending: [AC10]
@@ -42,8 +42,9 @@ Next: use /evospec.review to inspect each pending report.
   - Covers [AC11] | Requires T006, T007
 - [ ] [T009] #404 Historical capability assessment — Ready.
   - Covers [AC01]
-- [ ] [T010] #410 D delivery diagnostic review — Ready.
+- [ ] [T010] #410 D delivery diagnostic review — Reported.
   - Covers [AC09] | Requires T003, T004
+  - Evidence pending: [AC09]
 
 ### Acceptance
 

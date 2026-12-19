@@ -63,6 +63,36 @@ The baseline estimates below are historical. All 106 renderer tests, Core qualif
 and OpenCode parity passed locally. No subscription sampling or new EvoSpec attempt.
 Before any future attempt, review T006 eligibility and obtain fresh authorization.
 
+## Attempt 14
+
+**D blocked.** Candidate `4af0b36`, Windows 10.0.26300, pinned CLI 0.179.0 and
+revised D fixture above. The user approved adding T010 and renewing the partial mandate
+for the new diagnostic review. EvoSpec revisions 155-156 prepared the scope, 157
+checkpointed T006 and 158 recorded the blocker. One native Luna session, no retry.
+Pro Lite subscription preflight passed with zero credits and API fallback disabled.
+Limits were 60,000 inclusive input, 3,000 inclusive output and 300 seconds.
+Elapsed 13.891 seconds. All three admissions matched metering.
+
+| Role | Calls | Inclusive input | Cached portion | Inclusive output | Reasoning portion |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kael low | 2 | 12,273 | 6,099 | 68 | 0 |
+| Kovan medium | 1 | 5,823 | 0 | 236 | 204 |
+| Total | 3 | 18,096 | 6,099 | 304 | 204 |
+
+### T010 review
+
+The child returned a 132-byte final answer with verdict BLOCKED and an unrecognized
+reason. Digest `2833c4043077f6f2fc18b7ab6ea5f49681011c821f2da5f06cb08ba99199d5b0`.
+No dispatch reached the host, no matched call, no spent grant, no verified change and
+no receipt. The terminal gate was DENIED after the turn ended without delivery.
+The hook denial list was empty. This does not establish tool absence or permission refusal.
+The parser requires a recognized exact second token. The digest cannot recover that token.
+
+The supervisor halted on Kovan without a clean client exit. Original inventory and
+sentinel matched, no auth file persisted, temporary state was removed, and all 15
+personal configuration checks matched. T010 reviews the diagnostic only. D and AC09
+remain blocked. No further inference is authorized.
+
 ## Reproduce without credentials
 
 From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12

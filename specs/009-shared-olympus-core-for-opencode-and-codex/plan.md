@@ -12,11 +12,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Attempt 13](l3-runbook-410.md#attempt-13) on a7352eb blocked D.
-Kael dispatched Kovan. No verified delivery. 18083 input and 100 output.
-[Offline diagnosis](l3-runbook-410.md#offline-d-diagnosis-after-attempt-13).
-Direct deferred call passed. Both no-call cases stopped safely. Cause unknown.
-106 tests passed. Check eligibility before any new authorization. L4 separate.
+[Attempt 14](l3-runbook-410.md#attempt-14) on 4af0b36 blocked D.
+Kovan reported BLOCKED, unknown reason, zero dispatches. No hook denial.
+T010 reviewed the evidence only. 18096 input, 304 output. No live approval remains.
+Keep AC09 open. Assess bounded reason parsing offline before any new request.
 
 #### Earlier observations
 

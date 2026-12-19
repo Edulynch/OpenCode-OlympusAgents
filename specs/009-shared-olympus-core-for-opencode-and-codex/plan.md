@@ -16,6 +16,9 @@ Use the [#404 audit](research.md) as the baseline for the shared Core and experi
 [Retain D/F](l3-review-410.md). A/B/C/E independence unverified. No retries.
 L4 conditional, not run. AC09 open. See [#412 assessment](support-412.md).
 
+[Writer review](support-412.md#writer-review) at b6a0d69. Six new controls, 193 renderer tests,
+Core, 12 unchanged OpenCode outputs, uv and scripted Windows checks passed. D remains historical.
+
 #### Earlier observations
 
 [Guide audit](pilot-410.md#offline-guide-audit) found one complete guide in

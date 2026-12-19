@@ -29,14 +29,15 @@ A normal project profile does not include the Windows lab editor.
 
 ## Evidence
 
-Local candidate `fc73637a3bfb374e68799080cd07dedf2f354246` includes the pilot guard at
-`249614dee98ae63e9f2786e4d62a912b8d2ecd84` and packaging checks. The latter changed only
-the distribution test and Studio workflow. The comparison point for generated OpenCode
-files is `42404fdf04d9c69052d483acee01cc216f787407`.
+Local code candidate `b6a0d693cac76692dca4bcacdf21d199ddb1644b` includes the input gate
+at `249614dee98ae63e9f2786e4d62a912b8d2ecd84` and packaging checks at
+`fc73637a3bfb374e68799080cd07dedf2f354246`. Generated OpenCode files were compared
+with `42404fdf04d9c69052d483acee01cc216f787407`. The Studio source and tests are unchanged
+between these revisions of the experimental writer.
 
 | Level | Result | Scope |
 | --- | --- | --- |
-| L1 | Pass | 187 renderer tests, Harness Core and 12 OpenCode outputs. Generated agents, activity plugin, scripts, configuration and capability page match the baseline. |
+| L1 | Pass | 193 renderer tests, Harness Core and 12 OpenCode outputs. Generated agents, activity plugin, scripts, configuration and capability page match the baseline. |
 | Packaging | Pass | Three uv distribution tests. Installed CLI outside checkout, isolated project preview, install, profiles, doctor, changed update, rollback, removal, Studio view and preserved OpenCode state. |
 | Studio | Pass | 15 Python tests, TypeScript and Vite build, seven browser tests. Checked both languages and light and dark Codex views. |
 | Guides | Pass | Eight matching command blocks. PowerShell 7.6.9 and Python 3.13.0 on Windows. Ran six noninteractive blocks in a disposable folder with a synthetic next checkout. Exercised the web paths separately in Studio tests. |
@@ -44,6 +45,26 @@ files is `42404fdf04d9c69052d483acee01cc216f787407`.
 | L2 controls | Pass with scripted provider | EF and ABC accepted controlled neutral inputs and rejected opaque ones. D stopped without a tool or edit. Scripted overlap cannot establish native parallelism. |
 | L3 | Partial, blocked | Retain D delivery and F closure only. A, B, C and E lack proof of independent input. |
 | L4 | Not run | Prerequisites unmet. No integrated success and no permission to retry. |
+
+### Writer review
+
+At `e3bb806` six deterministic regressions exposed state changes during host callbacks.
+A revoked read could reach authorization, expired approval could reserve ownership and
+lost journal entries could escape detection until reconciliation. During verification,
+late revocation or expiry could be overwritten by a success result. No such event is
+established for the historical live attempts.
+
+At `b6a0d69` the adapter rechecks authority after callbacks and validates both private
+records before launch and confirmation. A lost reservation stays spent. A completion
+without sufficient proof cannot be reported or retried. All six controls in
+[the Windows offline suite](../../tests/harness-core/test_renderer_kovan.py) failed
+before the change and passed afterward. The L1, packaging and scripted L2 rows above
+were repeated on this revision. The 750 ms scripted overlap is a fixture observation.
+
+The [D 21 receipt](l3-runbook-410.md#attempt-21) still establishes the observed single
+delivery at that revision. The proposal, file target and editor operation remain the same.
+The stricter journal and callback checks have offline coverage only. Reassess their
+native relevance before reusing D on a future client. Do not replay the historical edit.
 
 ### Native observations
 

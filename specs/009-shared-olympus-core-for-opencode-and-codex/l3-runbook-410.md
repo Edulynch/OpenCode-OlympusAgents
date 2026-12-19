@@ -277,6 +277,9 @@ and outside sentinel matched. No auth file persisted. The temporary environment
 was removed and all 15 personal configuration checks matched. D and AC09 remain
 open. No additional inference is authorized.
 
+See the [offline capability review](capabilities-410.md) for the proposed effect checks,
+the synthetic admission matrix and the limits of the denial experiment.
+
 ## Reproduce without credentials
 
 From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12

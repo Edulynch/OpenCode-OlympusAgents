@@ -57,6 +57,8 @@ def check_deferred_catalog(data, role):
 class Script:
     def __init__(self, name, failure):
         self.scope = l3.Scope(name)
+        self.labels = dict(vera="review_policy", atlas="plan_checks", veyra="trace_rule",
+                           talos="assess_risk", kovan="kovan")
         self.sent = set()
         self.seen = []
         self.sizes = []
@@ -151,14 +153,14 @@ class Script:
         else:
             for child in self.sent:
                 matches = [x for x in inputs if x["type"] == "agent_message"
-                           and x.get("author") == "/root/" + child and x.get("recipient") == "/root"]
+                           and x.get("author") == "/root/" + self.labels[child] and x.get("recipient") == "/root"]
                 if not matches:
                     return [wait]
                 assert len(matches) == 1 and ANSWERS[child] in str(matches[0]["content"])
             batch = self.scope.roles[2:] if len(self.sent) == 2 else ()
         if batch:
             self.sent.update(batch)
-            calls = [fn("spawn_agent", dict(agent_type=r, task_name=r, fork_turns="none",
+            calls = [fn("spawn_agent", dict(agent_type=r, task_name=self.labels[r], fork_turns="none",
                        message=QUESTIONS[r]), r) for r in batch]
             return calls if self.split_wait or self.status or self.recover else calls + [wait]
         assert self.sent == set(self.scope.roles)

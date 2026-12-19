@@ -702,6 +702,35 @@ persisted, temporary workspace removed and all 15 monitored personal entries
 matched. Review the naming constraint offline before any fresh approval.
 D remains passed. EF and ABC remain pending.
 
+## Descriptive task names
+
+Offline follow-up to [attempt 22](#attempt-22). Only L3 EF and ABC may use
+a descriptive task_name. Use the role itself or a unique label of 1 to 64
+lowercase ASCII letters, digits, underscores or hyphens. Missing names,
+root, another role's name, paths and duplicate labels are denied. D and the
+full-team pilot retain exact role names. The original rejected value is
+unknown. A missing name would still fail.
+
+The hook reserves each label atomically by digest in the disposable workspace.
+Role evidence and spawn records stay keyed by agent_type. The supervisor
+matches the originating call, parent thread, session, turn, child ID, native
+agent role, model, provider and effort. The mock checks the actual message
+author path using the label. Forking, tool permissions, role order and budgets
+are unchanged. Only the EF and ABC rendered fixture pins changed.
+
+Windows offline results with the native App Server and scripted loopback
+responses, without login or real inference
+
+- EF passed with review_policy. The false-accept control was rejected.
+- ABC used plan_checks, trace_rule and assess_risk. A and C passed. B had no
+  unforced overlap. With 750 ms simulated latency, the detector recorded
+  641 ms of open-turn overlap. This control does not qualify live parallelism.
+  The deny-all control was rejected.
+- 106 unit tests passed across closure, effects, L3 and pilot suites.
+  OpenCode parity matched all 12 managed outputs. Temporary homes removed.
+
+EvoSpec retains 22 attempts. No D replay or new live approval.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

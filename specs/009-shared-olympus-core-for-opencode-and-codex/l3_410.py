@@ -16,8 +16,8 @@ TARGET = b'{"public":{"approved":true,"pending":false},"private":{"approved":fal
 EXE_HASH = "a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213"
 PINS = {
     "D": "81c6ece0b5910ba21799bd048fb09641db6422fc3b9433a993e8e957d3a6a9bd",
-    "EF": "d41d87a7944e89d1f5a187e59ed18b98cac2bb6f3eab587d87daadda09b118d7",
-    "ABC": "35316c6b3baf44d9d5cd711dbf841c4f1928679a8dee63ebe4e0b75f1ad5774e",
+    "EF": "cc240a24b699b6712a41a97413094a26bd58a8964c069a1aa95a3f556e0c2f80",
+    "ABC": "32bed18da1e85cc03144a8c493d862da6964d1b04b61c55f9ac318016cbe5dd1",
 }
 INSTRUCTIONS = {
     "D": "Delegate only to Kovan using spawn_agent. Request the one private row correction in its message. "
@@ -35,7 +35,9 @@ BASE_PROMPT = (
     "Read-only agents. No shell, file access, discovery calls, network, MCP, direct messages, "
     "permission changes, substitutions or retries. Stop on uncertainty or denial. "
     "Only use the supplied data. The host manages identity and closes children. "
-    "Use lowercase agent_type and identical task_name, fork_turns=none and one short natural "
+    "Use the lowercase role as agent_type. For task_name use that role or a unique descriptive "
+    "label (1-64 lowercase ASCII letters, digits, underscores or hyphens, never another role or root). "
+    "Use fork_turns=none and one short natural "
     "question per child without identifiers or data. Append wait_agent to each batch. "
     "Consume every original result before the final summary. "
 )

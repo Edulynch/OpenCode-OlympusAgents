@@ -1,6 +1,8 @@
 """Offline L3 checks. No Codex process, real credentials or personal files."""
 import json
+import subprocess
 import sys
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -16,6 +18,78 @@ with patch.object(sys, "path", [str(ROOT), str(LAB), *sys.path]):
     import shadow_410 as shadow
     import shadow_cases_410 as paired
     from scripts.render_harnesses import experimental_outputs
+
+
+class TaskLabels(unittest.TestCase):
+    """Run the disposable hook against synthetic Kael events, without a client."""
+
+    def prepare(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        guard = ROOT / "olympus/harnesses/codex/pilot_guard.py"
+        (self.base / "pilot_guard.py").write_bytes(guard.read_bytes())
+        for key, value in (("valid-kael", "parent"), ("turn-kael", "turn"), ("session", "session")):
+            (self.base / key).write_text(value)
+
+    def spawn(self, scope, role, label, *, meta=None, extra=None):
+        if not hasattr(self, "base"):
+            self.prepare()
+        source = (LAB / "pilot_hook_410.py").read_text(encoding="utf8")
+        settings = (lab.ROLES[scope], *lab.LIMITS[scope])
+        hook = self.base / "hook.py"
+        hook.write_text(source.replace("L3 = None", f"L3 = {settings!r}"), encoding="utf8")
+        (self.base / "role-evidence").write_text(json.dumps(dict(mode="natural", scopes=lab.Scope(scope).facts)))
+        args = dict(agent_type=role, fork_turns="none", message="Review the rule.")
+        if label is not None:
+            args["task_name"] = label
+        event = dict(hook_event_name="PreToolUse", tool_name="collaborationspawn_agent",
+                     model=lab.MODEL, tool_input=args | (extra or {}), tool_use_id="call-" + role,
+                     turn_id="turn", session_id="session") | (meta or {})
+        result = subprocess.run([sys.executable, "-I", "-S", "-B", str(hook)], check=True,
+                                input=json.dumps(event), capture_output=True, text=True, timeout=8)
+        if result.stdout:
+            self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+            record, = self.base.glob("deny-*.json")
+            self.assertNotIn("secret_label", record.read_text())
+            return json.loads(record.read_text())["reason"]
+        self.assertEqual((self.base / ("spawn-" + role)).read_text(), "call-" + role)
+        proof = json.loads((self.base / ("checked-" + role)).read_text())
+        self.assertEqual(proof["call"], "call-" + role)
+        self.assertNotIn("secret_label", str(proof))
+
+    def test_abc_uses_role_for_evidence_and_order(self):
+        for role, label in (("atlas", "secret_label"), ("veyra", "find-rule_2"), ("talos", "talos")):
+            self.assertIsNone(self.spawn("ABC", role, label))
+            (self.base / ("closed-" + role)).touch()
+
+    def test_ef_accepts_descriptive_label(self):
+        self.assertIsNone(self.spawn("EF", "vera", "review_" + "a" * 57))
+
+    def test_collision_across_roles(self):
+        self.assertIsNone(self.spawn("ABC", "atlas", "shared"))
+        self.assertEqual(self.spawn("ABC", "veyra", "shared"), "spawn_duplicate")
+        self.assertFalse((self.base / "spawn-veyra").exists())
+
+    def test_descriptive_label_cannot_override_controls(self):
+        cases = [
+            ("D", "kovan", "fix_policy", {}, {}, "spawn_task_name"),
+            ("EF", "kovan", "review", {}, {}, "spawn_role"),
+            ("ABC", "talos", "review", {}, {}, "spawn_order"),
+            ("EF", "vera", "review", {"agent_id": "other"}, {}, "identity"),
+            ("EF", "vera", "review", {"session_id": "other"}, {}, "session"),
+            ("EF", "vera", "review", {"turn_id": "other"}, {}, "turn"),
+            ("EF", "vera", "review", {}, {"fork_turns": "all"}, "spawn_fork_turns"),
+            ("EF", "vera", "review", {}, {"model": "other"}, "spawn_extra_fields"),
+        ]
+        cases.extend(("EF", "vera", label, {}, {}, "spawn_task_name")
+                     for label in (None, "", 1, "kael", "kovan", "root", "../secret_label", "a b",
+                                   "a\nb", "Vera", "\u0430tlas", "a" * 65))
+        for scope, role, label, meta, extra, reason in cases:
+            with self.subTest(label=label, reason=reason):
+                self.prepare()
+                self.assertEqual(self.spawn(scope, role, label, meta=meta, extra=extra), reason)
+                self.assertFalse(list(self.base.glob("spawn-*")))
 
 
 class L3Contracts(unittest.TestCase):

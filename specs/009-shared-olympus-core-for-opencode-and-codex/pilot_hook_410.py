@@ -1,6 +1,8 @@
 """Host-installed only in the trusted disposable pilot directory."""
 
+import hashlib
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -146,7 +148,17 @@ try:
             require(isinstance(args, dict), "spawn_input")
             r = args.get("agent_type")
             require(r in roles[1:], "spawn_role")
-            require(args.get("task_name") == r, "spawn_task_name")
+            label = args.get("task_name")
+            if L3 and selected in (("vera",), ("atlas", "veyra", "talos")):
+                # A native child path label, never the role, evidence key or permission source.
+                require(isinstance(label, str) and re.fullmatch(r"[a-z0-9_-]{1,64}", label)
+                        and (label == r or label not in {"root", "kael", "atlas", "veyra",
+                                                         "talos", "kovan", "vera"}), "spawn_task_name")
+                # Atomic across concurrent ABC calls. Keep arbitrary labels out of filenames.
+                key = hashlib.sha256(label.encode("ascii")).hexdigest()
+                (base / ("task-label-" + key)).touch(exist_ok=False)
+            else:
+                require(label == r, "spawn_task_name")
             require(args.get("fork_turns") == "none", "spawn_fork_turns")
             require(
                 set(args) <= {"agent_type", "task_name", "message", "fork_turns"},

@@ -13,6 +13,8 @@ with patch.object(sys, "path", [str(ROOT), str(LAB), *sys.path]):
     import l3_mock_410 as mock
     import l3_evospec_410 as bridge
     import supervisor_410 as supervisor
+    import shadow_410 as shadow
+    import shadow_cases_410 as paired
     from scripts.render_harnesses import experimental_outputs
 
 
@@ -90,6 +92,33 @@ class L3Contracts(unittest.TestCase):
         self.assertTrue(lab.kovan.TOOL["tools"][0]["deferLoading"])
         with self.assertRaises(ValueError):
             lab.kovan_guide("unreviewed specialist policy")
+
+    def test_shadow_cannot_start_authenticated_or_non_d_sessions(self):
+        with patch("subprocess.Popen") as start:
+            for name, options in (("D", {}), ("EF", dict(fixture="http://127.0.0.1:1/v1")),
+                                  ("D", dict(fixture="http://127.0.0.1:1/v1", login=lambda fn: None)),
+                                  ("D", dict(fixture="https://example.invalid/v1"))):
+                with self.assertRaises(ValueError):
+                    lab.run(name, audit={}, shadow=True, **options)
+            start.assert_not_called()
+
+    def test_shadow_is_observational_and_uses_only_bounded_labels(self):
+        for label, event, state, expected in paired.cases():
+            if label not in {"filtered", "child exec", "proposal during status", "stale session"}:
+                continue
+            with self.subTest(label=label):
+                plain, _ = paired.replay(event, state, False)
+                observed, rows = paired.replay(event, state, True)
+                self.assertEqual(plain, observed)
+                self.assertNotIn("private-", json.dumps(rows))
+                result, = shadow.compare(rows)
+                self.assertEqual((result["current"], result["shadow"]), expected)
+
+    def test_shadow_never_turns_incomplete_evidence_into_a_pass(self):
+        with self.assertRaises(ValueError):
+            shadow.compare([{"error": "snapshot"}])
+        with self.assertRaises(ValueError):
+            shadow.compare([{"current": "error"}])
 
     def test_pinned_inputs(self):
         for name, roles in lab.ROLES.items():

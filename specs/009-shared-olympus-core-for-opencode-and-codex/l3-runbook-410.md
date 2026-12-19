@@ -280,6 +280,9 @@ open. No additional inference is authorized.
 See the [offline capability review](capabilities-410.md) for the proposed effect checks,
 the synthetic admission matrix and the limits of the denial experiment.
 
+The [shadow comparison](capabilities-410.md#offline-shadow-comparison) includes an
+optional D-only replay and the separate synthetic matrix. Neither enables live shadow mode.
+
 ## Reproduce without credentials
 
 From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12

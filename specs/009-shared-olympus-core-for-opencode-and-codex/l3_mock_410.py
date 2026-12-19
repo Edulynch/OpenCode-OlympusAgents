@@ -166,10 +166,12 @@ def measure(samples):
     return json.loads(subprocess.check_output(["node", "-e", js], input=json.dumps(samples).encode()))
 
 
-def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False, status=False):
+def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False, status=False, shadow=False):
     if (status and split_wait) or ((split_wait or status) and (failure or name != "D")) or (
             failure == "list-agents" and name != "D"):
         raise ValueError("Use a single D probe")
+    if shadow and name != "D":
+        raise ValueError("shadow supports D only")
     script = Script(name, failure)
     script.latency = latency
     script.split_wait = split_wait
@@ -213,7 +215,7 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
     with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            l3.run(name, fixture=f"http://127.0.0.1:{server.server_port}/v1", audit=audit)
+            l3.run(name, fixture=f"http://127.0.0.1:{server.server_port}/v1", audit=audit, shadow=shadow)
         except Exception:
             if errors:
                 raise errors[0]
@@ -257,6 +259,18 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
             assert script.seen == [row[0] for row in audit["meter"]]
         finally:
             server.shutdown()
+    if shadow:
+        from shadow_410 import compare
+        assert audit["removed"]
+        rows = compare(audit.pop("observations"))
+        if failure in ("list-agents", "wrong-role"):
+            assert len(rows) == 1 and rows[0]["current"] == rows[0]["shadow"] == "stop"
+        if not failure:
+            assert {"delegate", "wait", "propose"} <= {r["effect"] for r in rows}
+            if script.status:
+                assert {"status", "verify-status"} <= {r["effect"] for r in rows}
+        audit["shadow"] = rows
+        print("shadow", json.dumps(rows))
     print("L3", name, failure or ("partial" if audit.get("blocked") else "success"), "verified", script.seen, "input bytes", script.sizes,
           "seconds", audit["elapsed"], "removed", audit["removed"])
     if estimate:
@@ -269,10 +283,11 @@ if __name__ == "__main__":
     parser.add_argument("name", choices=list(l3.ROLES))
     parser.add_argument("--negative", choices=["wrong-role", "false-accept", "deny-all", "budget",
                                                "no-tool", "read-only", "false-delivery", "list-agents"])
+    parser.add_argument("--shadow", action="store_true")
     parser.add_argument("--status", action="store_true")
     parser.add_argument("--split-wait", action="store_true")
     parser.add_argument("--estimate", action="store_true")
     parser.add_argument("--latency-ms", type=int, choices=range(0, 2001), default=0, metavar="0..2000")
     args = parser.parse_args()
     rehearse(args.name, args.negative, estimate=args.estimate, latency=args.latency_ms / 1000,
-             split_wait=args.split_wait, status=args.status)
+             split_wait=args.split_wait, status=args.status, shadow=args.shadow)

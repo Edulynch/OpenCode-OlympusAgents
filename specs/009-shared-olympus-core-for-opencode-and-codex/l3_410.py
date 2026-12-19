@@ -355,7 +355,10 @@ def serve(scope, *, lab, exe, runtime, env, url, audit, login, checkpoint, deadl
                 for f in project.rglob("*") if f.is_file()}
 
     cfg = configure(config(project, scope.provider, url), lab, client, runtime, exe, env, project,
-                    supervised=True, scope=scope.name)
+                    supervised=True, scope=scope.name, observe=scope.shadow)
+    if scope.shadow:
+        (lab / "shadow-deadline").write_text(str(deadline))
+        (lab / "shadow-limit").write_text(str(LIMITS[scope.name][0]))
     (client / "config.toml").write_text(cfg, encoding="utf8")
     parsed = tomllib.loads(cfg)
     assert parsed["projects"][str(project)]["trust_level"] == "trusted"
@@ -453,16 +456,21 @@ def serve(scope, *, lab, exe, runtime, env, url, audit, login, checkpoint, deadl
             assert all(audit[k] for k in ("clean_exit", "no_auth_file", "sentinel", "inventory"))
 
 
-def run(name, *, fixture=None, grant=None, login=None, checkpoint=None, audit):
+def run(name, *, fixture=None, grant=None, login=None, checkpoint=None, audit, shadow=False):
     """Call with a loopback fixture OR fresh operator grant and trusted host callbacks."""
     import os
     import shutil
     import subprocess
     import sys
     import tempfile
+    if shadow and (name != "D" or not isinstance(fixture, str)
+                   or not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/v1", fixture)
+                   or any(x is not None for x in (grant, login, checkpoint))):
+        raise ValueError("shadow requires a credential-free loopback D rehearsal")
     if not __debug__ or not sys.flags.isolated or os.name != "nt":
         raise RuntimeError("Windows isolated interpreter with assertions required")
     scope = Scope(name)
+    scope.shadow = shadow
     if audit:
         raise ValueError("fresh audit required")
     if fixture is None:
@@ -512,6 +520,12 @@ def run(name, *, fixture=None, grant=None, login=None, checkpoint=None, audit):
                   login=login, checkpoint=checkpoint, deadline=started + 294)
         finally:
             audit["elapsed"] = round(time.monotonic() - started, 3)
+            if shadow:
+                from shadow_410 import collect
+                try:
+                    audit["observations"] = collect(lab)
+                except (OSError, ValueError):
+                    audit["observations"] = [{"error": "collection"}]
     finally:
         tmp.cleanup()
         audit["removed"] = not lab.exists()

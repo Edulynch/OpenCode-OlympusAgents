@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 
-def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False, scope=None):
+def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False, scope=None, observe=False):
     """Trust only this temporary hook in the disposable client."""
     import shutil
     from olympus.harnesses.codex import pilot_guard
@@ -27,6 +27,12 @@ def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False,
             events.append("PostToolUse")
     else:
         hook.write_text(HOOK, encoding="utf8")
+    if observe:
+        import tomllib
+        if not supervised or scope != "D" or tomllib.loads(cfg)["model_provider"] != "offline":
+            raise ValueError("shadow requires offline D")
+        hook = lab / "observer.py"
+        shutil.copyfile(Path(__file__).with_name("shadow_410.py"), hook)
     cmd = subprocess.list2cmdline([str(runtime), "-I", "-S", "-B", str(hook)])
     for event in events:
         matcher = 'matcher="^collaborationlist_agents$"\n' if event == "PostToolUse" else ""

@@ -2,7 +2,7 @@
 
 [Plan](plan.md) · [Attempt 16](l3-runbook-410.md#attempt-16) · [Qualification](qualification-410.md)
 
-**Research proposal only.** Baseline `a3d73bd`, Feature 009, T006, AC09 blocked.
+**Original research proposal.** See the [offline shadow results](#offline-shadow-comparison) below. Baseline `a3d73bd`, Feature 009, T006, AC09 blocked.
 No changes to runtime permissions, shared Core, installed clients or historical evidence.
 Windows Codex CLI 0.179.0, real App Server with scripted loopback responses. No live sampling.
 
@@ -101,7 +101,7 @@ summary where pending. The measured 4/5/6 paths leave 2/1/0 slots. Do not assume
 slot on the status path. Keep the six-call, 60,000 inclusive input, 3,000 inclusive output
 and 300-second limits. Prior authorizations are spent.
 
-## Next offline gate
+## Original offline qualification plan
 
 - Compare the proposed verdict to the current hook without changing actual admissions.
   Record only canonical operation, argument shape, binding status, effect, decision and stage.
@@ -110,3 +110,87 @@ and 300-second limits. Prior authorizations are spent.
   Assert zero unauthorized writes and at most one verified delivery.
 - Prove the optional denial path through cleanup with a simulated provider before considering
   any policy switch. Require an explicit fresh budget for any native model session.
+
+## Offline shadow comparison
+
+Baseline `926f53f` plus this change. Local Windows CLI 0.179.0 and a scripted loopback
+provider. No native model calls or new EvoSpec attempt. The [observer](shadow_410.py)
+is opt-in for disposable D only. The original hook, policy, editor and supervisor
+retain authority. Real grants, login callbacks, remote endpoints and other scopes
+are rejected in shadow mode.
+
+### Reproduce
+
+From the repository root, with the [D lab prerequisites](l3-runbook-410.md#reproduce-without-credentials),
+run the following commands. The first requires Python only and never starts a client or editor.
+
+```powershell
+$p = 'specs/009-shared-olympus-core-for-opencode-and-codex'
+python3.12 -I -B -X utf8 "$p/shadow_cases_410.py"
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --shadow
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --shadow --split-wait
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --shadow --status
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --shadow --negative list-agents
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --shadow --negative wrong-role
+```
+
+The observer takes a bounded snapshot before invoking the unmodified hook on the same
+input. It preserves stdout and exit behavior. Only sanitized classifications and control
+flags are retained temporarily. Comparison runs after cleanup. The candidate receives
+no grant, callback, client, actor ID, raw arguments or directory handle. The report
+contains actor, binding check, operation, effect, input shape, stage and both decisions.
+A hook pass means the event can proceed to subsequent checks. It never proves a write.
+Use host receipts, inventory, cleanup and the isolated editor verdict separately.
+
+### Paired comparison
+
+The [matrix](shadow_cases_410.py) ran 28 isolated cases, each against the original hook
+with and without observation. Structured output, denial reasons and compared marker
+effects matched in all 28 pairs. The comparison excludes timestamps, generated denial
+file names, instrumentation files and host acknowledgment markers.
+
+| Active hook | Shadow | Cases | Interpretation |
+| --- | --- | ---: | --- |
+| Same | Same | 17 | Includes normal waits and proposals, malformed status results, stale identity and unknown operations |
+| pass | stop | 9 | Long or invalid waits, generic child exec, two invalid proposals, duplicate proposal, status after reservation, expired deadline and exhausted continuation budget |
+| pass | defer | 1 | A typed proposal arrived while the status result was pending |
+| stop | deny-review | 1 | A filtered status read was denied with at least four slots remaining |
+
+No denied operation became a pass. The historical attempt 16 remains unmapped. This
+comparison cannot establish that its denial was avoidable. A proposed stop at the hook
+can also move a downstream rejection earlier. It does not demonstrate an unauthorized
+write in the original system.
+
+### Native event sequences with simulated responses
+
+| D run | Model requests | Active result | Shadow observations |
+| --- | ---: | --- | --- |
+| Combined wait | 4 | One verified delivery | All three tool events matched |
+| Separate wait | 5 | One verified delivery | All three tool events matched |
+| Status read | 6 | One verified delivery | Proposal observed during pending status. Post-check saw the writer lock in one of two runs |
+| Status before spawn | 1 | Denied without delivery | Both stop |
+| Wrong specialist | 1 | Denied without delivery | Both stop |
+
+Both status rehearsals showed the same first divergence. The later post-check was
+classified as pass before reservation in one run and stop after reservation in another.
+The observer samples real markers without locking them. It does not simulate the state
+that would have followed a different decision. A writer lock proves reservation only.
+Timing and instrumentation can change event order. Do not count a later divergence as
+an independent failure or use a single trace to claim enforcement.
+
+### Recommendation
+
+Keep the candidate observational. Enforce mutual exclusion between pending status
+validation and writer reservation in a separate offline candidate before promotion.
+A deferred proposal must be revalidated while its original binding and grant remain
+valid. No second tool call or second grant. A missing result or expired deadline must
+stop before editing. Keep the typed editor as the only writer.
+
+The deny-review label grants no continuation. The shadow can flag remaining call
+capacity, but a future host would still need to prove no disclosure, no effects,
+no earlier recovery, sufficient tokens and time, and correlated denial before continuing.
+The recovery path through cleanup has not been qualified. Retain the existing limits.
+
+FAST Windows discovery includes [focused shadow tests](../../tests/harness-core/test_renderer_l3.py).
+The complete matrix stays a separate offline command. Local validation passed 120
+renderer tests, Core qualification and OpenCode parity. AC09 remains open.

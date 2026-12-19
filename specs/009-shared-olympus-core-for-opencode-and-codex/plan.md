@@ -13,9 +13,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 ### #410 / T006 / AC09 / Blocked
 
 [Attempt 16](l3-runbook-410.md#attempt-16) blocked. Unknown Kael operation.
-[Offline capability review](capabilities-410.md): direct typed Kovan delivery passed
-without generic exec. One denied read reached Kael but failed final acceptance.
-Shadow evaluation only proposed. No live approval. AC09 open.
+[Offline shadow comparison](capabilities-410.md#offline-shadow-comparison):
+28 pairs, 11 differences, no new permissions. Status validation can overlap writer
+reservation. Test serialization offline before promotion. No live approval. AC09 open.
 
 #### Earlier observations
 

@@ -678,6 +678,9 @@ def _python_verify(source: Path, root: Path, version: str,
     from . import config_apply_transaction
 
     try:
+        if sys.platform.startswith("linux"):
+            # Same root checks as install, uninstall and global config edits.
+            _ensure_linux_directory(root, create=False)
         if config_apply_transaction.pending(root):
             raise GlobalFault("global_apply_recovery_pending",
                               "A global lifecycle/apply or source-edit journal is pending.")

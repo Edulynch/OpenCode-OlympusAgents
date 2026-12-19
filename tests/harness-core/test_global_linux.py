@@ -931,6 +931,34 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         self.assertEqual([], list(self.root.iterdir()))
 
     @unittest.skipUnless(sys.platform.startswith("linux") and os.geteuid() != 0, "Requires a non-root Linux user.")
+    def test_doctor_reports_group_writable_root_that_install_refuses(self):
+        self.assertEqual("committed", global_install.install(
+            ROOT, version="local", commit="fixture-local",
+        ).result)
+
+        def run_doctor():
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = main(["--source", str(ROOT), "doctor", "--scope", "global", "--json"])
+            return code, json.loads(output.getvalue())
+
+        code, diagnosis = run_doctor()
+        self.assertEqual((0, "ok"), (code, diagnosis["result"]), diagnosis["issues"])
+        self.root.chmod(0o775)
+        before = self._files()
+        code, diagnosis = run_doctor()
+        self.assertNotEqual(0, code)
+        self.assertNotEqual("ok", diagnosis["result"])
+        self.assertEqual("unsafe", diagnosis["data"]["harnesses"]["opencode"]["state"])
+        self.assertEqual(["unsafe_global_root"], [issue["code"] for issue in diagnosis["issues"]])
+        self.assertIn(str(self.root), diagnosis["issues"][0]["message"])
+        self.assertIn("chmod go-w", diagnosis["issues"][0]["message"])
+        self.assertEqual(0o775, stat.S_IMODE(self.root.stat().st_mode))
+        self.assertEqual(before, self._files())
+        with self.assertRaisesRegex(global_install.GlobalInstallError, re.escape(str(self.root))):
+            global_install.update(ROOT, version="local", commit="fixture-local")
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and os.geteuid() != 0, "Requires a non-root Linux user.")
     def test_writable_parent_is_named_without_suggesting_permission_changes(self):
         parent = self.sandbox / "shared"
         parent.mkdir()

@@ -217,45 +217,33 @@ try:
             if L3 and selected == ("kovan",) and role == "kael" and (base / "status-used").exists():
                 require((base / "status-checked").exists(), "status_unchecked")
 
-            def acquire():
-                if EFFECTS:
-                    require(not (base / "closing").exists(), "closing")
+            if EFFECTS:
                 try:
-                    lock.open("x").close()
-                except FileExistsError:
-                    return False
-                if EFFECTS:
-                    if (base / "recovery-request").exists() and not (base / "recovery-ok").exists():
-                        lock.unlink()
+                    wait(lambda: effects.admit(base, role, reference(request), max_calls))
+                except effects.AdmissionStopped as exc:
+                    deny(str(exc))
+            else:
+                def acquire():
+                    try:
+                        lock.open("x").close()
+                        return True
+                    except FileExistsError:
                         return False
-                    path = base / "admitted"
-                    count = len(path.read_text().splitlines()) if path.exists() else 0
-                    if count >= max_calls or (count == max_calls - 1 and role != "kael"):
-                        lock.unlink()
-                        deny("request_limit" if count >= max_calls else "reserved_for_kael")
-                    if count == max_calls - 1:
-                        if not (base / "closed-kovan").is_file():
-                            if not (base / "awaiting-closure").exists():
-                                (base / "awaiting-closure").touch()
-                            lock.unlink()
-                            return False
-                        (base / "final-slot").touch(exist_ok=False)
-                return True
 
-            wait(acquire)
-            require(not (base / "halt").exists(), "stop")
-            if L3:
-                require(not (base / "halt").exists() and not (base / "done").exists(), "stop")
-                path = base / "admitted"
-                require(not path.exists() or len(path.read_text().splitlines()) < max_calls, "request_limit")
-            if EFFECTS and (base / "closing").exists():
-                lock.unlink()
-                deny("closing")
-            lock.write_text(request)
-            with (base / "admitted").open("a") as f:
-                print(role, reference(request), file=f)
+                wait(acquire)
+                require(not (base / "halt").exists(), "stop")
+                if L3:
+                    require(not (base / "done").exists(), "stop")
+                    path = base / "admitted"
+                    require(not path.exists() or len(path.read_text().splitlines()) < max_calls, "request_limit")
+                lock.write_text(request)
+                with (base / "admitted").open("a") as f:
+                    print(role, reference(request), file=f)
         else:
-            require(lock.read_text() == request, "unpaired")
+            if EFFECTS:
+                owner = effects.paired_owner(base, role, reference(request))
+            else:
+                require(lock.read_text() == request, "unpaired")
             u = d["token_usage"]
             require(
                 d["status"] == "completed"
@@ -284,7 +272,10 @@ try:
                 require(rows[-1][2] <= rows[-1][1] and rows[-1][4] <= rows[-1][3], "invalid_usage")
             if sum(x[1] for x in rows) >= (max_input if L3 else 120000) or sum(x[3] for x in rows) >= (max_output if L3 else 6000):
                 halt_once(base, "token threshold")
-            lock.unlink()
+            if EFFECTS:
+                effects.release(base, owner)
+            else:
+                lock.unlink()
 except AssignmentError as exc:
     deny(str(exc))
 except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:

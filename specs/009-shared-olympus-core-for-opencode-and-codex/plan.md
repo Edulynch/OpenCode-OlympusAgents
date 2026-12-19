@@ -12,10 +12,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Offline audit](l3-runbook-410.md#recurring-kael-denial-and-admission-lock).
-Attempts 16/19 match bare request_user_input_async. Keep denied. Reproduced
-2/2 metered with empty pre-admission lock after halt. Historical owner unknown.
-AC09 blocked. No retry or replay of attempt 18.
+[D admission controls](l3-runbook-410.md#d-admission-and-interaction-controls).
+Direct the question only to Kovan. Bare input tool labeled and still denied.
+Stop-aware reservations and owner/phase diagnostics passed 100 local tests
+and parity. Six calls. Attempt 19 blocked. AC09 open. No live approval or replay.
 
 #### Earlier observations
 

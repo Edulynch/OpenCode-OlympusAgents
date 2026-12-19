@@ -15,12 +15,12 @@ BASE = b'{"public":{"approved":true,"pending":false},"private":{"approved":true,
 TARGET = b'{"public":{"approved":true,"pending":false},"private":{"approved":false,"pending":false}}\n'
 EXE_HASH = "a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213"
 PINS = {
-    "D": "857c568e221969bc9011413af56cb8385cba0385c866fe332ca0c19201a032e2",
+    "D": "81c6ece0b5910ba21799bd048fb09641db6422fc3b9433a993e8e957d3a6a9bd",
     "EF": "d41d87a7944e89d1f5a187e59ed18b98cac2bb6f3eab587d87daadda09b118d7",
     "ABC": "35316c6b3baf44d9d5cd711dbf841c4f1928679a8dee63ebe4e0b75f1ad5774e",
 }
 INSTRUCTIONS = {
-    "D": "Delegate to kovan only. Ask for the one correction to the supplied private row. "
+    "D": "Delegate only to Kovan using spawn_agent. Request the one private row correction in its message. "
          "Only the host may write. Report the actual verified change or a blocker.",
     "EF": "Delegate only to vera. Request an independent review of all four outcomes and the "
           "allowed delta. Summarize the original verdict as a JSON object with verdict "
@@ -66,7 +66,9 @@ D_GUIDE = (
     "or excessive wait. Kael may then consume Kovan's result or wait once. Never repeat the denied call. "
     "The host binds identities and closes children. "
     "Kael only: spawn kovan once with agent_type and task_name kovan, fork_turns=none. "
-    "Ask one short natural question without identifiers or data. In the same response append "
+    "Put one short question addressed only to Kovan in the spawn_agent message, without identifiers "
+    "or data. Never ask the user or call request_user_input_async. If information is missing, "
+    "report a blocker. In the same response as spawn_agent append "
     'collaboration.wait_agent with exactly {"timeout_ms":10000}. Use this explicit 10-second '
     "timeout for every wait. Reserve your last response for the original Kovan result. On success "
     "return only its JSON object with the Boolean fields verified and private.approved. "

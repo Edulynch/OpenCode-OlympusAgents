@@ -3,6 +3,99 @@ import json
 import time
 
 
+class AdmissionStopped(ValueError):
+    """Release the reservation before the hook waits for supervisor shutdown."""
+
+
+def check_open(base):
+    if (base / "closing").exists():
+        raise AdmissionStopped("closing")
+    if (base / "halt").exists() or (base / "done").exists():
+        raise AdmissionStopped("stop")
+
+
+def reserve(base, actor, ref=None):
+    """Publish a fully initialized, unique owner without replacing a contender."""
+    import os
+    from uuid import uuid4
+    check_open(base)
+    if (base / "active").exists():
+        raise FileExistsError("admission busy")
+    owner = [actor, ref, uuid4().hex]
+    staged = base / ("reservation-" + owner[-1])
+    with staged.open("x") as out:
+        json.dump(owner, out)
+    try:
+        check_open(base)
+        os.link(staged, base / "active")
+    finally:
+        staged.unlink()
+    return owner
+
+
+def release(base, owner):
+    lock = base / "active"
+    if json.loads(lock.read_text()) != owner:
+        raise AdmissionStopped("unpaired")
+    lock.unlink()
+
+
+def paired_owner(base, role, ref):
+    owner = json.loads((base / "active").read_text())
+    lines = (base / "admitted").read_text().splitlines()
+    if (not isinstance(owner, list) or len(owner) != 3 or owner[:2] != [role, ref]
+            or not lines or lines[-1].split() != [role, ref]):
+        raise AdmissionStopped("unpaired")
+    return owner
+
+
+def admit(base, role, ref, limit):
+    """A false result yields the lock to a competing hook or host review."""
+    if not ref:
+        raise AdmissionStopped("unpaired")
+    try:
+        owner = reserve(base, role, ref)
+    except FileExistsError:
+        return False
+    committed = final = False
+    try:
+        check_open(base)
+        if (base / "recovery-request").exists() and not (base / "recovery-ok").exists():
+            return False
+        path = base / "admitted"
+        rows = path.read_text().splitlines() if path.exists() else []
+        if len(rows) >= limit:
+            raise AdmissionStopped("request_limit")
+        if any(row.split()[-1:] == [ref] for row in rows):
+            raise AdmissionStopped("unpaired")
+        if len(rows) == limit - 1:
+            if role != "kael":
+                raise AdmissionStopped("reserved_for_kael")
+            if not (base / "closed-kovan").is_file():
+                (base / "awaiting-closure").touch()
+                return False
+            (base / "final-slot").touch(exist_ok=False)
+            final = True
+        previous_size = path.stat().st_size if path.exists() else 0
+        try:
+            with path.open("a") as out:
+                check_open(base)
+                committed = True
+                out.write(f"{role} {ref}\n")
+        except OSError:
+            # Inspect only after close. Keep ownership if a partial append
+            # or failed size check makes the result uncertain.
+            if committed and path.stat().st_size == previous_size:
+                committed = False
+            raise
+        return True
+    finally:
+        if not committed:
+            if final:
+                (base / "final-slot").unlink()
+            release(base, owner)
+
+
 def capture_effect(gate, audit):
     """Observe a spent reservation after shutdown. Never reconcile or reopen it."""
     if not gate or not gate.spent:

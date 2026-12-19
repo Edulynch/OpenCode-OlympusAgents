@@ -31,6 +31,8 @@ def tool_identity(name):
     """Only emit known labels. Fingerprint unknown bounded identifiers without arguments."""
     if not isinstance(name, str) or not name or len(name) > 256 or not name.isascii() or not name.isprintable():
         return {"tool": "unknown", "tool_shape": "invalid", "tool_ref": None}
+    if name == "request_user_input_async":
+        return {"tool": "functions.request_user_input_async", "tool_shape": "bare", "tool_ref": reference(name)}
     canonical = TOOLS.get(name)
     return {
         "tool": canonical or "unknown",

@@ -552,6 +552,55 @@ conditions. Record sanitized lock phase and role, with unknown as a valid
 diagnostic. Test denial before and after acquisition, interruption after
 metering and competing ownership offline. No automatic retry or new grant.
 
+## D admission and interaction controls
+
+Baseline `f066cef`, following the [denial investigation](#recurring-kael-denial-and-admission-lock).
+Only supervised D changes the admission protocol. The role guide explicitly
+directs the question to Kovan in the spawn message. Missing information calls
+for a blocker. The diagnostic registry labels the exact bare name
+`request_user_input_async` as `functions.request_user_input_async` with shape
+bare. The permission hook still denies it. No general suffix matching.
+
+[The admission helper](d_effects_410.py) checks halt, done and closing before
+claiming, after claiming and before appending. Each contender publishes a
+complete private record using an exclusive hard link in the disposable lab.
+The temporary volume must support hard links. Failure stops the hook. A unique
+owner token prevents a stale reservation from releasing a newer owner.
+Release interrupted reservations before waiting for shutdown, including any
+unused final-slot marker. Keep committed or uncertain writes locked for a
+matching post-hook or teardown. A forced process kill can still leave a marker.
+Never unlock an unknown owner on the basis of elapsed time.
+
+[Snapshots](d_closure_410.py) separate receipts_matched from accounted. The
+latter also requires an idle lock. root.closure includes lock_state with a
+bounded owner and phase (idle, reserved, admitted, metered, review or unknown).
+The supervisor owns review reservations separately. Raw identifiers and
+ownership tokens are excluded from this diagnostic.
+
+### Hook-only regression
+
+Isolated Windows Python hooks with synthetic identity and consumption data,
+including the exact bare diagnostic label, reproduced these outcomes.
+
+| Sequence | Admissions / receipts | Lock | Accounted |
+| --- | --- | --- | --- |
+| Denial only | 2 / 2 | Idle | Yes |
+| Denial then child pre-hook | 2 / 2 | Idle before and after done | Yes |
+| Child admitted then denial | 3 / 2 | Kovan, admitted | No |
+| Closing before child pre-hook | 2 / 2 | Idle | Yes |
+
+The second row previously left an empty lock. Clean accounting does not
+reverse a denial. The third row retains a real pending admission in the
+synthetic ledger. The historical lock owner remains unknown.
+
+FAST Windows discovery includes [the regression suite](../../tests/harness-core/test_renderer_effects.py).
+Checks cover stop markers on both sides of acquisition, interrupted appends,
+final-slot rollback, competing owners, mismatched usage, metered locks and
+legacy unknown markers. No client, model, actual user interaction, editor
+invocation or replay. Six requests remain the ceiling. Native model behavior
+and AC09 remain unqualified.
+Local checks passed 100 tests and read-only parity for 12 OpenCode outputs.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

@@ -528,7 +528,7 @@ def _supervise(
             audit.update(closure.snapshot(lab, LIMITS["D"][0]), halt=lines("halt"), roles=list(roster.values()))
             root["closure"] = {key: audit.get(key) for key in (
                 "terminal_order", "at_root", "child_pending_at_root", "drain",
-                "slots", "active_lock", "accounted")}
+                "slots", "active_lock", "lock_state", "receipts_matched", "accounted")}
             root["closure"]["reserved"] = (lab / "final-slot").exists()
             root["closure"]["waited_for_child"] = (lab / "awaiting-closure").exists()
             audit["short_wait"] = (lab / "short-wait").exists()
@@ -792,7 +792,7 @@ def _supervise(
                     if tid == parent:
                         (lab / "closing").touch(exist_ok=False)
                         current_slots = closure.snapshot(lab, LIMITS["D"][0])
-                        audit["at_root"] = {key: current_slots[key] for key in ("slots", "active_lock")}
+                        audit["at_root"] = {key: current_slots[key] for key in ("slots", "active_lock", "lock_state", "receipts_matched")}
                 if scope and scope.name == "D" and roster[tid] == "kovan":
                     (lab / "status-open").unlink()
                     record_kovan_delivery(audit["kovan"], gate, received)
@@ -848,15 +848,15 @@ def _supervise(
                     raise RuntimeError("unconfirmed recovery")
                 # Exclude new admissions while accounting. Drain native events while
                 # an earlier response is still being metered by the hook process.
-                lock = lab / "active"
                 try:
-                    lock.touch(exist_ok=False)
+                    review_owner = effects.reserve(lab, "supervisor")
                 except FileExistsError:
                     if q.empty():
                         time.sleep(0.01)
                         continue
                 else:
                     try:
+                        effects.check_open(lab)
                         recovered = effects.review(
                             lab, run, guard=pilot_guard, limits=LIMITS["D"], session=session,
                             parent=parent, turn=rootturn, started=calls,
@@ -867,7 +867,7 @@ def _supervise(
                         audit["recovery"] = ("denied wait verified" if recovered["reason"] == "wait_budget"
                                              else "denied status filter verified")
                     finally:
-                        lock.unlink()
+                        effects.release(lab, review_owner)
             m = nextmsg()
             event(m)
             drain()

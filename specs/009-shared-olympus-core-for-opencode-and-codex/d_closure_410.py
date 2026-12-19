@@ -4,6 +4,32 @@ import queue
 import time
 
 
+def lock_state(base, admissions, slots):
+    """Sanitize the private reservation. Never report request IDs or ownership tokens."""
+    unknown = dict(owner="unknown", phase="unknown")
+    try:
+        value = json.loads((base / "active").read_text())
+    except FileNotFoundError:
+        return dict(owner=None, phase="idle")
+    except (ValueError, OSError, RecursionError):
+        return unknown
+    if not isinstance(value, list) or len(value) != 3:
+        return unknown
+    actor, ref, token = value
+    if not isinstance(token, str) or len(token) != 32:
+        return unknown
+    if actor == "supervisor" and ref is None:
+        return dict(owner=actor, phase="review")
+    if actor not in ("kael", "kovan") or not isinstance(ref, str) or not ref:
+        return unknown
+    if [actor, ref] not in admissions:
+        return dict(owner=actor, phase="reserved")
+    if admissions[-1] != [actor, ref]:
+        return unknown
+    phase = {"metered": "metered", "pending": "admitted"}.get(slots[-1]["state"], "unknown")
+    return dict(owner=actor, phase=phase)
+
+
 def snapshot(base, limit):
     """Keep ordinal and actor, never the raw request or response."""
     def lines(name):
@@ -38,10 +64,12 @@ def snapshot(base, limit):
             elif invalid:
                 state = "invalid"
         slots.append(dict(slot=index + 1, actor=entry[0] if valid else "unknown", state=state))
-    busy = (base / "active").exists()
-    matched = (not busy and not invalid and 0 < len(slots) == len(meter) <= limit
+    lock = lock_state(base, admissions, slots)
+    busy = lock["phase"] != "idle"
+    matched = (not invalid and 0 < len(slots) == len(meter) <= limit
                and all(row["state"] == "metered" for row in slots))
-    return dict(slots=slots, active_lock=busy, accounted=matched, admitted=len(slots), meter=meter)
+    return dict(slots=slots, active_lock=busy, lock_state=lock, receipts_matched=matched,
+                accounted=matched and not busy, admitted=len(slots), meter=meter)
 
 
 def drain(base, inbox, observe, child_pending, audit, limit, *, clock=time.monotonic):

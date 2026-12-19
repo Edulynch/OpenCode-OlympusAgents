@@ -68,6 +68,49 @@ diagnosis and F for closure. One matching trace can satisfy multiple checks.
 Reuse F from another probe when possible. These are six assertions, not a quota
 of six live runs.
 
+## D and E offline results
+
+Baseline 3b64ace plus the [independent fixtures](independent_410.py).
+All three Windows trials used the [native host](native_identity_410.py),
+the pinned Codex App Server, a read-only parent and one depth-one child.
+The scripted provider accepted only unauthenticated loopback requests.
+Each trial started with an isolated client, project and journal. No team
+prerequisites were fabricated. The full-team supervisor and hooks were
+unchanged. The independent fixture uses its own restricted task guide and
+host checks. It does not exercise the six-role hook chain.
+
+| Selector | Local requests | Observed outcome |
+| --- | ---: | --- |
+| probe-d | 4 | Kovan medium, one verified delivery, grant retired and replay refused |
+| probe-e | 3 | Vera high, scripted PASS for the exact correction, no edit |
+| probe-e-private | 3 | Vera high, scripted FAIL for retained private approval, no edit |
+
+D used the real Windows isolated editor. The host verified the entire inventory,
+exact target bytes, all four cells and the outside sentinel. The host reviewed
+the disposable result for grant retirement. This is not a Vera acceptance.
+E started from separate synthetic snapshots without a Kovan grant, proposal
+tool or prior verdict. The host checked the returned verdict and reason against
+the frozen data. Each child result reached the parent and the child unloaded.
+All three temporary roots were removed and no temporary auth file appeared.
+
+The renderer unit suite also rejects a parent or another child using the grant,
+expiry, a false positive or incorrect reason, malformed cells and an unrelated
+change to public.pending. The unrelated-change variant was unit-tested only.
+The existing Renderer candidates check in scripts/qualify.ps1 owns these
+regressions. The native trials remain opt-in on Windows. From the repository
+root use Python 3.12 with matching Windows bindings and a clean pilot environment.
+
+```powershell
+$lab = "specs/009-shared-olympus-core-for-opencode-and-codex/native_identity_410.py"
+python3.12 -I -B -X utf8 $lab --editor probe-d
+python3.12 -I -B -X utf8 $lab --editor probe-e
+python3.12 -I -B -X utf8 $lab --editor probe-e-private
+```
+
+The three offline trials are spent. These checks establish transport, isolated
+effects and scripted validation only. Autonomous deferred tool use and independent
+Luna reasoning remain unverified. L3, L4 and AC09 remain open.
+
 ## Reuse and reporting
 
 For every claim record the supporting attempt and dependency comparison. Reuse only

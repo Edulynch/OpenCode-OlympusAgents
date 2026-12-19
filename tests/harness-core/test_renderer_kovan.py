@@ -137,6 +137,19 @@ class KovanTests(unittest.TestCase):
         }
         return gate.handle(**(defaults | overrides))
 
+    def test_independent_writer_rejects_parent_other_child_and_expired_grant(self):
+        from unittest.mock import patch
+
+        for actor in ("parent", "other-child"):
+            self.assertFalse(self.submit(self.ready(), params=self.call | {"threadId": actor}))
+        gate = self.ready()
+        with patch("olympus.harnesses.codex.kovan.time.monotonic", return_value=self.g.deadline):
+            self.assertFalse(self.submit(gate))
+        self.assertEqual(self.launches, 0)
+        self.assertEqual(self.policy.read_bytes(), BASE)
+        self.assertFalse(gate.owner.exists())
+        self.assertFalse(gate.receipt.exists())
+
     def test_reconciliation_and_restart(self):
         gate = self.ready()
         self.assertTrue(self.submit(gate))

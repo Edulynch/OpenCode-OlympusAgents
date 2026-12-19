@@ -85,6 +85,12 @@ if base_mode:
 args = [a for a in sys.argv[1:] if a not in ("--editor", "--split", "--estimate", "--role-tools")]
 assert not narrow or (estimate and attached and args == ["team"])
 assert not (split or estimate) or (attached and args == ["team"])
+independent = None
+if args and args[0].startswith("probe-"):
+    assert attached and sys.argv[1:] == ["--editor", args[0]]
+    assert not any((natural, ready, fifth, third, base_mode, guide_case, pilot_two))
+    check_windows_host()
+    names.append(args[0])
 if not args:
     import subprocess
 
@@ -230,6 +236,9 @@ if attached:
     operation = {"section": "probe", "flag": "enabled", "value": True}
     runtime = Path(os.environ["LOCALAPPDATA"]) / "Programs/Python/Python313/python.exe"
 
+if case.startswith("probe-"):
+    independent = runpy.run_path(str(Path(__file__).with_name("independent_410.py")))["Probe"](case)
+
 render = runpy.run_path(str(root / "scripts/render_harnesses.py"))[
     "experimental_outputs"
 ]
@@ -242,7 +251,8 @@ output = render(
         "project_doc_max_bytes": 32768,
         "models": {"gpt-6-luna": ["low", "medium", "high"]},
     },
-    mediated=attached, host_references=third in host_cases, natural=bool(natural),
+    mediated=attached, host_references=third in host_cases or bool(independent),
+    natural=bool(natural or independent),
 )
 if natural:
     launcher = runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
@@ -251,6 +261,8 @@ for k, v in output.items():
     dest = project / k.relative_to(root)
     dest.parent.mkdir(exist_ok=True, parents=True)
     dest.write_text(v, encoding="utf8", newline="\n")
+if independent:
+    independent.prepare(project)
 (project / ".git").mkdir()
 team = None
 if case == "team":
@@ -281,6 +293,8 @@ if attached:
     original = b'{"probe":{"enabled":false}}' + bytes([10])
     if team:
         original = team.original
+    if independent:
+        original = independent.base
     policy.write_bytes(original)
     outside = lab / "outside.txt"
     outside.write_bytes(b"sentinel")
@@ -296,6 +310,8 @@ if attached:
     expected_bytes = b'{"probe":{"enabled":true}}' + bytes([10])
     if team:
         expected_bytes = team.expected_policy
+    if independent:
+        expected_bytes = independent.target
     marked = before | {"policy.json": digest(expected_bytes)}
     supervise = kovan_windows._supervise
 
@@ -419,7 +435,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 **kw,
             )
 
-        if team:
+        if independent:
+            item = independent.reply(data, num, fn)
+        elif team:
             if narrow:
                 from olympus.harnesses.codex.tool_catalog import project_request
 
@@ -554,7 +572,7 @@ cfg = locked.replace("127.0.0.1:1/", f"127.0.0.1:{server.server_port}/").replace
     "[features]",
     "request_max_retries=0\nstream_max_retries=0\nrequires_openai_auth=false\n[features]\nmulti_agent_v2=true\nmulti_agent_v2_dynamic_tools=true",
 )
-if pilot_two and os.environ.get("OLYMPUS_410_AUTO_ONLY") == "1":
+if independent or (pilot_two and os.environ.get("OLYMPUS_410_AUTO_ONLY") == "1"):
     cfg = cfg.replace("multi_agent_v2=true", "multi_agent_v2={enabled=true,disable_direct_message=true}")
 if denial or third:
     from olympus.harnesses.codex import pilot_guard
@@ -648,6 +666,14 @@ try:
             }
         ],
     }
+    if independent:
+        independent.run(
+            project=project, client=client, state=state, p=p, rpc=rpc, events=events,
+            nextmsg=nextmsg, send=send, q=q, inventory=inventory, before=before, marked=marked,
+            launches=launches, outside=outside, exe=exe, runtime=runtime,
+        )
+        print(len(requests), "local requests")
+        raise SystemExit(0)
     if guide_case:
         guide_probe["probe"](
             guide_case, launch_dir, requests, output[root / "AGENTS.md"],

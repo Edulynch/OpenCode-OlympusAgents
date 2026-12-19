@@ -383,6 +383,40 @@ class SpecialistBindingTests(unittest.TestCase):
                 SpecialistBinding(*self.key).accept(bad, key=self.key, candidate_matches=True)
 
 
+class IndependentReviewTests(unittest.TestCase):
+    def test_seeded_review_requires_correct_verdict_and_reason(self):
+        path = Path(__file__).resolve().parents[2] / "specs/009-shared-olympus-core-for-opencode-and-codex"
+        lab = runpy.run_path(str(path / "independent_410.py"))
+        review = lab["review"]
+        valid = lab["Probe"]("probe-e")
+        self.assertEqual(review(valid.facts, valid.answer), "PASS")
+        for case in ("probe-e-private", "probe-e-unrelated"):
+            bad = lab["Probe"](case)
+            self.assertEqual(review(bad.facts, bad.answer), "FAIL")
+            for facts, answer in ((bad.facts, valid.answer), (valid.facts, bad.answer),
+                                  (bad.facts, "FAIL Unrelated reason.")):
+                with self.assertRaises(AssertionError):
+                    review(facts, answer)
+        self.assertNotIn("PASS", valid.block)
+        self.assertNotIn("FAIL", valid.block)
+        self.assertEqual(set(valid.facts), {"before", "after"})
+
+    def test_review_checks_all_cells_and_rejects_malformed_tables(self):
+        path = Path(__file__).resolve().parents[2] / "specs/009-shared-olympus-core-for-opencode-and-codex"
+        lab = runpy.run_path(str(path / "independent_410.py"))
+        for key in ATLAS_ORDER:
+            probe = lab["Probe"]("probe-e")
+            row, flag = key.split(".")
+            probe.facts["after"][row][flag] ^= True
+            with self.assertRaises(AssertionError):
+                lab["review"](probe.facts, probe.answer)
+        for value in (1, None, "yes"):
+            probe = lab["Probe"]("probe-e")
+            probe.facts["after"]["public"]["approved"] = value
+            with self.assertRaises(AssertionError):
+                lab["review"](probe.facts, probe.answer)
+
+
 class FifthPilotTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

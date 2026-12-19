@@ -37,7 +37,8 @@ No client, provider, credentials, pilot attempt or personal installation used fo
 | Vera host verifier with identical synthetic scope and label | Accepted the first neutral request. Rejected the second neutral request and the leading verdict. |
 | Existing regression suite | 193 tests passed, Harness Core passed, 12 OpenCode outputs verified read-only. |
 
-This review tested existing components. The proposed observer remains unimplemented.
+This review tested existing components at 8017401. The later
+[T011 comparison](supervisor-observation-410.md) implements offline observation.
 No performance gain, native independence, support promotion or new inference approval
 is inferred. T006 and AC09 remain open. Preserve the 30 recorded attempts.
 

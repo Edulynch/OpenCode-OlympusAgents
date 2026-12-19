@@ -4,7 +4,7 @@ This register separates proposals, evaluations, and open bugs from capabilities 
 
 ## Under review
 
-- [#410 · Codex supervisor responsibilities](codex-native-supervisor.md) — offline proposal only.
+- [#410 · Codex supervisor responsibilities](codex-native-supervisor.md) — [offline observation implemented](../009-shared-olympus-core-for-opencode-and-codex/supervisor-observation-410.md). Live changes remain under review.
 
 ## Approved implementation decision
 

@@ -3,6 +3,10 @@
 Design proposal based on [Feature 009](../009-shared-olympus-core-for-opencode-and-codex/spec.md)
 at `80174013ea7b64dc2d5558758047636a1956da41`. No change to live admission, support or funding.
 
+[T011](../009-shared-olympus-core-for-opencode-and-codex/supervisor-observation-410.md)
+implements the observational comparison and separates grading. The ordinary read-only
+proposal and any change to active authority remain outside that implementation.
+
 ## Decision
 
 Keep Kael as the sole decision maker. Codex runs the threads. The host checks which

@@ -12,7 +12,12 @@ Use the [#404 audit](research.md) and preserve OpenCode parity with 42404fd. [#4
 
 ### #410 / T006 / AC09 / Blocked
 
-[Supervisor review](supervisor-review-410.md) at 8017401. [Proposed split](../future/codex-native-supervisor.md) keeps Core, Kael and Kovan authority unchanged. Next step is offline observation only. No new mandate.
+[Supervisor review](supervisor-review-410.md) at 8017401 and [design](../future/codex-native-supervisor.md).
+[T011 offline comparison](supervisor-observation-410.md) at 28cdad44bcd7. All 37 decisions and 31 scripted
+session outcomes agreed. No expansion of authority. Kael remains the only coordinator.
+The evaluator retains its synchronous veto. D requires one verified call even if the
+terminal event is lost. The partial T011 mandate excludes T006. A ready prerequisite
+state grants no inference authority. No change to Core, live admission or installation.
 
 [Input gate](l3-runbook-410.md#native-input-evidence-gate) after EF 29 and ABC 30.
 [Retain D/F](l3-review-410.md). A/B/C/E independence unverified. No retries.
@@ -38,49 +43,8 @@ Prior evidence: [fourth pilot](pilot-410.md#fourth-live-luna-pilot),
 [third](pilot-410.md#third-live-luna-pilot) and
 [second](pilot-410.md#second-live-luna-pilot) attempts.
 
-On 2026-12-18 the operator accepted a final-response token overrun. Stop admission at
-120,000 inclusive input or 6,000 output including reasoning. Serialize model requests
-across the family until the previous usage is counted. Keep the five-minute wall clock,
-single attempt, zero retries, Luna-only routing and zero additional charges strict.
-The earlier [hard-cap preflight](pilot-410.md#authorized-pilot-budget-preflight)
-remains historical evidence. No release, installation or hosted change.
-
-#### Live result on 2026-12-18
-
-[Attempt 1 of 1](pilot-410.md#live-luna-pilot) stopped at the input threshold after
-37.078 seconds. Three specialists finished. Kael was interrupted before Kovan or Vera
-ran inference. No edit occurred. T006 is blocked and AC09 remains unverified.
-No retry is authorized. All offline notes below describe earlier checkpoints.
-
-#### Offline context optimization after attempt 1
-
-Limit the guide to the mediated Codex pilot. Keep the shared role, authority, roster,
-question and result safeguards. Remove unrelated multi-writer and retry branches.
-Batch independent launches, attach correlation IDs and avoid polling. Validate guide
-size, standard adapter parity and native delivery using scripted loopback only.
-This offline work cannot reopen T006, claim AC09, change the budget or authorize
-inference, installation or publication.
-
-[Offline evidence](pilot-410.md#offline-context-optimization-after-attempt-1)
-records a 5924-byte guide and 11 or 12 scripted requests, down from 16.
-Real token savings remain unknown. T006 stays blocked after attempt 1.
-
-#### Offline budget qualification
-
-At 13146ff measure full local provider payloads for both delivery patterns with a
-local tokenizer. Calibrate against recorded real first requests, retain cache and
-reasoning, and separate estimates from observed usage. Test sensitivity to extra
-waits and longer replies. No inference, installation changes or T006 retry.
-
-[Offline estimates](pilot-410.md#offline-budget-qualification) put inclusive input
-at 124472 together or 136658 split. Neither establishes fit under 120000.
-Output remains sensitive to reasoning. Keep T006 blocked and AC09 pending.
-
-#### Tool exposure history
-
-[Paired catalogs](pilot-410.md#role-tool-exposure-experiment) were simulations.
-[Native limits](pilot-410.md#native-catalog-investigation) prevent general role
-filtering in the stock client. Keep the original provider transport and host gate.
+[Archived first attempt, budget and tool exposure](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/80174013ea7b64dc2d5558758047636a1956da41/specs/009-shared-olympus-core-for-opencode-and-codex/plan.md#live-result-on-2026-12-18).
+The historical authorizations below are spent. They confer no permission to run another pilot.
 
 #### Third pilot preparation only
 

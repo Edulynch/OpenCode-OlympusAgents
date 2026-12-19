@@ -886,6 +886,31 @@ python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --negative spoof-source
 
 Attempt 25 remains blocked. No new live authorization or replay.
 
+## Attempt 26
+
+**ABC blocked on Veyra's allowed field.** Candidate `93acf3d`, pinned ABC
+fixture, Windows 10.0.26300. EvoSpec 225 included the #409 isolation review,
+226 checkpointed T006, 227 recorded the blocker and 228 updated the plan.
+Engram, EvoSpec and the editor were absent from the isolated fixture.
+Native Luna subscription and zero-credit checks passed. One attempt,
+no retry or fallback. Supervisor elapsed 14.531 seconds within 300.
+
+Atlas passed and closed. The open turns spanned 6,750 to 10,750 ms for
+Atlas and 9,828 to 13,563 ms for Veyra. Their 922 ms intersection does
+not establish concurrent sampling or complete B. Both receipts were bound.
+Veyra's rule-only evidence digest matched the pinned assignment on offline
+verification. Grading stopped at `veyra / allowed / wrong_value` before
+the supervisor could attach source to the accepted result. The diagnostic
+cannot separate an unsupported representation from a wrong decision.
+No raw answer retained. Talos never started. No final Kael summary.
+
+A late wait_agent was denied as already_halted after the rejection.
+Client exit was unclean. All six admissions of ten were metered, drain
+complete and lock idle. Input 37,495 of 100,000 including 32,841 cached.
+Output 147 of 6,000. Inventory and sentinel matched, no client credential
+file persisted, the temporary workspace was removed and all 15 monitored
+personal entries matched. Preserve D and EF. Review allowed offline.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

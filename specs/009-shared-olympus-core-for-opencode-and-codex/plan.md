@@ -12,9 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Attempt 21](l3-runbook-410.md#attempt-21) D passed with the [nested contract](l3-runbook-410.md#d-summary-contract).
-Verified delivery retired, 6/6 accounted. Preserve D evidence. AC09 blocked pending EF and ABC.
-No further live approval or replay.
+[Attempt 22](l3-runbook-410.md#attempt-22) EF blocked before Vera started, spawn_task_name.
+Review delegation offline. Preserve [D success](l3-runbook-410.md#attempt-21).
+AC09 pending EF and ABC. No live approval or replay.
 
 #### Earlier observations
 

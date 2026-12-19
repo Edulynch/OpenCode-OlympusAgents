@@ -680,6 +680,28 @@ sentinel intact, no client authentication file, temporary workspace removed.
 All 15 monitored personal configuration entries matched. Preserve this result
 without repeating D. EF and ABC require separate approval.
 
+## Attempt 22
+
+**EF blocked before delegation.** Candidate `eed8549`, pinned EF fixture,
+Windows 10.0.26300. EvoSpec 206 included the authorized #409 isolation
+review, 207 checkpointed only T006, 208 reported the blocker and 209 updated
+the plan. The rendered fixture contained only Vera as specialist. No Engram,
+EvoSpec, MCP server or Kovan editor was configured. Apps and plugins were
+disabled. EvoSpec tracked the session externally.
+
+Luna only, native subscription and zero-credit checks passed. Kael used one
+of five requests, 6,170 of 50,000 input tokens (zero cached) and 50 of 3,000
+output tokens. Supervisor elapsed 8.547 seconds within 300. No retry.
+
+PreToolUse denied Kael's collaboration.spawn_agent for vera. The
+`spawn_task_name` check requires task_name to equal agent_type. Raw arguments
+were not retained, so missing and unequal values cannot be distinguished.
+Vera never started. No specialist receipt or verdict. Transport stopped
+without a clean exit. Inventory and sentinel matched, no authentication file
+persisted, temporary workspace removed and all 15 monitored personal entries
+matched. Review the naming constraint offline before any fresh approval.
+D remains passed. EF and ABC remain pending.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

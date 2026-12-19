@@ -12,7 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Attempt 16](l3-runbook-410.md#attempt-16) blocked. Unknown operation.
+[Attempt 17](l3-runbook-410.md#attempt-17) blocked on Kael wait_budget.
+Three admitted, two metered. No editor call. Cleaned up. Review explicit
+bounded wait guidance offline. No retry approval. AC09 open.
 [D wait and failure controls](capabilities-410.md#d-wait-and-failure-controls)
 passed offline. Bounded waits, deferred batch, verified failure after delivery.
 Eight scripted D cases, 130 tests, Core and OpenCode parity. Never replay a

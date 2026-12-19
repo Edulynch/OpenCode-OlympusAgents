@@ -292,6 +292,26 @@ Inspect the final audit even on exceptions. Treat failed_after_delivery and
 effect_unconfirmed as blocked. Never replay a spent grant or infer rollback
 from a failed wait. Only the fingerprint survives temporary journal cleanup.
 
+## Attempt 17
+
+**D blocked.** Candidate `b40acaa`, Windows 10.0.26300, pinned Codex 0.179.0.
+EvoSpec revisions 179 (T006 and prerequisites), 180 (checkpoint), 181 (blocked).
+One Luna attempt with Kael low and Kovan medium. Subscription and zero-credit
+checks passed. No API fallback or retry. Six requests, 60,000 inclusive input,
+3,000 output with final-response overrun accepted, 300 seconds including cleanup.
+
+Kael spawned Kovan. A root-bound collaboration.wait_agent PreToolUse was denied
+with wait_budget. The requested duration plus six seconds did not fit before
+the 294-second host deadline. The exact argument was not retained. No status
+read or recovery. This evidence does not identify the unmapped attempt 16 tool.
+
+Three requests admitted. Two Kael receipts showed 6,149 and 6,220 input,
+49 and 22 output. Known subtotal 12,369 input including 6,146 cached,
+71 output including zero reasoning. Third usage unknown. No Kovan terminal
+answer, editor request or receipt. Forced stop at 11.891 seconds. Inventory
+and sentinel matched. No auth file persisted. Temporary root removed and
+all 15 personal configuration checks matched. AC09 remains open.
+
 ## Reproduce without credentials
 
 From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12

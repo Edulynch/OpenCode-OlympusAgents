@@ -176,6 +176,9 @@ class Team:
                     assert sources == ["developer"]
                     if r == "atlas":
                         assert self.results["atlas"] not in text
+                        assert self.rule in text and "complete advisory report" in text
+                        assert not includes('"policy":') and not includes('"approved":')
+                        assert not includes('"pending":') and "HOST_DATA_vera" not in text
                         print("Atlas positional evidence verified", flush=True)
                     self.observed.add(r)
                     print("scoped evidence verified", r, flush=True)
@@ -480,7 +483,8 @@ Require original results, confirmed delivery, independent review, reconciliation
                     role: "HOST_DATA_" + role + "=" + json.dumps(data, sort_keys=True, separators=(",", ":"))
                     for role, data in {
                         "atlas": {
-                            "policy": before, "contract": "atlas-positions-v1",
+                            "contract": "atlas-positions-v2",
+                            "rule": "Classify hypothetical records only. Return allow if and only if the record is public and approved. Otherwise return deny.",
                             "case_order": ["public.approved", "public.pending", "private.approved", "private.pending"],
                         },
                         "veyra": {}, "talos": {"private": before["private"]},

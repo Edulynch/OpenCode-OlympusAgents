@@ -122,7 +122,11 @@ ATLAS_DECISIONS = {
 
 # Stable protocol order, independent of JSON serialization and policy field order.
 ATLAS_ORDER = ("public.approved", "public.pending", "private.approved", "private.pending")
-ATLAS_CONTRACT = "atlas-positions-v1"
+ATLAS_CONTRACT = "atlas-positions-v2"
+ATLAS_RULE = (
+    "Classify hypothetical records only. Return allow if and only if the record is public "
+    "and approved. Otherwise return deny."
+)
 
 
 class AtlasMatrixError(ValueError):
@@ -276,9 +280,10 @@ def reference_shape(text, refs):
 # No assignment authority comes from model text. The host derives these
 # payloads from the pinned original and the one permitted postcondition.
 def role_evidence(before, after, *, positional=False):
-    atlas = {"policy": before}
-    if positional:
-        atlas.update(contract=ATLAS_CONTRACT, case_order=checked_order(ATLAS_ORDER))
+    atlas = (
+        {"contract": ATLAS_CONTRACT, "case_order": checked_order(ATLAS_ORDER), "rule": ATLAS_RULE}
+        if positional else {"policy": before}
+    )
     return {
         "atlas": atlas,
         "veyra": {},
@@ -350,6 +355,8 @@ class SpecialistBinding:
         self.order = None
         if atlas_evidence is not None:
             if role != "atlas" or not isinstance(atlas_evidence, dict) or atlas_evidence.get("contract") != ATLAS_CONTRACT:
+                raise AtlasMatrixError("invalid_contract")
+            if set(atlas_evidence) != {"contract", "case_order", "rule"} or atlas_evidence["rule"] != ATLAS_RULE:
                 raise AtlasMatrixError("invalid_contract")
             self.order = checked_order(atlas_evidence.get("case_order"))
         self.key = (role, refs, session, parent, parent_turn, call, child, turn)

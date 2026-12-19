@@ -179,6 +179,11 @@ class PositionalAtlasTests(unittest.TestCase):
         self.assertEqual(set(k for k in plain if plain[k] != scoped[k]), {"atlas"})
         data = json.loads(json.dumps(scoped["atlas"]))
         self.assertEqual(data["contract"], ATLAS_CONTRACT)
+        self.assertEqual(set(data), {"contract", "case_order", "rule"})
+        self.assertIn("if and only if", data["rule"])
+        for extra in (dict(policy=plain["atlas"]["policy"]), dict(rule="Deny everything.")):
+            with self.assertRaises(AtlasMatrixError):
+                SpecialistBinding(*self.key, atlas_evidence=dict(data, **extra))
         binding = SpecialistBinding(*self.key, atlas_evidence=data)
         data["case_order"].reverse()
         self.assertNotEqual(natural_assignment("Check", "atlas", data)["evidence"],

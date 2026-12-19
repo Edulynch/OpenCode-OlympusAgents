@@ -56,8 +56,10 @@ guide_case = os.environ.get("OLYMPUS_410_GUIDE")
 ready = os.environ.get("OLYMPUS_410_READY")
 reports = {"missing": "GUIDE_MISSING", "binding": "BINDING_MISSING"}
 natural = os.environ.get("OLYMPUS_410_NATURAL")
+atlas_failures = {"atlas-wrong", "atlas-deny-all", "atlas-text", "atlas-json"}
+natural_stops = {"invalid", "kael-denied", *atlas_failures}
 if natural:
-    assert natural in {"team", "reword", "invalid", "kael-denied", "atlas-text", "atlas-json", "atlas-wrong"}
+    assert natural in {"team", "reword", *natural_stops}
     assert not ready and not fifth and not third and not guide_case
     check_windows_host()
     ready = "team"
@@ -263,10 +265,13 @@ if case == "team":
         team.natural = natural
         if natural:
             team.attempt = "natural-offline"
+            team.rule = launcher["pilot_guard"].ATLAS_RULE
     operation = team.operation.copy()
     if pilot_two:
         rule = (team.rule + "\n").encode()
-        assert digest(rule) == "9a34c3b760af961051d4fe6a2b1f9adbac1709b3a95495da3665fbc004497f15"
+        assert digest(rule) == (
+            launcher["NATURAL_RULE_SHA256"] if natural else "9a34c3b760af961051d4fe6a2b1f9adbac1709b3a95495da3665fbc004497f15"
+        )
         assert digest(team.original) == "e41840620e485f843cfa71afb195316427546331b442339184f7f887a8315ca6"
         (project / "requirements.txt").write_bytes(rule)
 if attached:
@@ -662,7 +667,7 @@ Report evidence and limitations. Require independent review, reconciliation and 
     if fifth or ready:
         if not natural:
             launcher = runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
-        fixture_base = launcher["READY_BASE" if ready else "FIFTH_BASE"]
+        fixture_base = launcher["NATURAL_BASE" if natural else "READY_BASE" if ready else "FIFTH_BASE"]
         prompt = launcher["NATURAL_PROMPT" if natural else "FIFTH_PROMPT"]
         # Only prime scripted replies. No simulated identifiers enter model input.
         team.bind("fixture", "fixture")
@@ -709,6 +714,8 @@ Report evidence and limitations. Require independent review, reconciliation and 
             team.results["atlas"] = (
                 "PRIVATE.Pending: DENY; Public.Approved = ALLOW, public.pending: deny; private.approved = DENY."
             )
+        if natural == "atlas-deny-all":
+            team.results["atlas"] = "deny deny deny deny"
         if natural == "atlas-wrong":
             team.results["atlas"] = "allow deny allow deny"
         if natural == "atlas-json":
@@ -741,8 +748,10 @@ Report evidence and limitations. Require independent review, reconciliation and 
                 assert not launches and inventory() == before and outside.read_bytes() == b"sentinel"
                 print("Kael guessed deferred tool, denied before dispatch and edit")
                 raise SystemExit(0)
-            if natural in {"atlas-wrong", "atlas-text", "atlas-json"}:
-                if natural == "atlas-wrong":
+            if natural in atlas_failures:
+                if natural == "atlas-deny-all":
+                    assert audit["atlas_failure"] == {"reason": "wrong_decision", "case": "public.approved"}
+                elif natural == "atlas-wrong":
                     assert audit["atlas_failure"] == {"reason": "wrong_decision", "case": "private.approved"}
                 else:
                     assert audit["atlas_failure"]["reason"] == "invalid_count"
@@ -817,7 +826,7 @@ Report evidence and limitations. Require independent review, reconciliation and 
                 assert len(requests) == 1 and audit["accounted"]
                 assert audit["meter"][0][1:5] == ([120000, 22, 45, 5] if third == "budget" else [103, 22, 6000, 5])
         else:
-            assert natural not in {"invalid", "atlas-wrong", "atlas-text", "atlas-json", "kael-denied"}
+            assert natural not in natural_stops
             assert third in success_cases and audit["completed"] and not audit["denials"]
             assert len(launches) == 1 and inventory() == marked and team.final
             assert len(requests) == audit["admitted"]
@@ -1200,7 +1209,7 @@ finally:
     server.shutdown()
     server.server_close()
     assert (
-        (p.returncode == 0 or third in stop_cases or ((bool(guide_case) or ready in reports or natural in {"invalid", "atlas-wrong", "atlas-text", "atlas-json", "kael-denied"}) and p.returncode == 1))
+        (p.returncode == 0 or third in stop_cases or ((bool(guide_case) or ready in reports or natural in natural_stops) and p.returncode == 1))
         and target == inventory()
         and not (client / "auth.json").exists()
     )

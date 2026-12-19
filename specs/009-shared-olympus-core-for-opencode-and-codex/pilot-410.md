@@ -3,6 +3,42 @@
 **T006 blocked. AC09 unverified.** All twelve authorizations are spent.
 See the [approved scope](plan.md). Earlier notes retain their historical status.
 
+## Atlas v2
+
+Implemented after cb56c0f for the natural delegation exercise only.
+The supervisor base, disposable requirements and Atlas evidence use one rule.
+
+> Classify hypothetical records only. Return allow if and only if the record is public and approved. Otherwise return deny.
+
+The four classifications constitute the entire advisory report and grant no
+permissions. The positional binding requires exactly the v2 contract, rule
+and ordered cases. It rejects a changed rule or extra policy field. The
+decision validator, shared Core and historical named exercises are unchanged.
+Talos and Kovan retain the private row. Vera retains both tables.
+
+Three isolated Windows App Server trials used scripted loopback responses.
+The provider checked the Atlas input for the exact developer evidence,
+absence of the policy table and absence of the scripted answer. Deferred
+tool discovery and role-specific instructions were checked on each request.
+
+| Trial | Supervisor time | Observed result |
+| --- | ---: | --- |
+| team | 16.031 s | Six roles, 12 requests, five receipts, reconciled |
+| atlas-deny-all | 3.328 s to Atlas completion | Four denials rejected at public.approved before Talos, no edit |
+| reword | 15.297 s | Rephrased delegation, six roles, 12 requests, five receipts, reconciled |
+
+Both successful trials verified one isolated Kovan change, simulated Vera
+review and closure of all five children. The negative control reproduces
+the [pilot 12 answer](#atlas-denial-audit). These checks demonstrate the
+input and enforcement behavior. Whether Luna follows the new rule remains
+unknown. No live attempt was started. T006 remains blocked.
+
+### Natural fixture SHA-256
+
+- Requirements `f3c56742e82b80f9a34d8e8de4f116656d636728a4a9ac324185f2a968529fdc`
+- Manifest `890d68f598e085a8b3452ca202c7c8f542c74b052e907715b16eac27f8156826`
+- Inventory `4df47adbd21a0ab55f0158e346f55323329606adea8905c9c0be997daa6d9e7e`
+
 ## Atlas denial audit
 
 Three offline checks at fc1122a against [pilot 12](#twelfth-pilot), candidate

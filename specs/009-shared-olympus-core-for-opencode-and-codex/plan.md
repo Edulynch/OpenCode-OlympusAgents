@@ -12,12 +12,11 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 · T006 / AC09 · [12 blocked](pilot-410.md#twelfth-pilot)
 
-[Audit](pilot-410.md#atlas-denial-audit) · [Positions](pilot-410.md#atlas-positions-v1) · [Live 10](pilot-410.md#tenth-live-luna-pilot)
+[Rule](pilot-410.md#atlas-v2) [Audit](pilot-410.md#atlas-denial-audit) · [Positions](pilot-410.md#atlas-positions-v1) · [Live 10](pilot-410.md#tenth-live-luna-pilot)
 [Deferral](pilot-410.md#deferred-kovan-function) · [Live 9](pilot-410.md#ninth-live-luna-pilot) blocked.
 [Atlas](pilot-410.md#atlas-format-validation) · [Live 8](pilot-410.md#eighth-live-luna-pilot)
 [Supervisor readiness](pilot-410.md#supervisor-readiness) passed offline.
-[Fifth result](pilot-410.md#fifth-live-luna-pilot) ended before dispatch.
-FAIL GUIDE. AC09 unverified.
+[Fifth result](pilot-410.md#fifth-live-luna-pilot) FAIL GUIDE. AC09 unverified.
 
 
 [Guide audit](pilot-410.md#offline-guide-audit) found one complete guide in

@@ -312,6 +312,31 @@ answer, editor request or receipt. Forced stop at 11.891 seconds. Inventory
 and sentinel matched. No auth file persisted. Temporary root removed and
 all 15 personal configuration checks matched. AC09 remains open.
 
+## Attempt 18
+
+**D blocked after verified delivery.** Candidate `5730e70`, pinned D fixture,
+Windows 10.0.26300 and Codex CLI 0.179.0. EvoSpec 185 renewed the partial
+mandate with the existing T010 diagnostic review, 186 checkpointed only T006
+and 187 recorded the blocker. Luna only, Kael low and Kovan medium. Subscription,
+zero-credit and quota preflight passed. One attempt, no fallback or retry.
+Six requests, 60,000 inclusive input, 3,000 output with final-response overrun
+accepted and 300 seconds including cleanup.
+
+The isolated editor verified one Kovan dispatch and the exact change from
+private.approved=true to false. The journal matched the spent grant. Final
+inventory matched the target and the outside sentinel was intact. Do not replay.
+No Kovan terminal answer or specialist completion receipt was observed. Kael
+reported FAIL BUDGET. No hook denial, halt marker, status read or recovery
+was recorded. This attempt did not exercise live excessive-wait recovery.
+
+Six admissions and five metered responses. Observed input 31,102 including
+18,535 cached, output 257 including 107 reasoning. Total usage unknown.
+The final accounting assertion failed at supervisor_410.py line 977. A
+self-reported budget failure does not establish token exhaustion or explain
+the missing receipt. No clean exit. The run took 23.797 seconds. No auth file
+persisted, the disposable root was removed and all 15 personal checks matched.
+Investigate final event ordering offline before considering another session.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

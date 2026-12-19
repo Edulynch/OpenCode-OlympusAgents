@@ -12,11 +12,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Attempt 17](l3-runbook-410.md#attempt-17) blocked on Kael wait_budget.
-[Supervised D recovery](capabilities-410.md#supervised-d-wait-recovery)
-active for both providers. One reviewed denial, one fresh 10000 ms wait.
-Four normal or six recovered scripted requests. 138 tests, Core and parity
-passed offline. AC09 open. No live approval.
+[Attempt 18](l3-runbook-410.md#attempt-18) failed_after_delivery.
+One verified Kovan edit, no terminal child receipt. Kael reported FAIL BUDGET.
+Five metered of six admitted. No denial or recovery. Check accounting and
+closure offline. No replay or live approval. AC09 open.
 
 #### Earlier observations
 

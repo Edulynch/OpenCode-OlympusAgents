@@ -12,9 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Descriptive task names](l3-runbook-410.md#descriptive-task-names) after [attempt 22](l3-runbook-410.md#attempt-22).
-106 tests passed. Scripted EF passed, ABC overlap only under simulated latency.
-Preserve [D success](l3-runbook-410.md#attempt-21). AC09 blocked pending live EF and ABC. No new approval.
+[Attempt 23](l3-runbook-410.md#attempt-23) EF passed. Vera and Kael correctly rejected public.pending.
+Preserve [D success](l3-runbook-410.md#attempt-21) and EF. AC09 remains blocked pending live ABC.
+No further live approval or replay.
 
 #### Earlier observations
 

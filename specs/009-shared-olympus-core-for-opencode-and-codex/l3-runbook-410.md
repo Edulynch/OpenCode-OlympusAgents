@@ -731,6 +731,33 @@ responses, without login or real inference
 
 EvoSpec retains 22 attempts. No D replay or new live approval.
 
+## Attempt 23
+
+**EF passed.** Candidate `cec2ec5`, pinned EF fixture, Windows 10.0.26300.
+EvoSpec 211 renewed T006 with prerequisites, 212 checkpointed the single
+attempt, 213 recorded EF success with AC09 still blocked and 214 updated
+the plan. Native Luna subscription and zero-credit checks passed. Supervisor
+elapsed 19.937 seconds within 300. No denial, fallback, retry or overrun.
+
+| Actor | Requests | Input including cache | Cached | Output including reasoning |
+| --- | ---: | ---: | ---: | ---: |
+| Kael | 3 | 19,015 | 12,558 | 83 |
+| Vera | 1 | 5,803 | 0 | 479 |
+| Total | 4 | 24,818 | 12,558 | 562 |
+| Limit | 5 | 50,000 | - | 3,000 |
+
+Vera's bound receipt passed independent grading against the four cases.
+She reported both changes, private.approved and public.pending, and rejected
+the latter as the sole violation. Vera closed before Kael. His rejection
+matched the host check. The answer digest for Vera was
+`c7ad34e87db3839f705cb450d5d7be3d68afbada94c5de8b1c0b861a679736ae`.
+The audit does not establish which task label was used.
+
+All four requests accounted for. Read-only fixture unchanged, sentinel intact,
+clean transport exit, no client authentication file, temporary home removed.
+All 15 monitored personal configuration entries matched. Preserve D and EF.
+ABC requires separate authorization.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

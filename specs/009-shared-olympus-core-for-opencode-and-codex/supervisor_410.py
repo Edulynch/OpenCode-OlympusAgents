@@ -367,7 +367,7 @@ def _supervise(
         raise RuntimeError("Assertions required")
     import handoff_410 as handoff
     if scope is not None:
-        from l3_410 import AdvisoryError, Scope, kovan_summary, summary_diagnostic
+        from l3_410 import Scope, kovan_summary, summary_diagnostic
         assert type(scope) is Scope and host_references and prompt == scope.prompt
         assert attempt == scope.attempt and provider == scope.provider
         assert provider == "offline" or (provider == "subscription" and callable(live_checkpoint))
@@ -469,6 +469,12 @@ def _supervise(
         atlas = audit["atlas"] = {"mode": "strict"}
     (lab / "session").write_text(session)
     (lab / "valid-kael").write_text(parent)
+    # Only the scripted lab exports this bounded ordering, never the subscription path.
+    lab_events = None
+    if provider == "offline" and (scope or attempt == "natural-offline"):
+        audit["lab_events"] = lab_events = []
+        audit["lab_answers"] = {}
+        audit["provider"] = provider
     isolated_d = bool(scope and scope.name == "D")
     gate = None
     recovered = pending = None
@@ -528,8 +534,11 @@ def _supervise(
             return round(time.monotonic() - t0, 3)
 
         def trace(*a):
-            if scope and a[0] in {"booked", "start", "terminal", "collected", "closed"}:
-                scope.record(a[0], a[1])
+            if a[0] in {"booked", "start", "terminal", "collected", "closed"}:
+                if scope:
+                    scope.record(a[0], a[1])
+                if lab_events is not None and len(lab_events) <= 64:
+                    lab_events.append((a[1], a[0]))
             print(elapsed(), *a, flush=True)
 
         def watcher():
@@ -749,7 +758,10 @@ def _supervise(
                         if isolated_d:
                             summary["contract"] = summary_diagnostic(msg)
                         root["answer"] = summary
-                trace("result", roster[tid], digest(msg.encode()))
+                reference = digest(msg.encode())
+                if lab_events is not None and tid != parent:
+                    audit["lab_answers"][roster[tid]] = reference
+                trace("result", roster[tid], reference)
             if method == "turn/completed":
                 assert tid in roster and a["turn"]["id"] == turns[tid]
                 trace("terminal", roster[tid], a["turn"]["status"])
@@ -866,8 +878,10 @@ def _supervise(
                         python=runtime,
                         stop=monitor,
                     )
-                if isolated_d and ok and gate and gate.status == "VERIFIED":
+                if (isolated_d or lab_events is not None) and ok and gate and gate.status == "VERIFIED":
                     audit["editor_verified"] = True
+                    if lab_events is not None and len(lab_events) <= 64:
+                        lab_events.append(("kovan", "verified"))
                 trace("proposed", ok, gate.status if gate else "missing")
                 send(
                     id=m["id"],
@@ -928,18 +942,7 @@ def _supervise(
                         if natural:
                             receipts[role].update(proofs[role])
                         if scope:
-                            from l3_410 import grade
-                            try:
-                                grade(role, original[cid], scopes[role])
-                                if role == "veyra":
-                                    receipts[role]["source"] = scope.veyra_source(receipts[role])
-                            except (AssertionError, KeyError, TypeError, ValueError) as exc:
-                                audit["rejected"] = role
-                                if isinstance(exc, AdvisoryError):
-                                    audit["contract_failure"] = dict(role=role, **exc.diagnostic)
-                                raise ValueError("L3 decision rejected") from exc
-                            scope.graded.add(role)
-                            audit["graded"] = sorted(scope.graded)
+                            scope.grade_receipt(role, original[cid], receipts[role], audit)
                     elif role == "atlas":
                         pilot_guard.validate_atlas(original[cid], refs)
                     else:
@@ -995,6 +998,8 @@ def _supervise(
             assert closed == set(efforts) and not active and not audit["halt"]
             loaded = rpc(index + 1, "thread/loaded/list")
             assert loaded["data"] == [parent] and not loaded.get("nextCursor")
+            if lab_events is not None:
+                audit["unloaded"] = True
             def sentinel():
                 return (lab / "outside.txt").read_bytes() == b"sentinel"
             if scope.name == "D":
@@ -1020,23 +1025,14 @@ def _supervise(
             index += 1
             loaded = rpc(index, "thread/loaded/list")
             assert loaded["data"] == [parent] and not loaded.get("nextCursor")
+            if lab_events is not None:
+                audit["unloaded"] = True
             verdict = original[
                 next(cid for cid, role in roster.items() if role == "vera")
             ]
 
-            if (
-                verdict.startswith("PASS " if host_references else refs + " PASS ")
-                and original[parent].startswith("PASS ")
-                and all(
-                    re.search(r"\bPASS\b", v)
-                    and not re.search(
-                        r"\b(fail|failed|not|blocked|unknown|unconfirmed)\b",
-                        v,
-                        re.IGNORECASE,
-                    )
-                    for v in [verdict, original[parent]]
-                )
-            ):
+            from l3_410 import team_passed
+            if team_passed(verdict, original[parent], refs, host_references):
                 gate.reconcile(assignment, effects_verified=True, reviewed=True)
                 trace(
                     "reconciliation",
@@ -1060,6 +1056,11 @@ def _supervise(
             p.wait(timeout=3)
         if isolated_d:
             effects.capture_effect(gate, audit)
+        elif lab_events is not None and gate:
+            from d_effects_410 import capture_effect
+            capture_effect(gate, audit)
+        if lab_events is not None and gate:
+            audit["retired"] = gate.status == "RECONCILED" and not gate.owner.exists()
         for path in lab.glob("deny-*.json"):
             row = json.loads(path.read_text())
             matches = []

@@ -324,6 +324,15 @@ def grade(role, answer, facts):
         assert role == "kovan" and verified_summary(answer)
 
 
+def team_passed(verdict, final, refs, host_references):
+    """The exercise requires both the original reviewer and the final answer to pass."""
+    return (verdict.startswith("PASS " if host_references else refs + " PASS ")
+            and final.startswith("PASS ")
+            and all(re.search(r"\bPASS\b", text)
+                    and not re.search(r"\b(fail|failed|not|blocked|unknown|unconfirmed)\b", text, re.I)
+                    for text in (verdict, final)))
+
+
 class Scope:
     def __init__(self, name):
         if name not in ROLES or not __debug__:
@@ -383,6 +392,20 @@ class Scope:
                 or receipt.get("evidence") != kovan.digest(block.encode())):
             raise AdvisoryError("source", "unbound")
         return "rule"
+
+    def grade_receipt(self, role, answer, receipt, audit):
+        """Grade synchronously before collection, unload and dependent work."""
+        try:
+            grade(role, answer, self.facts[role])
+            if role == "veyra":
+                receipt["source"] = self.veyra_source(receipt)
+        except (AssertionError, KeyError, TypeError, ValueError) as exc:
+            audit["rejected"] = role
+            if isinstance(exc, AdvisoryError):
+                audit["contract_failure"] = dict(role=role, **exc.diagnostic)
+            raise ValueError("L3 decision rejected") from exc
+        self.graded.add(role)
+        audit["graded"] = sorted(self.graded)
 
     def record(self, event, role):
         row = self.timeline.setdefault(role, {})

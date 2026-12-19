@@ -64,15 +64,21 @@ def cases():
                thread_id="private-root", request_id="private-request", attempt_number=1, kind="sampling")
 
 
-def replay(event, state, observed):
+def replay(event, state, observed, *, current=False):
     with tempfile.TemporaryDirectory(prefix="d-shadow-") as tmp:
         base = Path(tmp)
         shutil.copyfile(pilot_guard.__file__, base / "pilot_guard.py")
         hook = (HERE / "pilot_hook_410.py").read_text(encoding="utf8")
         assert hook.count("L3 = None") == 1
         settings = (ROLES["D"], *LIMITS["D"])
+        if current:
+            # Exercise today's D arbitration. Retain the original baseline for historical replay.
+            import d_effects_410
+            assert hook.count("EFFECTS = False") == 1
+            hook = hook.replace("EFFECTS = False", "EFFECTS = True")
+            shutil.copyfile(d_effects_410.__file__, base / "d_effects_410.py")
         (base / "probe.py").write_text(hook.replace("L3 = None", f"L3 = {settings!r}"), encoding="utf8")
-        if observed:
+        if observed and not current:
             shutil.copyfile(shadow_410.__file__, base / "observer.py")
         journal = base / "journal"
         journal.mkdir()
@@ -91,7 +97,18 @@ def replay(event, state, observed):
             "shadow-deadline": str(time.monotonic() + (-1 if state == "expired" else 290)),
         }.items():
             (base / name).write_text(value)
-        script = base / ("observer.py" if observed else "probe.py")
+        if current:
+            (base / "effect-deadline").write_bytes((base / "shadow-deadline").read_bytes())
+            if state == "reserved":
+                (base / "effect-owner").write_text("write-private-call")
+                (base / "proposal-once").touch()
+                (base / "status-open").unlink()
+            if state == "pending":
+                (base / "effect-owner").write_text("read-" + pilot_guard.reference("private-call"))
+            if state == "exhausted":
+                (base / "final-slot").touch()
+        before = [shadow_410.snapshot(base, event, pilot_guard)] if current and observed else []
+        script = base / ("observer.py" if observed and not current else "probe.py")
         with subprocess.Popen([sys.executable, "-I", "-S", "-B", str(script)], text=True,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
             try:
@@ -99,6 +116,11 @@ def replay(event, state, observed):
                 proc.stdin.close()
                 end = time.monotonic() + 8
                 while proc.poll() is None and time.monotonic() < end:
+                    if current and state == "pending" and (base / "proposal-waited").exists():
+                        if not (base / "status-checked").exists():
+                            # Simulate a verified read finishing after the proposal queued.
+                            (base / "status-checked").touch()
+                            d_effects_410.release_read(base, pilot_guard.reference("private-call"))
                     if (base / "halt").exists():
                         (base / "done").touch(exist_ok=True)
                     time.sleep(0.01)
@@ -110,11 +132,11 @@ def replay(event, state, observed):
                 if proc.poll() is None:
                     proc.kill()
         effects = {p.relative_to(base).as_posix(): p.read_bytes() for p in base.rglob("*") if p.is_file()
-                   and p.suffix not in (".py", ".json") and p.name != "shadow-deadline" and p.name != "done"}
+                   and p.suffix not in (".py", ".json") and p.name not in {"shadow-deadline", "effect-deadline", "done"}}
         reasons = [json.loads(x.read_text())["reason"] for x in base.glob("deny-*.json")]
         if reasons:
             assert json.loads(output)["hookSpecificOutput"]["permissionDecision"] == "deny"
-        return (output, effects, reasons), shadow_410.collect(base)
+        return (output, effects, reasons), before if current else shadow_410.collect(base)
 
 
 def run():

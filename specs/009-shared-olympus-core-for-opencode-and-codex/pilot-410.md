@@ -1,7 +1,7 @@
 # #410 · Codex pilot and offline evidence
 
 **T006 blocked. AC09 unverified.** All twelve authorizations are spent.
-See the [approved scope](plan.md). Earlier notes retain their historical status.
+See the [capability matrix](qualification-410.md) and [plan](plan.md). Earlier notes retain their historical status.
 
 ## Atlas v2
 

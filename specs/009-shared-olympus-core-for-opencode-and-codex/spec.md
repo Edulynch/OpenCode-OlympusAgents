@@ -104,13 +104,23 @@ Non-goals include restoring retired roles, automatic review, a scheduler,
   <!-- evospec-check: review "Review offline integration combinations, isolated
    status and memory evidence, inherited MCP refusal" -->
 - <a name="C-1a8e8f1631594488b7a155dd8699c55b"></a>
-   The #410 pilot owner records exact client, OS, candidate, trusted fixture,
-   effective role and model evidence and a separately approved budget before
-   native work. Verify the integrated result independently, retain failures and
-   report cost and timing limits. Mark unavailable evidence blocked. Do not
-   infer sustained refill from overlap.
-  <!-- evospec-check: review "Review the single Luna pilot trace, budget,
-   original results, effects and cleanup against #410" -->
+   For #410, qualify the Windows Codex CLI adapter by capability using
+   qualification-410.md. Keep deterministic contract checks (L1), simulated App
+   Server integration (L2), independently scoped native checks (L3) and a final
+   integrated six-role candidate (L4) separate. Reuse only traceable evidence
+   with matching dependencies. Grade model decisions separately from
+   enforcement. Pin revision, client, OS, fixture, role, model, effort,
+   authority and separately approved attempt budget. Require Luna only, Kael as
+   sole coordinator, independent Atlas and Veyra work, justified Talos
+   diagnosis, a Kovan-only proposal through the isolated editor, independent
+   Vera review, verified final state, closure and cleanup. Preserve failures and
+   report cost and timing gaps under #401. Missing mandatory proof blocks
+   qualification. Overlap alone cannot establish rolling refill or speedup. No
+   implicit run, retry, installation change or release.
+  <!-- evospec-check: review "Review #410 capability records, twelve historical
+   outcomes, reuse decisions and final six-role candidate trace against
+   qualification-410.md. Require independent verification of effects,
+   permissions, budget and cleanup." -->
 - <a name="C-07ce6d62970f41aba2a3d5a2890a271b"></a>
    The #411 Studio owner verifies target selection, profile isolation,
    compatibility warnings, preview and rollback using disposable fixtures in

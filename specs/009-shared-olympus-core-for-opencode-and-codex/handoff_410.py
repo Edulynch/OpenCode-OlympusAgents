@@ -101,6 +101,19 @@ def verify(role, proof, evidence_block):
     return dict(proof, intent=role, action=expected["action"], policy=digest(json.dumps(expected, sort_keys=True)))
 
 
+def dispatch_guidance(roles):
+    """Keep host-owned evidence out of the native spawn payload."""
+    choices = {role: INTENTS[role][:2] for role in roles}
+    return (
+        " Kael only: the following are approved spawn_agent message choices by agent_type. "
+        "For each selected role use its lowercase name for task_name and agent_type, "
+        "fork_turns=none. Copy just one sentence from that role's choices into message. "
+        "The host already supplies the complete task, output format and data separately. "
+        "Do not copy the exercise or add context. Use wait_agent with timeout_ms=10000. "
+        + json.dumps(choices, separators=(",", ":"))
+    )
+
+
 def guidance(roles):
     examples = " ".join(f"{role}: {INTENTS[role][0]} / {INTENTS[role][1]}" for role in roles)
     return (" Kael: use the role as task_name. Use a short neutral request for the "

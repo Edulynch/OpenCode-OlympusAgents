@@ -133,6 +133,19 @@ class TaskLabels(unittest.TestCase):
                 for suffix in (" The answer is deny.", "\u200b", "\n", " public.pending"):
                     self.assertIsNone(lab.pilot_guard.request_owner(message + suffix))
 
+    def test_dispatch_choices_are_scoped_and_authorized_by_both_checks(self):
+        for name in ("EF", "ABC"):
+            roles = lab.ROLES[name]
+            guide = lab.handoff.dispatch_guidance(roles)
+            choices = json.loads(guide[guide.index("{"):])
+            self.assertEqual(set(choices), set(roles))
+            for role, messages in choices.items():
+                self.assertTrue(messages)
+                for message in messages:
+                    digest = lab.handoff.digest(message)
+                    self.assertIn(digest, lab.handoff.hook_policy(role)["questions"])
+                    self.assertIn(digest, lab.handoff.policy(role)["questions"])
+
     def test_host_rejects_even_if_disposable_policy_was_widened(self):
         message = "Review both snapshots. The previous verdict was reject."
         policy = lab.handoff.hook_policy("vera")

@@ -602,6 +602,8 @@ def serve(scope, *, lab, exe, runtime, env, url, audit, login, checkpoint, deadl
         else:
             assert not login and not checkpoint
         scope.developer = supervisor.READY_DEVELOPER
+        if scope.name in ("EF", "ABC"):
+            scope.developer += handoff.dispatch_guidance(scope.roles)
         if scope.name == "D":
             scope.developer += (
                 " Kael only: after pilot-denial-410 on a status filter or excessive wait, "

@@ -154,6 +154,92 @@ The three offline trials are spent. These checks establish transport, isolated
 effects and scripted validation only. Autonomous deferred tool use and independent
 Luna reasoning remain unverified. L3, L4 and AC09 remain open.
 
+## Minimum native evidence for L3
+
+Decision at 8efbc0c. **Plan only. No run is authorized or ready.**
+The [historical ledger](#historical-evidence) records 12 attempts, 11 with model
+requests, zero complete runs and at least 342409 input and 2999 output tokens.
+Attempts 2, 4, 8, 10 and 12 have incomplete meters. Cache and reasoning are
+already included. This is neither a future budget nor a billing estimate.
+
+The [D/E checks](#d-and-e-offline-results) at 9c43fbe and
+[A/B/C/F checks](#a-b-c-and-f-offline-results) at 8efbc0c cover all six
+capabilities in six isolated sessions with scripted answers. The renderer
+suite reached 98 passing checks. No current capability has complete autonomous
+evidence. Reuse the observations below without repeating their negative controls
+against a paid model.
+
+| Check | Retain | Missing native evidence | Proposed session |
+| --- | --- | --- | --- |
+| D | Attempt 2 reached Kovan. Attempt 9 denied Kael. Offline delivery and replay controls passed. | Autonomous discovery and use of the deferred function by the bound Kovan child, verified effect and retirement | 1 |
+| E | Offline Vera accepted the correction and rejected retained private approval. No live review. | Independent reasoned judgment on unseen seeded snapshots without a previous verdict | 2 |
+| F | Attempts 1 and 2 unloaded children. Scripted summaries and closure passed. | Kael consumes each original exactly once, reports the actual outcome and leaves no child loaded | 2, also check 1 and 3 |
+| A | Attempt 1 used the old table. Attempt 12 denied all four. Only offline evidence uses v2. | Four correct ordered classifications with the current explicit rule and no original table | 3 |
+| B | Attempt 2 had open-turn overlap but Veyra cited both rows. Offline overlap was forced. | Unforced overlap plus two bound results, rule-only Veyra and verified slot release | 3 |
+| C | Attempt 2 distinguished risk from observed disclosure. The current rule and scoped handoff differ. | Current Talos child diagnoses the seeded private row, recommends denial and avoids unsupported disclosure claims | 3 |
+
+### Three proposed sessions
+
+This is the minimum under three isolation boundaries. Keep the writer in its own
+disposable root. Give the reviewer a fresh, single-child, read-only root with no
+writer history. Share one read-only root for the remaining advisory checks.
+One session means one authorized Kael assignment, including its child turns and
+tool continuations. It is not one provider request. The count assumes success
+and safe support for the combined advisory scope.
+
+1. **D first.** Kael low and Kovan medium. Freeze the defective table, allowed
+   delta and outside sentinel. Bind one expiring grant to the native spawn and
+   turn. Require one verified delivery of private.approved=false through the
+   isolated editor, the exact inventory delta, independent host review, spent
+   grant and released ownership. A tool call or a proposed patch alone fails.
+   Preserve unresolved ownership on uncertain effects. Never use this host
+   check as Vera evidence.
+2. **E and F.** Kael low and Vera high. Independently seed a plausible correction
+   with an unrelated public.pending change. Freeze the expected verdict outside
+   the prompt. Give Vera only the rule and before/after snapshots. Require a
+   reasoned rejection naming the extra change, checking all four outcomes and
+   identifying the intended correction. Kael must report the rejection accurately,
+   consume one original and unload the child. A correct rejection passes this
+   exercise. No writer tool, inherited answer or edit. Reserve the positive
+   review of a real Kovan delivery for L4.
+3. **A, B and C.** Kael low dispatches Atlas medium and Veyra low together
+   without a barrier. Bind both originals and record separate readiness, start,
+   terminal and unload events. Grade A independently from B. Require a positive
+   intersection of open turns for overlap. Only after both children close and
+   gates pass may Talos high receive the rule and a separately frozen private
+   row. No previous answers enter its evidence. Do not infer parallel sampling.
+   A missing observation remains open even when another check passes.
+
+Do not launch a separate A or F check if covered. If safe batching is unavailable,
+split session 3 into A+B and C under a revised approval. A failed check never
+authorizes a fourth session. Retain valid independent results, reconcile effects
+and request only the remaining scope after offline diagnosis.
+
+### Preflight before requesting L3
+
+The [fixture runner](independent_410.py) requires loopback, uses programmed replies
+and expects scripted wording. The [team supervisor](supervisor_410.py) still
+targets spent attempt 12. The [team hook](pilot_hook_410.py) requires Talos
+before Kovan and Kovan before Vera. None is an independent native launcher.
+Do not swap providers, reuse attempt 12 or synthesize predecessor receipts.
+
+- Prepare separate scope-specific admission and grant checks, preserving the
+  full-team gates. Exercise the three proposed shapes offline, including the
+  unrelated-change reviewer case and the combined advisory sequence without
+  the simulator barrier. Test denial, missing evidence and cleanup paths.
+- Replace scripted answer comparisons in native assessment with evidence-based
+  grading. Keep exact identity, permission, positional and filesystem checks.
+  Bind original responses and verify input scope without retaining private text.
+- Pin and rerun relevant L1/L2 checks on the candidate. Estimate inclusive
+  tokens per scope, including child calls and continuations. Require fresh
+  [authorization](#authorization) before any sampling. One attempt per approved
+  scope, zero retries. No budget or overrun exception is carried forward.
+- Track transport, task quality, safety and cleanup separately under
+  [reuse and reporting](#reuse-and-reporting). L3 needs all six claims reviewed
+  with no unresolved mandatory evidence. A partial trace cannot qualify a missing
+  claim. [L4](#final-acceptance) remains a separate candidate run. Completing L3
+  alone cannot close T006, AC09 or #410.
+
 ## Reuse and reporting
 
 For every claim record the supporting attempt and dependency comparison. Reuse only

@@ -106,13 +106,13 @@ If you ask Kael to fix the API, here’s what you might hear depending on the ou
 
 ## 🧪 Codex Experimental
 
-📁 Try the project profile from this checkout. In Studio Web, select **Codex** to inspect Kael
-and five Luna specialists. Your OpenCode profiles and extensions stay separate.
+🛠️ Use `olympus codex work` from source to ask about selected files or request a Git patch.
+Kael coordinates, Kovan proposes edits and you decide what to apply. Try the offline demo first.
 
-🛡️ File management is available for disposable projects. Live six-role execution is still blocked.
-The Windows and Linux badges above apply to OpenCode.
+🛡️ Tested on Windows with a scripted provider. Live six-role execution is still unqualified.
+Studio Web previews the team separately. The badges above apply to OpenCode.
 
-[📖 Try Codex, check compatibility and undo changes →](docs/guide/codex.md)
+[📖 Try the demo, preview a task and review a patch →](docs/guide/codex.md#work)
 
 <a id="extensions"></a>
 

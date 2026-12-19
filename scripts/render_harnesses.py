@@ -418,6 +418,18 @@ EXPERIMENTAL_EFFORTS = {
 }
 
 
+def codex_agent(**fields: str) -> str:
+    # Supported child reductions only. Sandbox, approvals and MCP belong to the parent.
+    features = {key: False for key in ("shell_tool", "apps", "plugins", "memories", "request_permissions_tool")}
+    document = "".join(f"{key} = {json.dumps(value, ensure_ascii=False)}\n" for key, value in fields.items())
+    document += "\n[features]\n" + "".join(f"{key} = false\n" for key in features)
+    document += "\n[skills]\ninclude_instructions = false\nbundled.enabled = false\n"
+    fields.update(features=features, skills={"include_instructions": False, "bundled": {"enabled": False}})
+    if tomllib.loads(document) != fields or not all(fields.values()):
+        raise RenderError(f"invalid Codex agent: {fields['name']}")
+    return document
+
+
 def experimental_outputs(root: Path, host: dict, *, mediated: bool = False, host_references: bool = False,
                          natural: bool = False) -> dict[Path, str]:
     """Render only against explicit offline observations, never the user's Codex home."""
@@ -462,8 +474,6 @@ def experimental_outputs(root: Path, host: dict, *, mediated: bool = False, host
             raise RenderError(f"incomplete Codex template: {source}")
         return text
 
-    # Supported child reductions only. Sandbox, approvals and MCP belong to the parent.
-    features = {key: False for key in ("shell_tool", "apps", "plugins", "memories", "request_permissions_tool")}
     output = {}
     roster = []
     for role, effort in EXPERIMENTAL_EFFORTS.items():
@@ -482,13 +492,7 @@ def experimental_outputs(root: Path, host: dict, *, mediated: bool = False, host
                               if host_references else "Return the original task, attempt, session and candidate identifiers with results."
                           ),
                       ), **pin)
-        document = "".join(f"{key} = {json.dumps(value, ensure_ascii=False)}\n" for key, value in fields.items())
-        document += "\n[features]\n" + "".join(f"{key} = false\n" for key in features)
-        document += "\n[skills]\ninclude_instructions = false\nbundled.enabled = false\n"
-        fields.update(features=features, skills={"include_instructions": False, "bundled": {"enabled": False}})
-        if tomllib.loads(document) != fields or not all(fields.values()):
-            raise RenderError(f"invalid Codex agent: {role}")
-        output[root / ".codex/agents" / f"{role}.toml"] = document
+        output[root / ".codex/agents" / f"{role}.toml"] = codex_agent(**fields)
         roster.append(f"- `{role}` ({identities[role]}) — `{model}`, `{effort}`")
 
     source = root / "olympus/policies/routing.md"

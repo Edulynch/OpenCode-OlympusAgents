@@ -396,6 +396,12 @@ class UvDistributionQualification(unittest.TestCase):
             '[models]\ngpt-6-luna=["low","medium","high"]\n', encoding="utf8",
         )
         initial = _tree_snapshot(root)
+        preview = self._cli("codex", "work", "--target", str(root), "--context", "opencode.jsonc",
+                            "--task", "Inspect the configuration", "--json")
+        self._require_success(preview, "packaged Codex work preview")
+        scope = json.loads(preview.stdout)
+        self.assertEqual("preview", scope["mode"])
+        self.assertEqual("context", scope["files"][0]["access"])
         self.assertEqual(7, len(self._codex("install")["changes"]))
         self.assertEqual(initial, _tree_snapshot(root))
         self._codex("install", execute=True)

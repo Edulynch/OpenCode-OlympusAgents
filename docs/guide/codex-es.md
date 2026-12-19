@@ -2,8 +2,89 @@
 
 [🏛️ Inicio](../../README.ES.md#codex) · [🌐 English](codex.md) · [📋 Decisión de soporte][decision]
 
-**Sigue usando OpenCode para el trabajo diario.** Esta vista previa permite revisar el equipo,
-gestionar archivos del proyecto y deshacer cambios. La ejecución real de los seis roles sigue bloqueada.
+**Empieza con una tarea pequeña que puedas revisar.** Usa `codex work` en un proyecto existente.
+Elige qué archivos compartir y recibe una propuesta en formato de parche de Git. Tu código y tu
+configuración se conservan. OpenCode mantiene su soporte. Falta validar los seis roles con IA real.
+
+<a id="work"></a>
+
+## 🛠️ Trabaja con tu código
+
+Desde esta copia del repositorio, usa PowerShell 7, Python 3.11 o superior y Git. La vista previa
+funciona sin cuenta. Para la demo y las tareas necesitas la compilación probada de Codex CLI 0.179.0
+para Windows x64 en el `PATH`. Si el ejecutable es distinto, el flujo se detiene antes de iniciar sesión.
+
+### 🧪 Prueba la demo sin consumir cuota
+
+```powershell
+$spec = "specs/009-shared-olympus-core-for-opencode-and-codex"
+py -3 -I -B "$spec/work_demo_410.py"
+```
+
+El cliente real conversa con un proveedor local de respuestas simuladas. La demo aplica un parche
+conocido a una copia temporal. Una prueba de facturación falla al inicio y dos pasan al final.
+No requiere cuenta ni usa tu perfil personal.
+
+### 🔎 Elige los archivos y revisa el alcance
+
+```powershell
+$cli = (Resolve-Path ./scripts/olympus_cli.py).Path
+$project = (Get-Location).Path
+$job = @("codex", "work", "--target", $project, "--context", "olympus/project_version.py",
+         "--new", "tests/harness-core/test_version_cases.py",
+         "--task", "Agrega pruebas con unittest para versiones inválidas con ceros iniciales.")
+py -3 -I -B $cli @job
+```
+
+Cambia `$project`, las rutas y la tarea para usar tu repositorio. Puedes repetir cada opción.
+
+| Opción | Qué puede hacer el equipo |
+| --- | --- |
+| 📖 `--context` | Leer un archivo. Usa solo esta opción para consultas o revisiones. |
+| ✏️ `--file` | Proponer cambios en un archivo existente. |
+| ➕ `--new` | Proponer un archivo en una ruta que aún no existe. |
+
+Elige hasta 24 archivos de texto UTF-8 con saltos de línea uniformes y 128 KiB en total.
+Usa rutas locales relativas. Se excluyen archivos ocultos, enlaces y nombres comunes de credenciales.
+Comprueba que el contenido esté libre de secretos. Puedes incluir las reglas del proyecto como contexto.
+
+### 🔐 Inicia una tarea cuando estés listo
+
+**Estos pasos usan una cuenta real.** El inicio de sesión de Codex abre el navegador y guarda
+una sesión separada en `%LOCALAPPDATA%\OlympusAgents\codex-work`. Inicia sesión una sola vez.
+Mantén esa carpeta privada. Se conservan tu perfil habitual de Codex, OpenCode, Engram y EvoSpec.
+
+```powershell
+py -3 -I -B $cli codex login --execute
+```
+
+`--run` comparte el pedido y los archivos elegidos con Codex. Consume cuota de ChatGPT.
+El cliente comprueba que tengas Luna y cuota disponible en la suscripción, sin créditos extra.
+El límite de cinco minutos no fija el consumo de tokens ni garantiza el coste.
+Aún falta validar esta ruta con inferencia real.
+
+```powershell
+py -3 -I -B $cli @job --run
+```
+
+Kael coordina. Todos los especialistas pueden consultar los mismos datos. Solo Kovan puede enviar
+una propuesta. Las revisiones son orientativas. Si cambias algún archivo seleccionado durante
+la tarea, Olympus descarta el parche.
+
+### ✅ Revisa y aplica
+
+Desde la raíz de tu proyecto, usa los comandos exactos de PowerShell que muestra Olympus.
+Lee el parche, comprueba que Git pueda aplicarlo y decide si lo aceptas. Ejecuta las pruebas
+del proyecto y elimina el parche temporal al terminar. Puede contener código privado.
+
+Para cerrar la sesión separada, ejecuta
+
+```powershell
+py -3 -I -B $cli codex logout --execute
+```
+
+Las secciones siguientes explican la vista previa de Studio y la instalación en un proyecto
+temporal. Ambas son opcionales para usar `codex work`.
 
 ## 🧭 Elige tu entorno
 
@@ -11,7 +92,7 @@ gestionar archivos del proyecto y deshacer cambios. La ejecución real de los se
 | --- | --- |
 | OpenCode V2 | El [equipo con soporte](../HARNESS-CAPABILITIES.md), los perfiles y las extensiones |
 | Studio Web | Cambiar de plataforma y revisar archivos en un proyecto temporal |
-| Codex CLI 0.179.0 en Windows | Gestión experimental de archivos y [resultados parciales del piloto][pilot] |
+| Codex CLI 0.179.0 en Windows | Propuestas, perfiles y [resultados parciales del piloto][pilot] |
 | Codex Desktop en Windows | Sin validación independiente |
 | CLI de Linux o WSL | Falta validar la ejecución del equipo en ambos entornos |
 | Codex en la nube o global | Fuera del alcance de esta prueba |
@@ -149,7 +230,7 @@ Conservas la carpeta temporal y el archivo de entorno externo. No necesitas desi
 | Síntoma | Cómo seguir |
 | --- | --- |
 | No reconoce `codex` | Ejecuta los comandos desde esta copia del repositorio. |
-| Ya hay instrucciones, agentes o ajustes | Conserva tus archivos y elige un proyecto vacío. |
+| Hay archivos al instalar | Usa `work` o elige una carpeta vacía para la instalación. |
 | Falta espacio para instrucciones o el modelo | Revisa [los datos de entorno][host]. |
 | Hay cambios manuales o un bloqueo | Compara con tu respaldo y consulta la [recuperación][recovery]. |
 | El diagnóstico pasa y el piloto sigue bloqueado | Es normal. Consulta los [límites][pilot]. |

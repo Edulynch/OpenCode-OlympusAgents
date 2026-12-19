@@ -109,13 +109,13 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 
 ## 🧪 Codex experimental
 
-📁 Prueba el perfil de proyecto desde esta copia del repositorio. En Studio Web, elige **Codex**
-para ver a Kael y cinco especialistas con Luna. Tus perfiles y extensiones de OpenCode se conservan.
+🛠️ Usa `olympus codex work` desde el código fuente para consultar archivos o pedir un parche de Git.
+Kael coordina, Kovan propone cambios y tú decides qué aplicar. Empieza con la demo sin consumo de cuota.
 
-🛡️ Puedes gestionar archivos en proyectos temporales. La ejecución real de los seis roles sigue
-bloqueada. Las insignias de Windows y Linux de arriba corresponden a OpenCode.
+🛡️ Probado en Windows con respuestas simuladas. Falta validar los seis roles con IA real.
+Studio Web permite ver el equipo por separado. Las insignias de arriba corresponden a OpenCode.
 
-[📖 Prueba Codex, revisa la compatibilidad y deshaz los cambios →](docs/guide/codex-es.md)
+[📖 Prueba la demo, prepara una tarea y revisa un parche →](docs/guide/codex-es.md#work)
 
 <a id="extensions"></a>
 

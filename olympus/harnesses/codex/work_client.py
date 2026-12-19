@@ -1,0 +1,207 @@
+"""Local Codex App Server transport for the opt-in Windows development workflow."""
+
+from collections import deque
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import queue
+import shutil
+import subprocess
+import threading
+import time
+
+from .changes import WorkError
+from .work_session import MODEL, require
+
+
+VERSION = "0.179.0"
+WINDOWS_SHA256 = "a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213"
+
+
+def binary():
+    # The native event contract is qualified against one Windows build.
+    require(os.name == "nt", "Running a task requires the qualified Windows Codex CLI.")
+    found = shutil.which("codex.exe", path=os.environ["PATH"])
+    require(found, "Install Codex CLI 0.179.0 for Windows first.")
+    exe = Path(found).resolve(strict=True)
+    with exe.open("rb") as stream:
+        require(hashlib.file_digest(stream, "sha256").hexdigest() == WINDOWS_SHA256,
+                "Unrecognized Codex executable. This preview requires the tested Windows 0.179.0 build.")
+    return exe
+
+
+def profile(renderer, *, create=False):
+    location = os.environ.get("LOCALAPPDATA", "")
+    require(os.name == "nt" and Path(location).is_absolute(), "A local Windows profile is required.")
+    home = Path(location) / "OlympusAgents" / "codex-work"
+    renderer._validate_output_path(home, directory=True)
+    if create:
+        home.mkdir(parents=True, exist_ok=True)
+    require(home.is_dir(), "Run olympus codex login --execute to sign in to the separate work profile.")
+    for name in ("config.toml", "AGENTS.md", "AGENTS.override.md", "hooks.json", "agents",
+                 "rules", ".codex", "plugins", "instructions.md"):
+        require(not os.path.lexists(home / name), "Unexpected configuration in the isolated work profile.")
+    skills = home / "skills"
+    renderer._validate_output_path(skills / ".system", directory=True)
+    if skills.exists():
+        require(all(item.name == ".system" for item in skills.iterdir()),
+                "Unexpected custom skill in the isolated work profile.")
+    renderer._validate_output_path(home / "auth.json", directory=False)
+    return home
+
+
+def environment(home, lab):
+    env = {k: v for k, v in os.environ.items() if k.upper() in {
+        "SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "SYSTEMDRIVE", "COMSPEC",
+        "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA"}}
+    for key in ("USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP"):
+        directory = lab / key
+        directory.mkdir()
+        env[key] = str(directory)
+    env.update(HOME=env["USERPROFILE"], TMP=env["TEMP"], CODEX_HOME=str(home),
+               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, NO_COLOR="1")
+    return env
+
+
+def options(values):
+    return [arg for pair in values.items() for arg in ("-c", "=".join(pair))]
+
+
+AUTH = {"forced_login_method": '"chatgpt"', "cli_auth_credentials_store": '"file"'}
+
+
+def authenticate(action, renderer, lab):
+    exe = binary()
+    home = profile(renderer, create=action == "login")
+    result = subprocess.run([str(exe), action, *options(AUTH)], env=environment(home, lab), cwd=lab)
+    require(result.returncode == 0, "The native Codex account command did not complete.")
+
+
+def settings(project):
+    return {**AUTH, "model": json.dumps(MODEL), "model_reasoning_effort": '"low"',
+            "model_provider": '"openai"', "default_permissions": '"scope"', "approval_policy": '"never"',
+            "web_search": '"disabled"', "check_for_update_on_startup": "false", "analytics.enabled": "false",
+            "projects": "{" + json.dumps(str(project)) + '={trust_level="trusted"}}',
+            "windows.sandbox": '"mxc"', "agents.max_depth": "1", "agents.max_concurrent_threads_per_session": "2",
+            "permissions.scope.filesystem": '{":minimal"="read",":workspace_roots"="read"}',
+            "features.multi_agent_v2": "{enabled=true,disable_direct_message=true}",
+            "features.multi_agent_v2_dynamic_tools": "true",
+            **{"features." + name: "false" for name in (
+                "shell_tool", "apps", "plugins", "memories", "request_permissions_tool")}}
+
+
+class Client:
+    def __init__(self, process, deadline):
+        self.process = process
+        self.deadline = deadline
+        self.pending = deque()
+        self.messages = queue.Queue()
+        self.number = 0
+
+    def pump(self):
+        try:
+            for line in self.process.stdout:
+                self.messages.put(json.loads(line))
+        except (OSError, ValueError, RecursionError):
+            pass
+        finally:
+            self.messages.put(None)
+
+    def receive(self):
+        try:
+            left = self.deadline - time.monotonic()
+            if left <= 0:
+                raise queue.Empty
+            event = self.messages.get(timeout=left)
+        except queue.Empty as exc:
+            raise WorkError("Timed out waiting for Codex. No patch exported.") from exc
+        require(isinstance(event, dict), "Codex disconnected. Check the client and work account.")
+        return event
+
+    def send(self, **message):
+        self.process.stdin.write(json.dumps(message) + "\n")
+        self.process.stdin.flush()
+
+    def rpc(self, method, **params):
+        self.number += 1
+        self.send(id=self.number, method=method, params=params)
+        while True:
+            message = self.receive()
+            if "method" in message:
+                self.pending.append(message)
+            else:
+                require(message.get("id") == self.number and "result" in message,
+                        f"Native {method} failed. No patch exported.")
+                return message["result"]
+
+    def next_event(self):
+        return self.pending.popleft() if self.pending else self.receive()
+
+    def check_hooks(self, **params):
+        rows = self.rpc("hooks/list", **params)["data"]
+        require(len(rows) == 1 and all(rows[0][key] == [] for key in ("hooks", "warnings", "errors")),
+                "Active or unresolved hooks in the work profile.")
+
+    def initialize(self, home, project):
+        reply = self.rpc("initialize", clientInfo=dict(name="olympuswork", version="1"),
+                         capabilities=dict(experimentalApi=True))
+        require(Path(reply["codexHome"]).resolve() == home.resolve()
+                and reply["userAgent"].startswith(f"olympuswork/{VERSION} "), "Unexpected client or profile.")
+        self.send(method="initialized", params={})
+        self.check_hooks(cwds=[str(project)])
+        servers = self.rpc("mcpServerStatus/list")
+        require(not servers["data"] and not servers.get("nextCursor"), "External MCP servers are unavailable here.")
+
+    def check_account(self):
+        account = self.rpc("account/read", refreshToken=False).get("account")
+        require(account and account["type"] == "chatgpt",
+                "Run olympus codex login --execute. Only the separate ChatGPT profile is supported.")
+        rates = self.rpc("account/rateLimits/read")["rateLimits"]
+        credits = rates.get("credits") or {}
+        require(credits.get("hasCredits") is False and credits.get("unlimited") is False
+                and credits.get("balance") is not None and float(credits["balance"]) == 0
+                and not rates.get("rateLimitReachedType")
+                and not rates.get("spendControlReached") and rates.get("primary")
+                and all(0 <= x["usedPercent"] < 95 for x in (rates["primary"], rates.get("secondary")) if x),
+                "Missing quota evidence, available credits or subscription near its limit. No turn started.")
+        models = self.rpc("model/list", limit=200)["data"]
+        require(any(m["id"] == MODEL and {"low", "medium", "high"} <= {
+            e["reasoningEffort"] for e in m["supportedReasoningEfforts"]} for m in models),
+            "The subscription does not advertise Luna and the required efforts.")
+
+
+@contextmanager
+def connect(exe, home, project, env, config):
+    with subprocess.Popen([str(exe), "app-server", "--listen", "stdio://", "--strict-config", *options(config)],
+                          cwd=project, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True, encoding="utf8") as process:
+        client = Client(process, time.monotonic() + 300)
+        reader = threading.Thread(target=client.pump, daemon=True)
+        watchdog = threading.Timer(300, process.kill)
+        watchdog.daemon = True
+        watchdog.start()
+        reader.start()
+        try:
+            client.initialize(home, project)
+            yield client
+        finally:
+            try:
+                process.stdin.close()
+                process.wait(timeout=3)
+            except (OSError, subprocess.TimeoutExpired):
+                process.kill()
+                process.wait()
+            finally:
+                watchdog.cancel()
+                watchdog.join()
+                reader.join(timeout=2)
+
+
+def run(session, lab, project, renderer):
+    exe = binary()
+    home = profile(renderer)
+    with connect(exe, home, project, environment(home, lab), settings(project)) as client:
+        client.check_account()
+        return session.start(client, project, "openai")

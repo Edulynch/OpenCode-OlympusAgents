@@ -94,16 +94,22 @@ def parser() -> Parser:
     root.add_argument("--verbose", action="store_true", help="show technical response details")
     commands = root.add_subparsers(dest="command", parser_class=Parser)
     codex = commands.add_parser("codex", allow_abbrev=False, help="Experimental Codex project only")
-    _set_help(codex, "Offline Codex project operations. Preview changes unless --execute is supplied.",
-              "olympus codex install --target PROJECT --host HOST.toml")
-    codex.add_argument("action", choices=("install", "update", "rollback", "uninstall", "doctor", "profiles", "integrations"))
-    codex.add_argument("--target", type=Path, required=True, help="absolute disposable project directory")
+    _set_help(codex, "Preview a scoped task or manage an experimental Codex project. Only work --run starts a turn.",
+              'olympus codex work --target . --file src/math.py --task "Fix rounding"')
+    codex.add_argument("action", choices=("install", "update", "rollback", "uninstall", "doctor", "profiles",
+                                          "integrations", "work", "login", "logout"))
+    codex.add_argument("--target", type=Path, help="existing project for work, absolute disposable project for setup")
+    codex.add_argument("--task", help="work request in your language")
+    codex.add_argument("--file", action="append", default=[], help="allow a proposal for this relative text file")
+    codex.add_argument("--context", action="append", default=[], help="include this relative file for reading only")
+    codex.add_argument("--new", action="append", default=[], help="allow a new relative file in the proposal")
+    codex.add_argument("--run", action="store_true", help="send work to Codex using the isolated ChatGPT profile")
     codex.add_argument("--host", type=Path, help="offline Experimental host TOML for rendering and diagnosis")
     codex.add_argument("--evidence", type=Path, help="reviewed offline integration evidence TOML")
     codex.add_argument("--candidate", help="expected immutable candidate ID for the evidence")
     codex.add_argument("--read", choices=("engram", "evospec"), help="show one supplied evidence item")
     codex.add_argument("--recipient", choices=_ROLE_NAMES, help="intended recipient for --read")
-    codex.add_argument("--execute", action="store_true", help="apply the previewed project operation")
+    codex.add_argument("--execute", action="store_true", help="perform project setup or isolated login/logout")
     codex.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     profiles = commands.add_parser(
         "profiles", help="open Olympus Studio in your browser", allow_abbrev=False,
@@ -1604,9 +1610,24 @@ def _main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "codex":
             from .harnesses.codex import project
-            for flag in ("--target", "--source", "--host", "--evidence", "--candidate", "--read", "--recipient"):
+            for flag in ("--target", "--source", "--host", "--evidence", "--candidate", "--read", "--recipient", "--task"):
                 if sum(item.split("=", 1)[0] == flag for item in arguments) > 1:
                     raise CLIError(f"Repeated {flag} is ambiguous.", 2)
+            account = args.action in ("login", "logout")
+            if not account and args.target is None:
+                raise CLIError("--target is required for this Codex action.", 2)
+            if args.action != "work" and (args.run or args.file or args.new or args.context or args.task is not None):
+                raise CLIError("Task options are only available for codex work.", 2)
+            if args.action == "work" or account:
+                if any(x is not None for x in (args.host, args.evidence, args.candidate, args.read, args.recipient)):
+                    raise CLIError("Don't mix project management and Codex task options.", 2)
+                if account and (args.target is not None or (args.execute and args.json)):
+                    raise CLIError("Use codex login or logout without a target or interactive JSON.", 2)
+                if not account and args.execute:
+                    raise CLIError("Use --run to start a Codex task. This consumes subscription quota.", 2)
+                from .harnesses.codex import work
+                source = source_root(args.source)
+                return work.run(args, source, load_renderer(source))
             if args.execute and args.action in ("doctor", "profiles", "integrations"):
                 raise CLIError("Doctor, profiles and integrations are read-only.", 2)
             if (args.evidence is not None or args.candidate is not None) and args.action not in ("doctor", "integrations"):

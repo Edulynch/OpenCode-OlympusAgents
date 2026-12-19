@@ -1,0 +1,250 @@
+"""Use existing projects without writing into them or consulting a Codex account."""
+
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import tomllib
+import unittest
+from unittest.mock import Mock, patch
+
+from olympus import cli
+from olympus.harnesses.codex import changes, work_client, work_session
+from scripts import render_harnesses as renderer
+
+
+ROOT = Path(__file__).resolve().parents[2]
+EDIT = dict(file="lib/math.py", search="return price + count", replace="return price * count")
+
+
+class WorkTests(unittest.TestCase):
+    def setUp(self):
+        area = tempfile.TemporaryDirectory(prefix="Olympus task ")
+        self.addCleanup(area.cleanup)
+        self.area = Path(area.name).resolve()
+        self.project = self.area / "mi proyecto Ω"
+        (self.project / "lib").mkdir(parents=True)
+        (self.project / ".codex").mkdir()
+        (self.project / ".codex/config.toml").write_bytes(b"unrelated")
+        (self.project / ".env").write_bytes(b"secret-sentinel")
+        (self.project / "AGENTS.md").write_bytes(b"existing")
+        self.source = self.project / EDIT["file"]
+        self.source.write_bytes(changes.BOM + b"def total(price, count):\r\n    return price + count")
+        self.selection = [("edit", EDIT["file"]), ("context", "AGENTS.md"), ("new", "tests/sí más.py")]
+        self.inputs = changes.snapshot(self.project, self.selection, renderer)
+
+    def command(self, *args, ok=True):
+        stream = StringIO()
+        with redirect_stdout(stream):
+            status = cli.main(["codex", *args, "--json"])
+        self.assertEqual(ok, status == 0, stream.getvalue())
+        self.assertNotIn("secret-sentinel", stream.getvalue())
+        return json.loads(stream.getvalue())
+
+    def test_ordinary_cli_never_starts_a_turn_and_preserves_the_user_tree(self):
+        before = {p: p.read_bytes() for p in self.project.rglob("*") if p.is_file()}
+        args = ["work", "--target", str(self.project), "--task", "Corregir", "--file", EDIT["file"]]
+        with patch.object(subprocess, "Popen", side_effect=AssertionError("unexpected client")):
+            result = self.command(*args, "--context", "AGENTS.md", "--new", "tests/sí más.py")
+            self.assertEqual("preview", result["mode"])
+            self.assertEqual({"edit", "context", "new"}, {x["access"] for x in result["files"]})
+            self.assertNotIn("return price", json.dumps(result))
+            self.assertEqual("preview", self.command("login")["mode"])
+            self.assertEqual("preview", self.command("logout")["mode"])
+            for invalid in (["--execute"], ["--host", "fake"], ["--file", EDIT["file"]], ["--context", ".env"],
+                            ["--task", "second"], ["--evidence", "private"], ["--new", "AGENTS.md"]):
+                self.command(*args, *invalid, ok=False)
+            self.command("doctor", "--target", str(self.project), "--run", ok=False)
+            self.command("work", "--task", "inspect", "--run", ok=False)
+            self.command("work", "--target", str(self.project), "--task", "inspect", "--run", ok=False)
+            self.command("login", "--execute", ok=False)
+            self.command("logout", "--target", str(self.project), "--execute", ok=False)
+            self.command("install", "--file", "foo", "--target", str(self.project), ok=False)
+        self.assertEqual(before, {p: p.read_bytes() for p in self.project.rglob("*") if p.is_file()})
+
+    def test_reject_non_sources_credential_names_aliases_and_ambiguous_access(self):
+        for name in ("../other", "..\\x", ".env", ".git/config", ".codex/agents/other.toml", "a\nb.py",
+                     "auth.json", "keys/foo.pem", "/absolute", "foo:other", "C:\\other", "CON.txt",
+                     "nested/.npmrc", "directory./info", "AGENTS.md", "x//a", "lib/MATH.PY", "lib/math.py/new"):
+            with self.subTest(name=name), self.assertRaises(changes.WorkError):
+                changes.snapshot(self.project, self.selection + [("new", name)], renderer)
+        for data in (b"binary\0", b"\xff", b"\x1b[34m", b"a\nb\r\n", b"x" * (changes.MAX_BYTES + 1)):
+            self.source.write_bytes(data)
+            with self.assertRaises(changes.WorkError):
+                changes.snapshot(self.project, self.selection, renderer)
+        self.source.write_bytes(b"valid")
+        os.link(self.source, self.area / "other-link")
+        with self.assertRaises(changes.WorkError):
+            changes.snapshot(self.project, self.selection, renderer)
+
+    def test_escape_via_link_to_an_unselected_directory(self):
+        external = self.area / "elsewhere"
+        external.mkdir()
+        (external / "other").write_bytes(b"unselected")
+        try:
+            (self.project / "alias").symlink_to(external, target_is_directory=True)
+        except OSError as error:
+            self.skipTest(str(error))
+        with self.assertRaises(changes.WorkError):
+            changes.snapshot(self.project, [("context", "alias/other")], renderer)
+
+    def test_git_applies_exact_edits_in_new_and_existing_files(self):
+        injected = "--- /dev/null\n+++ b/unselected\n@@ -0,0 +1 @@\n+hello\n"
+        edits = [EDIT, dict(file="tests/sí más.py", search="", replace=injected)]
+        diff, paths = changes.proposal(self.inputs, edits)
+        self.assertEqual([e["file"] for e in edits], paths)
+        old = self.source.read_bytes()
+        self.assertEqual(old, self.inputs[EDIT["file"]].encode(self.inputs[EDIT["file"]].text))
+        git = ["git", "-c", "core.autocrlf=false", "apply"]
+        env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        for args in (["--check"], []):
+            subprocess.run([*git, *args, "-"], input=diff, cwd=self.project, env=env, check=True)
+        self.assertEqual(old.replace(b"price + count", b"price * count"), self.source.read_bytes())
+        self.assertEqual(injected.encode(), (self.project / "tests/sí más.py").read_bytes())
+        self.assertFalse((self.project / "unselected").exists())
+
+    def test_model_cannot_add_paths_repeat_anchors_or_rewrite_an_earlier_replacement(self):
+        for edits in ([], [EDIT, EDIT], [EDIT, dict(EDIT, search="price * count")],
+                      [dict(EDIT, search="price")], [dict(EDIT, search="")], [dict(EDIT, search="missing")],
+                      [dict(EDIT, file="AGENTS.md")], [dict(EDIT, file="../injected.py")],
+                      [dict(EDIT, replace="\x00")], [dict(EDIT, replace="\u202e")],
+                      [dict(EDIT, file="tests/sí más.py")], [dict(EDIT, extra=True)], [dict(EDIT, replace=False)]):
+            with self.subTest(edits=edits), self.assertRaises(changes.WorkError):
+                changes.proposal(self.inputs, edits)
+
+    def test_codex_work_uses_core_roster_and_removes_proposal_from_advice_only(self):
+        rendered = work_session.render(ROOT, renderer, False)
+        self.assertEqual(set(rendered), {"AGENTS.md", *(
+            f".codex/agents/{r}.toml" for r in renderer.EXPERIMENTAL_EFFORTS)})
+        for role, effort in renderer.EXPERIMENTAL_EFFORTS.items():
+            agent = tomllib.loads(rendered[f".codex/agents/{role}.toml"])
+            self.assertEqual((role, work_session.MODEL, effort),
+                             (agent["name"], agent["model"], agent["model_reasoning_effort"]))
+            self.assertFalse(any(agent["features"].values()))
+        self.assertEqual(["read_sources"], [tool["name"] for tool in work_session.tools(False)[0]["tools"]])
+
+    def test_large_files_are_read_in_pages_from_the_immutable_input(self):
+        self.source.write_bytes(b"y" * 8000 + b"last")
+        session = work_session.Session(changes.snapshot(self.project, self.selection, renderer),
+                                       "Check", renderer.EXPERIMENTAL_EFFORTS)
+        first = session.read("parent", {})["sources"][0]
+        self.source.write_bytes(b"replaced")
+        second = session.read("parent", {"file": first["file"], "offset": first["nextOffset"]})["sources"][0]
+        self.assertEqual("last", second["text"])
+        self.assertNotIn("nextOffset", second)
+        with self.assertRaises(changes.WorkError):
+            session.read("parent", {"file": "../other"})
+
+    def test_profile_environment_does_not_inherit_api_keys_plugins_or_real_homes(self):
+        home = self.area / "isolated"
+        with patch.dict(os.environ, OPENAI_API_KEY="private", OPENAI_BASE_URL="private", CODEX_HOME="private",
+                        CODEX_ACCESS_TOKEN="private", HTTPS_PROXY="private"):
+            env = work_client.environment(home, self.area)
+        self.assertNotIn("private", env.values())
+        self.assertEqual(str(home), env["CODEX_HOME"])
+        self.assertTrue(Path(env["USERPROFILE"]).is_relative_to(self.area))
+
+    def test_missing_subscription_model_or_quota_stops_before_any_turn(self):
+        client = work_client.Client(None, 0)
+        valid = {"primary": {"usedPercent": 4}, "credits": {"hasCredits": False, "unlimited": False, "balance": "0"}}
+        inventory = {"data": [{"id": work_session.MODEL, "supportedReasoningEfforts":
+                              [{"reasoningEffort": x} for x in ("low", "medium", "high")]}]}
+        for account, limits, models in ((None, valid, inventory), ({"type": "apiKey"}, valid, inventory),
+                                       ({"type": "chatgpt"}, {}, inventory),
+                                       ({"type": "chatgpt"}, dict(valid, primary={"usedPercent": 96}), inventory),
+                                       ({"type": "chatgpt"}, valid, {"data": []}),
+                                       ({"type": "chatgpt"}, dict(valid, credits={"hasCredits": True}), inventory)):
+            client.rpc = Mock(side_effect=[{"account": account}, {"rateLimits": limits}, models])
+            with self.assertRaises(changes.WorkError):
+                client.check_account()
+        client.rpc = Mock(side_effect=[{"account": {"type": "chatgpt"}}, {"rateLimits": valid}, inventory])
+        client.check_account()
+
+    def session(self):
+        session = work_session.Session(self.inputs, "fix", renderer.EXPERIMENTAL_EFFORTS)
+        session.parent = "parent"
+        session.session = "session"
+        session.provider = "fixture"
+        session.project = self.area
+        session.roles["parent"] = "kael"
+        session.turns.update(parent="root", child="turn")
+        session.spawned["child"] = {"model": work_session.MODEL, "reasoningEffort": "medium",
+                                    "agentPath": "/root/change"}
+        meta = dict(id="child", sessionId="session", ephemeral=True, model=work_session.MODEL,
+                    modelProvider="fixture", cwd=str(self.area), parentThreadId="parent", agentRole="kovan",
+                    status={"type": "active"}, reasoningEffort="medium", source={"subAgent": {"thread_spawn": {
+                        "parent_thread_id": "parent", "depth": 1, "agent_role": "kovan", "agent_path": "/root/change",
+                    }}})
+        session.client = Mock()
+        session.client.rpc.return_value = {"thread": meta}
+        session.identity("child")
+        return session, meta
+
+    def submit(self, session, call_id="tool", **extra):
+        payload = dict(namespace="olympus", tool="propose", arguments={"edits": [EDIT]})
+        session.item("child", dict(type="dynamicToolCall", id=call_id, status="inProgress", **payload), False)
+        params = dict(threadId="child", turnId="turn", callId=call_id, supportedResultFormat="structuredContent",
+                      **payload)
+        session.observe({"method": "item/tool/call", "id": 5, "params": {**params, **extra}})
+
+    def test_recheck_native_identity_and_dispatch_before_accepting_any_proposal(self):
+        for override in ({"agentRole": "kael"}, {"model": "other"}, {"modelProvider": "other"},
+                         {"id": "other"}, {"sessionId": "other"}, {"parentThreadId": "other"},
+                         {"reasoningEffort": "high"}, {"status": {"type": "idle"}}, {"ephemeral": False}):
+            with self.subTest(override=override):
+                session, meta = self.session()
+                session.read("child", {})
+                meta.update(override)
+                with self.assertRaises(changes.WorkError):
+                    self.submit(session)
+                self.assertIsNone(session.patch)
+                session.client.send.assert_not_called()
+        for key, value in (("agent_role", "other"), ("depth", 2), ("agent_path", "/root/other"),
+                           ("parent_thread_id", "other")):
+            session, meta = self.session()
+            session.read("child", {})
+            meta["source"]["subAgent"]["thread_spawn"][key] = value
+            with self.assertRaises(changes.WorkError):
+                self.submit(session)
+            self.assertIsNone(session.patch)
+
+    def test_unread_wrong_turn_substitution_replay_and_unfinished_delivery(self):
+        session, _ = self.session()
+        with self.assertRaises(changes.WorkError):
+            self.submit(session)
+        for extra in ({"turnId": "wrong"}, {"tool": "other"}, {"arguments": {"edits": []}}):
+            session, _ = self.session()
+            session.read("child", {})
+            with self.assertRaises(changes.WorkError):
+                self.submit(session, **extra)
+            self.assertIsNone(session.patch)
+        session, _ = self.session()
+        session.read("child", {})
+        self.submit(session)
+        self.assertTrue(session.patch)
+        with self.assertRaises(changes.WorkError):
+            self.submit(session, call_id="again")
+        session.answers["child"] = "finished"
+        with self.assertRaises(changes.WorkError):
+            session.observe({"method": "turn/completed", "params": {"threadId": "child",
+                            "turn": {"id": "turn", "status": "completed"}}})
+        self.assertFalse(session.finished)
+
+    def test_unsupported_effect_or_duplicate_terminal_answer_is_not_success(self):
+        for kind in ("fileChange", "commandExecution", "webSearch", "mcpToolCall"):
+            session, _ = self.session()
+            with self.assertRaises(changes.WorkError):
+                session.item("child", {"type": kind}, False)
+        session, _ = self.session()
+        message = {"type": "agentMessage", "text": "summary"}
+        session.item("child", message, True)
+        with self.assertRaises(changes.WorkError):
+            session.item("child", message, True)
+        for status in ("failed", "interrupted"):
+            with self.assertRaises(changes.WorkError):
+                session.observe({"method": "turn/completed", "params": {"threadId": "child",
+                                "turn": {"id": "turn", "status": status}}})
+        self.assertFalse(session.finished)

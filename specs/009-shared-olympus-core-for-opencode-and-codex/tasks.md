@@ -5,7 +5,7 @@
 
 ## Progress
 
-- 0 of 11 tasks complete; 9 reported but not complete.
+- 0 of 12 tasks complete; 10 reported but not complete.
 - 0 of 11 criteria verified or review accepted.
 - 8 awaiting review · 3 need evidence or follow-up.
 
@@ -48,16 +48,22 @@ Next: use /evospec.review to inspect each pending report.
 - [ ] [T011] #410 Offline supervisor comparison — Reported.
   - Covers [AC09] | Requires T003, T004
   - Evidence pending: [AC09]
+- [ ] [T012] #410 Reviewable Codex changes for existing projects — Reported.
+  - Covers [AC03], [AC04], [AC05], [AC06], [AC07] | Requires T003, T004
+  - Evidence pending: [AC03]
+  - Evidence pending: [AC04]
+  - Evidence pending: [AC05]
+  - 2 more need verification or review.
 
 ### Acceptance
 
 - [ ] [AC01] Evidence pending · [T009]
 - [ ] [AC02] Review pending · [T001]
-- [ ] [AC03] Review pending · [T002]
-- [ ] [AC04] Review pending · [T002]
-- [ ] [AC05] Review pending · [T003]
-- [ ] [AC06] Review pending · [T003]
-- [ ] [AC07] Review pending · [T004]
+- [ ] [AC03] Review pending · [T002], [T012]
+- [ ] [AC04] Review pending · [T002], [T012]
+- [ ] [AC05] Review pending · [T003], [T012]
+- [ ] [AC06] Review pending · [T003], [T012]
+- [ ] [AC07] Review pending · [T004], [T012]
 - [ ] [AC08] Review pending · [T005]
 - [ ] [AC09] Evidence pending · [T006], [T010], [T011]
 - [ ] [AC10] Review pending · [T007]
@@ -87,6 +93,7 @@ Use /evospec.review for full reports and remaining decisions.
 [T009]: #T-47178d0e0bea4fa1aaf6e0ad62518a92
 [T010]: #T-f49222b1c9b840a9888c5c8a47f339a2
 [T011]: #T-7120e0d3b98c488ba4398069c1c128ef
+[T012]: #T-a77dec67bb934e5bb4144fd2b62f1cdf
 [AC01]: spec.md#C-c08069bf4bcd40058c746b2cfab051d7
 [AC02]: spec.md#C-f99297febd3f4c10a78f7df178dbd21e
 [AC03]: spec.md#C-5db36a2495b34912998b71ab2e2e7c7d
@@ -204,6 +211,15 @@ Use /evospec.review for full reports and remaining decisions.
 -->
 <!-- evospec-task-description -->
   Compare native lifecycle, authority and independent grading against the current supervisor. Observe only sanitized, bounded facts after decisions. Use synthetic events and a disposable loopback lab only. Preserve Kael, shared Core, Kovan isolation, AC09 and T006. No inference, live grant or personal installation change.
+
+### <a name="T-a77dec67bb934e5bb4144fd2b62f1cdf"></a> #410 Reviewable Codex changes for existing projects
+<!-- evospec-task-references
+- Increment: `none`
+- Criteria: `C-5db36a2495b34912998b71ab2e2e7c7d`, `C-505224099e77491eb0d43f49df6bfbea`, `C-1ae9e0945b724b35a5500e3bcf324c79`, `C-3aeca3936dde45fab608ab85261cb438`, `C-fba6f74b694140ae8bfaafb0d3bb9f28`
+- Depends on: `T-49dcb0ab645845618d26d9298dc16c41`, `T-0998dfe019a24b998dcecfbf3407ba83`
+-->
+<!-- evospec-task-description -->
+  Build a source CLI for scoped development proposals using the shared roles, read-only native Codex and human review. Exercise real code, role identity, denied effects, stale inputs and Git patch application offline. Keep T006 blocked. No live inference or personal installation changes.
 
 <!-- evospec-notes:start -->
 <!-- evospec-notes:end -->

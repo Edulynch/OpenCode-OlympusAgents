@@ -101,6 +101,15 @@ def verify(role, proof, evidence_block):
     return dict(proof, intent=role, action=expected["action"], policy=digest(json.dumps(expected, sort_keys=True)))
 
 
+def require_input_evidence(provider, roles):
+    """The pinned V2 client offers no host attestation for its protected message."""
+    if provider == "offline":
+        return
+    # D tests effect authority only. A/B/C/E require independent child input.
+    if provider != "subscription" or roles != ("kovan",):
+        raise RuntimeError("Independent input unverified: no native spawn message attestation")
+
+
 def spawn_arguments(role):
     """A ready-to-use neutral example. Kael still chooses and issues the call."""
     return dict(agent_type=role, task_name=role, fork_turns="none", message=INTENTS[role][0])

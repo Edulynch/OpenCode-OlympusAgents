@@ -475,6 +475,34 @@ class L3Contracts(unittest.TestCase):
                     mock.rehearse(name, wait_probe=True)
             run.assert_not_called()
 
+    def test_unattested_transport_stops_before_login_checkpoint_and_sampling(self):
+        for scope in ("EF", "ABC"):
+            roles = lab.ROLES[scope]
+            lab.handoff.require_input_evidence("offline", roles)
+            with self.assertRaisesRegex(RuntimeError, "attestation"):
+                lab.handoff.require_input_evidence("subscription", roles)
+            with self.assertRaisesRegex(RuntimeError, "attestation"):
+                lab.handoff.require_input_evidence("unknown", roles)
+        with self.assertRaisesRegex(RuntimeError, "attestation"):
+            lab.handoff.require_input_evidence("subscription", tuple(lab.handoff.ACTIONS))
+
+    def test_native_entry_refuses_unattested_requests_before_client_creation(self):
+        for name in ("EF", "ABC"):
+            with patch.object(lab, "serve", side_effect=self.fail):
+                with self.assertRaisesRegex(RuntimeError, "attestation"):
+                    lab.run(name, login=self.fail, checkpoint=self.fail, audit={})
+
+    def test_mock_detects_spawn_schema_drift(self):
+        message = {"type": "string", "encrypted": True}
+        tool = {"name": "spawn_agent", "parameters": {"properties": {"message": message}}}
+        ns = {"type": "namespace", "name": "collaboration", "tools": [tool]}
+        data = [{"type": "additional_tools", "tools": [ns]}]
+        mock.check_spawn_transport(data)
+        for invalid in (False, None, 1):
+            message["encrypted"] = invalid
+            with self.assertRaises(AssertionError):
+                mock.check_spawn_transport(data)
+
     def test_no_provider_fallback(self):
         remote = "https://chatgpt.com/backend-api/codex"
         with self.assertRaises(AssertionError):

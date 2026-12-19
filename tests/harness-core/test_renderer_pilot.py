@@ -643,10 +643,11 @@ class FifthPilotTests(unittest.TestCase):
     def test_no_implicit_admission_or_legacy_live_path(self):
         def forbidden(*args, **kwargs):
             self.fail("unexpected RPC")
-        for kwargs in ({}, {"authorize": forbidden}, {"checkpoint": forbidden}):
+        for kwargs in ({}, {"authorize": forbidden}, {"checkpoint": forbidden},
+                       {"authorize": forbidden, "checkpoint": forbidden}):
             with self.assertRaises(RuntimeError):
-                self.launch["launch_twelfth"](
-                    provider="subscription", rpc=forbidden, client=None, project=None, lab=None,
+                self.launch["_launch"](
+                    ready=True, natural=True, provider="subscription", rpc=forbidden, client=None, project=None, lab=None,
                     inventory=forbidden, exe=None, **kwargs,
                 )
         with self.assertRaises(RuntimeError):
@@ -699,7 +700,9 @@ class FifthPilotTests(unittest.TestCase):
                     verify(project, client, cfg)
 
     def test_stale_receipts_cannot_authorize_a_new_submission(self):
-        check = self.launch["require_twelfth_checkpoint"]
+        def check(receipt):
+            self.launch["require_checkpoint"](receipt, 12)
+
         feature = "F-e397fc10ccc24e36a94f8c68fa33b29c"
         row = dict(attempt=12, status="OUTCOME_UNKNOWN", session_id="codex-olympus-404",
                    task_id="T-adfcaa57378f44538c27dba7c2882c15")

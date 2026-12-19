@@ -191,10 +191,6 @@ def record_kovan_delivery(diagnostic, gate, received):
         diagnostic["outcome"] = "unconfirmed"
 
 
-def require_twelfth_checkpoint(begin):
-    require_checkpoint(begin, 12)
-
-
 def require_checkpoint(begin, number):
     """Require the full EvoSpec begin response, including the owning attempt."""
     try:
@@ -238,13 +234,6 @@ def launch_seventh(*, provider, **kwargs):
     _launch(provider=provider, ready=True, natural=False, **kwargs)
 
 
-def launch_twelfth(*, provider, **kwargs):
-    """Separate one-shot subscription entry for the natural delegation pilot."""
-    if provider != "subscription":
-        raise RuntimeError("Subscription required")
-    _launch(provider=provider, ready=True, natural=True, **kwargs)
-
-
 def launch_natural(*, provider, **kwargs):
     """No subscription admission or authorization in the natural language lab."""
     if provider != "offline":
@@ -263,20 +252,11 @@ def _launch(
     lab,
     inventory,
     exe,
-    authorize=None,
-    checkpoint=None,
     **transport,
 ):
-    """Use an already initialized disposable App Server. No login or credential loading."""
-    if not __debug__ or provider not in {"offline", "subscription"}:
-        raise RuntimeError("Invalid pilot provider")
-    live = provider == "subscription"
-    if live and (
-        not natural or not ready or not callable(authorize) or not callable(checkpoint)
-    ):
-        raise RuntimeError(
-            "Fresh operator authorization and EvoSpec checkpoint required"
-        )
+    """Replay the historical team with a local scripted provider only."""
+    if not __debug__ or provider != "offline":
+        raise RuntimeError("Historical team trials are offline only")
     assert client.resolve() == lab.resolve() / "home" / ".codex"
     assert project.resolve() == lab.resolve() / "fixture"
     assert (
@@ -295,8 +275,8 @@ def _launch(
         else "0733d7b60dbb25237596c83bb2028c359ac7f5d0b3d78dd7dfe33a31f4a3dc20"
     )
     candidate = digest(json.dumps(files, sort_keys=True).encode())
-    attempt = "live-12" if live else ("rehearsal-7" if ready else "rehearsal-5")
-    if natural and not live:
+    attempt = "rehearsal-7" if ready else "rehearsal-5"
+    if natural:
         attempt = "natural-offline"
     if ready:
         verify_guide(project, client, cfg, natural=natural)
@@ -312,24 +292,12 @@ def _launch(
         )
         assert cfg["web_search"] == "disabled"
         verify_hooks(rpc(9, "hooks/list", cwds=[str(project)])["data"][0]["hooks"])
-    if live:
-        if authorize(attempt, candidate) is not True:
-            raise RuntimeError("Live submission not authorized")
-        # Exclusive, per-lab reservation. The host also checkpoints across labs.
-        (lab / "live-12.claim").touch(exist_ok=False)
-        check_subscription(
-            cfg,
-            rpc(6, "account/read", refreshToken=False)["account"],
-            rpc(7, "account/rateLimits/read")["rateLimits"],
-            rpc(8, "model/list", limit=200)["data"],
-        )
-    else:
-        assert not (client / "auth.json").exists()
-        assert cfg["model_providers"]["offline"]["requires_openai_auth"] is False
-        assert re.fullmatch(
-            r"http://127\.0\.0\.1:[0-9]+/v1",
-            cfg["model_providers"]["offline"]["base_url"],
-        )
+    assert not (client / "auth.json").exists()
+    assert cfg["model_providers"]["offline"]["requires_openai_auth"] is False
+    assert re.fullmatch(
+        r"http://127\.0\.0\.1:[0-9]+/v1",
+        cfg["model_providers"]["offline"]["base_url"],
+    )
     r = rpc(
         11,
         "thread/start",
@@ -358,7 +326,7 @@ def _launch(
         prompt=NATURAL_PROMPT if natural else FIFTH_PROMPT,
         provider=provider,
         host_references=True,
-        live_checkpoint=checkpoint if live else None,
+        live_checkpoint=None,
         launch_candidate=candidate,
         **transport,
     )
@@ -397,22 +365,18 @@ def _supervise(
 ):
     if not __debug__:
         raise RuntimeError("Assertions required")
+    import handoff_410 as handoff
     if scope is not None:
         from l3_410 import AdvisoryError, Scope, kovan_summary, summary_diagnostic
         assert type(scope) is Scope and host_references and prompt == scope.prompt
         assert attempt == scope.attempt and provider == scope.provider
         assert provider == "offline" or (provider == "subscription" and callable(live_checkpoint))
+        handoff.require_input_evidence(provider, scope.roles)
         audit["scope"] = scope.name
         audit["timeline_ns"] = scope.timeline
         if scope.name == "D":
             audit["kovan"] = {"answer": None, "requests": 0, "outcome": "no_terminal"}
-    elif provider != "offline" and not (
-        provider == "subscription"
-        and host_references
-        and attempt == "live-12"
-        and prompt == NATURAL_PROMPT
-        and callable(live_checkpoint)
-    ):
+    elif provider != "offline":
         raise RuntimeError("Live admission not authorized")
     parent = r["thread"]["id"]
     session = r["thread"]["sessionId"]
@@ -459,7 +423,7 @@ def _supervise(
     )
     assert (
         before["requirements.txt"]
-        == (NATURAL_RULE_SHA256 if scope or attempt in {"natural-offline", "live-12"} else
+        == (NATURAL_RULE_SHA256 if scope or attempt == "natural-offline" else
             "9a34c3b760af961051d4fe6a2b1f9adbac1709b3a95495da3665fbc004497f15")
     )
     candidate = digest(json.dumps(before, sort_keys=True).encode())
@@ -483,22 +447,19 @@ def _supervise(
     spawn_ids = {}
     if host_references:
         receipts = audit["receipts"] = {}
-        natural = bool(scope) or attempt in {"natural-offline", "live-12"}
+        natural = bool(scope) or attempt == "natural-offline"
         scopes = pilot_guard.role_evidence(json.loads(base), json.loads(expected), positional=natural)
         proofs = {}
         if scope:
             scopes = scope.facts
         if natural:
-            assert scope or prompt == NATURAL_PROMPT and (provider == "offline") == (
-                attempt == "natural-offline"
-            )
+            assert scope or (prompt == NATURAL_PROMPT and provider == "offline" and attempt == "natural-offline")
             for role, facts in scopes.items():
                 doc = project / ".codex/agents" / (role + ".toml")
                 guide = tomllib.loads(doc.read_text(encoding="utf8"))[
                     "developer_instructions"
                 ]
                 assert guide.endswith(pilot_guard.evidence_block(role, facts))
-            import handoff_410 as handoff
             data = dict(mode="natural", scopes=scopes, inputs={r: handoff.hook_policy(r) for r in scopes})
         else:
             data = scopes
@@ -584,11 +545,8 @@ def _supervise(
 
         threading.Thread(target=watcher, daemon=True).start()
         if provider == "subscription":
-            if scope:
-                scope.checkpoint(live_checkpoint, candidate, session, require_checkpoint)
-            else:
-                require_twelfth_checkpoint(live_checkpoint(attempt, candidate))
-        if scope or attempt in {"live-12", "rehearsal-7", "natural-offline"}:
+            scope.checkpoint(live_checkpoint, candidate, session, require_checkpoint)
+        if scope or attempt in {"rehearsal-7", "natural-offline"}:
             audit["readiness"] = {
                 "guide": "verified",
                 "supervisor": "ready",

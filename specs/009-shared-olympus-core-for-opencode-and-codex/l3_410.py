@@ -518,6 +518,7 @@ def serve(scope, *, lab, exe, runtime, env, url, audit, login, checkpoint, deadl
     import supervisor_410 as supervisor
     from scripts.render_harnesses import experimental_outputs
 
+    handoff.require_input_evidence(scope.provider, scope.roles)
     project = lab / "fixture"
     client = lab / "home" / ".codex"
     files = scope.render(Path.cwd(), experimental_outputs, vars(supervisor))
@@ -659,6 +660,8 @@ def run(name, *, fixture=None, grant=None, login=None, checkpoint=None, audit, s
                    or not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/v1", fixture)
                    or any(x is not None for x in (grant, login, checkpoint))):
         raise ValueError("shadow requires a credential-free loopback D rehearsal")
+    if fixture is None and name in ROLES:
+        handoff.require_input_evidence("subscription", ROLES[name])
     if not __debug__ or not sys.flags.isolated or os.name != "nt":
         raise RuntimeError("Windows isolated interpreter with assertions required")
     scope = Scope(name)

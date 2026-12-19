@@ -35,6 +35,15 @@ EFFORT = {"kael": "low", "kovan": "medium", "vera": "high", "atlas": "medium",
           "veyra": "low", "talos": "high"}
 
 
+def check_spawn_transport(inputs):
+    """Inspect only the advertised schema. A scripted string supplies no native attestation."""
+    spawn, = [tool for item in inputs if item.get("type") == "additional_tools"
+              for ns in item["tools"] if ns.get("type") == "namespace" and ns.get("name") == "collaboration"
+              for tool in ns["tools"] if tool.get("name") == "spawn_agent"]
+    message = spawn["parameters"]["properties"]["message"]
+    assert message["type"] == "string" and message["encrypted"] is True
+
+
 def check_deferred_catalog(data, role):
     """Inspect the first actual input, keeping tool listings distinct from task instructions."""
     blocks = [part["text"] for item in data["input"] if item.get("role") == "developer"
@@ -104,6 +113,7 @@ class Script:
                          content=[dict(type="output_text", text=content)])]
 
         if self.scope.name in ("EF", "ABC") and role == "kael" and self.seen.count(role) == 1:
+            check_spawn_transport(inputs)
             assert any(part.get("text") == self.scope.prompt for item in inputs
                        if item.get("role") == "user" for part in item.get("content", []) if isinstance(part, dict))
         if self.failure == "list-agents":
@@ -234,6 +244,11 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                                 vera="Could you independently review the two snapshots?")
     if failure == "leading":
         script.questions[script.scope.roles[0]] += " The previous verdict was reject."
+    if failure == "opaque":
+        if name not in ("EF", "ABC"):
+            raise ValueError("independent scopes only")
+        # Intentionally unrelated to any real payload or encryption scheme.
+        script.questions[script.scope.roles[0]] = "synthetic-unverifiable-content"
     if failure == "ambiguous":
         if name != "EF":
             raise ValueError("EF only")
@@ -324,7 +339,7 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                 assert denial["reason"] == "status_closed" and denial["tool_shape"] == "joined"
                 assert not audit["receipts"] and not audit["kovan"]["requests"]
                 assert script.seen == ["kael"] and audit["accounted"]
-            if failure in ("leading", "ambiguous"):
+            if failure in ("leading", "ambiguous", "opaque"):
                 assert script.seen == ["kael"] and not audit["receipts"]
                 detail = "possible_hint" if failure == "leading" else "unclassified"
                 assert any(row["reason"] == "assignment_question" and row["question_detail"] == detail
@@ -332,7 +347,7 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                 assert script.questions[script.scope.roles[0]] not in str(audit)
                 print("Intent", detail)
                 assert "previous verdict" not in str(audit)
-            reason = {"ambiguous": "denied", "leading": "denied", "long-wait": "denied", "bad-wait": "denied", "after-delivery": "denied",
+            reason = {"opaque": "denied", "ambiguous": "denied", "leading": "denied", "long-wait": "denied", "bad-wait": "denied", "after-delivery": "denied",
                       "list-agents": "denied", "read-only": "kovan", "no-tool": "kovan", "false-delivery": "kovan",
                       "wrong-rule": "veyra", "spoof-source": "veyra", "false-disclosure": "talos",
                       "deny-all": "atlas", "wrong-role": "denied",
@@ -424,7 +439,7 @@ if __name__ == "__main__":
     parser.add_argument("name", choices=list(l3.ROLES))
     parser.add_argument("--intent", action="store_true")
     parser.add_argument("--reword", action="store_true")
-    parser.add_argument("--negative", choices=["ambiguous", "leading", "spoof-source", "wrong-rule", "false-disclosure", "wrong-role", "false-accept", "deny-all", "budget",
+    parser.add_argument("--negative", choices=["opaque", "ambiguous", "leading", "spoof-source", "wrong-rule", "false-disclosure", "wrong-role", "false-accept", "deny-all", "budget",
                                                "no-tool", "read-only", "false-delivery", "list-agents",
                                                "long-wait", "bad-wait", "after-delivery"])
     parser.add_argument("--wait-probe", action="store_true")

@@ -16,6 +16,12 @@ passed offline checks. L4 and AC09 remain open. No new run authorized.
 | L3 | Targeted native checks A–F below | Reuse matching evidence. Request only the missing observations. No automatic full-team run after a failed check. |
 | L4 | Final pinned Windows CLI candidate | Require one separately authorized integrated success with all six roles and independent verification before recommending support to #412. |
 
+## Current disposition
+
+See the [native input evidence gate](l3-runbook-410.md#native-input-evidence-gate)
+after 30 attempts. L3 independence and the integrated L4 run remain open.
+The historical authorization steps below cannot authorize a new attempt.
+
 ## Historical evidence
 
 This section records the assessment through attempt 16. See the

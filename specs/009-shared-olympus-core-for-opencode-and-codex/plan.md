@@ -12,9 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[EF 29](l3-runbook-410.md#attempt-29) blocked before Vera. [Intent checks](l3-runbook-410.md#intent-authorization).
-[Prior evidence](l3-review-410.md) retained. ABC authorized separately with #409 isolation.
-No EF retry. L4 only after L1-L3 pass. AC09 open.
+[Input gate](l3-runbook-410.md#native-input-evidence-gate) after EF 29 and ABC 30.
+[Retain D/F](l3-review-410.md). A/B/C/E independence unverified. No retries.
+L4 conditional, not run. AC09 open. Prepare #412 no-go and regression evidence.
 
 #### Earlier observations
 

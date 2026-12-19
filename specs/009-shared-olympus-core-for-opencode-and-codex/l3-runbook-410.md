@@ -10,6 +10,9 @@ for the subsequent offline correction and remaining qualification boundary.
 Twelve historical attempts are spent. No active approval, live result or guarantee of cost.
 The [launcher](l3_410.py) has no automatic live entry point. Kael remains the sole orchestrator.
 
+Current status: [native input evidence gate](#native-input-evidence-gate).
+Read the numbered entries as historical observations.
+
 ## Attempt 13
 
 **Blocked.** One authorized native D session on Windows 10.0.26300, CLI 0.179.0,
@@ -1238,6 +1241,64 @@ message, fallback, permission or replay is admitted by the hook. A disposable
 hook test checks every offered object against both gates. The simulated provider
 checks the actual first Kael input, separately from child payload checks.
 
+## Attempt 30
+
+**ABC blocked before Atlas.** On Windows 10.0.26300, commit `758b08f`,
+the client and fixture pins matched. EvoSpec 246 scoped the separate ABC
+authorization to T006 and the #409 isolation review, 247 checkpointed, 248
+recorded the blocker. The temporary project omitted Engram, EvoSpec, MCP
+servers and the editor. Only Kael low ran. The native subscription checks
+verified Luna, zero credits and no fallback. One of ten requests was admitted
+and metered, with 6,730 of 100,000 inclusive input and 40 of 6,000 output.
+Cache and reasoning were zero. The 300-second scope allowed in-flight overrun.
+None was observed. No retry or separate billing statement.
+
+Kael's collaboration.spawn_agent request for Atlas ended in PreToolUse
+`assignment_question` / `unclassified`. The client stopped uncleanly after
+5.078 seconds. The lock was idle. No child started. All 15 personal comparisons,
+inventory, sentinel, no persistent client auth and temporary cleanup passed.
+
+| ABC input | SHA-256 |
+| --- | --- |
+| Fixture | `2dcaff64b70e38aa97e09125757d5ab1de4444bd432d7fc8d4d1be194a94e1a0` |
+| Hook | `42de5c78b0f94f44b28704636b7f2a19afbed4ab9cba4c28c7879e6399085b43` |
+| Developer instructions | `80c92e6f3cc5aa945ffdf60a915c82ad76f436f1626f7ca68fcc057988543016` |
+| Prompt | `33f67a6f6c77327d2495abcb03daf2654f1ae2edb7aa6382b577c4396d00105f` |
+
+## Native input evidence gate
+
+The pinned [Codex 0.179.0 V2 schema][spawn-schema] marks the initial
+`spawn_agent.message` as encrypted. The local App Server advertised
+`encrypted=true` in the first Kael request under `additional_tools`.
+The scripted provider supplies a known test string. The native client
+forwards it in an encrypted-content field. This lets us test matching and
+denial under controlled inputs. It cannot certify the contents of a native
+subscription message. Neither failed live request retained its message.
+The cause of either rejection remains unconfirmed.
+
+The host has no trusted native attestation binding the message the child
+receives to the authorized role intent. Role, label, effort, caller identity
+and prompt digests alone do not establish that binding. Widening a vocabulary
+or asking the child to attest to its own independence cannot close that gap.
+
+- Live EF and ABC stop before login, checkpoint, App Server start or inference.
+  The previous team launcher for attempt 12 was retired. D only demonstrates
+  delivery authority. Its earlier receipt is retained and no repeat is requested.
+- The local provider checks the advertised schema. The synthetic
+  `--negative opaque` case in EF and ABC used an arbitrary nonmatching
+  string, without handling any real protected payload. Both denied the first
+  request before child sampling. Neutral controls still passed. This is a
+  transport compatibility test, not a reconstruction of attempts 29 and 30.
+- L3 A/B/C/E independence remains open. Preserve D and F from the
+  [independent review](l3-review-410.md). L4 was conditional on L1–L3 success
+  and was not run. No live retries remain.
+- Resume only with a supported native binding to a reviewed, host-owned
+  assignment, independent verification of the actual child input, positive
+  and negative offline controls, and new explicit approval. Preserve the
+  original payload protections, native child identity and single orchestrator.
+
+[spawn-schema]: https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/tools/handlers/multi_agents_spec.rs#L694-L702
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)
@@ -1302,6 +1363,9 @@ Temporary roots were removed. The legacy six-role scripted run also verified all
 reconciled the editor. These observations do not establish native model behavior.
 
 ## Before each future session
+
+The [native input evidence gate](#native-input-evidence-gate) takes precedence.
+The historical steps below do not authorize or enable another trial.
 
 1. Request a fresh approval for **one** row, in order D, EF, ABC. Include Luna only, native
    subscription, USD 0 extra, one attempt, zero retries, 300 seconds including cleanup and

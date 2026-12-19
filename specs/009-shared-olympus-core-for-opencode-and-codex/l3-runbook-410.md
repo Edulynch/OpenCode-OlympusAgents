@@ -154,6 +154,67 @@ state was removed, no auth file persisted and all 15 personal checks matched.
 Investigate parent tool classification offline before any new authorization.
 Keep D and AC09 open.
 
+## Offline Kael review after attempt 15
+
+Baseline `e98b6a2` plus the diagnostic change. Windows CLI 0.179.0 with the real App
+Server, synthetic loopback responses and disposable roots. No subscription, inference,
+new mandate or native attempt. These observations apply to the pinned D configuration.
+
+**Historical limit.** The host bound the denial to Kael, but attempt 15 did not
+retain the tool name or its fingerprint. The hook had already checked role, model,
+identity, session and turn. The previous diagnostic dictionary could identify the
+joined spawn, wait, sleep and exec names. It omitted five exposed root tools.
+A matching replay is a candidate explanation, not attribution.
+
+The first request's developer `additional_tools` block advertised nine functions to
+Kael. Kovan saw the same set except request_user_input_async. The separate deferred
+namespace listing did not advertise the function schema for set_flag.
+
+| Native function | Current Kael policy | Assessment for D |
+| --- | --- | --- |
+| collaboration.spawn_agent | Checked | Keep one assigned Kovan and existing identity and scope checks. |
+| collaboration.wait_agent | Allowed | Prefer this after spawn. It works in the same response or a subsequent one. |
+| collaboration.list_agents | Denied | A single read-only status query is a candidate for a narrow exception. |
+| collaboration.interrupt_agent | Denied | Preserve host ownership of cancellation and cleanup. |
+| functions.wait | Denied | It is a different operation from waiting for an agent. |
+| functions.exec | Denied | Keep execution outside Kael's authority. |
+| functions.list_agent_models | Denied | The model and reasoning levels are pinned. |
+| functions.request_user_input_async | Denied | Stop on uncertainty within this one-shot exercise. |
+| clock.sleep | Denied | Waiting for agent completion already provides a bounded alternative. |
+
+### Scripted comparisons
+
+| Sequence | Model requests | Result |
+| --- | ---: | --- |
+| Spawn and wait together | 4 | One verified delivery, Kovan closed and grant retired. |
+| Spawn then wait separately | 5 | Same verified result. |
+| Spawn then list_agents under current policy | 2 | Before the fix the denial was unknown. With the fix it was collaboration.list_agents, joined spelling, bound to Kael. No proposal or write. |
+| Spawn, one status check and wait in a temporary copy only | 6 | One verified delivery and closure. The reply contained only the two agent names and running states. The six-request ceiling was exhausted. |
+
+The fourth control changed only a temporary copy of the hook for D. It required Kael,
+empty arguments, an existing Kovan spawn, no Kovan closure and one exclusive status
+marker. That copy was removed. The committed hook still denies list_agents. No broader
+permissions or additional calls were granted. Request counts are observations, not
+guarantees of scheduling or model behavior.
+
+### Decision
+
+The all-or-stop policy is stricter than necessary for this one observed status read.
+Keep wait_agent as the preferred path. Before adopting an exception, test the host
+binding against the current active child and verify that every returned agent belongs
+to this disposable session. Reject repeated, filtered, specialist, pre-spawn and
+post-close reads. Preserve the budget, editor checks, no-retry rule and independent
+receipt. This exercise provides no reason to relax arbitrary execution, direct
+messaging or other lifecycle actions.
+
+For future diagnostics inspect `tool`, `tool_shape`, `tool_ref`, `bound_role` and
+`reason` together. Exact joined and dotted spellings map to the same display label
+without affecting authorization. Unknown printable ASCII names up to 256 characters
+receive a 24-hex SHA-256 prefix for comparison. Invalid names have no fingerprint.
+No raw unknown names, arguments or transcript paths enter the denial record.
+FAST Windows renderer tests check privacy, identity correlation and unchanged denial
+behavior. Native catalog checks run only in the local scripted harness.
+
 ## Reproduce without credentials
 
 From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12
@@ -166,6 +227,8 @@ python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" EF
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --latency-ms 750
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --split-wait
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative list-agents
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative wrong-role
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative budget
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative no-tool

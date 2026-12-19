@@ -9,16 +9,34 @@ from pathlib import Path
 from uuid import uuid4
 
 ROLES = {"kael", "atlas", "veyra", "talos", "kovan", "vera"}
-TOOLS = {
-    "clocksleep": "clock.sleep",
-    "collaborationsend_message": "collaboration.send_message",
-    "collaboration.send_message": "collaboration.send_message",
-    "collaborationfollowup_task": "collaboration.followup_task",
-    "collaborationspawn_agent": "collaboration.spawn_agent",
-    "collaborationwait_agent": "collaboration.wait_agent",
-    "olympus_policyset_flag": "olympus_policy.set_flag",
-    "functionsexec": "functions.exec",
-}
+# Exact diagnostic aliases only. The hook authorizes raw names independently.
+TOOL_NAMES = (
+    "clock.sleep",
+    "collaboration.followup_task",
+    "collaboration.interrupt_agent",
+    "collaboration.list_agents",
+    "collaboration.send_message",
+    "collaboration.spawn_agent",
+    "collaboration.wait_agent",
+    "functions.exec",
+    "functions.list_agent_models",
+    "functions.request_user_input_async",
+    "functions.wait",
+    "olympus_policy.set_flag",
+)
+TOOLS = {alias: name for name in TOOL_NAMES for alias in (name, name.replace(".", ""))}
+
+
+def tool_identity(name):
+    """Only emit known labels. Fingerprint unknown bounded identifiers without arguments."""
+    if not isinstance(name, str) or not name or len(name) > 256 or not name.isascii() or not name.isprintable():
+        return {"tool": "unknown", "tool_shape": "invalid", "tool_ref": None}
+    canonical = TOOLS.get(name)
+    return {
+        "tool": canonical or "unknown",
+        "tool_shape": ("dotted" if name == canonical else "joined") if canonical else "unmapped",
+        "tool_ref": reference(name),
+    }
 
 
 def reference(value):
@@ -32,7 +50,7 @@ DENIAL_CODES = frozenset({
     "spawn_input", "spawn_role", "spawn_task_name", "spawn_fork_turns", "spawn_extra_fields",
     "spawn_order", "spawn_duplicate", "assignment_length", "assignment_json",
     "assignment_duplicate", "assignment_depth", "assignment_fields", "assignment_question",
-    "assignment_references", "assignment_evidence", "hook_state", "hook_io", "hook_input",
+    "assignment_references", "assignment_evidence", "missing_scope", "hook_state", "hook_io", "hook_input",
 })
 
 
@@ -56,7 +74,7 @@ def record_denial(directory: Path, event: dict, *, halted=False, reason="outside
         "reason": "already_halted" if halted else reason,
         "requested_role": target if isinstance(target, str) and target in ROLES - {"kael"} else "unknown",
         "monotonic_ns": time.monotonic_ns(),
-        "tool": TOOLS.get(name, "unknown") if isinstance(name, str) else "unknown",
+        **tool_identity(name),
         "reported_role": role if isinstance(role, str) and role in ROLES else "unknown",
         "session": reference(event.get("session_id")),
         "agent": reference(event.get("agent_id")),

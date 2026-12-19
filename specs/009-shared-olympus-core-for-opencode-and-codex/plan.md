@@ -15,7 +15,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 [Attempt 15](l3-runbook-410.md#attempt-15) on 6b70924 blocked D.
 Kael hit PreToolUse outside_allowlist after spawning Kovan. Tool unknown.
 No Kovan result or edit. Two Kael calls, 12247 input and 82 output.
-Investigate parent tool diagnostics offline. No live approval remains. AC09 open.
+[Offline review](l3-runbook-410.md#offline-kael-review-after-attempt-15).
+list_agents reproduced the symptom. Historical tool unknown. Split wait passed.
+One temporary status read used all six calls. Policy unchanged. 111 tests passed.
+No live approval remains. AC09 open.
 
 #### Earlier observations
 

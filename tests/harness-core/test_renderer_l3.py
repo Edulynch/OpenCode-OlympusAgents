@@ -21,7 +21,9 @@ class L3Contracts(unittest.TestCase):
         def block(text):
             return {"role": "developer", "content": [{"type": "input_text", "text": text}]}
         listing = block("Deferred tool namespaces:\n- olympus_policy: scoped proposal")
-        data = {"input": [listing]}
+        native = dict(type="additional_tools", tools=[dict(name="collaboration", tools=[
+            dict(name=n) for n in ("list_agents", "spawn_agent", "wait_agent")])])
+        data = {"input": [listing, native]}
         mock.check_deferred_catalog(data, "kael")
         with self.assertRaises(AssertionError):
             mock.check_deferred_catalog(data, "kovan")

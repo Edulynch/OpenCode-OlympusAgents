@@ -49,6 +49,29 @@ class DenialTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertEqual(correlate(row, **{**self.key, field: "other"}), "unknown")
 
+    def test_native_tool_labels_are_exact_and_private(self):
+        for ns, names in (("collaboration", ("list_agents", "interrupt_agent", "wait_agent", "spawn_agent")),
+                          ("functions", ("wait", "list_agent_models", "request_user_input_async", "exec")),
+                          ("clock", ("sleep",)), ("olympus_policy", ("set_flag",))):
+            for name in names:
+                for sep, shape in (("", "joined"), (".", "dotted")):
+                    raw = ns + sep + name
+                    row = record_denial(self.path, dict(self.event, tool_name=raw))
+                    self.assertEqual((row["tool"], row["tool_shape"]), (ns + "." + name, shape))
+                    self.assertEqual(row["decision"], "deny")
+                    self.assertNotIn("private-", json.dumps(row))
+
+    def test_unmapped_tool_has_only_a_bounded_fingerprint(self):
+        raw = "private-collaborationlist_agents"
+        row = record_denial(self.path, dict(self.event, tool_name=raw))
+        self.assertEqual(row["tool"], "unknown")
+        self.assertEqual(row["tool_ref"], hashlib.sha256(raw.encode()).hexdigest()[:24])
+        self.assertNotIn(raw, json.dumps(row))
+        for name in (None, 3, [], "", "x" * 257, "list_agents\n"):
+            row = record_denial(self.path, dict(self.event, tool_name=name))
+            self.assertEqual(row["tool_shape"], "invalid")
+            self.assertIsNone(row["tool_ref"])
+
     def test_absent_metadata_alone_never_identifies_the_parent(self):
         row = record_denial(self.path, dict(self.event, agent_type=None, agent_id=None))
         self.assertEqual(correlate(row, **self.key), "unknown")
@@ -90,6 +113,8 @@ class SpawnHookTests(unittest.TestCase):
             ("session", {}, {"session_id": "private-other"}),
             ("identity", {}, {"agent_id": "private-other"}),
             ("outside_allowlist", {}, {"tool_name": "private-tool"}),
+            ("outside_allowlist", {}, {"tool_name": "collaborationlist_agents"}),
+            ("outside_allowlist", {}, {"tool_name": "collaboration.wait_agent"}),
             ("spawn_role", {"agent_type": "private-role"}, {}),
             ("spawn_task_name", {"task_name": "private-name"}, {}),
             ("spawn_fork_turns", {"fork_turns": "all"}, {}),

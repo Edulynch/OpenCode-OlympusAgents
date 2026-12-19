@@ -43,6 +43,13 @@ def check_deferred_catalog(data, role):
     assert any("- olympus_policy:" in block for block in catalog)
     assert not any("set_flag" in block for block in catalog)
     assert "set_flag" not in json.dumps(data.get("tools", []))
+    native = [x for x in data["input"] if x.get("type") == "additional_tools"]
+    assert native, "missing native catalog"
+    names = {ns["name"] + "." + fn["name"] for group in native
+             for ns in group["tools"] for fn in ns["tools"]}
+    assert {"collaboration.list_agents", "collaboration.spawn_agent", "collaboration.wait_agent"} <= names
+    assert "olympus_policy.set_flag" not in names
+    assert names <= set(l3.pilot_guard.TOOL_NAMES), "review unmapped native tools"
     assert "tool_search" not in json.dumps(data)
     assert any("olympus_policy.set_flag" in block for block in blocks) == (role == "kovan")
 
@@ -57,6 +64,7 @@ class Script:
         self.done = False
         self.samples = []
         self.latency = 0
+        self.split_wait = False
 
     def reply(self, data):
         inputs = data["input"]
@@ -82,6 +90,10 @@ class Script:
             return [dict(type="message", id=f"msg_{n}", role="assistant",
                          content=[dict(type="output_text", text=content)])]
 
+        if self.failure == "list-agents":
+            assert role == "kael" and n <= 2
+            if n == 2:
+                return [fn("list_agents", {})]
         if role != "kael":
             assert role in self.sent and text.count("HOST_DATA_") == 1
             block = l3.pilot_guard.evidence_block(role, self.scope.facts[role])
@@ -128,8 +140,9 @@ class Script:
             batch = self.scope.roles[2:] if len(self.sent) == 2 else ()
         if batch:
             self.sent.update(batch)
-            return [fn("spawn_agent", dict(agent_type=r, task_name=r, fork_turns="none",
-                       message=QUESTIONS[r]), r) for r in batch] + [wait]
+            calls = [fn("spawn_agent", dict(agent_type=r, task_name=r, fork_turns="none",
+                       message=QUESTIONS[r]), r) for r in batch]
+            return calls if self.split_wait or self.failure == "list-agents" else calls + [wait]
         assert self.sent == set(self.scope.roles)
         self.done = True
         return msg(FINAL[self.scope.name])
@@ -151,9 +164,12 @@ def measure(samples):
     return json.loads(subprocess.check_output(["node", "-e", js], input=json.dumps(samples).encode()))
 
 
-def rehearse(name, failure=None, *, estimate=False, latency=0):
+def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False):
+    if (split_wait and (failure or name != "D")) or (failure == "list-agents" and name != "D"):
+        raise ValueError("Use a single D probe")
     script = Script(name, failure)
     script.latency = latency
+    script.split_wait = split_wait
     audit = {}
     errors = []
 
@@ -210,7 +226,13 @@ def rehearse(name, failure=None, *, estimate=False, latency=0):
                     assert status["answer"]["mentions"] == ["read_only", "permission"]
                     assert status["answer"]["reported_reason"] == "unknown"
                 assert "synthetic private detail" not in str(audit) and not audit["receipts"]
-            reason = {"read-only": "kovan", "no-tool": "kovan", "false-delivery": "kovan",
+            if failure == "list-agents":
+                denial, = audit["denials"]
+                assert denial["tool"] == "collaboration.list_agents" and denial["bound_role"] == "kael"
+                assert denial["reason"] == "outside_allowlist" and denial["tool_shape"] == "joined"
+                assert not audit["receipts"] and not audit["kovan"]["requests"]
+                assert script.seen == ["kael", "kael"] and audit["accounted"]
+            reason = {"list-agents": "denied", "read-only": "kovan", "no-tool": "kovan", "false-delivery": "kovan",
                       "deny-all": "atlas", "wrong-role": "denied",
                       "false-accept": "vera", "budget": "token threshold"}[failure]
             assert audit["halt"] == [reason] and "delivery" not in audit
@@ -241,8 +263,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("name", choices=list(l3.ROLES))
     parser.add_argument("--negative", choices=["wrong-role", "false-accept", "deny-all", "budget",
-                                               "no-tool", "read-only", "false-delivery"])
+                                               "no-tool", "read-only", "false-delivery", "list-agents"])
+    parser.add_argument("--split-wait", action="store_true")
     parser.add_argument("--estimate", action="store_true")
     parser.add_argument("--latency-ms", type=int, choices=range(0, 2001), default=0, metavar="0..2000")
     args = parser.parse_args()
-    rehearse(args.name, args.negative, estimate=args.estimate, latency=args.latency_ms / 1000)
+    rehearse(args.name, args.negative, estimate=args.estimate, latency=args.latency_ms / 1000,
+             split_wait=args.split_wait)

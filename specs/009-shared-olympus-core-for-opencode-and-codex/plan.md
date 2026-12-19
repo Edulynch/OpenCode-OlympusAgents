@@ -19,6 +19,9 @@ L4 conditional, not run. AC09 open. See [#412 assessment](support-412.md).
 [Writer review](support-412.md#writer-review) at b6a0d69. Six new controls, 193 renderer tests,
 Core, 12 unchanged OpenCode outputs, uv and scripted Windows checks passed. D remains historical.
 
+[#419 CI](support-412.md#hosted-pr-verification) passed 31 checks at 121e8f0, including Python 3.11.
+[Review index](evidence.md#feature-009-review-index) covers AC01–AC11. T008 still depends on T006.
+
 #### Earlier observations
 
 [Guide audit](pilot-410.md#offline-guide-audit) found one complete guide in

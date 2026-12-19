@@ -46,6 +46,58 @@ between these revisions of the experimental writer.
 | L3 | Partial, blocked | Retain D delivery and F closure only. A, B, C and E lack proof of independent input. |
 | L4 | Not run | Prerequisites unmet. No integrated success and no permission to retry. |
 
+### Hosted PR verification
+
+[PR #419][pr] passed all 31 checks at `121e8f099ed232f18ccd3bb9405028943245e054`.
+The test merge `ed3a05960b8bbbfb1ad2630be6892abdb8cb8078` with `143c363` and the head
+had identical Git trees (`714aedf7746a8d9bdd4ce4379df71fe5cfa44867`). Changes since
+`b6a0d69` were limited to records and the Python 3.11 test fix below.
+
+- [FAST][fast] verified 193 renderer tests, Harness Core, the 12 OpenCode outputs, package
+  lifecycle on both runners, isolated CLI and permissions. Release qualification was mocked.
+- [Studio][studio] passed 15 Python tests, the web build and seven browser tests on each OS.
+- [Native V2][v2] passed OpenCode ASK/DENY, project deadline and shell cancellation.
+  [Secrets and links][security], [promotion][promotion] and [CodeQL][ql] passed.
+  The native Windows Codex lab remains separate from hosted checks.
+- [The initial run][failed] at `7db337b` failed both uv jobs on Python 3.11. The test used
+  a multi-component resource lookup unavailable on that namespace loader. Walking one
+  component at a time preserved every assertion. All three distribution tests then passed
+  locally with Python 3.11.16 and 3.13.0 and on both Python 3.11 runners.
+
+#### Hosted timings
+
+Compare [#418 FAST][basefast] and [Studio][basestudio] at `2f868a7` with the runs above.
+Queue is job creation to start. Execution is start to completion. Durations are seconds.
+
+| Job | #418 queue | #418 execution | #419 queue | #419 execution |
+| --- | ---: | ---: | ---: | ---: |
+| Default Agent and offline checks, Windows | 2 | 86 | 2 | 134 |
+| uv package, Windows | 2 | 31 | 2 | 41 |
+| uv package, Linux | 35 | 23 | 2 | 23 |
+| OpenCode permission guard, Windows | 2 | 127 | 1 | 131 |
+| Global CLI shard 4, Windows | 44 | 104 | 41 | 106 |
+| Mock release qualification, Windows | 41 | 110 | 2 | 115 |
+| FAST gate, Windows | 2 | 2 | 2 | 3 |
+| Studio, Windows | 1 | 67 | 55 | 54 |
+| Studio, Linux | 2 | 37 | 14 | 36 |
+
+FAST elapsed time from run creation to final update was 156 s and 153 s respectively.
+Both met the three-minute target and exceeded the two-minute ideal. The renderer suite grew
+from 45 to 193 cases and from 4.1 to 20.2 seconds. Isolated processes exercise the actual
+permission hook, denial paths and cleanup. Bootstrap also changed from 18.1 to 25.5 seconds.
+A single pair of runs cannot attribute all timing differences to this change.
+
+[pr]: https://github.com/Edulynch/OpenCode-OlympusAgents/pull/419
+[fast]: https://github.com/Edulynch/OpenCode-OlympusAgents/actions/runs/50503034741
+[studio]: https://github.com/Edulynch/OpenCode-OlympusAgents/actions/runs/50503035037
+[v2]: https://github.com/Edulynch/OpenCode-OlympusAgents/actions/runs/50503034857
+[security]: https://github.com/Edulynch/OpenCode-OlympusAgents/actions/runs/50503034878
+[promotion]: https://github.com/Edulynch/OpenCode-OlympusAgents/actions/runs/50503031226
+[ql]: https://github.com/Edulynch/OpenCode-OlympusAgents/actions/runs/50503029781
+[failed]: https://github.com/Edulynch/OpenCode-OlympusAgents/actions/runs/50502690067
+[basefast]: https://github.com/Edulynch/OpenCode-OlympusAgents/actions/runs/50231218323
+[basestudio]: https://github.com/Edulynch/OpenCode-OlympusAgents/actions/runs/50231218391
+
 ### Writer review
 
 At `e3bb806` six deterministic regressions exposed state changes during host callbacks.

@@ -2,7 +2,7 @@
 
 [Feature 009](spec.md) · [T006 and AC09](tasks.md) · [Historical evidence](pilot-410.md)
 
-**Blocked.** Fifteen recorded attempts, fourteen with model requests, zero integrated successes. No new run authorized.
+**Blocked.** Sixteen recorded attempts, fifteen with model requests, zero integrated successes. No new run authorized.
 
 ## Acceptance by level
 
@@ -32,6 +32,7 @@
 | [13](l3-runbook-410.md#attempt-13) | a7352eb | 18083 / 100 | L3 D only. Kovan completed without verified delivery. No receipt. |
 | [14](l3-runbook-410.md#attempt-14) | 4af0b36 | 18096 / 304 | D only. Kovan reported BLOCKED with unknown reason. No dispatch or hook denial. |
 | [15](l3-runbook-410.md#attempt-15) | 6b70924 | 12247 / 82 | D only. Kael tool denied after spawn. No Kovan sampling or delivery. |
+| [16](l3-runbook-410.md#attempt-16) | 9c89721 | 12264 / 108 | D only. Unmapped Kael tool denied. No status read or Kovan sampling. |
 
 An asterisk marks incomplete metering. Input includes cache and output includes reasoning. These counts are not a bill. Revisions identify the experimental workstream.
 

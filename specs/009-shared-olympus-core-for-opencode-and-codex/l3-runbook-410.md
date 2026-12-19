@@ -254,6 +254,29 @@ scope, empty arguments, active window, exclusive claim, response verification,
 missing confirmation and seventh-call denial. Locally 117 tests, Core qualification
 and OpenCode parity passed. No new EvoSpec attempt. D and AC09 remain open.
 
+## Attempt 16
+
+**D blocked.** Candidate `9c89721`, Windows 10.0.26300 and pinned Codex CLI 0.179.0.
+EvoSpec revision 169 renewed the partial mandate including the existing T010 review,
+170 checkpointed T006 and 171 recorded the blocker. Only Luna, Kael low and Kovan
+medium configured. Subscription and zero-credit preflight passed. No API fallback,
+retry or extra attempt. Limits were six requests, 60,000 inclusive input and 3,000
+output with final-response overrun accepted, and 300 seconds. Elapsed 9.032 seconds.
+
+Kael spawned Kovan. After child turn start the supervisor correlated one PreToolUse
+denial to Kael. Reason `outside_allowlist`, shape `unmapped`, tool reference
+`409fdb7f069b516fe4cde931`. No raw name or arguments retained. Neither status
+marker was set. The new status exception was unused. There is no matching tool
+reference from attempt 15 to establish whether the same operation was requested.
+
+Only Kael sampled. Both admitted calls were metered (6,095 and 6,169 input,
+52 and 56 output). Totals were 12,264 input including 6,092 cached, and 108
+output with zero reasoning. Kovan produced no terminal answer, editor request or
+receipt. The supervisor stopped the client without a clean exit. Original inventory
+and outside sentinel matched. No auth file persisted. The temporary environment
+was removed and all 15 personal configuration checks matched. D and AC09 remain
+open. No additional inference is authorized.
+
 ## Reproduce without credentials
 
 From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12

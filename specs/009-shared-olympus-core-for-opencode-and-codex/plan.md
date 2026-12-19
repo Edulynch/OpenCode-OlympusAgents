@@ -12,10 +12,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Attempt 15](l3-runbook-410.md#attempt-15) blocked Kael. Tool unknown.
-[D status exception](l3-runbook-410.md#d-status-exception-and-request-budget):
-one verified status read for Kael during Kovan only. Offline paths used 4/5/6 calls.
-Keep six calls and prefer combined wait. 117 tests passed. AC09 open. No live approval.
+[Attempt 16](l3-runbook-410.md#attempt-16) on 9c89721 blocked D.
+PreToolUse denied an unmapped Kael tool. No status read, child sampling or delivery.
+Two requests, 12264 input and 108 output. Review tool event metadata offline.
+No further sampling authorized. AC09 remains open.
 
 #### Earlier observations
 

@@ -490,6 +490,68 @@ The host forced shutdown. Inventory and sentinel matched, no auth file
 persisted, the temporary root was removed and 15 personal checks matched.
 Review the recurring diagnostic and lock lifecycle offline before another run.
 
+## Recurring Kael denial and admission lock
+
+Offline investigation at `56802d6` of [attempt 16](#attempt-16) and
+[attempt 19](#attempt-19). No Codex client, editor, account access, inference,
+user prompt or new mandate. No runtime or permission change.
+
+### Diagnostic identity
+
+Both host-correlated Kael denials have the same unmapped tool reference.
+[The diagnostic registry](../../olympus/harnesses/codex/pilot_guard.py) was
+unchanged for tool identity between candidates `9c89721` and `9cea7e5`.
+Applying tool_identity to the 24 registered joined and dotted labels gave
+no match. Of the 12 catalog leaf names, only `request_user_input_async`
+returned `409fdb7f069b516fe4cde931`. A synthetic PreToolUse with that bare
+name reproduced outside_allowlist, unmapped and the same reference. No tool
+was invoked. The earlier catalog showed that function to Kael only.
+
+This strongly identifies the user-input operation. The reference represents
+the name alone. It cannot establish what Kael wanted to ask, whether arguments
+were valid or why the operation was chosen. Both guides ask for a short
+natural question. Ambiguity about its addressee is a hypothesis only.
+Keep user interaction denied in the one-shot pilot. Add a diagnostic-only
+exact alias and specify that the question belongs exclusively in Kovan's
+spawn message. For insufficient evidence return a blocker to the host.
+
+### Two metered slots and a remaining lock
+
+Ran the D [hook](pilot_hook_410.py) in isolated Python processes with synthetic
+IDs and temporary ledger files. Seed two paired Kael requests, a bound child
+and an open status window. Compare the [snapshot](d_closure_410.py) after a
+denied parent user-input operation and a child PreModelRequest in either order.
+
+| Event order | Admissions / usage | Active | Accounted |
+| --- | ---: | --- | --- |
+| Denial only | 2 / 2 | No | Yes |
+| Denial then child pre-hook | 2 / 2 | Yes, empty | No |
+| Child pre-hook then denial | 3 / 2 | Yes, pending | No |
+| Denial and closing marker before child pre-hook | 2 / 2 | No | Yes |
+
+In a separate process control, the empty file existed while the denied child
+hook waited for done and remained after it exited. All scratch roots were
+removed. At the tested revision wait(test) evaluates the predicate first.
+After a halt, acquire() can still create active exclusively. The next halt
+check stops the hook before it assigns a request ID or appends an admission.
+The stop path waits for shutdown without releasing the uncommitted lock.
+
+This reproduces attempt 19's recorded shape. The actual lock contents and
+owner were not retained. Interruption between appending usage and releasing
+the lock is another possible cause. There is no recorded missing usage row
+for attempt 19. Do not infer a third admission or apply this explanation to
+the distinct six-admission discrepancy of attempt 18.
+
+### Recommended controls before another pilot
+
+Check halt, done and closing before acquisition and again inside the critical
+section. Use ownership-aware cleanup for a pre-admission reservation only.
+Never clear a committed request, a host review lock or another hook's lock.
+Keep receipt matching separate from clean shutdown and retain both as required
+conditions. Record sanitized lock phase and role, with unknown as a valid
+diagnostic. Test denial before and after acquisition, interruption after
+metering and competing ownership offline. No automatic retry or new grant.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

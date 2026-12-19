@@ -12,10 +12,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Attempt 19](l3-runbook-410.md#attempt-19) blocked before editor dispatch.
-Kael unmapped tool fingerprint matches attempt 16. Both admissions metered,
-active lock at teardown. Investigate offline. AC09 open. No retry approval.
-[Attempt 18](l3-runbook-410.md#attempt-18) effect remains spent.
+[Offline audit](l3-runbook-410.md#recurring-kael-denial-and-admission-lock).
+Attempts 16/19 match bare request_user_input_async. Keep denied. Reproduced
+2/2 metered with empty pre-admission lock after halt. Historical owner unknown.
+AC09 blocked. No retry or replay of attempt 18.
 
 #### Earlier observations
 

@@ -31,7 +31,7 @@ def classify_failure(audit):
 
 
 def hold_excessive_wait(base, args, call):
-    """Loopback experiment only. Hold the editor before denying a known, valid long wait."""
+    """Hold the editor before denying a known, valid long wait."""
     if not isinstance(args, dict) or set(args) != {"timeout_ms"}:
         return False
     ms = args["timeout_ms"]
@@ -134,8 +134,8 @@ def admit_writer(base, call, require, wait):
     # thread, exact Boolean, inventory and ownership independently.
 
 
-def review(base, run, *, guard, limits, session, parent, turn, started, inventory_ok, gate_ok, wait_probe=False):
-    """Review one denied status filter or one explicitly enabled loopback wait probe."""
+def review(base, run, *, guard, limits, session, parent, turn, started, inventory_ok, gate_ok):
+    """Review at most one denied status filter or excessive wait in supervised D."""
     def check(condition):
         if not condition:
             raise ValueError("unverified denial")
@@ -148,7 +148,7 @@ def review(base, run, *, guard, limits, session, parent, turn, started, inventor
     call = (base / "recovery-request").read_text()
     expected = ("status_arguments", "collaboration.list_agents")
     if (base / "wait-denied").exists():
-        check(wait_probe and (base / "wait-denied").read_text() == call)
+        check((base / "wait-denied").read_text() == call and (base / "spawn-kovan").is_file())
         expected = ("wait_budget", "collaboration.wait_agent")
     check((row["reason"], row["tool"]) == expected
           and row["tool_shape"] == "joined" and row["call"] == call and row["parent_call"] is None)

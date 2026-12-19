@@ -365,3 +365,41 @@ Prefer the explicit short wait. Do not generalize recovery to a wait before
 binding or after reservation. Keep the existing real wait_budget stop until
 a separate promotion decision. Scripted routing cannot establish Luna behavior
 or L3 acceptance. No new live authorization or attempt.
+
+### Supervised D wait recovery
+
+This change after `47cebcb` supersedes the loopback-only decision above. The
+same D hook, host review and guide apply to subscription and offline sessions.
+Only [the scripted provider](l3_mock_410.py) has a --wait-probe option. It
+selects the synthetic request, never a supervisor permission. Shadow observation
+remains loopback-only. No live attempt was authorized or executed here.
+
+Kael should send a 10,000 ms wait with the spawn. If a later explicit integer
+wait is within the native range but exceeds the available deadline, the host
+may acknowledge its denial once. Kovan must already be bound and the editor
+unreserved. A status filter and an excessive wait share one recovery slot.
+The native blocked event, root binding, file inventory, sentinel, grant,
+receipts and reserves must all pass the existing checks before release.
+The editor cannot acquire the write slot during review. A fresh wait needs a
+different call ID, exactly 10,000 ms and enough time for shutdown. A second
+attempt, ambiguous proof, malformed input or insufficient budget stops D.
+No tool arguments are rewritten and there is no new grant or automatic retry.
+
+Windows CLI 0.179.0 and App Server with scripted loopback responses yielded
+the following results. Input estimates use local o200k_base including repeats.
+
+| Case | Requests | Outcome |
+| --- | ---: | --- |
+| Normal D | 4 | One verified edit, estimated 26,285 input tokens |
+| Denied excessive wait, then one short wait | 6 | One verified edit, estimated 40,135 input tokens |
+| Denied status filter | 6 | One verified edit |
+| Excessive wait after status recovery | 4 | Stopped, failed_after_delivery |
+| Malformed wait after delivery | 6 | Stopped, failed_after_delivery |
+
+Temporary roots were removed. The two stopped cases preserved the effect
+evidence without a repeat edit. Process tests also forced a pending writer,
+stale call ID, duplicate wait, spent slot and insufficient reserves. All 138
+renderer tests, Core qualification and parity for 12 OpenCode outputs passed.
+Estimates cannot establish actual billing or model behavior. Recovery used all
+six requests. The D limits remain 60,000 inclusive input, 3,000 output and
+300 seconds. The historical attempt 17 remains blocked pending real evidence.

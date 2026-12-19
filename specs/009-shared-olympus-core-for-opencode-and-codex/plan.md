@@ -13,10 +13,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 ### #410 / T006 / AC09 / Blocked
 
 [Attempt 17](l3-runbook-410.md#attempt-17) blocked on Kael wait_budget.
-[D wait probe](capabilities-410.md#d-ten-second-wait-probe) pinned 10000 ms.
-Four scripted calls normally, six with loopback-only recovery. One verified
-edit each. 134 tests and parity passed. Real timeout policy unchanged.
-AC09 open. No live approval.
+[Supervised D recovery](capabilities-410.md#supervised-d-wait-recovery)
+active for both providers. One reviewed denial, one fresh 10000 ms wait.
+Four normal or six recovered scripted requests. 138 tests, Core and parity
+passed offline. AC09 open. No live approval.
 
 #### Earlier observations
 

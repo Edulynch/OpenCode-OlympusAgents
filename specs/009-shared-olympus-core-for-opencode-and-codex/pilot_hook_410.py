@@ -21,7 +21,6 @@ from pilot_guard import (
 # The host fixes this in the disposable copy before computing the trusted hook hash.
 L3 = None
 EFFECTS = False
-WAIT_PROBE = False
 d = json.load(sys.stdin)
 event = d["hook_event_name"]
 role = d.get("agent_type") or "kael"
@@ -118,19 +117,20 @@ try:
         elif EFFECTS and event == "PreToolUse" and name == "collaborationwait_agent":
             require(role == "kael" and d.get("agent_type") is None and d.get("agent_id") is None
                     and reference(d.get("tool_use_id")), "wait_state")
-            if WAIT_PROBE:
-                call = reference(d["tool_use_id"])
-                if (base / "wait-denied").exists():
-                    require(args == {"timeout_ms": 10000} and type(args["timeout_ms"]) is int
-                            and (base / "recovery-ok").read_text() == (base / "wait-denied").read_text(),
-                            "wait_review")
-                    try:
-                        (base / "short-wait").touch(exist_ok=False)
-                    except FileExistsError:
-                        deny("wait_review")
-                elif effects.hold_excessive_wait(base, args, call):
-                    deny_pre_tool(base, d, reason="wait_budget")
-                    sys.exit(0)
+            call = reference(d["tool_use_id"])
+            denied_wait = base / "wait-denied"
+            if denied_wait.exists():
+                require(args == {"timeout_ms": 10000} and type(args["timeout_ms"]) is int
+                        and (base / "recovery-ok").is_file()
+                        and (base / "recovery-ok").read_text() == denied_wait.read_text() != call,
+                        "wait_review")
+                try:
+                    (base / "short-wait").touch(exist_ok=False)
+                except FileExistsError:
+                    deny("wait_review")
+            elif effects.hold_excessive_wait(base, args, call):
+                deny_pre_tool(base, d, reason="wait_budget")
+                sys.exit(0)
             effects.admit_wait(base, args, require, wait)
         elif EFFECTS and event == "PreToolUse" and role == "kovan":
             require(name in ("olympus_policyset_flag", "olympus_policy.set_flag"), "outside_allowlist")

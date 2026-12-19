@@ -100,8 +100,6 @@ class L3Contracts(unittest.TestCase):
                                   ("D", dict(fixture="https://example.invalid/v1"))):
                 with self.assertRaises(ValueError):
                     lab.run(name, audit={}, shadow=True, **options)
-                with self.assertRaises(ValueError):
-                    lab.run(name, audit={}, wait_probe=True, **options)
             start.assert_not_called()
 
     def test_shadow_is_observational_and_uses_only_bounded_labels(self):
@@ -132,6 +130,17 @@ class L3Contracts(unittest.TestCase):
                 self.assertEqual({Path(k).stem for k in files if k.endswith(".toml")}, set(roles))
                 self.assertEqual([k for k, v in files.items() if b"set_flag" in v],
                                  [".codex/agents/kovan.toml"] if name == "D" else [])
+
+    def test_recovery_scope_and_limits(self):
+        self.assertEqual(lab.LIMITS["D"], (6, 60000, 3000))
+        self.assertEqual(lab.MODEL, "gpt-6-luna")
+        for name in lab.ROLES:
+            self.assertEqual("or excessive wait" in lab.Scope(name).guide, name == "D")
+        with patch.object(lab, "run") as run:
+            for name in ("EF", "ABC"):
+                with self.assertRaises(ValueError):
+                    mock.rehearse(name, wait_probe=True)
+            run.assert_not_called()
 
     def test_no_provider_fallback(self):
         remote = "https://chatgpt.com/backend-api/codex"

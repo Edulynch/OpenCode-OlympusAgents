@@ -312,9 +312,15 @@ answer, editor request or receipt. Forced stop at 11.891 seconds. Inventory
 and sentinel matched. No auth file persisted. Temporary root removed and
 all 15 personal configuration checks matched. AC09 remains open.
 
-The [ten-second wait probe](capabilities-410.md#d-ten-second-wait-probe)
-checks the new Kael instruction and separately exercises an offline-only
-recovery. Authenticated D keeps its existing wait_budget stop.
+## Current D recovery
+
+[Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)
+is active for both providers. Kael may continue after one verified rejection
+of a filtered status read or excessive wait. Share one allowance across both.
+Keep the original denial. Consume the child result if available or issue one
+fresh 10,000 ms wait after the rejected wait. Never repeat the rejected call,
+spawn again or extend the existing budget. The --wait-probe option below only
+selects a scripted response. Any real session needs separate approval.
 
 ## Reproduce without credentials
 

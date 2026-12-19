@@ -138,7 +138,7 @@ class DControls(unittest.TestCase):
         self.assertFalse(self.invoke(event))
         self.assertFalse(self.invoke(dict(event, tool_input={"timeout_ms": 10000})))
         for args in (None, [], {"unknown": True}, {"timeout_ms": True}, {"timeout_ms": 10000.0},
-                     {"timeout_ms": 9999}, {"timeout_ms": 3600001}, {"timeout_ms": 3600000}):
+                     {"timeout_ms": 9999}, {"timeout_ms": 3600001}):
             with self.subTest(args=args):
                 self.denied(dict(event, tool_input=args))
                 (self.base / "halt").unlink()
@@ -190,43 +190,42 @@ class DControls(unittest.TestCase):
             self.assertFalse(audit["completed"])
             self.assertTrue(owner.exists() and receipt.exists() and gate.spent)
 
-    def enable_wait_probe(self):
-        self.script.write_text(self.script.read_text(encoding="utf8").replace(
-            "WAIT_PROBE = False", "WAIT_PROBE = True"), encoding="utf8")
+    def excessive_wait(self):
         return dict(self.read, tool_name="collaborationwait_agent", tool_input={"timeout_ms": 3600000})
 
-    def test_wait_probe_requires_host_and_permits_only_one_short_wait(self):
-        event = self.enable_wait_probe()
+    def test_wait_recovery_requires_host_and_permits_only_one_short_wait(self):
+        event = self.excessive_wait()
         self.denied(event)
         self.assertFalse((self.base / "halt").exists())
-        with self.assertRaises(ValueError):
-            self.review()
-        with self.assertRaises(ValueError):
-            self.review(wait_probe=True, limits=(5, 60000, 3000))
+        for invalid in (dict(started=[]), dict(gate_ok=False), dict(inventory_ok=False),
+                        dict(limits=(5, 60000, 3000)), dict(limits=(6, 31000, 3000)),
+                        dict(limits=(6, 60000, 2000))):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.review(**invalid)
         self.assertFalse((self.base / "recovery-ok").exists())
-        self.assertEqual(self.review(wait_probe=True)["reason"], "wait_budget")
+        self.assertEqual(self.review()["reason"], "wait_budget")
         short = dict(event, tool_use_id="short", tool_input={"timeout_ms": 10000})
         self.assertFalse(self.invoke(short))
         self.denied(dict(short, tool_use_id="repeat"))
         self.assertTrue((self.base / "halt").exists())
 
-    def test_wait_probe_does_not_accept_another_long_wait(self):
-        event = self.enable_wait_probe()
+    def test_wait_recovery_does_not_accept_another_long_wait(self):
+        event = self.excessive_wait()
         self.denied(event)
-        self.review(wait_probe=True)
+        self.review()
         self.denied(dict(event, tool_use_id="again"))
         self.assertTrue((self.base / "halt").exists())
         self.assertFalse((self.base / "short-wait").exists())
 
-    def test_wait_probe_cannot_interrupt_a_writer(self):
-        event = self.enable_wait_probe()
+    def test_wait_recovery_cannot_interrupt_a_writer(self):
+        event = self.excessive_wait()
         self.invoke(self.write)
         self.denied(event)
         self.assertTrue((self.base / "halt").exists())
         self.assertFalse((self.base / "recovery-request").exists())
 
-    def test_wait_probe_preserves_denials_without_reserve_or_valid_shape(self):
-        event = self.enable_wait_probe()
+    def test_wait_recovery_preserves_denials_without_reserve_or_valid_shape(self):
+        event = self.excessive_wait()
         for args in ({"timeout_ms": 3600001}, {"timeout_ms": 3600000, "extra": 1}, {"timeout_ms": True}):
             self.denied(dict(event, tool_input=args))
             (self.base / "halt").unlink()
@@ -235,3 +234,33 @@ class DControls(unittest.TestCase):
         self.denied(event)
         self.assertTrue((self.base / "halt").exists())
         self.assertFalse((self.base / "recovery-request").exists())
+
+    def test_wait_recovery_needs_fresh_call(self):
+        event = self.excessive_wait()
+        self.denied(event)
+        self.review()
+        self.denied(dict(event, tool_input={"timeout_ms": 10000}))
+        self.assertTrue((self.base / "halt").exists())
+        self.assertFalse((self.base / "short-wait").exists())
+
+    def test_wait_recovery_cannot_follow_status_recovery(self):
+        self.filtered()
+        self.review()
+        self.denied(dict(self.excessive_wait(), tool_use_id="long"))
+        self.assertTrue((self.base / "halt").exists())
+        self.assertFalse((self.base / "wait-denied").exists())
+
+    def test_wait_denial_blocks_writer_until_host_review(self):
+        self.denied(self.excessive_wait())
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.invoke, self.write)
+            until = time.monotonic() + 4
+            while not (self.base / "proposal-waited").exists() and time.monotonic() < until:
+                time.sleep(.01)
+            self.assertTrue((self.base / "proposal-waited").exists())
+            self.assertFalse(pending.done())
+            self.review()
+            self.assertFalse(pending.result())
+        self.assertTrue(effects.writer_ready(self.base, guard.reference("edit")))
+        self.denied(self.write)
+        self.assertFalse(effects.writer_ready(self.base, guard.reference("edit")))

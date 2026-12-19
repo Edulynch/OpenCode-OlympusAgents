@@ -82,6 +82,7 @@ class Script:
         if self.scope.name == "D" and role not in self.seen:
             check_deferred_catalog(data, role)
             if role == "kael":
+                assert "a new turn admitted by the host confirms review" in text
                 assert 'collaboration.wait_agent with exactly {"timeout_ms":10000}' in str(inputs)
         self.seen.append(role)
         self.sizes.append(len(text.encode()))
@@ -241,7 +242,7 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
     with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            l3.run(name, fixture=f"http://127.0.0.1:{server.server_port}/v1", audit=audit, shadow=shadow, wait_probe=wait_probe)
+            l3.run(name, fixture=f"http://127.0.0.1:{server.server_port}/v1", audit=audit, shadow=shadow)
         except Exception:
             if errors:
                 raise errors[0]

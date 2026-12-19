@@ -30,6 +30,39 @@ The retained trace cannot distinguish a missing tool from a decision to stop.
 Inspect deferred tool availability under the discovery restriction and capture a bounded
 terminal reason before requesting another live attempt. Keep the delivery check intact.
 
+## Offline D diagnosis after attempt 13
+
+Baseline `70e843c`, pinned Windows CLI 0.179.0, actual App Server and loopback fixture.
+The first instrumentation probe assumed a top-level tools array and stopped on its absence.
+Inspection of the serialized input showed a developer block listing the deferred
+`olympus_policy` namespace for both Kael and Kovan. Neither first request advertised
+the function schema or tool_search. Only Kovan's guide named `olympus_policy.set_flag`
+and its three typed arguments. A scripted direct namespaced call succeeded without discovery.
+This proves host routing for the supplied call. The mock already knows the function, so
+the test cannot establish whether Luna would construct it. The historical cause is unknown.
+
+Keep deferLoading and the read-only boundary. Clarify the one permitted proposal in D
+and request a bounded blocker code. The new D fixture digest is
+`07042e033dba302629a4dc098bcd83e9d0b479108275f943ce0f9cce8261a4e4`.
+EF and ABC digests are unchanged. Preserve the **kovan** key in future sanitized host
+summaries, even on error. It records a digest, byte count, phase, reference presence,
+reported verdict and recognized reason, never raw text. Treat TOOLS, AUTHORITY, CONFLICT,
+DELIVERY and OTHER as self-reports only. Unrecognized reasons remain unknown.
+
+| Simulated case | Supervisor observation | Effect |
+| --- | --- | --- |
+| Direct authorized call | confirmed, one matched call, spent grant and verified return | Exact edit, child closed and ownership retired |
+| BLOCKED TOOLS without call | no_dispatch, reported TOOLS | Stopped without receipt or edit |
+| PASS without call | no_dispatch, unknown reason | Stopped without receipt or edit |
+
+An absent terminal event leaves no_terminal. A request lacking independent proof is
+unconfirmed. A gate revoked on child completion alone does not prove a hook denial.
+Check denials separately. All three temporary roots were removed. The revised D success
+used four scripted requests and an estimated 25,683 input tokens (28,239 whole requests).
+The baseline estimates below are historical. All 106 renderer tests, Core qualification
+and OpenCode parity passed locally. No subscription sampling or new EvoSpec attempt.
+Before any future attempt, review T006 eligibility and obtain fresh authorization.
+
 ## Reproduce without credentials
 
 From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12
@@ -44,6 +77,8 @@ python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --latency-ms 750
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative wrong-role
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative budget
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative no-tool
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative false-delivery
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" EF --negative false-accept
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --negative deny-all
 ```

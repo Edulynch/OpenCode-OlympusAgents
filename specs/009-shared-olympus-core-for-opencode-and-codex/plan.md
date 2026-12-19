@@ -14,8 +14,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 [Attempt 13](l3-runbook-410.md#attempt-13) on a7352eb blocked D.
 Kael dispatched Kovan. No verified delivery. 18083 input and 100 output.
-Personal configuration checks matched. Investigate proposal availability and terminal
-diagnostics offline before another request. No live approval remains. L4 separate.
+[Offline diagnosis](l3-runbook-410.md#offline-d-diagnosis-after-attempt-13).
+Direct deferred call passed. Both no-call cases stopped safely. Cause unknown.
+106 tests passed. Check eligibility before any new authorization. L4 separate.
 
 #### Earlier observations
 

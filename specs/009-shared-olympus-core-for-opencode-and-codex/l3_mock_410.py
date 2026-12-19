@@ -35,6 +35,18 @@ EFFORT = {"kael": "low", "kovan": "medium", "vera": "high", "atlas": "medium",
           "veyra": "low", "talos": "high"}
 
 
+def check_deferred_catalog(data, role):
+    """Inspect the first actual input, keeping tool listings distinct from task instructions."""
+    blocks = [part["text"] for item in data["input"] if item.get("role") == "developer"
+              for part in item.get("content", []) if isinstance(part, dict) and part.get("type") == "input_text"]
+    catalog = [block for block in blocks if "Deferred tool namespaces:" in block]
+    assert any("- olympus_policy:" in block for block in catalog)
+    assert not any("set_flag" in block for block in catalog)
+    assert "set_flag" not in json.dumps(data.get("tools", []))
+    assert "tool_search" not in json.dumps(data)
+    assert any("olympus_policy.set_flag" in block for block in blocks) == (role == "kovan")
+
+
 class Script:
     def __init__(self, name, failure):
         self.scope = l3.Scope(name)
@@ -55,6 +67,8 @@ class Script:
         role = actors[0] if actors else "kael"
         assert data["reasoning"]["effort"] == EFFORT[role]
         assert ("set_flag" in json.dumps(data)) == (role == "kovan")
+        if self.scope.name == "D" and role not in self.seen:
+            check_deferred_catalog(data, role)
         self.seen.append(role)
         self.sizes.append(len(text.encode()))
         n = len(self.seen)
@@ -78,6 +92,10 @@ class Script:
                 assert all(json.dumps(k)[1:-1] not in text for k in ('"approved":', '"pending":'))
             if role == "kovan":
                 if self.seen.count(role) == 1:
+                    if self.failure == "no-tool":
+                        return msg("BLOCKED TOOLS synthetic private detail")
+                    if self.failure == "false-delivery":
+                        return msg("PASS synthetic private detail")
                     return [fn("set_flag", dict(section="private", flag="approved", value=False),
                                namespace="olympus_policy")]
                 assert self.seen.count(role) == 2 and "verifiedFlag" in text
@@ -181,12 +199,24 @@ def rehearse(name, failure=None, *, estimate=False, latency=0):
                 raise
             assert not audit.get("completed") and audit["inventory"] and audit["sentinel"]
             assert audit["no_auth_file"] and audit["removed"]
-            reason = {"deny-all": "atlas", "wrong-role": "denied",
+            if failure in ("no-tool", "false-delivery"):
+                status = audit["kovan"]
+                assert status["outcome"] == "no_dispatch" and not status["requests"]
+                assert not status["matched_call"] and not status["verified"] and not status["spent"]
+                assert status["answer"]["reported_reason"] == ("TOOLS" if failure == "no-tool" else "unknown")
+                assert "synthetic private detail" not in str(audit) and not audit["receipts"]
+            reason = {"no-tool": "kovan", "false-delivery": "kovan",
+                      "deny-all": "atlas", "wrong-role": "denied",
                       "false-accept": "vera", "budget": "token threshold"}[failure]
             assert audit["halt"] == [reason] and "delivery" not in audit
             assert "talos" not in audit["roles"]
         else:
             assert not failure and not errors and script.done and audit["transport_complete"] and audit["removed"]
+            if name == "D":
+                status = audit["kovan"]
+                assert status["outcome"] == "confirmed" and status["requests"] == 1
+                assert status["matched_call"] and status["verified"] and status["spent"]
+                assert status["answer"]["sha256"] == audit["receipts"]["kovan"]["answer"]
             if not audit["completed"]:
                 assert name == "ABC" and audit["open_overlap_ns"] == 0
                 assert audit["blocked"] == ["B: no observed turn overlap"]
@@ -205,7 +235,8 @@ def rehearse(name, failure=None, *, estimate=False, latency=0):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("name", choices=list(l3.ROLES))
-    parser.add_argument("--negative", choices=["wrong-role", "false-accept", "deny-all", "budget"])
+    parser.add_argument("--negative", choices=["wrong-role", "false-accept", "deny-all", "budget",
+                                               "no-tool", "false-delivery"])
     parser.add_argument("--estimate", action="store_true")
     parser.add_argument("--latency-ms", type=int, choices=range(0, 2001), default=0, metavar="0..2000")
     args = parser.parse_args()

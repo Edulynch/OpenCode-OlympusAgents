@@ -177,6 +177,21 @@ def check_subscription(cfg, account, rates, models):
     )
 
 
+def record_kovan_delivery(diagnostic, gate, received):
+    """Distinguish observed native events from what the specialist says happened."""
+    diagnostic.update(gate=gate.status if gate else "absent",
+                      matched_call=bool(gate and gate.call),
+                      spent=bool(gate and gate.spent),
+                      verified=received == [True])
+    if not diagnostic["requests"]:
+        diagnostic["outcome"] = "no_dispatch"
+    elif (diagnostic["requests"] == 1 and diagnostic["matched_call"] and diagnostic["spent"]
+          and diagnostic["gate"] == "TERMINAL" and diagnostic["verified"]):
+        diagnostic["outcome"] = "confirmed"
+    else:
+        diagnostic["outcome"] = "unconfirmed"
+
+
 def require_twelfth_checkpoint(begin):
     require_checkpoint(begin, 12)
 
@@ -390,6 +405,8 @@ def _supervise(
         assert provider == "offline" or (provider == "subscription" and callable(live_checkpoint))
         audit["scope"] = scope.name
         audit["timeline_ns"] = scope.timeline
+        if scope.name == "D":
+            audit["kovan"] = {"answer": None, "requests": 0, "outcome": "no_terminal"}
     elif provider != "offline" and not (
         provider == "subscription"
         and host_references
@@ -729,6 +746,8 @@ def _supervise(
                         atlas["return"] = pilot_guard.reference_shape(it["text"], refs)
                 msg = it["text"]
                 original[tid] = msg
+                if scope and scope.name == "D" and roster[tid] == "kovan":
+                    audit["kovan"]["answer"] = pilot_guard.root_response(msg, it.get("phase"), refs)
                 if tid == parent:
                     root["messages"] += 1
                     summary = pilot_guard.root_response(msg, it.get("phase"), refs)
@@ -742,6 +761,8 @@ def _supervise(
                 trace("terminal", roster[tid], a["turn"]["status"])
                 assert tid not in terminal
                 terminal[tid] = a["turn"]["status"]
+                if scope and scope.name == "D" and roster[tid] == "kovan":
+                    record_kovan_delivery(audit["kovan"], gate, received)
                 if tid == parent:
                     root["terminal"] = terminal[tid]
                     if terminal[tid] == "completed" and (
@@ -789,6 +810,8 @@ def _supervise(
             if (lab / "halt").exists():
                 raise RuntimeError("pilot stopped")
             if m.get("method") == "item/tool/call":
+                if scope and scope.name == "D" and gate and m["params"].get("threadId") == gate.child:
+                    audit["kovan"]["requests"] += 1
                 ok = False
                 if gate:
                     ok = kovan_windows.dispatch(
@@ -840,6 +863,9 @@ def _supervise(
                         assert meta["id"] == cid and meta["agentRole"] == role
                         changed = role == "kovan" or (not scope and role == "vera")
                         if changed:
+                            if scope and scope.name == "D" and audit["kovan"]["outcome"] != "confirmed":
+                                audit["rejected"] = role
+                                raise ValueError("Kovan delivery missing")
                             assert (
                                 gate
                                 and gate.status == "TERMINAL"

@@ -10,12 +10,41 @@ ROOT = Path(__file__).resolve().parents[2]
 LAB = ROOT / "specs/009-shared-olympus-core-for-opencode-and-codex"
 with patch.object(sys, "path", [str(ROOT), str(LAB), *sys.path]):
     import l3_410 as lab
+    import l3_mock_410 as mock
     import l3_evospec_410 as bridge
     import supervisor_410 as supervisor
     from scripts.render_harnesses import experimental_outputs
 
 
 class L3Contracts(unittest.TestCase):
+    def test_deferred_namespace_is_not_a_function_schema(self):
+        def block(text):
+            return {"role": "developer", "content": [{"type": "input_text", "text": text}]}
+        listing = block("Deferred tool namespaces:\n- olympus_policy: scoped proposal")
+        data = {"input": [listing]}
+        mock.check_deferred_catalog(data, "kael")
+        with self.assertRaises(AssertionError):
+            mock.check_deferred_catalog(data, "kovan")
+        data["input"].append(block("Call olympus_policy.set_flag once"))
+        mock.check_deferred_catalog(data, "kovan")
+        with self.assertRaises(AssertionError):
+            mock.check_deferred_catalog(data, "kael")
+        with self.assertRaises(AssertionError):
+            mock.check_deferred_catalog(dict(data, tools=[lab.kovan.TOOL]), "kovan")
+
+    def test_delivery_requires_independent_evidence(self):
+        from types import SimpleNamespace
+        gate = SimpleNamespace(status="TERMINAL", call="bound", spent=True)
+        for requests, received, outcome in ((0, [], "no_dispatch"), (1, [], "unconfirmed"),
+                                            (2, [True], "unconfirmed"), (1, [True], "confirmed")):
+            row = dict(requests=requests, answer={"reported_verdict": "PASS"})
+            supervisor.record_kovan_delivery(row, gate, received)
+            self.assertEqual(row["outcome"], outcome)
+        gate.status = "DENIED"
+        row = dict(requests=1)
+        supervisor.record_kovan_delivery(row, gate, [True])
+        self.assertEqual(row["outcome"], "unconfirmed")
+
     def test_pinned_inputs(self):
         for name, roles in lab.ROLES.items():
             with self.subTest(name=name):

@@ -60,6 +60,9 @@ class Script:
         self.labels = dict(vera="review_policy", atlas="plan_checks", veyra="trace_rule",
                            talos="assess_risk", kovan="kovan")
         self.questions = dict(QUESTIONS)
+        if name in ("EF", "ABC"):
+            for role in self.scope.roles:
+                self.questions[role] = l3.handoff.spawn_arguments(role)["message"]
         self.sent = set()
         self.seen = []
         self.sizes = []
@@ -100,6 +103,9 @@ class Script:
             return [dict(type="message", id=f"msg_{n}", role="assistant",
                          content=[dict(type="output_text", text=content)])]
 
+        if self.scope.name in ("EF", "ABC") and role == "kael" and self.seen.count(role) == 1:
+            assert any(part.get("text") == self.scope.prompt for item in inputs
+                       if item.get("role") == "user" for part in item.get("content", []) if isinstance(part, dict))
         if self.failure == "list-agents":
             assert role == "kael" and n == 1
             return [fn("list_agents", {})]
@@ -154,7 +160,7 @@ class Script:
                 return msg(ANSWERS[role].replace("reject", "accept"))
             return msg(ANSWERS[role])
 
-        assert self.scope.prompt in text and "HOST_DATA_" not in text
+        assert json.dumps(self.scope.prompt)[1:-1] in text and "HOST_DATA_" not in text
         if self.failure == "budget":
             return msg("Stop.")
         if self.failure == "wrong-role":

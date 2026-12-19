@@ -133,6 +133,22 @@ class TaskLabels(unittest.TestCase):
                 for suffix in (" The answer is deny.", "\u200b", "\n", " public.pending"):
                     self.assertIsNone(lab.pilot_guard.request_owner(message + suffix))
 
+    def test_offered_spawn_objects_pass_the_disposable_hook_and_independent_verifier(self):
+        for name in ("EF", "ABC"):
+            scope = lab.Scope(name)
+            self.prepare()
+            for role in scope.roles:
+                args = lab.handoff.spawn_arguments(role)
+                self.assertIn(json.dumps(args, separators=(",", ":")), scope.prompt)
+                self.assertEqual(set(args), {"agent_type", "task_name", "fork_turns", "message"})
+                self.assertIsNone(self.spawn(name, role, role, extra=args))
+                proof = json.loads((self.base / ("checked-" + role)).read_text())
+                self.assertEqual(proof.pop("call"), "call-" + role)
+                block = lab.pilot_guard.evidence_block(role, scope.facts[role])
+                verified = lab.handoff.verify(role, proof, block)
+                self.assertEqual(verified["question"], lab.handoff.digest(args["message"]))
+                (self.base / ("closed-" + role)).touch()
+
     def test_dispatch_choices_are_scoped_and_authorized_by_both_checks(self):
         for name in ("EF", "ABC"):
             roles = lab.ROLES[name]

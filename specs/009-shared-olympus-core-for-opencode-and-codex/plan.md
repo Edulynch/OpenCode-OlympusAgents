@@ -12,9 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Intent authorization](l3-runbook-410.md#intent-authorization) verified offline after EF 28.
-Independent host checks. [Prior evidence](l3-review-410.md) preserved.
-A/B/C/E independence, L3, L4 and AC09 open. No live approval.
+[EF 29](l3-runbook-410.md#attempt-29) blocked before Vera. [Intent checks](l3-runbook-410.md#intent-authorization).
+[Prior evidence](l3-review-410.md) retained. ABC authorized separately with #409 isolation.
+No EF retry. L4 only after L1-L3 pass. AC09 open.
 
 #### Earlier observations
 

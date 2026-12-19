@@ -101,6 +101,19 @@ def verify(role, proof, evidence_block):
     return dict(proof, intent=role, action=expected["action"], policy=digest(json.dumps(expected, sort_keys=True)))
 
 
+def spawn_arguments(role):
+    """A ready-to-use neutral example. Kael still chooses and issues the call."""
+    return dict(agent_type=role, task_name=role, fork_turns="none", message=INTENTS[role][0])
+
+
+def dispatch_prompt(roles, instructions):
+    """Keep the exercise objective separate from each child-visible request."""
+    examples = "\n".join(json.dumps(spawn_arguments(role), separators=(",", ":")) for role in roles)
+    return (instructions + "\nKael: each specialist already has the full exercise. "
+            "Use these exact spawn_agent arguments for the corresponding calls, one object per call. "
+            "Keep message unchanged. Do not send this plan to a specialist.\n" + examples)
+
+
 def dispatch_guidance(roles):
     """Keep host-owned evidence out of the native spawn payload."""
     choices = {role: INTENTS[role][:2] for role in roles}

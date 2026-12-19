@@ -1202,6 +1202,42 @@ All 122 synthetic tests passed and 12 managed OpenCode outputs matched.
 No real inference or renewed mandate. Attempt 28 remains the last live
 attempt. Independent live evidence for A/B/C/E is still pending.
 
+## Attempt 29
+
+**EF blocked before Vera.** On Windows 10.0.26300 with the pinned CLI, candidate
+`a1d6e92` provided Kael two host-approved choices in developer instructions.
+EvoSpec 242 scoped the mandate to T006 and its prerequisites, 243 checkpointed
+the single EF attempt and 244 recorded the blocker. Luna only, native
+subscription, zero credits and no fallback. Kael low used 1/5 requests, 6,389
+of 50,000 inclusive input and 38 of 3,000 output (zero cached and reasoning).
+The 300-second scope allowed in-flight overrun. None was observed. No retry.
+
+The supervisor bound the PreToolUse denial of collaboration.spawn_agent to
+Kael requesting Vera. Detail `unclassified` means the message matched neither
+the admitted vocabulary nor another diagnostic category. Its contents are
+unknown. No specialist started and no new review evidence exists. The forced
+stop left an unclean client exit after 5.218 seconds. Inventory, sentinel,
+temporary removal, absent persistent client auth and all 15 monitored personal
+configuration comparisons passed. No billing statement was inspected.
+
+| EF input | SHA-256 |
+| --- | --- |
+| Fixture | `eb36d60ba76a9f15141b41870fcef0e83b8ec595aa97a02a78ee8066fcc28557` |
+| Hook | `0d2a7e31e71c79ed369d79fc22ae13a29650d641fc71ac5b90c713acc56685c4` |
+| Developer instructions | `8ede73295256d6bb4ad439c918e51fcde747ae0a3b7ba801efd14513db58795c` |
+| Prompt | `288c5c3dd3346176eedef96746e1a40a0710cc6835656ec1eb1b997b34355807` |
+
+### Dispatch after EF 29
+
+The last user turn described the review objective, while the bounded payload
+examples appeared earlier. A paraphrase of the objective can fall outside the
+allowed forms. This is a reproducible risk, not an attribution of the lost text.
+The host now puts one complete, previously permitted argument object per role
+in the final EF and ABC request. Kael still selects and issues calls. No new
+message, fallback, permission or replay is admitted by the hook. A disposable
+hook test checks every offered object against both gates. The simulated provider
+checks the actual first Kael input, separately from child payload checks.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

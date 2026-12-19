@@ -333,6 +333,8 @@ class Scope:
         self.prompt = INSTRUCTIONS[name]
         self.guide = (D_GUIDE if name == "D" else BASE_PROMPT + self.prompt) + handoff.guidance(self.roles)
         self.base = self.guide + " Rule: " + pilot_guard.ATLAS_RULE
+        if name in ("EF", "ABC"):
+            self.prompt = handoff.dispatch_prompt(self.roles, self.prompt)
         after = json.loads(TARGET)
         if name == "EF":
             after["public"]["pending"] = True

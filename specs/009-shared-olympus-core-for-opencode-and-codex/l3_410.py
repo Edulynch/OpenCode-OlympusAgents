@@ -94,6 +94,7 @@ def kovan_guide(old):
 def kovan_summary(text, phase, refs):
     """Bounded self-report metadata only. Never consulted for authority or delivery."""
     result = pilot_guard.root_response(text, phase, refs)
+    result["contract"] = summary_diagnostic(text)
     sample = text[:4096]
     result.update(reason_format="unrecognized", truncated=len(text) > len(sample), mentions=[])
     # Allow simple Markdown and punctuation around a leading verdict and code.
@@ -127,26 +128,87 @@ def kovan_summary(text, phase, refs):
     return result
 
 
-def fields(text):
+def _read_json(text, hook):
     """Permit JSON whitespace, ordering and one code fence. Never repair conflicting facts."""
     if not isinstance(text, str) or len(text) > 4096:
         raise ValueError("unbounded answer")
     body = text.strip()
     fence = re.fullmatch(r"\x60{3}(?:json)?\s*(.*?)\s*\x60{3}", body, re.S | re.I)
-    data = json.loads(fence[1] if fence else body, object_pairs_hook=pilot_guard.unique_fields)
+    return json.loads(fence[1] if fence else body, object_pairs_hook=hook)
+
+
+def fields(text):
+    data = _read_json(text, pilot_guard.unique_fields)
     if not isinstance(data, dict):
         raise ValueError("object required")
     return data
 
 
-def verified_summary(text):
-    """Accept only an unambiguous report of the independently checked D effect."""
+class _DuplicateField(ValueError):
+    pass
+
+
+def _summary_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateField(key)
+        result[key] = value
+    return result
+
+
+def summary_diagnostic(text):
+    """Validate D reports without exposing arbitrary keys, values or parser exceptions."""
+    def issue(field, reason):
+        return {"field": field, "reason": reason}
+
+    verification = ("verified", "verifiedFlag")
+    targets = ("private.approved", "private_approved", "private", "change")
+    if not isinstance(text, str) or len(text) > 4096:
+        return issue("document", "too_long" if isinstance(text, str) else "wrong_type")
     try:
-        report = fields(text)
+        report = _read_json(text, _summary_fields)
+    except _DuplicateField as exc:
+        key = exc.args[0]
+        known = verification + targets + ("approved", "section", "flag", "value")
+        return issue(key if key in known else "document", "duplicate")
     except (ValueError, RecursionError):
-        return False
-    return (set(report) == {"verified", "private.approved"} and report["verified"] is True
-            and report["private.approved"] is False)
+        return issue("document", "invalid_json")
+    if not isinstance(report, dict):
+        return issue("document", "wrong_type")
+    for group in (verification, targets):
+        matches = [key for key in group if key in report]
+        if len(matches) != 1:
+            return issue(group[0], "ambiguous" if matches else "missing")
+    if len(report) != 2:
+        return issue("document", "unexpected")
+    verified = next(key for key in verification if key in report)
+    target = next(key for key in targets if key in report)
+    values = [(verified, report[verified], True)]
+    if target in ("private", "change"):
+        obj = report[target]
+        if not isinstance(obj, dict):
+            return issue(target, "wrong_type")
+        expected = ({"approved": False} if target == "private" else
+                    {"section": "private", "flag": "approved", "value": False})
+        for key, value in expected.items():
+            if key not in obj:
+                return issue(f"{target}.{key}", "missing")
+            values.append((f"{target}.{key}", obj[key], value))
+        if len(obj) != len(expected):
+            return issue(target, "unexpected")
+    else:
+        values.append((target, report[target], False))
+    for field, actual, expected_value in values:
+        if type(actual) is not type(expected_value):
+            return issue(field, "wrong_type")
+        if actual != expected_value:
+            return issue(field, "wrong_value")
+    return {"reason": "ok", "verification": verified, "target": target}
+
+
+def verified_summary(text):
+    return summary_diagnostic(text)["reason"] == "ok"
 
 
 def grade(role, answer, facts):

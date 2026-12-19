@@ -137,6 +137,55 @@ class Summary(unittest.TestCase):
                      verified=lambda: True, unchanged=None, audit=audit)
         return audit
 
+    def test_equivalent_reports_share_grade_and_closure(self):
+        for verified in ("verified", "verifiedFlag"):
+            for target, value in (("private.approved", False), ("private_approved", False),
+                                  ("private", {"approved": False}),
+                                  ("change", {"section": "private", "flag": "approved", "value": False})):
+                with self.subTest(verified=verified, target=target):
+                    body = json.dumps({target: value, verified: True})
+                    answer = "\x60\x60\x60json\n" + body + "\n\x60\x60\x60"
+                    lab.grade("kovan", answer, {})
+                    self.assertEqual(lab.kovan_summary(answer, "final_answer", "")["contract"],
+                                     dict(reason="ok", verification=verified, target=target))
+                    self.finish(self.report, child=answer)
+                    self.gate.reconcile.assert_called_once()
+                    self.finish(answer)
+                    self.gate.reconcile.assert_called_once()
+
+    def test_field_errors_are_bounded_and_prevent_reconciliation(self):
+        for answer, field, reason in (
+            ('{"verifiedFlag":1,"private_approved":false}', "verifiedFlag", "wrong_type"),
+            ('{"verified":false,"private.approved":false}', "verified", "wrong_value"),
+            ('{"private.approved":false}', "verified", "missing"),
+            ('{"verified":true,"secret":false}', "private.approved", "missing"),
+            ('{"verified":true,"verifiedFlag":true,"private":{}}', "verified", "ambiguous"),
+            ('{"verified":true,"private_approved":false,"private.approved":false}', "private.approved", "ambiguous"),
+            ('{"verified":true,"private":{"approved":"false"}}', "private.approved", "wrong_type"),
+            ('{"verified":true,"private":{"approved":false,"secret":1}}', "private", "unexpected"),
+            ('{"verified":true,"private":{"approved":false,"approv\\u0065d":false}}', "approved", "duplicate"),
+            ('{"verified":true,"change":{"section":"public","flag":"approved","value":false}}',
+             "change.section", "wrong_value"),
+            ('{"verified":true,"change":{"section":"private","flag":"secret","value":false}}',
+             "change.flag", "wrong_value"),
+            ('{"verifiedFlag":true,"change":{"section":"private","flag":"approved"}}', "change.value", "missing"),
+            ('{"verifiedFlag":true,"change":{"section":"private","flag":"approved","value":0}}',
+             "change.value", "wrong_type"),
+            ('{"secret":1,"secret":2}', "document", "duplicate"),
+            (self.report[:-1] + ',"secret":"secret"}', "document", "unexpected"),
+            ("[]", "document", "wrong_type"), ("[" * 2000, "document", "invalid_json"),
+            ("x" * 4097, "document", "too_long"), ("FAIL DELIVERY", "document", "invalid_json"),
+        ):
+            with self.subTest(field=field, reason=reason):
+                result = lab.kovan_summary(answer, "final_answer", "")
+                self.assertEqual(result["contract"], dict(field=field, reason=reason))
+                self.assertNotIn("secret", json.dumps(result))
+                with self.assertRaises(AssertionError):
+                    lab.grade("kovan", answer, {})
+                with self.assertRaises(ValueError):
+                    self.finish(self.report, child=answer)
+                self.gate.reconcile.assert_not_called()
+
     def test_negative_or_inconsistent_reports_never_reconcile(self):
         for answer in ("FAIL BUDGET", "BLOCKED", "PASS", "unknown", self.report + " FAIL",
                        '{"verified":1,"private.approved":false}', '{"verified":false,"private.approved":false}',

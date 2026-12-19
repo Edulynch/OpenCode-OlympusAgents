@@ -626,6 +626,33 @@ idle and accounting matched. No tool denial, status query or recovery.
 Slot six was unused. Forced shutdown. Sentinel intact, no auth file persisted,
 temporary root removed, 15 personal checks matched. AC09 remains open.
 
+## D summary contract
+
+Offline review after [attempt 20](#attempt-20), baseline `773d529`.
+The 46-byte answer was not retained. Its rejection cannot be attributed to
+a specific key or reclassified. The historical delivery remains spent.
+
+For D only, Kovan and Kael each report exactly one verification and one target.
+The canonical example remains `{"verified":true,"private.approved":false}`.
+Accept either `verified` or `verifiedFlag` with Boolean true and any one of
+
+- `"private.approved":false` or `"private_approved":false`
+- `"private":{"approved":false}`
+- `"change":{"section":"private","flag":"approved","value":false}`
+
+Keep the 4096-character bound and optional single JSON fence. Reject duplicate
+keys, mixed aliases, extra fields, wrong targets and non-Boolean substitutes.
+The supervisor records a bounded contract result before grading. On failure
+it reports a fixed field label and reason. Unknown duplicate keys map to
+document. On success it records the two selected keys. No raw values, unknown
+keys or response text are included in this diagnostic. Raw response digests,
+independent delivery verification, terminal order and accounting still apply.
+
+Windows offline checks passed, 13 closure, 28 effects, 15 L3 and 46 pilot
+tests. The inert gate exercised eight equivalent combinations and 19 negative
+cases. OpenCode parity passed for 12 managed outputs. No live inference,
+editor invocation, delivery replay or installation change. AC09 stays blocked.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

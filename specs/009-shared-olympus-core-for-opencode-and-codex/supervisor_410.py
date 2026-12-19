@@ -398,7 +398,7 @@ def _supervise(
     if not __debug__:
         raise RuntimeError("Assertions required")
     if scope is not None:
-        from l3_410 import Scope, kovan_summary
+        from l3_410 import Scope, kovan_summary, summary_diagnostic
         assert type(scope) is Scope and host_references and prompt == scope.prompt
         assert attempt == scope.attempt and provider == scope.provider
         assert provider == "offline" or (provider == "subscription" and callable(live_checkpoint))
@@ -780,6 +780,8 @@ def _supervise(
                     summary["bound_count"] = len(bindings)
                     root["last_phase"] = summary["phase"]
                     if summary["phase"] != "commentary":
+                        if isolated_d:
+                            summary["contract"] = summary_diagnostic(msg)
                         root["answer"] = summary
                 trace("result", roster[tid], digest(msg.encode()))
             if method == "turn/completed":

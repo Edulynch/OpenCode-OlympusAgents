@@ -12,9 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Positional Veyra decisions](l3-runbook-410.md#positional-veyra-decisions) after [attempt 26](l3-runbook-410.md#attempt-26).
-115 tests passed. ABC grades passed offline. Overlap only with simulated latency.
-Preserve D and EF. AC09 blocked pending live ABC. No new approval.
+[ABC 27](l3-runbook-410.md#attempt-27) passed with 718 ms unforced overlap.
+Preserve [D 21](l3-runbook-410.md#attempt-21) and [EF 23](l3-runbook-410.md#attempt-23).
+AC09 blocked pending independent L3 evidence review and L4. No further live approval.
 
 #### Earlier observations
 

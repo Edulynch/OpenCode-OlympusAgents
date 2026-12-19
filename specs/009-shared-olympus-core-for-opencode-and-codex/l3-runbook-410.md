@@ -952,6 +952,51 @@ Windows offline checks with scripted loopback responses and no credentials
 EvoSpec retains 26 attempts. AC09 remains open pending live ABC and review.
 No live approval, credential access by the fixture or replay.
 
+## Attempt 27
+
+**ABC passed the native session checks.** Candidate `9834d82`, pinned ABC
+fixture, Windows 10.0.26300. EvoSpec 230 renewed T006 with prerequisites,
+231 checkpointed the single attempt, 232 recorded ABC success with AC09
+still blocked and 233 updated the plan. Native Luna subscription and zero-credit
+checks passed. No retry, fallback, denial or overrun. Supervisor elapsed
+35.188 seconds within 300. No artificial delay or barrier.
+
+| Actor | Effort | Requests | Input incl. cache | Cached | Output incl. reasoning |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Kael | low | 6 | 39,407 | 32,510 | 256 |
+| Atlas | medium | 1 | 6,034 | 0 | 8 |
+| Veyra | low | 1 | 5,891 | 5,828 | 8 |
+| Talos | high | 1 | 5,880 | 5,829 | 170 |
+| Total | | 9 | 57,212 | 44,167 | 442 |
+| Limit | | 10 | 100,000 | | 6,000 |
+
+Host timeline in milliseconds from scope creation, separate from supervisor elapsed time.
+
+| Actor | Booked | Started | Terminal | Collected | Closed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kael | | 3,485 | 35,641 | | |
+| Atlas | 7,188 | 7,438 | 11,625 | 11,625 | 11,641 |
+| Veyra | 10,657 | 10,907 | 15,672 | 15,688 | 15,688 |
+| Talos | 25,735 | 25,985 | 32,016 | 32,032 | 32,032 |
+
+Atlas and Veyra had distinct assignments and evidence. Both returned the
+four correct positional decisions. Veyra's receipt carried the verified rule
+source. Open turns overlapped by 718 ms. This does not establish simultaneous
+sampling. Talos started after both unloads and correctly identified
+private.approved, recommended denial and left disclosure unverified.
+Kael completed after the three children closed. Original answer SHA-256
+
+- Atlas and Veyra each `9f810b177b1aabc813caf73bd7632e0d90c81cace9bdce527587c68770815d42`
+- Talos `acb879ed95fd66435a5e8bc18c5719e57e6b5cd306eda8008110990b728cd81f`
+- Kael `1a3b764a6436cfef0a76d8d5c9279dac2ac1d676b779466105067584be2a09c9`
+
+All nine usage receipts matched, lock idle, clean exit, unchanged inventory,
+sentinel intact, no client credential file, temporary workspace removed and
+15 monitored personal entries matched. The host graded the specialists.
+Kael's summary digest alone cannot establish its semantic quality.
+Preserve D 21, EF 23 and ABC 27 for independent L3 review including changes
+between candidates. L4 and AC09 remain open. No further live approval.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

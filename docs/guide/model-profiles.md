@@ -31,7 +31,8 @@ Closing a tab alone leaves the server running for up to 30 minutes after the las
 
 ## 🔀 Switch platforms in Studio
 
-🧪 Start with `olympus profiles --sandbox`. Select **Codex** in the sidebar.
+🧪 From this checkout, run `python -B -m olympus profiles --web --sandbox`. Select **Codex**
+in the sidebar. See the [Codex guide](codex.md) for verified commands and platform limits.
 The temporary project uses simulated host observations. Switch back to **OpenCode**
 to resume your draft. The global library and its extensions stay separate.
 

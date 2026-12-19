@@ -89,6 +89,10 @@ replacement. Keep the staging directory under exclusive control.
 
 ## Preview the Experimental Codex team offline
 
+Start with the [project walkthrough](guide/codex.md) or the [Spanish guide](guide/codex-es.md).
+The [support decision](../specs/009-shared-olympus-core-for-opencode-and-codex/support-412.md)
+covers each client. OpenCode remains the supported runtime.
+
 Use a fresh disposable project outside this checkout. Save these **simulated**
 host observations as `host.toml` outside the candidate. They demonstrate the
 input format and do not establish account access, trust or runtime activation.
@@ -167,6 +171,8 @@ not confer direct filesystem access on Kovan or qualify general Codex support.
 
 ### Reversible Codex project CLI
 
+From this checkout, replace the leading `olympus` in the following examples with
+`python -B -m olympus` if your installed CLI lacks the adapter.
 Use `olympus codex` to select the Experimental adapter explicitly. Existing
 commands keep their OpenCode behavior. Global and combined targets are unsupported.
 Use a **new trusted disposable project**, separate from the source and Codex home.

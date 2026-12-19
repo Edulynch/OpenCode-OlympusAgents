@@ -7,7 +7,7 @@ attempts 21, 23 and 27. See [neutral specialist inputs](#neutral-specialist-inpu
 for the subsequent offline correction and remaining qualification boundary.
 
 **Offline baseline.** Baseline `41be647` plus this change. Feature 009, T006 and AC09 remain blocked.
-Twelve historical attempts are spent. No active approval, live result or guarantee of cost.
+The original twelve attempts are historical. No live retries remain. See the current gate below.
 The [launcher](l3_410.py) has no automatic live entry point. Kael remains the sole orchestrator.
 
 Current status: [native input evidence gate](#native-input-evidence-gate).

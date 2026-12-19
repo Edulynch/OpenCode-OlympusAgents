@@ -11,7 +11,8 @@
 [![Última versión](https://img.shields.io/github/v/release/Edulynch/OpenCode-OlympusAgents?style=flat-square)](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) [![Windows validado](https://img.shields.io/badge/Windows-validado-2563eb?style=flat-square)](docs/HARNESSES.md) [![Linux (WSL 2)](https://img.shields.io/badge/Linux-WSL%202-2563eb?style=flat-square)](docs/INSTALLATION.md#linux-sh-entrypoint) [![OpenCode v2.6.3](https://img.shields.io/badge/OpenCode-v2.6.3-2563eb?style=flat-square)](https://github.com/anomalyco/opencode/releases/tag/v2.6.3) [![Licencia MIT](https://img.shields.io/badge/Licencia-MIT-f59e0b?style=flat-square)](LICENSE)
 
 **[⚡ Instala](#fast-install) · [🎯 Primera tarea](#your-first-task) · [🧩 Equipo](#the-team) ·
-[🌐 Studio Web](#studio-web) · [🧭 Flujos](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guías](#guides)**
+[🌐 Studio Web](#studio-web) ·
+[🧪 Codex](#codex) · [🧭 Flujos](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guías](#guides)**
 
 </div>
 
@@ -75,7 +76,7 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 
 ## 🧩 Conoce al equipo
 
-🧭 **Kael** coordina la ejecución con cuatro especialistas. 🗺️ **Atlas** prepara un plan de solo lectura sin delegar.
+🧭 En **OpenCode**, **Kael** coordina a cuatro especialistas. 🗺️ **Atlas** planifica en modo de solo lectura.
 
 | Agente | Rol | Tarea | ⚡ Token Efficient | ⚖️ Equilibrado |
 | --- | --- | --- | --- | --- |
@@ -101,10 +102,20 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 
 - 🧪 `olympus profiles --sandbox` abre una sesión temporal sin cambiar tu equipo.
 - 🌍 `olympus profiles` permite guardar perfiles y revisar los cambios antes de aplicarlos.
-- 🔀 Alterna entre **OpenCode** y [**Codex Experimental**](docs/guide/perfiles-de-modelos.md#codex-studio).
-  Cada plataforma conserva sus ajustes. Codex solo gestiona archivos del proyecto.
 - 🌐 Cambia entre **inglés** y **español** con **EN / ES** sin perder tus cambios.
 - 🌙 Elige **Sistema**, **Claro** u **Oscuro** arriba a la derecha.
+
+<a id="codex"></a>
+
+## 🧪 Codex experimental
+
+📁 Prueba el perfil de proyecto desde esta copia del repositorio. En Studio Web, elige **Codex**
+para ver a Kael y cinco especialistas con Luna. Tus perfiles y extensiones de OpenCode se conservan.
+
+🛡️ Puedes gestionar archivos en proyectos temporales. La ejecución real de los seis roles sigue
+bloqueada. Las insignias de Windows y Linux de arriba corresponden a OpenCode.
+
+[📖 Prueba Codex, revisa la compatibilidad y deshaz los cambios →](docs/guide/codex-es.md)
 
 <a id="extensions"></a>
 
@@ -112,8 +123,8 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 
 ## 🔌 Compatibilidad con otros proyectos
 
-¿Ya usas Engram o EvoSpec? Activa la opción correspondiente en Olympus. Ambas vienen desactivadas y
-requieren que instales el proyecto por separado.
+¿Usas Engram o EvoSpec con **OpenCode**? Instala cada proyecto por separado y activa su extensión
+en Olympus. Ambas vienen desactivadas. [Codex](docs/guide/codex-es.md) solo admite datos revisados.
 
 | Proyecto | Uso | Compatibilidad |
 | --- | --- | --- |

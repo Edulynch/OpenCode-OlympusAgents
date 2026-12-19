@@ -2,10 +2,11 @@
 
 [Feature 009](spec.md) · [T006 and AC09](tasks.md) · [Historical evidence](pilot-410.md)
 
-**Blocked after 27 attempts.** The [L3 evidence review](l3-review-410.md) retains
-D 21, EF 23 and ABC 27. Independent input scope remains unproven for free-text
-delegation in those attempts. [Neutral specialist inputs](l3-runbook-410.md#neutral-specialist-inputs)
-passed offline checks. L4 and AC09 remain open. No new run authorized.
+**Blocked after 30 attempts.** The [L3 evidence review](l3-review-410.md) retains
+Kovan delivery from D 21 and closure from EF 23. A, B, C and E lack independent
+input evidence. [Neutral specialist inputs](l3-runbook-410.md#neutral-specialist-inputs)
+passed offline checks. See the [support decision](support-412.md).
+L4 and AC09 remain open. No live retries remain.
 
 ## Acceptance by level
 

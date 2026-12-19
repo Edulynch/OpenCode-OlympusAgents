@@ -8,13 +8,13 @@
 
 ## Plan
 
-Use the completed #404 research as the baseline. Scope current work to #405. Compare OpenCode bytes to 42404fd, exercise isolated dual-adapter fixtures and retain existing CLI regression checks. #406 depends on the shared contract, #407 and #408 on generated roles, #409 on isolation, #410 on permissions and CLI with separate approval, #411 on CLI and compatibility, #412 on the pilot and Studio. The last row tracks the pre-existing research record separately. No automatic promotion.
+Use the [#404 audit](research.md) as the baseline for the shared Core and experimental adapter. Preserve OpenCode parity with 42404fd. See [#412 support decision](support-412.md) for the client matrix and rollback. L3 remains blocked. A no-go assessment does not satisfy T006 or authorize L4, a release or installation changes.
 
 ### #410 / T006 / AC09 / Blocked
 
 [Input gate](l3-runbook-410.md#native-input-evidence-gate) after EF 29 and ABC 30.
 [Retain D/F](l3-review-410.md). A/B/C/E independence unverified. No retries.
-L4 conditional, not run. AC09 open. Prepare #412 no-go and regression evidence.
+L4 conditional, not run. AC09 open. See [#412 assessment](support-412.md).
 
 #### Earlier observations
 

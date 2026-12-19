@@ -8,9 +8,11 @@
 
 ## Plan
 
-Use the [#404 audit](research.md) as the baseline for the shared Core and experimental adapter. Preserve OpenCode parity with 42404fd. See [#412 support decision](support-412.md) for the client matrix and rollback. L3 remains blocked. A no-go assessment does not satisfy T006 or authorize L4, a release or installation changes.
+Use the [#404 audit](research.md) and preserve OpenCode parity with 42404fd. [#412](support-412.md) records a no-go. No new inference, release or installation.
 
 ### #410 / T006 / AC09 / Blocked
+
+[Supervisor review](supervisor-review-410.md) at 8017401. [Proposed split](../future/codex-native-supervisor.md) keeps Core, Kael and Kovan authority unchanged. Next step is offline observation only. No new mandate.
 
 [Input gate](l3-runbook-410.md#native-input-evidence-gate) after EF 29 and ABC 30.
 [Retain D/F](l3-review-410.md). A/B/C/E independence unverified. No retries.

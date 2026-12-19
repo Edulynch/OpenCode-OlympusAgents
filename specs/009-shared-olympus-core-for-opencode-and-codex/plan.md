@@ -12,10 +12,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[Attempt 18](l3-runbook-410.md#attempt-18) failed_after_delivery.
-One verified Kovan edit, no terminal child receipt. Kael reported FAIL BUDGET.
-Five metered of six admitted. No denial or recovery. Check accounting and
-closure offline. No replay or live approval. AC09 open.
+[Attempt 18 closure audit](l3-runbook-410.md#attempt-18-closure-audit).
+Verified edit, no Kovan terminal, 6 admitted / 5 metered. Last actor unknown.
+Reserve final Kael slot, drain pending evidence and reject FAIL before
+reconciliation. Keep six. AC09 blocked. No replay or live approval.
 
 #### Earlier observations
 

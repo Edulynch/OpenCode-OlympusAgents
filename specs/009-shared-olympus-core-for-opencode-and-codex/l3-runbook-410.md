@@ -337,6 +337,92 @@ the missing receipt. No clean exit. The run took 23.797 seconds. No auth file
 persisted, the disposable root was removed and all 15 personal checks matched.
 Investigate final event ordering offline before considering another session.
 
+## Attempt 18 closure audit
+
+Offline review at `8e336ca` of the session on `5730e70`. T006 remains blocked.
+No client, provider, editor, grant or real reconciliation ran in this review.
+The checks used isolated Python function bodies and synthetic objects in memory.
+
+### Which receipt is missing?
+
+| Evidence | Observation | Limit |
+| --- | --- | --- |
+| Editor journal | One spent grant, verified target and unchanged sentinel | Never replay the edit |
+| Kovan answer and specialist receipt | Neither a final message nor a terminal event was recorded | No evidence that Kael received a verified child result |
+| Model accounting | Six admissions and five usage rows, incomplete accounting | The retained audit stores the admission count, not the unmatched role or ID |
+| Kael | Completed with FAIL BUDGET | No host halt marker, rejected seventh call or measured token threshold was observed |
+
+The five usage rows were Kael, Kael, Kovan, Kovan, Kael. They total 31,102
+input including 18,535 cached and 257 output including 107 reasoning. The
+sixth admission is not proof of a sixth completed or billable response.
+There is no retained usage for it. Do not substitute zero or a token estimate.
+
+[The model hooks](pilot_hook_410.py) serialize admissions on the active lock.
+A pre-hook appends a role and request reference. A valid post-hook appends
+usage with that reference before releasing the lock. Under this protocol the
+sixth slot can remain open while the parent completes. Either role is possible
+from the ledger summary alone. The session did not preserve a per-call trace
+linking the edit to one of the two metered Kovan requests.
+
+[The supervisor](supervisor_410.py) loops while the parent is nonterminal.
+It processes already buffered events but does not wait for a still-active
+child or outstanding usage after the root finishes. At line 977 it checks
+ordered admission/usage equality before child closure. Failure triggers
+shutdown and a second accounting snapshot. The retained snapshot was still
+incomplete. A pending request, cancellation or late post-hook is consistent
+with this sequence. There is no proof a receipt was generated and lost.
+Native usage notifications only supply trace output, not the paired ledger.
+
+### In-memory controls
+
+1. Extract the pre/post model branch with Python AST. Substitute dictionary
+   files, synthetic request IDs, a single-step wait and a denial exception.
+   Feed the five roles above then admit either role in position six. In both
+   variants another admission waited at 6/5. Pairing the sixth yielded 6/6
+   and the next pre-hook rejected a seventh with request_limit.
+2. Exercise account() with the five observed usage values and synthetic IDs.
+   A missing or mismatched last ID failed for both role variants. A matching
+   synthetic sixth succeeded. This checks the protocol, not historical usage.
+3. Exercise [Scope.finish](l3_410.py) with synthetic completed receipts,
+   matching answer digests and a stub that raises before any reconciliation.
+   Missing child grading or a child terminal later than the parent blocked.
+   With an earlier child terminal, an empty root answer blocked. Both a normal
+   summary and FAIL BUDGET reached the stub. D checks only that the parent
+   answer is nonempty at that point. Attempt 18 stopped earlier. This is a
+   separate false-acceptance risk, not an observed successful run.
+
+### Are six requests enough?
+
+Count model admissions, not tool calls. Reserve one final parent response
+after Kovan. The first three rows use previously observed scripted paths.
+The last two model extra work and are not a reconstruction of attempt 18.
+
+| Path | Kael before summary | Kovan | Final Kael | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Spawn and wait together | 1 | 2 | 1 | 4 |
+| Separate wait | 2 | 2 | 1 | 5 |
+| Recovery with one short wait | 3 | 2 | 1 | 6 |
+| Separate wait and an extra child response | 2 | 3 | 1 | 6 |
+| Three parent calls plus three child calls before summary | 3 | 3 | 1 | 7 |
+
+Six covers the tested short paths without slack on recovery. If the sixth
+was a child response and a new parent summary was still required, seven would
+be necessary for that schedule. A higher cap alone cannot reopen a terminal
+parent or repair missing evidence. Keep 6 / 60,000 / 3,000 / 300 s unchanged.
+
+### Recommended offline work before any new authorization
+
+- Save sanitized per-slot actor and phase at admission, usage receipt and
+  teardown, including whether the lock was held and which terminal arrived first.
+- Reserve the final parent slot. Once the parent finishes, stop new admissions
+  and writes, then collect only outstanding terminal and usage evidence within
+  the existing deadline. Reject absent proof and never infer successful closure
+  from a late child response.
+- Reject explicit parent failure or blocker reports before reconciliation.
+  Require a summary consistent with the verified effect and original result.
+  Test both terminal orders and missing, delayed and mismatched usage with
+  inert fixtures only. No change to execution policy was made in this audit.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

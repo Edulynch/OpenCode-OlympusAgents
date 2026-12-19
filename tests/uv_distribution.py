@@ -480,7 +480,11 @@ class UvDistributionQualification(unittest.TestCase):
                 "assets = files('olympus.source')\n"
                 "for asset in ('studio/index.html', 'studio/package-lock.json', 'studio/src/main.tsx', "
                 "'studio/src/i18n.ts', 'docs/assets/olympus-cover.png'):\n"
-                "    assert assets.joinpath(*asset.split('/')).is_file(), asset\n"
+                # Python 3.11 namespace packages accept one path component per joinpath.
+                "    resource = assets\n"
+                "    for part in asset.split('/'):\n"
+                "        resource = resource.joinpath(part)\n"
+                "    assert resource.is_file(), asset\n"
                 "assert not missing, f'missing installed payload: {missing}'\n"
                 "print(source)\n",
             ],

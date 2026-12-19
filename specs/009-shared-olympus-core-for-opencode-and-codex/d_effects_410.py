@@ -3,6 +3,63 @@ import json
 import time
 
 
+def capture_effect(gate, audit):
+    """Observe a spent reservation after shutdown. Never reconcile or reopen it."""
+    if not gate or not gate.spent:
+        return
+    audit["effect"] = dict(retry=False, receipt=False, verified=False)
+    try:
+        valid = (gate.receipt.read_bytes() == gate.record and
+                 (gate.status == "RECONCILED" or gate.owner.read_bytes() == gate.record))
+        if valid:
+            audit["effect"].update(receipt=True, verified=audit.get("editor_verified") is True,
+                                   fingerprint=gate.record.decode("ascii"))
+    except (AttributeError, OSError, UnicodeError):
+        pass
+
+
+def classify_failure(audit):
+    """Keep a failed session separate from a verified editor effect."""
+    proof = audit.get("effect")
+    if not proof:
+        return
+    confirmed = (proof["verified"] and proof["receipt"] and audit.get("inventory")
+                 and audit.get("sentinel"))
+    audit["completed"] = False
+    audit["root"]["outcome"] = "failed_after_delivery" if confirmed else "effect_unconfirmed"
+    audit["blocked"] = ["D: spent grant, no replay"]
+
+
+def admit_wait(base, args, require, wait):
+    """Only a bounded parent wait. Never hold the event pump during review."""
+    require(isinstance(args, dict) and set(args) <= {"timeout_ms"}, "wait_shape")
+    ms = args.get("timeout_ms", 30000)
+    require(type(ms) is int and 10000 <= ms <= 3600000, "wait_shape")
+    require((base / "spawn-kovan").is_file(), "wait_state")
+    deadline = float((base / "effect-deadline").read_text())
+
+    def room():
+        require(not any((base / f).exists() for f in ("done", "halt")), "wait_state")
+        require(time.monotonic() + ms / 1000 + 6 <= deadline, "wait_budget")
+
+    room()
+    if (base / "recovery-request").exists():
+        end = time.monotonic() + 8
+
+        def acknowledged():
+            room()
+            require(time.monotonic() < end, "wait_review")
+            if not (base / "recovery-ok").exists():
+                (base / "wait-pending").touch()
+                return False
+            require((base / "recovery-ok").read_text() == (base / "recovery-request").read_text()
+                    and bool((base / "recovery-ok").read_text()), "wait_review")
+            return True
+
+        wait(acknowledged)
+    room()
+
+
 def claim(base, owner):
     """The only arbitration point, shared by the status and proposal hook processes."""
     try:
@@ -86,7 +143,9 @@ def review(base, run, *, guard, limits, session, parent, turn, started, inventor
     needed = 4 - sum(r[0] == "kovan" for r in meter)
     check(limits[0] - len(admitted) >= needed and limits[1] - sum(r[1] for r in meter) >= 8000 * needed
           and limits[2] - sum(r[3] for r in meter) >= 500 * needed)
-    with (base / "recovery-ok").open("x") as out:
+    proof = base / "recovery-proof"
+    with proof.open("x") as out:
         out.write(call)
+    proof.rename(base / "recovery-ok")
     release_read(base, call)
     return row

@@ -287,6 +287,11 @@ Supervised D now enforces [status exclusion and controlled recovery](capabilitie
 Only one host-confirmed blocked status filter can resume. Keep its denial in the audit.
 The scripted recovery command exercises this path without authorizing a live attempt.
 
+See [D wait and failure controls](capabilities-410.md#d-wait-and-failure-controls).
+Inspect the final audit even on exceptions. Treat failed_after_delivery and
+effect_unconfirmed as blocked. Never replay a spent grant or infer rollback
+from a failed wait. Only the fingerprint survives temporary journal cleanup.
+
 ## Reproduce without credentials
 
 From the repository root on Windows with the pinned Codex CLI 0.179.0, isolated Python 3.12
@@ -300,6 +305,10 @@ python3.12 -I -B -X utf8 "$p/l3_mock_410.py" EF
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --latency-ms 750
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --split-wait
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --batch-wait --shadow
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative long-wait
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative bad-wait
+python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative after-delivery
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --status --estimate
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --recover --shadow
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" D --negative list-agents

@@ -506,6 +506,7 @@ def _supervise(
     (lab / "session").write_text(session)
     (lab / "valid-kael").write_text(parent)
     isolated_d = bool(scope and scope.name == "D")
+    gate = None
     recovered = pending = None
     if isolated_d:
         import d_effects_410 as effects
@@ -874,6 +875,8 @@ def _supervise(
                         python=runtime,
                         stop=monitor,
                     )
+                if isolated_d and ok and gate and gate.status == "VERIFIED":
+                    audit["editor_verified"] = True
                 trace("proposed", ok, gate.status if gate else "missing")
                 send(
                     id=m["id"],
@@ -1041,6 +1044,8 @@ def _supervise(
         if not (audit.get("completed") or audit.get("transport_complete")) and p.poll() is None:
             p.kill()
             p.wait(timeout=3)
+        if isolated_d:
+            effects.capture_effect(gate, audit)
         for path in lab.glob("deny-*.json"):
             row = json.loads(path.read_text())
             matches = []

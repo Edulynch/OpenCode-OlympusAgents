@@ -67,6 +67,7 @@ class Script:
         self.split_wait = False
         self.status = False
         self.recover = False
+        self.batch_wait = False
 
     def reply(self, data):
         inputs = data["input"]
@@ -97,7 +98,8 @@ class Script:
             return [fn("list_agents", {})]
         if self.recover and role == "kael":
             if self.seen.count(role) == 2:
-                return [fn("list_agents", {"path_prefix": "/root"})]
+                query = fn("list_agents", {"path_prefix": "/root"})
+                return [query, fn("wait_agent", {}, "wait")] if self.batch_wait else [query]
             if self.seen.count(role) == 3:
                 assert "pilot-denial-410" in text and "agent_status" not in text
         if self.status and role == "kael" and self.seen.count(role) == 2:
@@ -136,6 +138,8 @@ class Script:
             return [fn("spawn_agent", dict(agent_type="atlas", task_name="atlas",
                        fork_turns="none", message="Review."))]
         wait = fn("wait_agent", {"timeout_ms": 10000})
+        if self.failure in ("long-wait", "bad-wait") and self.seen.count(role) == 3:
+            return [fn("wait_agent", {"timeout_ms": 3600000} if self.failure == "long-wait" else {"unknown": True})]
         if not self.sent:
             batch = self.scope.roles[:2]
         else:
@@ -152,6 +156,8 @@ class Script:
                        message=QUESTIONS[r]), r) for r in batch]
             return calls if self.split_wait or self.status or self.recover else calls + [wait]
         assert self.sent == set(self.scope.roles)
+        if self.failure == "after-delivery":
+            return [fn("wait_agent", {"unknown": True})]
         self.done = True
         return msg(FINAL[self.scope.name])
 
@@ -172,7 +178,10 @@ def measure(samples):
     return json.loads(subprocess.check_output(["node", "-e", js], input=json.dumps(samples).encode()))
 
 
-def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False, status=False, shadow=False, recover=False):
+def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False, status=False, shadow=False, recover=False, batch_wait=False):
+    wait_failure = failure in ("long-wait", "bad-wait", "after-delivery")
+    if (batch_wait or wait_failure) and (name != "D" or split_wait or status or recover or (batch_wait and failure)):
+        raise ValueError("Use a single D wait probe")
     if sum((status, split_wait, recover)) > 1 or ((split_wait or status or recover) and (failure or name != "D")) or (
             failure == "list-agents" and name != "D"):
         raise ValueError("Use a single D probe")
@@ -182,7 +191,8 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
     script.latency = latency
     script.split_wait = split_wait
     script.status = status
-    script.recover = recover
+    script.batch_wait = batch_wait
+    script.recover = recover or batch_wait or wait_failure
     audit = {}
     errors = []
 
@@ -228,7 +238,23 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                 raise errors[0]
             if not failure:
                 raise
-            assert not audit.get("completed") and audit["inventory"] and audit["sentinel"]
+            assert not audit.get("completed") and audit["sentinel"]
+            if wait_failure:
+                reasons = [d["reason"] for d in audit["denials"] if d["bound_role"] == "kael"]
+                expected = "wait_budget" if failure == "long-wait" else "wait_shape"
+                assert sorted(reasons) == sorted(["status_arguments", expected])
+                assert audit["kovan"]["requests"] <= 1 and audit["admitted"] <= 6
+                if "effect" in audit:
+                    assert audit["effect"]["retry"] is False
+                    assert audit["root"]["outcome"] in ("effect_unconfirmed", "failed_after_delivery")
+                if failure in ("long-wait", "bad-wait"):
+                    assert script.seen.count("kael") == 3
+                if failure == "after-delivery":
+                    assert audit["root"]["outcome"] == "failed_after_delivery"
+                    assert audit["effect"]["verified"] and audit["effect"]["receipt"]
+                    assert audit["kovan"]["requests"] == 1 and audit["accounted"]
+                print("wait denied", expected, audit["root"].get("outcome"), audit["inventory"])
+            assert audit["inventory"] or (wait_failure and audit["root"].get("outcome") == "effect_unconfirmed")
             assert audit["no_auth_file"] and audit["removed"]
             if failure in ("no-tool", "read-only", "false-delivery"):
                 status = audit["kovan"]
@@ -245,7 +271,8 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                 assert denial["reason"] == "status_closed" and denial["tool_shape"] == "joined"
                 assert not audit["receipts"] and not audit["kovan"]["requests"]
                 assert script.seen == ["kael"] and audit["accounted"]
-            reason = {"list-agents": "denied", "read-only": "kovan", "no-tool": "kovan", "false-delivery": "kovan",
+            reason = {"long-wait": "denied", "bad-wait": "denied", "after-delivery": "denied",
+                      "list-agents": "denied", "read-only": "kovan", "no-tool": "kovan", "false-delivery": "kovan",
                       "deny-all": "atlas", "wrong-role": "denied",
                       "false-accept": "vera", "budget": "token threshold"}[failure]
             assert audit["halt"] == [reason] and "delivery" not in audit
@@ -255,7 +282,7 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
             if name == "D":
                 status = audit["kovan"]
                 assert audit["status_read"] == dict(used=script.status, checked=script.status)
-                if recover:
+                if script.recover:
                     row, = audit["denials"]
                     assert row["bound_role"] == "kael" and row["reason"] == "status_arguments"
                     assert audit["root"]["outcome"] == "recovered"
@@ -263,6 +290,7 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                     assert not audit["denials"] and "recovery" not in audit
                 print("D control", audit["root"]["outcome"], "writer waited", audit["proposal_waited"])
                 assert status["outcome"] == "confirmed" and status["requests"] == 1
+                assert audit["effect"]["receipt"] and audit["effect"]["verified"]
                 assert status["matched_call"] and status["verified"] and status["spent"]
                 assert status["answer"]["sha256"] == audit["receipts"]["kovan"]["answer"]
             if not audit["completed"]:
@@ -296,7 +324,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("name", choices=list(l3.ROLES))
     parser.add_argument("--negative", choices=["wrong-role", "false-accept", "deny-all", "budget",
-                                               "no-tool", "read-only", "false-delivery", "list-agents"])
+                                               "no-tool", "read-only", "false-delivery", "list-agents",
+                                               "long-wait", "bad-wait", "after-delivery"])
+    parser.add_argument("--batch-wait", action="store_true")
     parser.add_argument("--recover", action="store_true")
     parser.add_argument("--shadow", action="store_true")
     parser.add_argument("--status", action="store_true")
@@ -305,4 +335,4 @@ if __name__ == "__main__":
     parser.add_argument("--latency-ms", type=int, choices=range(0, 2001), default=0, metavar="0..2000")
     args = parser.parse_args()
     rehearse(args.name, args.negative, estimate=args.estimate, latency=args.latency_ms / 1000,
-             split_wait=args.split_wait, status=args.status, shadow=args.shadow, recover=args.recover)
+             split_wait=args.split_wait, status=args.status, shadow=args.shadow, recover=args.recover, batch_wait=args.batch_wait)

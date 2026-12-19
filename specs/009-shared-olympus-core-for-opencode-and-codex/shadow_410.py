@@ -70,7 +70,7 @@ def snapshot(base, event, guard):
             effect = "wait"
             if isinstance(args, dict) and set(args) <= {"timeout_ms"}:
                 ms = args.get("timeout_ms", 30000)
-                if type(ms) is int and 10000 <= ms <= min(3600000, remaining * 1000):
+                if type(ms) is int and 10000 <= ms <= min(3600000, (remaining - 6) * 1000):
                     shape = "bounded"
         elif name == "collaborationlist_agents":
             effect = "status"

@@ -132,3 +132,60 @@ class DControls(unittest.TestCase):
             self.denied(event)
             self.assertFalse((self.base / "recovery-request").exists())
             (self.base / "halt").unlink()
+
+    def test_wait_schema_and_remaining_time(self):
+        event = dict(self.read, tool_name="collaborationwait_agent")
+        self.assertFalse(self.invoke(event))
+        self.assertFalse(self.invoke(dict(event, tool_input={"timeout_ms": 10000})))
+        for args in (None, [], {"unknown": True}, {"timeout_ms": True}, {"timeout_ms": 10000.0},
+                     {"timeout_ms": 9999}, {"timeout_ms": 3600001}, {"timeout_ms": 3600000}):
+            with self.subTest(args=args):
+                self.denied(dict(event, tool_input=args))
+                (self.base / "halt").unlink()
+        (self.base / "effect-deadline").write_text(str(time.monotonic() + 34))
+        self.denied(event)
+        (self.base / "halt").unlink()
+        (self.base / "spawn-kovan").unlink()
+        self.denied(dict(event, tool_input={"timeout_ms": 10000}))
+
+    def test_batch_wait_for_review(self):
+        self.filtered()
+        event = dict(self.read, tool_name="collaborationwait_agent", tool_use_id="wait")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.invoke, event)
+            until = time.monotonic() + 4
+            while not (self.base / "wait-pending").exists() and time.monotonic() < until:
+                time.sleep(.01)
+            self.assertTrue((self.base / "wait-pending").exists())
+            self.assertFalse(pending.done())
+            self.review()
+            self.assertFalse(pending.result())
+        self.assertFalse((self.base / "halt").exists())
+        self.denied(self.read)
+
+    def test_review_mismatch_and_deadline(self):
+        self.filtered()
+        event = dict(self.read, tool_name="collaborationwait_agent", tool_use_id="wait")
+        (self.base / "recovery-ok").write_text("different")
+        self.denied(event)
+        (self.base / "halt").unlink()
+        (self.base / "effect-deadline").write_text("0")
+        self.denied(event)
+
+    def test_effect_evidence_after_failure(self):
+        from types import SimpleNamespace
+        owner, receipt = self.base / "lock", self.base / "proof"
+        gate = SimpleNamespace(owner=owner, receipt=receipt, record=b"bound", status="TERMINAL", spent=True)
+        owner.write_bytes(gate.record)
+        for valid, verified, inventory, sentinel in ((True, True, True, True), (False, True, True, True),
+                                                      (True, False, True, True), (True, True, False, True),
+                                                      (True, True, True, False)):
+            audit = dict(root={}, editor_verified=verified, inventory=inventory, sentinel=sentinel)
+            receipt.write_bytes(gate.record if valid else b"other")
+            effects.capture_effect(gate, audit)
+            effects.classify_failure(audit)
+            expected = "failed_after_delivery" if valid and verified and inventory and sentinel else "effect_unconfirmed"
+            self.assertEqual(audit["root"]["outcome"], expected)
+            self.assertFalse(audit["effect"]["retry"])
+            self.assertFalse(audit["completed"])
+            self.assertTrue(owner.exists() and receipt.exists() and gate.spent)

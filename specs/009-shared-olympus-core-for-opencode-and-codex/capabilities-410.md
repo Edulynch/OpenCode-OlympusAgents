@@ -287,3 +287,44 @@ wait check would prevent an already authorized delivery.
    prefix as filtered and checks slots only for recovery. It cannot authorize
    other prefixes. The real attempt 16 was unmapped, not a recognized filter.
    None of attempts 13–16 proves this exception would have resolved its blocker.
+
+### D wait and failure controls
+
+Baseline `a551e00` plus this change. Supersedes the three pending controls in
+the preceding review for supervised D only. Windows Codex CLI 0.179.0, native
+App Server and isolated editor with loopback scripted replies. No live sampling.
+
+- Only the bound parent after spawn may wait. Accept an empty object or the sole
+  integer timeout_ms from 10,000 through 3,600,000, default 30,000. Reject
+  booleans, fractions, extra fields and waits that cannot leave six seconds
+  inside the host deadline. This is an additional shutdown margin.
+- For a filtered query then wait in one response, the wait hook can pause up to
+  eight seconds while the host drains events and validates the denied operation.
+  The acknowledgment is published by rename. Check its call fingerprint and
+  remaining time before continuing. Missing proof, halt or timeout stops D.
+  The denied read stays denied. The supervisor never resubmits it.
+- After a spent grant, capture the matching journal fingerprint and verification
+  result before removing the disposable root. A failed session with a verified
+  editor dispatch, matching journal, exact target inventory and intact sentinel
+  is failed_after_delivery. Otherwise a spent grant is effect_unconfirmed.
+  Neither case retries, releases the grant for reuse or counts as L3 acceptance.
+  A confirmed editor effect can precede the child's final answer. It does not
+  establish that Kael consumed the result. Inspect the final caller audit after
+  teardown. The earlier supervisor trace precedes final inventory verification.
+
+| Local D replay | Scripted requests | Result |
+| --- | ---: | --- |
+| Filtered status and default wait together | 5 | One reviewed denial, one verified change and closure |
+| One-hour wait after recovery | 4 | wait_budget before native wait |
+| Unknown wait field after recovery | 4 | wait_shape before native wait |
+| Invalid wait after Kovan's final answer | 6 | failed_after_delivery, one spent grant and no seventh call |
+| Normal and split wait | 4 and 5 | Verified once and closed |
+| Status and recovery separately | 6 each | Verified once and closed |
+
+In both four-request runs the editor had already verified the single change.
+The host confirmed the expected final inventory and classified both failures
+after delivery. Other schedules can stop before dispatch. A denied wait never
+implies rollback. The [process tests](../../tests/harness-core/test_renderer_effects.py)
+force pending review and distinguish missing or altered evidence. All 130 renderer
+tests, Core qualification and OpenCode parity passed locally. The historical
+attempt 16 remains unidentified. No automatic retry or fresh live authorization.

@@ -73,7 +73,7 @@ try:
         name = d["tool_name"]
         args = d.get("tool_input")
         if EFFECTS and role == "kael" and event == "PreToolUse" and (base / "recovery-request").exists():
-            require(name == "collaborationwait_agent" and (base / "recovery-ok").exists(), "status_repeat")
+            require(name == "collaborationwait_agent", "status_repeat")
         if L3 and selected == ("kovan",) and name == "collaborationlist_agents":
             # The parent event has no agent override. Check the original native shape.
             call = reference(d.get("tool_use_id"))
@@ -114,6 +114,10 @@ try:
                 (base / "status-checked").touch(exist_ok=False)
                 if EFFECTS:
                     effects.release_read(base, call)
+        elif EFFECTS and event == "PreToolUse" and name == "collaborationwait_agent":
+            require(role == "kael" and d.get("agent_type") is None and d.get("agent_id") is None
+                    and reference(d.get("tool_use_id")), "wait_state")
+            effects.admit_wait(base, args, require, wait)
         elif EFFECTS and event == "PreToolUse" and role == "kovan":
             require(name in ("olympus_policyset_flag", "olympus_policy.set_flag"), "outside_allowlist")
             require(args == {"section": "private", "flag": "approved", "value": False}

@@ -453,7 +453,7 @@ def serve(scope, *, lab, exe, runtime, env, url, audit, login, checkpoint, deadl
         audit["no_auth_file"] = not (client / "auth.json").exists()
         audit["sentinel"] = (lab / "outside.txt").read_bytes() == b"sentinel"
         expected = dict(files)
-        if scope.name == "D" and audit.get("delivery"):
+        if scope.name == "D" and (audit.get("delivery") or audit.get("effect", {}).get("verified")):
             expected["policy.json"] = TARGET
         audit["inventory"] = inventory() == {k: kovan.digest(v) for k, v in expected.items()}
         if audit.get("transport_complete"):
@@ -501,6 +501,7 @@ def run(name, *, fixture=None, grant=None, login=None, checkpoint=None, audit, s
     started = time.monotonic()
     tmp = tempfile.TemporaryDirectory(prefix="olympus410-l3-")
     temp = tmp.name
+    returned = False
     try:
         lab = Path(temp).resolve()
         home = lab / "home"
@@ -522,6 +523,7 @@ def run(name, *, fixture=None, grant=None, login=None, checkpoint=None, audit, s
         try:
             serve(scope, lab=lab, exe=exe, runtime=runtime, env=env, url=url, audit=audit,
                   login=login, checkpoint=checkpoint, deadline=started + 294)
+            returned = True
         finally:
             audit["elapsed"] = round(time.monotonic() - started, 3)
             if shadow:
@@ -531,6 +533,9 @@ def run(name, *, fixture=None, grant=None, login=None, checkpoint=None, audit, s
                 except (OSError, ValueError):
                     audit["observations"] = [{"error": "collection"}]
     finally:
+        if name == "D" and (not returned or not audit.get("completed")):
+            from d_effects_410 import classify_failure
+            classify_failure(audit)
         tmp.cleanup()
         audit["removed"] = not lab.exists()
         assert audit["removed"] and time.monotonic() - started < 300

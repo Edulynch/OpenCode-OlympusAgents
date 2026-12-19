@@ -423,6 +423,48 @@ parent or repair missing evidence. Keep 6 / 60,000 / 3,000 / 300 s unchanged.
   Test both terminal orders and missing, delayed and mismatched usage with
   inert fixtures only. No change to execution policy was made in this audit.
 
+## D closure controls after attempt 18
+
+Implemented against `db33436` for supervised D only. The [audit](#attempt-18-closure-audit)
+remains historical. The missing actor is still unknown. Do not replay the edit.
+
+- **Admission.** Six requests remain the ceiling. Under the single admission
+  lock, only Kael may take slot six, after Kovan is graded, archived and
+  confirmed unloaded. Kael waits without holding that lock. A Kovan request
+  for slot six, a seventh request or a tool on the final slot stops the run.
+  This preserves a summary slot without guaranteeing that the child will
+  complete in five requests. Existing token and wall-clock limits still apply.
+- **Closure.** Root termination closes model and tool admission and editor
+  authorization. [The evidence collector](d_closure_410.py) waits up to three
+  seconds inside the original host deadline for outstanding usage and terminal
+  notifications. It cannot dispatch a tool or start a turn. A missing receipt,
+  mismatched request, held admission lock, late child or interrupted drain
+  prevents acceptance. Do not infer usage from a model message.
+- **Result.** On verified success Kovan and Kael must each report the JSON
+  object `{"verified":true,"private.approved":false}`. Field order, whitespace
+  and one JSON fence are allowed. Reject failures, blockers, numbers posing
+  as Booleans, duplicate keys and contradictory summaries. The independent
+  grant, effect, original answer digest and closure checks remain mandatory.
+- **Diagnostics.** Inspect root.closure in the caller audit. It records terminal
+  order, a snapshot at parent completion, final slots by ordinal, actor and
+  metering state, lock state, drain result and whether Kael waited for closure
+  or reserved the final slot. Missing evidence stays pending or invalid. These
+  diagnostics contain no raw request identifiers, arguments or answer text.
+
+### Offline validation without an editor
+
+FAST Windows renderer discovery includes the [closure tests](../../tests/harness-core/test_renderer_closure.py)
+and [hook tests](../../tests/harness-core/test_renderer_effects.py). Synthetic
+queues, a fake gate, temporary accounting files and the real disposable Python
+hook exercise delayed usage, both terminal orders, invalid events, budget
+reservation, failure summaries and a valid paired summary. The six-admission
+five-receipt case preserved either synthetic final actor without guessing.
+
+Local checks passed 11 closure, 21 effect, 15 L3 and 46 pilot tests. OpenCode
+parity passed for 12 outputs. No native client, editor invocation, policy edit,
+live inference or new EvoSpec attempt. Native shutdown timing and actual Luna
+responses under the new summary contract remain unqualified. AC09 stays open.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

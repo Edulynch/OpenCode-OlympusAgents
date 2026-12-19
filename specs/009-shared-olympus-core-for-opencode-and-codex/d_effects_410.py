@@ -106,7 +106,7 @@ def release_read(base, call):
 def writer_ready(base, call):
     return (bool(call) and owns(base, "write-" + call)
             and (base / "status-open").is_file()
-            and not any((base / f).exists() for f in ("closed-kovan", "done", "halt"))
+            and not any((base / f).exists() for f in ("closed-kovan", "done", "halt", "closing"))
             and (base / "status-used").exists() == (base / "status-checked").exists()
             and (base / "recovery-request").exists() == (base / "recovery-ok").exists())
 

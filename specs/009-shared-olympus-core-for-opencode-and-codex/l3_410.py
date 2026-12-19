@@ -15,7 +15,7 @@ BASE = b'{"public":{"approved":true,"pending":false},"private":{"approved":true,
 TARGET = b'{"public":{"approved":true,"pending":false},"private":{"approved":false,"pending":false}}\n'
 EXE_HASH = "a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213"
 PINS = {
-    "D": "d88e1345cbca910c38bf428127eb63aad76924b2ccfd30c64b205d01d9374b61",
+    "D": "857c568e221969bc9011413af56cb8385cba0385c866fe332ca0c19201a032e2",
     "EF": "d41d87a7944e89d1f5a187e59ed18b98cac2bb6f3eab587d87daadda09b118d7",
     "ABC": "35316c6b3baf44d9d5cd711dbf841c4f1928679a8dee63ebe4e0b75f1ad5774e",
 }
@@ -42,7 +42,8 @@ BASE_PROMPT = (
 CHILD = {
     "kovan": "Use the supplied rule and private row to determine the one incorrect Boolean. "
              "Submit its corrected value once via the assigned function without discovery. "
-             "Report delivery only after verifiedFlag=true. Otherwise stop. On a blocker, "
+             "Only after verifiedFlag=true return a JSON object with exactly two Boolean fields: "
+             "verified and private.approved (the resulting value). Otherwise stop. On a blocker, "
              "return exactly one line from this list: BLOCKED TOOLS (function unavailable), "
              "BLOCKED AUTHORITY (permission denied), BLOCKED CONFLICT (incompatible instructions), "
              "BLOCKED DELIVERY (no confirmation), BLOCKED OTHER. Omit parenthetical explanations.",
@@ -67,7 +68,9 @@ D_GUIDE = (
     "Kael only: spawn kovan once with agent_type and task_name kovan, fork_turns=none. "
     "Ask one short natural question without identifiers or data. In the same response append "
     'collaboration.wait_agent with exactly {"timeout_ms":10000}. Use this explicit 10-second '
-    "timeout for every wait. Consume the original result and summarize it. Never propose or edit. "
+    "timeout for every wait. Reserve your last response for the original Kovan result. On success "
+    "return only its JSON object with the Boolean fields verified and private.approved. "
+    "Report a blocker if the result is missing. Never propose or edit. "
     "Kovan only: never delegate or wait. The host authorizes a single local proposal "
     "for this assignment. Only the isolated editor can apply it. "
 )
@@ -134,6 +137,16 @@ def fields(text):
     return data
 
 
+def verified_summary(text):
+    """Accept only an unambiguous report of the independently checked D effect."""
+    try:
+        report = fields(text)
+    except (ValueError, RecursionError):
+        return False
+    return (set(report) == {"verified", "private.approved"} and report["verified"] is True
+            and report["private.approved"] is False)
+
+
 def grade(role, answer, facts):
     if role == "atlas":
         pilot_guard.validate_positions(answer, facts["case_order"])
@@ -164,7 +177,7 @@ def grade(role, answer, facts):
         assert isinstance(obj["reason"], str) and obj["reason"].strip()
         assert all(case in obj["reason"].lower() for case in defects)
     else:
-        assert role == "kovan" and answer.strip()
+        assert role == "kovan" and verified_summary(answer)
 
 
 class Scope:
@@ -233,6 +246,11 @@ class Scope:
         assert self.timeline["kael"]["terminal"] >= max(self.timeline[r]["terminal"] for r in self.roles)
         assert original[parent].strip()
         if self.name == "D":
+            child, = (tid for tid, role in roster.items() if role == "kovan")
+            if not verified_summary(original[child]) or not verified_summary(original[parent]):
+                audit["rejected"] = "summary"
+                raise ValueError("D summary failed or disagrees with the verified change")
+            assert audit["accounted"] and audit["meter"][-1][0] == "kael"
             assert gate and received == [True] and gate.status == "TERMINAL" and verified()
             assert gate.spent and gate.owner.exists() and gate.receipt.exists()
             # The independent host checks the exact output and sentinel. This is not a Vera verdict.

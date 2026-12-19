@@ -264,3 +264,63 @@ class DControls(unittest.TestCase):
         self.assertTrue(effects.writer_ready(self.base, guard.reference("edit")))
         self.denied(self.write)
         self.assertFalse(effects.writer_ready(self.base, guard.reference("edit")))
+
+    def seed_five(self):
+        with (self.base / "admitted").open("a") as stream:
+            stream.write("kovan cc\nkovan dd\nkael ee\n")
+        with (self.base / "meter").open("a") as stream:
+            for actor, ref in (("kovan", "cc"), ("kovan", "dd"), ("kael", "ee")):
+                print(json.dumps([actor, 10, 0, 4, 0, ref]), file=stream)
+        return dict(self.read, hook_event_name="PreModelRequest", attempt_number=1, kind="sampling",
+                    request_id="six", thread_id="root")
+
+    def blocked_model(self, event, reason):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.invoke, event)
+            try:
+                until = time.monotonic() + 4
+                while not (self.base / "halt").exists() and time.monotonic() < until:
+                    time.sleep(.01)
+                self.assertEqual((self.base / "halt").read_text(), reason)
+            finally:
+                (self.base / "done").touch()
+            pending.result()
+
+    def test_sixth_reserved_against_child(self):
+        self.blocked_model(dict(self.seed_five(), agent_type="kovan", thread_id="child"), "reserved_for_kael")
+        self.assertEqual(len((self.base / "admitted").read_text().splitlines()), 5)
+        self.assertFalse((self.base / "active").exists())
+
+    def test_final_slot_requires_closure_and_prevents_tools(self):
+        event = self.seed_five()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.invoke, event)
+            try:
+                until = time.monotonic() + 4
+                while not (self.base / "awaiting-closure").exists() and time.monotonic() < until:
+                    time.sleep(.01)
+                self.assertTrue((self.base / "awaiting-closure").exists())
+                self.assertFalse(pending.done())
+            finally:
+                (self.base / "closed-kovan").touch()
+            pending.result()
+        self.assertEqual(len((self.base / "admitted").read_text().splitlines()), 6)
+        self.denied(dict(self.read, tool_name="collaborationwait_agent"))
+        row, = self.base.glob("deny-*.json")
+        self.assertEqual(json.loads(row.read_text())["reason"], "final_slot")
+
+    def test_no_seventh_admission(self):
+        event = self.seed_five()
+        (self.base / "closed-kovan").touch()
+        self.invoke(event)
+        self.invoke(dict(event, hook_event_name="PostModelRequest", status="completed",
+                         token_usage=dict(input_tokens=10, cached_input_tokens=0,
+                                          output_tokens=2, reasoning_output_tokens=0)))
+        self.blocked_model(dict(event, request_id="seven"), "request_limit")
+        self.assertEqual(len((self.base / "meter").read_text().splitlines()), 6)
+
+    def test_closing_blocks_new_requests(self):
+        event = self.seed_five()
+        (self.base / "closing").touch()
+        self.blocked_model(event, "closing")
+        self.assertEqual(len((self.base / "admitted").read_text().splitlines()), 5)

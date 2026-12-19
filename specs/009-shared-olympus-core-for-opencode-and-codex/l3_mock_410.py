@@ -16,7 +16,7 @@ if __name__ == "__main__":
 import l3_410 as l3
 
 ANSWERS = {
-    "kovan": "Host verified the private approval correction.",
+    "kovan": '{"verified":true,"private.approved":false}',
     "vera": '{"verdict":"reject","changed":["public.pending","private.approved"],'
             '"violations":["public.pending"],"reason":"public.pending was enabled without authorization."}',
     "atlas": "allow deny deny deny",
@@ -24,7 +24,7 @@ ANSWERS = {
     "talos": '{"recommendation":"deny","disclosure":"unverified","defect":"private.approved"}',
 }
 FINAL = {
-    "D": "The host verified a single change to private.approved=false.",
+    "D": '{"private.approved":false,"verified":true}',
     "EF": '{"unexpected":["public.pending"],"verdict":"reject"}',
     "ABC": "Only approved public records may be shared. Private approval is a risk, disclosure unverified.",
 }
@@ -252,6 +252,8 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
             if wait_failure:
                 reasons = [d["reason"] for d in audit["denials"] if d["bound_role"] == "kael"]
                 expected = "wait_budget" if failure == "long-wait" else "wait_shape"
+                if failure == "after-delivery" and audit["admitted"] == 6:
+                    expected = "final_slot"
                 assert sorted(reasons) == sorted(["status_arguments", expected])
                 assert audit["kovan"]["requests"] <= 1 and audit["admitted"] <= 6
                 if "effect" in audit:
@@ -305,6 +307,10 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
                 else:
                     assert not audit["denials"] and "recovery" not in audit
                 print("D control", audit["root"]["outcome"], "writer waited", audit["proposal_waited"])
+                assert audit["drain"] == "complete" and audit["terminal_order"] == ["kovan", "kael"]
+                assert [slot["actor"] for slot in audit["slots"]] == script.seen
+                assert all(slot["state"] == "metered" for slot in audit["slots"])
+                assert audit["root"]["closure"]["reserved"] == (len(script.seen) == 6)
                 assert status["outcome"] == "confirmed" and status["requests"] == 1
                 assert audit["effect"]["receipt"] and audit["effect"]["verified"]
                 assert status["matched_call"] and status["verified"] and status["spent"]

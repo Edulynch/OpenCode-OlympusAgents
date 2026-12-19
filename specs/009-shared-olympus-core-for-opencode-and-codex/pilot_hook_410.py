@@ -70,6 +70,9 @@ try:
         )
         require((base / ("turn-" + role)).read_text() == d["turn_id"], "turn")
         require((base / "session").read_text() == d["session_id"], "session")
+        if EFFECTS and event == "PreToolUse":
+            require(not (base / "closing").exists(), "stop")
+            require(not (base / "final-slot").exists(), "final_slot")
         name = d["tool_name"]
         args = d.get("tool_input")
         if EFFECTS and role == "kael" and event == "PreToolUse" and (base / "recovery-request").exists():
@@ -215,15 +218,29 @@ try:
                 require((base / "status-checked").exists(), "status_unchecked")
 
             def acquire():
+                if EFFECTS:
+                    require(not (base / "closing").exists(), "closing")
                 try:
                     lock.open("x").close()
-                    if (EFFECTS and (base / "recovery-request").exists()
-                            and not (base / "recovery-ok").exists()):
-                        lock.unlink()
-                        return False
-                    return True
                 except FileExistsError:
                     return False
+                if EFFECTS:
+                    if (base / "recovery-request").exists() and not (base / "recovery-ok").exists():
+                        lock.unlink()
+                        return False
+                    path = base / "admitted"
+                    count = len(path.read_text().splitlines()) if path.exists() else 0
+                    if count >= max_calls or (count == max_calls - 1 and role != "kael"):
+                        lock.unlink()
+                        deny("request_limit" if count >= max_calls else "reserved_for_kael")
+                    if count == max_calls - 1:
+                        if not (base / "closed-kovan").is_file():
+                            if not (base / "awaiting-closure").exists():
+                                (base / "awaiting-closure").touch()
+                            lock.unlink()
+                            return False
+                        (base / "final-slot").touch(exist_ok=False)
+                return True
 
             wait(acquire)
             require(not (base / "halt").exists(), "stop")
@@ -231,6 +248,9 @@ try:
                 require(not (base / "halt").exists() and not (base / "done").exists(), "stop")
                 path = base / "admitted"
                 require(not path.exists() or len(path.read_text().splitlines()) < max_calls, "request_limit")
+            if EFFECTS and (base / "closing").exists():
+                lock.unlink()
+                deny("closing")
             lock.write_text(request)
             with (base / "admitted").open("a") as f:
                 print(role, reference(request), file=f)

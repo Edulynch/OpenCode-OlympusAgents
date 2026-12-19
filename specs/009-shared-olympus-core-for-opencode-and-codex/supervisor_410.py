@@ -510,6 +510,7 @@ def _supervise(
     recovered = pending = None
     if isolated_d:
         import d_effects_410 as effects
+        import d_closure_410 as closure
         from l3_410 import LIMITS
     calls = []
     roster = {parent: "kael"}
@@ -523,13 +524,20 @@ def _supervise(
         return path.read_text().splitlines() if path.exists() else []
 
     def account():
-        admissions = [line.split() for line in lines("admitted")]
-        meter = [json.loads(line) for line in lines("meter")]
-        if scope and scope.name == "D":
+        if isolated_d:
+            audit.update(closure.snapshot(lab, LIMITS["D"][0]), halt=lines("halt"), roles=list(roster.values()))
+            root["closure"] = {key: audit.get(key) for key in (
+                "terminal_order", "at_root", "child_pending_at_root", "drain",
+                "slots", "active_lock", "accounted")}
+            root["closure"]["reserved"] = (lab / "final-slot").exists()
+            root["closure"]["waited_for_child"] = (lab / "awaiting-closure").exists()
             audit["short_wait"] = (lab / "short-wait").exists()
             audit["proposal_waited"] = (lab / "proposal-waited").exists()
             audit["status_read"] = dict(used=(lab / "status-used").exists(),
                                         checked=(lab / "status-checked").exists())
+            return
+        admissions = [line.split() for line in lines("admitted")]
+        meter = [json.loads(line) for line in lines("meter")]
         audit.update(
             halt=lines("halt"),
             admitted=len(admissions),
@@ -779,6 +787,12 @@ def _supervise(
                 trace("terminal", roster[tid], a["turn"]["status"])
                 assert tid not in terminal
                 terminal[tid] = a["turn"]["status"]
+                if isolated_d:
+                    audit.setdefault("terminal_order", []).append(roster[tid])
+                    if tid == parent:
+                        (lab / "closing").touch(exist_ok=False)
+                        current_slots = closure.snapshot(lab, LIMITS["D"][0])
+                        audit["at_root"] = {key: current_slots[key] for key in ("slots", "active_lock")}
                 if scope and scope.name == "D" and roster[tid] == "kovan":
                     (lab / "status-open").unlink()
                     record_kovan_delivery(audit["kovan"], gate, received)
@@ -788,7 +802,11 @@ def _supervise(
                         "answer" not in root or root["last_phase"] == "commentary"
                     ):
                         root["outcome"] = "root_missing_answer"
-                        raise RuntimeError(root["outcome"])
+                        if not isolated_d:
+                            raise RuntimeError(root["outcome"])
+                    if isolated_d:
+                        # Wait for outstanding evidence even if the parent failed.
+                        return
                 assert terminal[tid] == "completed" and tid in original
             if method == "item/completed" and it.get("type") == "dynamicToolCall":
                 trace("delivery", it.get("success"), gate.status if gate else "blocked")
@@ -800,7 +818,8 @@ def _supervise(
         def monitor(_):
             while not q.empty():
                 event(nextmsg())
-            return p.poll() is not None or (lab / "halt").exists() or elapsed() >= 292
+            return (p.poll() is not None or (lab / "halt").exists() or elapsed() >= 292
+                    or (isolated_d and parent in terminal))
 
         def current():
             nonlocal index
@@ -854,6 +873,8 @@ def _supervise(
             drain()
             if (lab / "halt").exists():
                 raise RuntimeError("pilot stopped")
+            if isolated_d and parent in terminal:
+                break
             if m.get("method") == "item/tool/call":
                 if scope and scope.name == "D" and gate and m["params"].get("threadId") == gate.child:
                     audit["kovan"]["requests"] += 1
@@ -971,6 +992,14 @@ def _supervise(
                 trace("closed", role)
                 (lab / ("closed-" + role)).touch()
                 drain()
+        if isolated_d:
+            closure.drain(lab, q, event, lambda: any(cid not in terminal for cid in active),
+                          audit, LIMITS["D"][0])
+            if audit["child_pending_at_root"] or active:
+                raise RuntimeError("D parent ended before child closure")
+            if (terminal[parent] != "completed" or parent not in original
+                    or root.get("outcome") == "root_missing_answer"):
+                raise RuntimeError("D parent failed or omitted its final answer")
         assert not (lab / "halt").exists()
         account()
         denials = [json.loads(path.read_text()) for path in lab.glob("deny-*.json")]

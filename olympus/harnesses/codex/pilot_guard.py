@@ -46,7 +46,7 @@ def reference(value):
 
 
 DENIAL_CODES = frozenset({
-    "wait_shape", "wait_budget", "wait_state", "wait_review",
+    "final_slot", "wait_shape", "wait_budget", "wait_state", "wait_review",
     "status_busy", "status_timeout", "proposal_repeat", "proposal_shape",
     "status_identity", "status_arguments", "status_closed", "status_repeat",
     "outside_allowlist", "role", "model", "identity", "turn", "session", "gate_timeout",

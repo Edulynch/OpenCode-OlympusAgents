@@ -2,7 +2,7 @@
 
 [Feature 009](spec.md) · [T006 and AC09](tasks.md) · [Historical evidence](pilot-410.md)
 
-**Blocked.** Twelve recorded attempts, eleven with model requests, zero integrated successes. No new run authorized.
+**Blocked.** Thirteen recorded attempts, twelve with model requests, zero integrated successes. No new run authorized.
 
 ## Acceptance by level
 
@@ -29,6 +29,7 @@
 | [10](pilot-410.md#tenth-live-luna-pilot) | 5c2a9fa | 21922 / 107* | Deferred descriptor. Atlas returned an unknown case name. |
 | [11](pilot-410.md#eleventh-pilot) | a0191b1 | 0 / 0 | Incomplete EvoSpec receipt blocked turn start. No inference. |
 | [12](pilot-410.md#twelfth-pilot) | b52d37e | 21963 / 89* | Full checkpoint accepted. Atlas denied all four cases. Guard stopped before Talos. |
+| [13](l3-runbook-410.md#attempt-13) | a7352eb | 18083 / 100 | L3 D only. Kovan completed without verified delivery. No receipt. |
 
 An asterisk marks incomplete metering. Input includes cache and output includes reasoning. These counts are not a bill. Revisions identify the experimental workstream.
 

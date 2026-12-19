@@ -12,10 +12,10 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[L3 runbook](l3-runbook-410.md) and [matrix](qualification-410.md).
-Offline D and EF passed. ABC retained A/C. B lacked overlap except with synthetic latency.
-104 tests passed. Estimated input 91742 across 14 scripted calls. No native approval.
-Twelve historical attempts. Request D separately. L4 remains separate.
+[Attempt 13](l3-runbook-410.md#attempt-13) on a7352eb blocked D.
+Kael dispatched Kovan. No verified delivery. 18083 input and 100 output.
+Personal configuration checks matched. Investigate proposal availability and terminal
+diagnostics offline before another request. No live approval remains. L4 separate.
 
 #### Earlier observations
 

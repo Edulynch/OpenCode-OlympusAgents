@@ -2,9 +2,33 @@
 
 [Decision matrix](qualification-410.md) · [Plan](plan.md) · [Tasks](tasks.md)
 
-**Offline only.** Baseline `41be647` plus this change. Feature 009, T006 and AC09 remain blocked.
+**Offline baseline.** Baseline `41be647` plus this change. Feature 009, T006 and AC09 remain blocked.
 Twelve historical attempts are spent. No active approval, live result or guarantee of cost.
 The [launcher](l3_410.py) has no automatic live entry point. Kael remains the sole orchestrator.
+
+## Attempt 13
+
+**Blocked.** One authorized native D session on Windows 10.0.26300, CLI 0.179.0,
+candidate `a7352eb`, pinned D fixture and Luna only. EvoSpec revisions 150 (mandate),
+151 (begin) and 152 (blocked report). Subscription preflight passed with zero credits,
+no API fallback and no retries. Thresholds were 60,000 input, 3,000 output and 300 seconds.
+
+| Role | Calls | Inclusive input | Cached portion | Output |
+| --- | ---: | ---: | ---: | ---: |
+| Kael low | 2 | 12,299 | 6,112 | 69 |
+| Kovan medium | 1 | 5,784 | 0 | 31 |
+| Total | 3 | 18,083 | 6,112 | 100 |
+
+All admissions matched metering. Elapsed 11.11 s. Kael spawned Kovan. Its turn completed
+with a nonempty answer but the supervisor failed its terminal gate and delivery check
+at `supervisor_410.py` lines 843-847 before accepting a receipt. No recorded denial or
+threshold halt. The supervisor stopped the client without a clean exit. Original inventory
+and outside sentinel matched, temporary home removed, no auth file persisted. All 15
+checked personal configuration entries matched. No further scope authorized.
+
+The retained trace cannot distinguish a missing tool from a decision to stop.
+Inspect deferred tool availability under the discovery restriction and capture a bounded
+terminal reason before requesting another live attempt. Keep the delivery check intact.
 
 ## Reproduce without credentials
 

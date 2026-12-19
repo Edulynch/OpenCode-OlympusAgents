@@ -87,6 +87,16 @@ its own namespaces. The Codex directory reserves immediate JSON files with
 the renderer's ownership marker and adapter ID. An unmarked contract blocks
 replacement. Keep the staging directory under exclusive control.
 
+## Review a Codex task in an existing project
+
+Use [Codex work](guide/codex.md#work) for explicit source files and human-reviewed patch proposals.
+Only `work --run` starts a model turn. `login --execute` and `logout --execute` use a dedicated
+native account directory. The temporary workspace contains the Core roles and a read-only profile.
+The App Server binds a proposal to one Kovan child. Agents share the selected data, so advisory
+reviews do not establish independent input. See the [offline qualification][scoped-work].
+
+[scoped-work]: ../specs/009-shared-olympus-core-for-opencode-and-codex/work-410.md
+
 ## Preview the Experimental Codex team offline
 
 Start with the [project walkthrough](guide/codex.md) or the [Spanish guide](guide/codex-es.md).

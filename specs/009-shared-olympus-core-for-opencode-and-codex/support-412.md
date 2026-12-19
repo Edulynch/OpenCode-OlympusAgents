@@ -7,6 +7,13 @@
 The experimental profile can prepare and remove project files from source. Neither a successful
 doctor check nor a rendered team establishes native activation. No release or personal migration.
 
+### Development proposals from source
+
+The [T012 workflow](work-410.md) adds an opt-in path to inspect existing files and
+prepare a Git patch for human review. It used the real Windows App Server with scripted
+responses in six scenarios. The developer owns application and verification. Specialists
+can share the same inputs. This qualification leaves the support decision and AC09 unchanged.
+
 ## Scope by client
 
 | Client and platform | Decision | Evidence and limits |

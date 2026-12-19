@@ -2,8 +2,86 @@
 
 [🏛️ Overview](../../README.md#codex) · [🌐 Español](codex-es.md) · [📋 Support decision][decision]
 
-**Keep using OpenCode for daily work.** This preview lets you inspect the team, manage project files
-and undo changes. The live six-role workflow is still blocked.
+**Start with a small, reviewable task.** Use `codex work` with an existing project. It reads
+the files you choose and can export a Git patch. Your code and local settings stay in place.
+OpenCode remains the supported runtime. Full six-role execution is still unqualified.
+
+<a id="work"></a>
+
+## 🛠️ Work on existing code
+
+From this checkout, use PowerShell 7, Python 3.11+ and Git. You can preview without a Codex account.
+For the native demo and tasks, use the tested Windows x64 build of Codex CLI 0.179.0 on `PATH`.
+A different executable stops before login or dispatch.
+
+### 🧪 Try the offline demo
+
+```powershell
+$spec = "specs/009-shared-olympus-core-for-opencode-and-codex"
+py -3 -I -B "$spec/work_demo_410.py"
+```
+
+The real local client talks to a scripted provider. A failing invoice test becomes two passing tests
+after the demo applies a known patch to a temporary copy. No account, quota or personal settings.
+
+### 🔎 Choose files and preview
+
+```powershell
+$cli = (Resolve-Path ./scripts/olympus_cli.py).Path
+$project = (Get-Location).Path
+$job = @("codex", "work", "--target", $project, "--context", "olympus/project_version.py",
+         "--new", "tests/harness-core/test_version_cases.py",
+         "--task", "Add unittest cases for invalid versions with leading zeros.")
+py -3 -I -B $cli @job
+```
+
+Replace `$project`, the paths and the task for your own repository. Repeat flags as needed.
+
+| Option | What the team can use |
+| --- | --- |
+| 📖 `--context` | Read an existing file. With only context files, ask a question or request a review. |
+| ✏️ `--file` | Propose replacements in an existing file. |
+| ➕ `--new` | Propose a file at a path that does not exist yet. |
+
+Choose up to 24 relative UTF-8 text files with consistent line endings, 128 KiB total.
+Use ordinary local paths. Hidden files, links and common credential filenames are excluded.
+Check the contents yourself for secrets. Include project instructions as context if needed.
+
+### 🔐 Run only when ready
+
+**These steps use a real account.** The native login opens a browser and stores a separate session
+under `%LOCALAPPDATA%\OlympusAgents\codex-work`. Sign in once. Keep the directory private.
+Your default Codex profile, OpenCode, Engram and EvoSpec stay separate.
+
+```powershell
+py -3 -I -B $cli codex login --execute
+```
+
+`--run` shares the request and selected files with Codex. It consumes ChatGPT quota.
+The client checks for Luna, available subscription quota and no extra credits. The five-minute
+session limit does not cap tokens or guarantee billing. The live path still needs qualification.
+
+```powershell
+py -3 -I -B $cli @job --run
+```
+
+Kael coordinates. All specialists can read the same input. Only Kovan can submit a proposal.
+Reviews are advisory. If the original files change during the request, Olympus withholds the patch.
+
+### ✅ Review and apply
+
+From your project root, use the exact PowerShell commands printed by Olympus. Inspect the patch,
+run the Git check and decide whether to apply it. Run the project's tests yourself.
+Delete the temporary patch when done. It can contain private code.
+
+To sign out of the separate profile, run
+
+```powershell
+py -3 -I -B $cli codex logout --execute
+```
+
+The remaining sections describe the separate Studio preview and disposable project installation.
+Neither is required for `codex work`.
 
 ## 🧭 Choose your setup
 
@@ -11,7 +89,7 @@ and undo changes. The live six-role workflow is still blocked.
 | --- | --- |
 | OpenCode V2 | The [supported team](../HARNESS-CAPABILITIES.md), profiles and extensions |
 | Studio Web | Switch platforms and preview files in a temporary project |
-| Codex CLI 0.179.0 on Windows | Experimental file management and limited [pilot evidence][pilot] |
+| Codex CLI 0.179.0 on Windows | Scoped proposals, project setup and limited [pilot evidence][pilot] |
 | Codex Desktop on Windows | No independent qualification |
 | Linux CLI or WSL | No native team qualification on either platform |
 | Hosted or global Codex | Outside this preview |
@@ -144,7 +222,7 @@ folder and external host file remain yours. No global uninstall is needed.
 | Symptom | Next step |
 | --- | --- |
 | Unknown `codex` command | Run the source commands from this checkout. |
-| Existing instructions, agents or config | Keep your files and choose an empty project. |
+| Project setup finds existing files | Use `work` or choose an empty folder for installation. |
 | Insufficient budget or unknown model | Check [discovery and model observations][host]. |
 | Edited files or pending lock | Stop and compare against your backup. Follow [recovery][recovery]. |
 | Doctor succeeds but the pilot is blocked | This is expected. Review the [native limits][pilot]. |

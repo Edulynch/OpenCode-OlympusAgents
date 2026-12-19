@@ -241,5 +241,16 @@ Interruption and timeout after writing left two unconfirmed markers in separate 
 Reconcile before any new grant. The external helper owns the physical write. This is
 offline evidence only. Keep T006 pending and the inference budget unchanged.
 
+## Reviewed changes in existing projects (#410)
+
+A separate opt-in development path accepts an explicit list of text files for shared
+context. Keep project settings, source files, personal profiles and the strict pilot
+untouched. Use the native App Server in a separate workspace. Kael coordinates,
+only a verified first-level Kovan may propose edits and the operator owns application.
+Return a Git patch for review after checking scope, freshness, native delivery and closure.
+Use a scripted local provider and a disposable project to prove the patch changes the
+test outcome. No independent-input claim, live grant, L3 or L4 promotion.
+
+
 <!-- evospec-notes:start -->
 <!-- evospec-notes:end -->

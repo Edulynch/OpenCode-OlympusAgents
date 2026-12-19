@@ -830,6 +830,30 @@ python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --negative wrong-rule --latency
 python3.12 -I -B -X utf8 "$p/l3_mock_410.py" ABC --negative false-disclosure
 ```
 
+## Attempt 25
+
+**ABC blocked on Veyra's source field.** Candidate `20cb5f8`, pinned ABC
+fixture, Windows 10.0.26300. EvoSpec 220 renewed T006 with prerequisites,
+221 checkpointed the single attempt, 222 recorded the blocker and 223 updated
+the plan. Native Luna subscription and zero-credit checks passed. No retry or
+fallback. Supervisor elapsed 14.703 seconds within 300.
+
+Atlas passed. His turn spanned 6,406 to 10,172 ms and Veyra's spanned
+9,734 to 13,641 ms. The 438 ms overlap measures open turns only. Both
+specialist receipts were bound. The diagnostic was `veyra / source / wrong_value`.
+The field was present but did not match the required ASCII string rule
+after trimming and case normalization. No raw value retained. Grading
+stopped before allowed, so the rule decision remains unknown. Talos never
+started and Kael returned no final summary.
+
+A late wait_agent was denied as already_halted after the grade failure.
+Client exit was unclean. The ledger drain completed with an idle lock.
+All six admissions out of ten matched receipts, including Kael's last one.
+Totals were 37,368 input (24,816 cached) of 100,000 and 167 output of 6,000.
+Inventory and sentinel matched, no client credential file persisted, the
+temporary workspace was removed and all 15 monitored personal entries
+matched. Preserve D and EF. Review source offline before any fresh approval.
+
 ## Current D recovery
 
 [Supervised D wait recovery](capabilities-410.md#supervised-d-wait-recovery)

@@ -12,9 +12,9 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 ### #410 / T006 / AC09 / Blocked
 
-[ABC contracts and late usage](l3-runbook-410.md#abc-contracts-and-late-usage) after [attempt 24](l3-runbook-410.md#attempt-24).
-112 tests passed. Simulated Veyra and Talos rejections accounted for 4/4 and 6/6.
-Preserve D and EF. AC09 blocked pending live ABC. No new approval.
+[Attempt 25](l3-runbook-410.md#attempt-25) ABC blocked on Veyra source wrong_value.
+Atlas passed. 438 ms open-turn overlap, 6/6 receipts matched. Review source offline. Talos pending.
+Preserve D and EF. AC09 open. No new live approval.
 
 #### Earlier observations
 

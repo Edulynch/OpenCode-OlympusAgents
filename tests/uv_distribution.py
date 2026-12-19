@@ -474,6 +474,8 @@ class UvDistributionQualification(unittest.TestCase):
                 "atlas = (source / '.opencode/agents/atlas.md').read_bytes()\n"
                 "assert b'\\r\\n' not in atlas and b'\\n' in atlas, 'materialized renderer output must use LF'\n"
                 "assert is_materialized_source(source), source\n"
+                "from olympus.harnesses.codex.observation import Evidence, replay\n"
+                "assert not replay(frozenset({'vera'}), (), Evidence()).complete\n"
                 "from olympus.studio_web import CodexSession\n"
                 "view = CodexSession(None, None).dispatch(source, dict(action='load', platform='codex'))\n"
                 "assert view['model'] == 'gpt-6-luna' and len(view['efforts']) == 5 and not view['installed']\n"

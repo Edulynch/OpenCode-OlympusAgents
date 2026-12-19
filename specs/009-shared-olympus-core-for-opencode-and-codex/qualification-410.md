@@ -8,6 +8,9 @@ input evidence. [Neutral specialist inputs](l3-runbook-410.md#neutral-specialist
 passed offline checks. See the [support decision](support-412.md).
 L4 and AC09 remain open. No live retries remain.
 
+[T011 supervisor comparison](supervisor-observation-410.md) records additional L1 and L2
+evidence. The observer has no admission authority. T006 remains outside its mandate.
+
 ## Acceptance by level
 
 | Level | Scope | Decision |

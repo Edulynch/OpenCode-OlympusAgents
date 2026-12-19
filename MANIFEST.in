@@ -10,6 +10,7 @@ include olympus/harnesses/codex/integrations.py
 include olympus/harnesses/codex/tool_catalog.py olympus/harnesses/codex/pilot_guard.py
 include olympus/harnesses/codex/kovan.py olympus/harnesses/codex/kovan_windows.py
 include olympus/harnesses/codex/qualification.py olympus/harnesses/codex/project.py
+include olympus/harnesses/codex/observation.py
 include opencode.jsonc
 include .opencode/agents/atlas.md .opencode/agents/kael.md
 include .opencode/agents/kovan.md .opencode/agents/talos.md

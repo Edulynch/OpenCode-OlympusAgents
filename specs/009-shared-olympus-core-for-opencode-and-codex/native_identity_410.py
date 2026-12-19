@@ -57,7 +57,10 @@ ready = os.environ.get("OLYMPUS_410_READY")
 reports = {"missing": "GUIDE_MISSING", "binding": "BINDING_MISSING"}
 natural = os.environ.get("OLYMPUS_410_NATURAL")
 atlas_failures = {"atlas-wrong", "atlas-deny-all", "atlas-text", "atlas-json"}
-natural_stops = {"invalid", "kael-denied", *atlas_failures}
+natural_stops = {"invalid", "kael-denied", "review-deny", *atlas_failures}
+observe = os.environ.get("OLYMPUS_410_OBSERVE") == "1"
+if observe and not (natural and sys.flags.isolated and sys.argv[1:] == ["--editor", "team"]):
+    raise SystemExit("Observation requires an isolated scripted team")
 if natural:
     assert natural in {"team", "reword", *natural_stops}
     assert not ready and not fifth and not third and not guide_case
@@ -233,6 +236,9 @@ if attached:
     from olympus.harnesses.codex import kovan, kovan_windows
     from olympus.harnesses.codex.qualification import Assignment, Host
 
+    if observe:
+        from l3_410 import EXE_HASH
+        assert digest(Path(exe).read_bytes()) == EXE_HASH
     operation = {"section": "probe", "flag": "enabled", "value": True}
     runtime = Path(os.environ["LOCALAPPDATA"]) / "Programs/Python/Python313/python.exe"
 
@@ -728,12 +734,15 @@ Report evidence and limitations. Require independent review, reconciliation and 
     if third:
         supervisor = launcher if fifth or ready else runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
         audit = {}
+        if observe:
+            # Freeze the scripted controls before any negative case is injected.
+            expected_answers = team.results.copy()
         if third in reference_cases - host_cases:
             cells = team.results["atlas"].removeprefix(team.refs + " ")
             team.results["atlas"] = cells
             if third == "reordered":
                 team.results["atlas"] = " ".join(reversed(team.refs.split())) + " " + cells
-        if third == "host-review":
+        if third == "host-review" or natural == "review-deny":
             team.results["vera"] = "FAIL Independent review rejected the candidate."
         if third == "host-stale":
             team.results["talos"] = "session=other " + team.results["talos"]
@@ -766,6 +775,13 @@ Report evidence and limitations. Require independent review, reconciliation and 
                 supervisor["supervise"](**transport, r=r, attempt=team.attempt,
                                         prompt=prompt, host_references=third in host_cases)
         except (ValueError, RuntimeError) as exc:
+            if natural == "review-deny":
+                assert audit["root"]["outcome"] == "incomplete_reconciliation"
+                assert not audit.get("completed") and audit["retired"] is False
+                assert len(launches) == 1 and inventory() == marked and outside.read_bytes() == b"sentinel"
+                assert "vera" in audit["receipts"] and audit["effect"]["verified"] and audit["effect"]["receipt"]
+                print("Independent review stopped reconciliation after one confirmed change")
+                raise SystemExit(0)
             if natural == "kael-denied":
                 denial, = audit["denials"]
                 assert denial["tool"] == "olympus_policy.set_flag" and denial["bound_role"] == "kael"
@@ -1240,5 +1256,17 @@ finally:
         and target == inventory()
         and not (client / "auth.json").exists()
     )
+    report = observe and isinstance(sys.exc_info()[1], SystemExit) and sys.exc_info()[1].code == 0
+    if report:
+        audit.update(editor_launches=len(launches),
+                     no_auth_file=not (client / "auth.json").exists(), clean_exit=p.returncode == 0,
+                     inventory=target == inventory(), sentinel=outside.read_bytes() == b"sentinel")
     tmp.cleanup()
     assert not lab.exists()
+    if report:
+        import observe_410
+        roles = tuple(expected_answers)
+        control = observe_410.expected(roles, expected_answers, "PASS " + module["FINISH"],
+                                       {r: team.message(r) for r in roles}, {r: r for r in roles}, team.blocks)
+        audit["removed"] = not lab.exists()
+        observe_410.print_comparison("team", audit, control)

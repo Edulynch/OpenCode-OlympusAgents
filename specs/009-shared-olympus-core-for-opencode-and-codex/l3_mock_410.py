@@ -218,7 +218,7 @@ def measure(samples):
 
 
 def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False, status=False, shadow=False, recover=False, batch_wait=False,
-             wait_probe=False, reword=False, intent=False):
+             wait_probe=False, reword=False, intent=False, observe=False):
     if wait_probe and (name != "D" or failure or status or recover or batch_wait or split_wait):
         raise ValueError("Use a single D wait probe")
     wait_failure = failure in ("long-wait", "bad-wait", "after-delivery")
@@ -429,6 +429,12 @@ def rehearse(name, failure=None, *, estimate=False, latency=0, split_wait=False,
         print("shadow", json.dumps(rows))
     print("L3", name, failure or ("partial" if audit.get("blocked") else "success"), "verified", script.seen, "input bytes", script.sizes,
           "seconds", audit["elapsed"], "removed", audit["removed"])
+    if observe:
+        import observe_410
+        roles = script.scope.roles
+        blocks = {r: l3.pilot_guard.evidence_block(r, script.scope.facts[r]) for r in roles}
+        control = observe_410.expected(roles, ANSWERS, FINAL[name], script.questions, script.labels, blocks)
+        observe_410.print_comparison(name, audit, control)
     if estimate:
         print("o200k_base", measure(script.samples))
     return audit
@@ -446,6 +452,7 @@ if __name__ == "__main__":
     parser.add_argument("--batch-wait", action="store_true")
     parser.add_argument("--recover", action="store_true")
     parser.add_argument("--shadow", action="store_true")
+    parser.add_argument("--observe", action="store_true", help="compare the finished, removed offline fixture")
     parser.add_argument("--status", action="store_true")
     parser.add_argument("--split-wait", action="store_true")
     parser.add_argument("--estimate", action="store_true")
@@ -453,4 +460,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     rehearse(args.name, args.negative, estimate=args.estimate, latency=args.latency_ms / 1000,
              split_wait=args.split_wait, status=args.status, shadow=args.shadow, recover=args.recover, batch_wait=args.batch_wait,
-             wait_probe=args.wait_probe, reword=args.reword, intent=args.intent)
+             wait_probe=args.wait_probe, reword=args.reword, intent=args.intent, observe=args.observe)

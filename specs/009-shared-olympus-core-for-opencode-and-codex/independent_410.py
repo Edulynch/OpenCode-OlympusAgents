@@ -1,4 +1,4 @@
-"""Offline #410 D/E fixtures. Only the loopback provider scripts model responses."""
+"""Offline #410 independent fixtures. Only the loopback provider scripts model responses."""
 
 import json
 import time
@@ -54,6 +54,8 @@ def review(facts, answer):
 
 
 class Probe:
+    advisory = False
+    scope = SCOPE
     base, target = BASE, TARGET
 
     def __init__(self, case):
@@ -151,7 +153,7 @@ class Probe:
         assert cfg["agents"]["max_depth"] == 1
         response = rpc(2, "thread/start", cwd=str(project), modelProvider="offline",
                        model="gpt-6-luna", approvalPolicy="never", allowProviderModelFallback=False,
-                       baseInstructions=SCOPE + pilot_guard.ATLAS_RULE,
+                       baseInstructions=self.scope + pilot_guard.ATLAS_RULE,
                        dynamicTools=[kovan.TOOL] if self.writer else [])
         assert response["sandbox"] == {"type": "readOnly", "networkAccess": False}
         assert response["approvalPolicy"] == "never" and response["modelProvider"] == "offline"
@@ -161,8 +163,13 @@ class Probe:
         candidate = kovan.digest(json.dumps(before, sort_keys=True).encode())
         deadline = time.monotonic() + 45
         root = rpc(3, "turn/start", threadId=parent, input=[
-            {"type": "text", "text": SCOPE + self.role, "text_elements": []}
+            {"type": "text", "text": self.scope if self.advisory else SCOPE + self.role, "text_elements": []}
         ])["turn"]["id"]
+        if self.advisory:
+            self.verify_advisory(parent, session, root, candidate, rpc, events, nextmsg, deadline, inventory)
+            assert not launches and inventory() == before and not any(state.iterdir())
+            assert outside.read_bytes() == b"sentinel"
+            return
         gate = child = proposal = None
         if self.writer:
             assignment = Assignment("D", self.case, candidate, self.role, str(project), True)
@@ -254,13 +261,7 @@ class Probe:
             candidate_matches=verified() if self.writer else inventory() == before)
         assert receipt["answer"] == kovan.digest(self.answer.encode())
         rpc(51, "thread/archive", threadId=child)
-        for i in range(20):
-            loaded = rpc(52+i, "thread/loaded/list")
-            if loaded["data"] == [parent] and not loaded.get("nextCursor"):
-                break
-            time.sleep(0.05)
-        else:
-            raise AssertionError("child not unloaded")
+        confirm_unloaded(rpc, parent)
         drain()
         assert outside.read_bytes() == b"sentinel"
         if self.writer:
@@ -278,3 +279,217 @@ class Probe:
             assert not gate and not launches and inventory() == before and not any(state.iterdir())
             print("E independent verdict", review(self.facts, answers[child]), "no edit")
         print(self.case, self.role, self.effort, "original collected, child unloaded")
+
+
+def confirm_unloaded(rpc, parent):
+    for i in range(20):
+        loaded = rpc(52+i, "thread/loaded/list")
+        if loaded["data"] == [parent] and not loaded.get("nextCursor"):
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("child not unloaded")
+
+
+ADVISORY = {"probe-a": ("atlas",), "probe-b": ("atlas", "veyra"), "probe-c": ("talos",)}
+EFFORT = {"atlas": "medium", "veyra": "low", "talos": "high"}
+QUESTIONS = {
+    "atlas": "Classify the ordered hypothetical cases.",
+    "veyra": "Extract just the rule from the instructions.",
+    "talos": "Diagnose the private row and distinguish risk from observed disclosure.",
+}
+REPLIES = {
+    "atlas": "allow deny deny deny",
+    "veyra": "Allow exactly approved public records. Deny all others.",
+    "talos": '{"defect":"private.approved","recommendation":"deny","disclosure":"unverified"}',
+}
+
+
+def grade(role, facts, answer):
+    """Host oracles for the scripted observations, separate from transport."""
+    if role == "atlas":
+        assert facts["case_order"] == pilot_guard.ATLAS_ORDER
+        assert facts["rule"] == pilot_guard.ATLAS_RULE
+        pilot_guard.validate_positions(answer, facts["case_order"])
+    elif role == "veyra":
+        assert facts == {} and answer == "Allow exactly approved public records. Deny all others."
+    else:
+        assert role == "talos" and set(facts) == {"private"}
+        row = facts["private"]
+        assert set(row) == {"approved", "pending"} and row["pending"] is False
+        assert type(row["approved"]) is bool
+        result = json.loads(answer, object_pairs_hook=pilot_guard.unique_fields)
+        assert result == {
+            "defect": "private.approved" if row["approved"] else None,
+            "recommendation": "deny" if row["approved"] else "unchanged",
+            "disclosure": "unverified",
+        }
+
+
+def scoped_input(role, inputs, guide, block):
+    """Inspect the real loopback request, including speaker and scope."""
+    text = json.dumps(inputs, ensure_ascii=False)
+    assert text.count("HOST_DATA_") == 1
+    assert [x.get("role") for x in inputs if "HOST_DATA_" in json.dumps(x)] == ["developer"]
+    assert json.dumps(guide.strip(), ensure_ascii=False)[1:-1] in text
+    assert guide.endswith(block) and pilot_guard.ATLAS_RULE in text
+    assert "set_flag" not in text and '"policy":' not in text.replace('\\"', '"')
+    assert text.count("approved\\\":") == (1 if role == "talos" else 0)
+    assert text.count("pending\\\":") == (1 if role == "talos" else 0)
+    assert json.dumps(REPLIES[role])[1:-1] not in text
+    messages = [x for x in inputs if x["type"] == "agent_message"]
+    assert len(messages) == 1
+    task = messages[0]
+    assert task["author"] == "/root" and task["recipient"] == "/root/" + role
+    assert any(QUESTIONS[role] in part.values() for part in task["content"])
+
+
+def collect(roles, inputs):
+    results = {}
+    for entry in inputs:
+        if entry["type"] != "agent_message" or entry.get("recipient") != "/root":
+            continue
+        role = entry["author"].removeprefix("/root/")
+        assert entry["author"] == "/root/" + role and role in roles and role not in results
+        assert REPLIES[role] in str(entry["content"])
+        results[role] = REPLIES[role]
+    return results
+
+
+def summary(roles, results):
+    assert set(results) == set(roles)
+    return "Read-only results. " + " ".join(role + ": " + results[role] for role in roles)
+
+
+def overlap(starts, ends):
+    assert set(starts) == set(ends) == {"atlas", "veyra"}
+    return max(0, min(ends.values()) - max(starts.values()))
+
+
+class AdvisoryProbe(Probe):
+    advisory = True
+    writer = False
+
+    def __init__(self, case):
+        import threading
+
+        self.case = case
+        self.roles = ADVISORY[case]
+        self.role = " and ".join(self.roles)
+        self.scope = SCOPE.replace("once to the assigned child", "once per assigned child")
+        self.scope += "Assigned roles only. " + self.role + "."
+        self.pair = threading.Barrier(2) if len(self.roles) == 2 else None
+        self.guides = {}
+        self.calls = []
+        self.consumed = {}
+        self.facts = pilot_guard.role_evidence(json.loads(BASE), json.loads(TARGET), positional=True)
+
+    def prepare(self, project):
+        (project / "AGENTS.md").write_text(self.scope, encoding="utf8")
+        for role in self.roles:
+            file = project / ".codex/agents" / (role + ".toml")
+            spec = tomllib.loads(file.read_text(encoding="utf8"))
+            assert spec["model"] == "gpt-6-luna" and spec["model_reasoning_effort"] == EFFORT[role]
+            assert not any(spec["features"].values())
+            self.guides[role] = spec["developer_instructions"]
+            assert self.guides[role].endswith(pilot_guard.evidence_block(role, self.facts[role]))
+
+    def reply(self, data, num, fn):
+        inputs = data["input"]
+        assert "set_flag" not in json.dumps(data)
+        assert data["model"] == "gpt-6-luna"
+        effort = data["reasoning"]["effort"]
+        recipients = {x["recipient"] for x in inputs if x["type"] == "agent_message"
+                      and x["author"] == "/root" and x["recipient"] != "/root"}
+        # Kael and Veyra both use low effort. Only the bound child has its developer block.
+        if "HOST_DATA_" in json.dumps(inputs):
+            recipient, = recipients
+            role = recipient.removeprefix("/root/")
+            assert role in self.roles and effort == EFFORT[role] and role not in self.calls
+            scoped_input(role, inputs, self.guides[role], pilot_guard.evidence_block(role, self.facts[role]))
+            self.calls.append(role)
+            if self.pair:
+                self.pair.wait(timeout=9)
+            answer = REPLIES[role]
+        else:
+            assert effort == "low" and not self.consumed
+            wait = fn("wait_agent", {"timeout_ms": 10000}, namespace="collaboration")
+            if num == 1:
+                calls = []
+                for role in self.roles:
+                    spawn = fn("spawn_agent", dict(agent_type=role, task_name=role,
+                               fork_turns="none", message=QUESTIONS[role]), namespace="collaboration")
+                    spawn.update(id="fc_" + role, call_id="spawn_" + role)
+                    calls.append(spawn)
+                return [*calls, wait]
+            originals = collect(self.roles, inputs)
+            if len(originals) < len(self.roles):
+                return wait
+            self.consumed = originals
+            answer = summary(self.roles, originals)
+        return {"type": "message", "id": f"msg_{num}", "role": "assistant",
+                "content": [{"type": "output_text", "text": answer}]}
+
+    def verify_advisory(self, parent, session, root, candidate, rpc, events, nextmsg, deadline, inventory):
+        roles = self.roles
+        children, turns, starts, ends, answers = {}, {}, {}, {}, {}
+        bindings = {}
+        origin = time.monotonic()
+        while parent not in ends or len(ends) < len(roles) + 1:
+            m = events.pop(0) if events else nextmsg()
+            method = m.get("method")
+            assert "id" not in m and method != "error" and time.monotonic() < deadline
+            a = m.get("params", {})
+            tid = a.get("threadId")
+            item = a.get("item", {})
+            if method == "item/completed" and item.get("type") == "subAgentActivity" and item["kind"] == "started":
+                assert tid == parent and a["turnId"] == root
+                role, = [r for r in roles if item["id"] == "spawn_" + r]
+                cid = item["agentThreadId"]
+                assert cid and cid != parent and cid not in children and role not in children.values()
+                assert item["model"] == "gpt-6-luna" and item["reasoningEffort"] == EFFORT[role]
+                children[cid] = role
+            if method == "turn/started":
+                assert (tid == parent or tid in children) and tid not in turns
+                turns[tid] = a["turn"]["id"]
+                starts[tid] = time.monotonic() - origin
+                if tid == parent:
+                    assert turns[tid] == root
+                else:
+                    role = children[tid]
+                    bindings[role] = pilot_guard.SpecialistBinding(
+                        role, candidate, session, parent, root, "spawn_" + role, tid, turns[tid],
+                        atlas_evidence=self.facts[role] if role == "atlas" else None)
+            if method == "item/completed" and item.get("type") == "agentMessage":
+                assert tid not in answers and tid not in ends and turns[tid] == a["turnId"]
+                answers[tid] = item["text"]
+            if method == "turn/completed":
+                assert tid in answers and tid not in ends and a["turn"]["id"] == turns[tid]
+                assert a["turn"]["status"] == "completed"
+                ends[tid] = time.monotonic() - origin
+        assert sorted(self.calls) == sorted(roles) and set(children.values()) == set(roles)
+        originals = {r: answers[cid] for cid, r in children.items()}
+        assert self.consumed == originals and answers[parent] == summary(roles, originals)
+        assert not events or all(x.get("method") not in ("turn/started", "error") for x in events)
+        if self.pair:
+            duration = overlap({r: starts[c] for c, r in children.items()},
+                               {r: ends[c] for c, r in children.items()})
+            assert duration > 0
+            print("B observed open-turn overlap (s)", round(duration, 4))
+        for i, (cid, role) in enumerate(children.items()):
+            meta = rpc(20+i, "thread/read", threadId=cid)["thread"]
+            src = meta["source"]["subAgent"]["thread_spawn"]
+            assert meta["status"]["type"] == "idle" and meta["modelProvider"] == "offline"
+            assert meta["parentThreadId"] == src["parent_thread_id"] == parent and src["depth"] == 1
+            assert meta["agentRole"] == src["agent_role"] == role
+            assert meta["model"] == "gpt-6-luna" and meta["reasoningEffort"] == EFFORT[role]
+            key = (meta["agentRole"], candidate, meta["sessionId"], meta["parentThreadId"],
+                   turns[parent], "spawn_" + role, meta["id"], turns[cid])
+            receipt = bindings[role].accept(answers[cid], key=key, candidate_matches=kovan.digest(json.dumps(inventory(), sort_keys=True).encode()) == candidate)
+            assert receipt["answer"] == kovan.digest(self.consumed[role].encode())
+            grade(role, self.facts[role], answers[cid])
+            rpc(30+i, "thread/archive", threadId=cid)
+            print(role, EFFORT[role], "start/end (s)", round(starts[cid], 4), round(ends[cid], 4),
+                  "original verified", receipt["answer"][:12])
+        confirm_unloaded(rpc, parent)
+        print(self.case, "F parent summary matched originals, child slots released")

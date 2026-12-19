@@ -237,7 +237,8 @@ if attached:
     runtime = Path(os.environ["LOCALAPPDATA"]) / "Programs/Python/Python313/python.exe"
 
 if case.startswith("probe-"):
-    independent = runpy.run_path(str(Path(__file__).with_name("independent_410.py")))["Probe"](case)
+    lab_module = runpy.run_path(str(Path(__file__).with_name("independent_410.py")))
+    independent = lab_module["AdvisoryProbe" if case in lab_module["ADVISORY"] else "Probe"](case)
 
 render = runpy.run_path(str(root / "scripts/render_harnesses.py"))[
     "experimental_outputs"
@@ -254,7 +255,7 @@ output = render(
     mediated=attached, host_references=third in host_cases or bool(independent),
     natural=bool(natural or independent),
 )
-if natural:
+if natural or (independent and independent.advisory):
     launcher = runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
     output = launcher["natural_outputs"](root, output)
 for k, v in output.items():
@@ -565,7 +566,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-server_class = http.server.ThreadingHTTPServer if team else http.server.HTTPServer
+server_class = http.server.ThreadingHTTPServer if team or case == "probe-b" else http.server.HTTPServer
 server = server_class(("127.0.0.1", 0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 cfg = locked.replace("127.0.0.1:1/", f"127.0.0.1:{server.server_port}/").replace(
@@ -612,7 +613,7 @@ def send(**msg):
 
 
 def nextmsg():
-    m = q.get(timeout=18 if team else 7)
+    m = q.get(timeout=18 if team or case == "probe-b" else 7)
     if m is None:
         if third:
             raise RuntimeError("pilot transport closed")

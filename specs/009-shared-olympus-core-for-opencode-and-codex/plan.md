@@ -14,7 +14,8 @@ Use the completed #404 research as the baseline. Scope current work to #405. Com
 
 [Qualification by capability](qualification-410.md) governs L1-L4.
 Keep the [12 attempts](qualification-410.md#historical-evidence) and
-[Atlas v2 controls](pilot-410.md#atlas-v2). [D/E offline](qualification-410.md#d-and-e-offline-results) passed 3/3. L3 pending. No live approval.
+[Atlas v2 controls](pilot-410.md#atlas-v2). [D/E offline](qualification-410.md#d-and-e-offline-results) passed 3/3.
+[A/B/C/F offline](qualification-410.md#a-b-c-and-f-offline-results) passed 3/3. L3 pending. No live approval.
 Use [independent checks](qualification-410.md#independent-checks) before
 the final candidate. Earlier budgets and authorizations are spent.
 

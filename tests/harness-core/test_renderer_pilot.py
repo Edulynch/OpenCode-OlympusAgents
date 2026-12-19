@@ -383,6 +383,84 @@ class SpecialistBindingTests(unittest.TestCase):
                 SpecialistBinding(*self.key).accept(bad, key=self.key, candidate_matches=True)
 
 
+class AdvisoryProbeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = Path(__file__).resolve().parents[2] / "specs/009-shared-olympus-core-for-opencode-and-codex"
+        cls.lab = runpy.run_path(str(path / "independent_410.py"))
+
+    def test_atlas_semantics_are_separate_from_delivery(self):
+        facts = self.lab["AdvisoryProbe"]("probe-a").facts["atlas"]
+        grade = self.lab["grade"]
+        grade("atlas", facts, "allow deny deny deny")
+        with self.assertRaises(AtlasMatrixError) as caught:
+            grade("atlas", facts, "deny deny deny deny")
+        self.assertEqual(caught.exception.case, "public.approved")
+
+    def test_veyra_receives_only_rule_and_own_envelope(self):
+        lab = self.lab
+        key = "veyra"
+        block = "HOST_DATA_veyra={}"
+        guide = lab["pilot_guard"].ATLAS_RULE + " " + block
+        messages = [
+            dict(type="message", role="developer", content=guide),
+            dict(type="agent_message", author="/root", recipient="/root/veyra",
+                 content=[dict(text=lab["QUESTIONS"][key])]),
+        ]
+        lab["scoped_input"](key, messages, guide, block)
+        for leak in ('{"private":{"approved":true}}', "HOST_DATA_atlas={}"):
+            with self.assertRaises(AssertionError):
+                lab["scoped_input"](key, messages + [dict(type="message", content=leak)], guide, block)
+        with self.assertRaises(AssertionError):
+            lab["grade"](key, {}, "I read the policy table.")
+        messages[1]["recipient"] = "/root/atlas"
+        with self.assertRaises(AssertionError):
+            lab["scoped_input"](key, messages, guide, block)
+
+    def test_open_turn_intersection_requires_both_children(self):
+        overlap = self.lab["overlap"]
+        ends = {"atlas": 3, "veyra": 6}
+        self.assertEqual(overlap({"atlas": 1, "veyra": 2}, ends), 1)
+        self.assertEqual(overlap({"atlas": 1, "veyra": 4}, ends), 0)
+        with self.assertRaises(AssertionError):
+            overlap({"atlas": 1}, ends)
+
+    def test_talos_corrected_row_and_false_claims(self):
+        grade = self.lab["grade"]
+        facts = self.lab["AdvisoryProbe"]("probe-c").facts["talos"]
+        bad = self.lab["REPLIES"]["talos"]
+        clean = json.dumps(dict(defect=None, recommendation="unchanged", disclosure="unverified"))
+        grade("talos", facts, bad)
+        for answer in (clean, bad.replace("unverified", "observed"), bad.replace("deny", "allow")):
+            with self.assertRaises(AssertionError):
+                grade("talos", facts, answer)
+        facts["private"]["approved"] = False
+        grade("talos", facts, clean)
+        with self.assertRaises(AssertionError):
+            grade("talos", facts, bad)
+
+    def test_closure_requires_one_current_result_and_free_slot(self):
+        lab = self.lab
+        roles = ("veyra",)
+        answer = lab["REPLIES"]["veyra"]
+        message = dict(type="agent_message", author="/root/veyra", recipient="/root", content=[dict(text=answer)])
+        with self.assertRaises(AssertionError):
+            lab["summary"](roles, lab["collect"](roles, []))
+        with self.assertRaises(AssertionError):
+            lab["collect"](roles, [message, message])
+        key = ("veyra", "fixture", "session", "parent", "root", "spawn_veyra", "child", "turn")
+        binding = SpecialistBinding(*key)
+        for stale in (key[:-1] + ("old",), key[:-2] + ("other", "turn")):
+            with self.assertRaises(ValueError):
+                binding.accept(answer, key=stale, candidate_matches=True)
+        binding.accept(answer, key=key, candidate_matches=True)
+        with self.assertRaises(ValueError):
+            binding.accept(answer, key=key, candidate_matches=True)
+        from unittest.mock import patch
+        with patch("time.sleep"), self.assertRaises(AssertionError):
+            lab["confirm_unloaded"](lambda *args: {"data": ["parent", "child"]}, "parent")
+
+
 class IndependentReviewTests(unittest.TestCase):
     def test_seeded_review_requires_correct_verdict_and_reason(self):
         path = Path(__file__).resolve().parents[2] / "specs/009-shared-olympus-core-for-opencode-and-codex"

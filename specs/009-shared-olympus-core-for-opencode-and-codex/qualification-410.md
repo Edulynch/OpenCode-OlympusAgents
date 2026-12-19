@@ -55,18 +55,61 @@ These demonstrate scripted behavior only. Native Atlas v2 remains unverified.
 | E | Give Vera independently seeded before/after snapshots and the rule, without a prior verdict. | Verify all four outcomes and the sole permitted change. Require a reasoned verdict. | A remaining private approval or unrelated change must fail review. |
 | F | Give Kael a bounded read-only assignment and one real child result. | Collect the original once, close the child, release its slot and give an accurate bounded summary. | Missing, duplicate or stale results cannot produce completion. |
 
-These are test designs. Implement isolated fixtures and verify them offline first.
+All six checks now have offline fixtures. Native model behavior still needs evidence.
 Current team ordering and prerequisite gates still apply. Use a distinct disposable
 test scope with explicit fixture provenance. Never forge predecessor receipts, relax
 production checks or give a child write access. If the host cannot safely isolate a
 probe, mark it blocked and cover that capability in an authorized integrated run.
 Exercise negative controls offline by default.
 
-Start with the unproven editor and review paths D and E in offline fixtures.
+Use D and E for isolated editing and review.
 Use A for the changed rule, B for current scope and concurrency evidence, C for
 diagnosis and F for closure. One matching trace can satisfy multiple checks.
 Reuse F from another probe when possible. These are six assertions, not a quota
 of six live runs.
+
+## A B C and F offline results
+
+Baseline 9c43fbe plus [advisory fixtures](independent_410.py) and the existing
+[Windows host](native_identity_410.py). The three isolated App Server runs
+shared the D/E loopback provider, client checks, native thread metadata,
+read-only permissions, inventory checks and child unload verification.
+The host used the natural specialist instructions with a task-specific
+root guide. No proposal tool was registered. Each run kept the project and
+outside sentinel unchanged, launched no editor and removed its temporary root.
+
+| Selector | Local requests | Observed child turn intervals in seconds | Verified |
+| --- | ---: | --- | --- |
+| probe-a | 3 | Atlas medium 1.094 to 1.109 | v2 ordered cases and rule only, four correct decisions |
+| probe-b | 4 | Atlas medium 1.187 to 1.890, Veyra low 1.859 to 1.890 | Separate assignments, rule-only Veyra, both originals collected |
+| probe-c | 3 | Talos high 1.125 to 1.156 | Private approval identified, denial recommended, disclosure unverified |
+
+Times measure host notification processing relative to each observation loop.
+B used a two-party barrier in the threaded scripted provider. The 31 ms open-turn
+intersection confirms overlap under that control. It cannot establish simultaneous
+inference, sustained refill or a speedup.
+
+F reused all three traces. The host verified one original per assigned child,
+session, parent, spawn, thread and turn bindings, unchanged candidate, parent
+summary and archive. Only the parent remained loaded. The provider scripted
+both the original answers and the parent summaries. This validates transport
+and closure only. The full-team hook chain and autonomous Luna decisions are
+outside these observations. No live T006 attempt was opened.
+
+The renderer unit suite in scripts/qualify.ps1 checks blanket denial, leaked
+evidence, misrouted questions, sequential turns, incorrect diagnoses and the
+corrected private row. It also rejects missing, duplicate or stale results,
+identity mismatch and an unreleased slot. These negative cases used no server.
+
+The following selectors reproduce the three trials under the D/E prerequisites.
+The three-run budget is spent. F has no separate launch.
+
+```powershell
+$lab = "specs/009-shared-olympus-core-for-opencode-and-codex/native_identity_410.py"
+python3.12 -I -B -X utf8 $lab --editor probe-a
+python3.12 -I -B -X utf8 $lab --editor probe-b
+python3.12 -I -B -X utf8 $lab --editor probe-c
+```
 
 ## D and E offline results
 

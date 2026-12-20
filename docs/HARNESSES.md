@@ -179,6 +179,44 @@ underscores. The grant pins the original and expected SHA-256 digests. No free-f
 commands or patches are accepted. The external editor owns the file handle. This API does
 not confer direct filesystem access on Kovan or qualify general Codex support.
 
+### Check an operation before dispatch
+
+Use the listing from the same trusted OpenCode installation and project.
+In PowerShell, inspect whether Kael can find Kovan as a delegation target.
+
+```powershell
+$client = (opencode --version).Trim()
+opencode debug agents --standalone |
+    olympus opencode assess --client-version $client --role kael --effect delegate --to kovan --json
+```
+
+For registration alone, use `--role kovan --effect discover`. Omit `--json`
+for a readable report. Olympus reads the listing on standard input, starts
+no client and retains no catalog. Collect fresh evidence after a change
+or on resume. The listing parser was checked with OpenCode 2.6.4 on Windows.
+Other versions remain unverified until checked. A permission rule can
+survive removal of a role. Missing and duplicate identities stop delegation.
+
+| State | What it means |
+| --- | --- |
+| READY | Evidence covers the named check. Discovery alone confirms registration only. |
+| LIMITED | A smaller operation is supported, such as a file preview or a configured rule. |
+| BLOCKED | A missing prerequisite, a refusal or a role boundary stops this request. |
+| UNVERIFIED | Required evidence is missing, ambiguous or unsupported. |
+
+`opencode assess` exits zero only for READY. The listing cannot prove actual
+execution, identity at dispatch, quota or permission to write. A configured
+delegation rule therefore reaches at most LIMITED. Keep a denial final.
+
+The Codex commands include the same fields under `capability` in JSON.
+`codex doctor` checks managed files. `codex assess` checks one supplied
+request and keeps its original decision and exit code. A successful
+`codex work` preview leaves execution unverified. With explicit `--run`,
+Olympus checks the temporary role files, source snapshot, project trust,
+effective client settings, hooks and sandbox before the first turn.
+The dispatch flag records a requested turn. Check the task result and usage
+receipts separately. Unknown quota is `null` and a proposal never applies itself.
+
 ### Assess one native task offline
 
 `olympus codex assess` evaluates a single request against a supplied observation file.
@@ -245,9 +283,11 @@ for `propose` with `--json`. Conflicting, ambiguous or stale search text stops t
 #### Interpret native evidence
 
 Use trustworthy observations from the same task, including the effective parent sandbox,
-approval policy, native decision and all six effective tool inventories. The example is
-synthetic. Never reuse it as proof of a real session. Keep the file outside the project.
-If an observation is missing, stop. Do not infer it from a role, prompt or disabled shell.
+approval policy, native decision and the effective tools of the actor and its parent.
+Delegation without a named target requires all six inventories. An independent Kael
+read can proceed to assessment without Kovan. Unverified inherited tools still block it.
+The example is synthetic. Keep the file outside the project. Never infer missing
+required observations from a role, prompt or disabled shell.
 
 - `read` means a scoped reader and `edit` a scoped editor. List every route, including
   inherited tools in `inherited`. Extra routes, generic shell, unrestricted patch access,
@@ -858,8 +898,10 @@ agent-level wildcard grant could override more specific project or user
 restrictions. The external-directory ASK stays in the shared configuration.
 Use the tools the host exposes, including Read for directories where available.
 Kael still denies shell, execute, edit, write, LSP, web search and web fetch.
+All six roles deny the alternate `apply_patch` action. Kovan keeps scoped native edits.
 Atlas is a separate read-only primary and advisor. Its metadata permits scoped
-repository reads. Its role does not authorize
+repository reads and denies shell and execute without a consent prompt.
+Its role does not authorize
 mutation, Git writes, tests, delegation, or acceptance. Exact native selector
 captions have not been verified; use the stable role IDs. Atlas does not spawn
 children.

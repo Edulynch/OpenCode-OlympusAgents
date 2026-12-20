@@ -357,9 +357,20 @@ def run(args, source, renderer):
         report["error"] = str(exc)
     except (OSError, ValueError, RecursionError, renderer.RenderError):
         report["error"] = "unsafe path, invalid input or filesystem error"
+    if args.action == "doctor":
+        from ... import readiness
+        matched = report.get("matches_source") and not report.get("conflicts") and "error" not in report
+        report["capability"] = readiness.describe(
+            "codex", "offline_profile", "kael", "discover", "READY" if matched else "BLOCKED",
+            "The managed guidance matches its source." if matched else "Guidance is missing or differs from source.",
+            "Check the requested operation independently." if matched else "Inspect the reported profile conflicts.",
+            evidence="managed files only", scope="global" if args.global_scope else "project")
     if args.json:
         print(json.dumps(report, sort_keys=True))
     else:
         for key, value in report.items():
-            print(f"{key}: {value}")
+            if key == "capability":
+                readiness.show(value)
+            else:
+                print(f"{key}: {value}")
     return 1 if "error" in report else 0

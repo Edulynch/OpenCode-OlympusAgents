@@ -296,9 +296,10 @@ def main() -> int:
     atlas_rules = re.findall(r"(?m)^  - action: (\S+)\n    resource: (.+)\n    effect: (\S+)$",
                              atlas_header[0] if atlas_header else "")
     check("ATLAS_NATIVE_READ_ONLY_AND_NO_CHILDREN",
-          all((action, '\"*\"', "deny") in atlas_rules for action in ("edit", "write"))
-          and all(effect == "deny" for action, _, effect in atlas_rules if action in {"edit", "write"})
-          and all(effect != "allow" for action, _, effect in atlas_rules if action in {"execute", "shell"})
+          all((action, '\"*\"', "deny") in atlas_rules
+              for action in ("edit", "write", "execute", "shell", "apply_patch"))
+          and all(effect == "deny" for action, _, effect in atlas_rules
+                  if action in {"edit", "write", "execute", "shell", "apply_patch"})
           and [(resource, effect) for action, resource, effect in atlas_rules if action == "subagent"] == [
               ('"*"', "deny"),
           ])

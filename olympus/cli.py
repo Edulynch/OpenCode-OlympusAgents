@@ -44,8 +44,8 @@ class RootParser(Parser):
 
     def format_help(self) -> str:
         return (
-            self.format_usage() + "\n"
-            "Olympus global CLI. Manage OpenCode or run olympus profiles for Studio.\n"
+            self.format_usage()
+            + "Olympus global CLI. Manage OpenCode or run olympus profiles for Studio.\n"
             "\n"
             "Examples:\n"
             "  olympus version                Show the release version\n"
@@ -55,6 +55,7 @@ class RootParser(Parser):
             "\n"
             "More commands:\n"
             "  install, uninstall          Manage global OpenCode resources. See olympus codex --help.\n"
+            "  opencode assess             Inspect a native agent listing without dispatching\n"
             "  agents, models, config      View or configure models and settings\n"
             "  status, completion, help    Read metadata, set up completion, or see help\n"
             "  olympus veyra set-effort high  Change an agent's reasoning effort\n"
@@ -93,6 +94,16 @@ def parser() -> Parser:
     root.add_argument("--json", action="store_true", help="emit version data as JSON (with --version)")
     root.add_argument("--verbose", action="store_true", help="show technical response details")
     commands = root.add_subparsers(dest="command", parser_class=Parser)
+    opencode = commands.add_parser("opencode", allow_abbrev=False, help="Inspect OpenCode capabilities")
+    _set_help(opencode, "Inspect a fresh OpenCode agent listing from standard input. Never starts a client.",
+              'opencode debug agents --standalone | olympus opencode assess --client-version "$(opencode --version)"')
+    opencode.add_argument("action", choices=("assess",))
+    opencode.add_argument("--client-version", help="version from the same OpenCode executable")
+    opencode.add_argument("--role", choices=(*_ROLE_NAMES, "nox"), default="kael")
+    opencode.add_argument("--effect", choices=("discover", "read", "delegate", "write", "shell", "test"),
+                          default="discover")
+    opencode.add_argument("--to", choices=(*_ROLE_NAMES, "nox"), help="required for delegation")
+    opencode.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     codex = commands.add_parser("codex", allow_abbrev=False, help="Experimental Codex CLI")
     _set_help(codex, "Start native sessions with codex. Manage offline Kael instructions here, "
               "assess native scope offline, or use work for isolated patch proposals. Only work --run starts a turn.",
@@ -1617,6 +1628,11 @@ def _main(argv: list[str] | None = None) -> int:
         if args.command == "help" and args.source is None:
             print(cli_parser.format_help(), end="")
             return 0
+        if args.command == "opencode":
+            from .harnesses.opencode import inventory
+            if (args.effect == "delegate") != (args.to is not None):
+                raise CLIError("Use --to with --effect delegate only. Name the intended specialist.", 2)
+            return inventory.run(args)
         if args.command == "codex":
             from .harnesses.codex import project
             for flag in ("--target", "--source", "--host", "--evidence", "--candidate", "--read", "--recipient", "--task", "--budget"):

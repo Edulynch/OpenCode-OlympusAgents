@@ -4,6 +4,9 @@ description: "Kovan — The Developer. Trusted-project implementer with shell an
 mode: subagent
 model: "openai/gpt-6-luna#max"
 permissions:
+  - action: apply_patch
+    resource: "*"
+    effect: deny
   - action: automation_*
     resource: "*"
     effect: deny

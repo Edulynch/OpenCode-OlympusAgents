@@ -117,10 +117,13 @@ class WorkTests(unittest.TestCase):
     def test_native_denial_and_conflicts(self):
         for flag in ("--run", "--execute"):
             self.command("assess", "--target", str(self.project), "--task", "Repair", flag, ok=False)
-        for native in ("deny", "cancelled", "pending"):
+        for native in ("deny", "cancelled", "pending", "expired"):
             with patch("olympus.harnesses.codex.scope.snapshot", side_effect=AssertionError("unexpected read")):
                 result = self.request(native=native, ok=False)
             self.assertEqual(result["decision"], native)
+            self.assertEqual(result["capability"]["readiness"], "BLOCKED")
+            self.assertEqual(result["capability"]["native_consent"], native)
+            self.assertFalse(result["capability"]["dispatch"])
             self.assertNotIn("alternative", result)
         with patch.dict(os.environ, {"CODEX_HOME": str(self.project)}):
             self.assertEqual(self.request(ok=False)["decision"], "scope_mismatch")
@@ -141,6 +144,19 @@ class WorkTests(unittest.TestCase):
             blocked = self.request(sandbox=sandbox, tools=tools, ok=False)
             self.assertEqual(blocked["decision"], "write_unavailable")
             self.assertIn("alternative", blocked)
+
+    def test_optional_role_loss_restricts_only_dependent_assessments(self):
+        tools = {"kael": ["read", "delegate"]}
+        read = dict(role="kael", effect="read", option="--context", tools=tools)
+        self.assertEqual(self.request(**read)["decision"], "assisted")
+        self.assertEqual(self.request(**{**read, "effect": "delegate"}, ok=False)["decision"],
+                         "unverified_routes")
+        self.assertEqual(self.request(tools=tools, ok=False)["decision"], "unverified_routes")
+        for extra in ("apply_patch", "test_alias", "network"):
+            tools["kael"] = ["read", extra]
+            self.assertEqual(self.request(**read, ok=False)["decision"], "unverified_routes")
+        tools["kael"] = ["read"]
+        self.assertEqual(self.request(**read, inherited=["mcp"], ok=False)["decision"], "unverified_routes")
 
     def test_native_proposals_are_explicit_bounded_and_never_applied(self):
         before = {p: p.read_bytes() for p in self.project.rglob("*") if p.is_file()}

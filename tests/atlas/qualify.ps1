@@ -33,22 +33,23 @@ try {
     [IO.Directory]::CreateDirectory($run) | Out-Null
     if ($QualificationSlice -ne 'Runtime') {
     $models = [IO.File]::ReadAllText((Join-Path $source 'olympus/core/models.toml'))
-    $atlasMetadata = [IO.File]::ReadAllText((Join-Path $source 'olympus/harnesses/opencode/agent-metadata/atlas.md'))
+    $atlasMetadata = [IO.File]::ReadAllText((Join-Path $source 'olympus/harnesses/opencode/agent-metadata/atlas.md')).Replace("`r`n", "`n")
     $kaelMetadata = [IO.File]::ReadAllText((Join-Path $source 'olympus/harnesses/opencode/agent-metadata/kael.md'))
     $display = Get-CanonicalRoleDisplay $source 'atlas'
     $atlasChildren = @([regex]::Matches($atlasMetadata, '(?m)^  - action: subagent\r?\n    resource: ([^\r\n]+)\r?\n    effect: allow\r?$') |
         ForEach-Object { $_.Groups[1].Value.Trim('"') })
-    Check AT1 ($null -ne $display -and $atlasMetadata -match '(?m)^mode: primary$')
+    Check AT1 ($null -ne $display -and $atlasMetadata -match '(?m)^mode: all\r?$')
     Check AT2 ($atlasMetadata -match 'model: "\{\{opencode_model\}\}#\{\{effort\}\}"' -and
         $models -match '(?ms)^\[roles\.atlas\]\s+family = "sol"\s+effort = "high"')
-    Check AT3 ($kaelMetadata -notmatch '(?s)action: subagent\s+resource: atlas\s+effect: allow')
-    Check AT4 ($atlasMetadata -match '(?m)^  - action: shell\r?\n    resource: "\*"\r?\n    effect: ask$')
+    Check AT3 ($kaelMetadata -match '(?s)action: subagent\s+resource: atlas\s+effect: allow')
+    Check AT4 ($atlasMetadata -match '(?m)^  - action: shell\r?\n    resource: "\*"\r?\n    effect: deny\r?$' -and
+        $atlasMetadata -match '(?m)^  - action: apply_patch\r?\n    resource: "\*"\r?\n    effect: deny\r?$')
     Check AT5 ($atlasMetadata -match '(?m)^  - action: edit\r?\n    resource: "\*"\r?\n    effect: deny$' -and
         $atlasMetadata -match '(?m)^  - action: write\r?\n    resource: "\*"\r?\n    effect: deny$')
     Check AT6 ($atlasMetadata -match '(?m)^  - action: subagent\r?\n    resource: "\*"\r?\n    effect: deny$' -and
         $atlasMetadata -match '(?m)^  - action: question\r?\n    resource: "\*"\r?\n    effect: deny$' -and
-        $atlasMetadata -match '(?m)^  - action: execute\r?\n    resource: "\*"\r?\n    effect: ask$')
-    Check AT16 ($atlasChildren -join ',' -ceq 'veyra,helios,talos,thales')
+        $atlasMetadata -match '(?m)^  - action: execute\r?\n    resource: "\*"\r?\n    effect: deny\r?$')
+    Check AT16 ($atlasChildren.Count -eq 0)
     $missingReadRules = @('read','glob','grep','list','lsp','webfetch','websearch') | Where-Object {
         $atlasMetadata -notmatch ('(?m)^  - action: ' + $_ + '\r?\n    resource: "\*"\r?\n    effect: allow$')
     }
@@ -65,7 +66,7 @@ try {
     try { $agents = ((& opencode debug agents 2>$null | Out-String) | ConvertFrom-Json -Depth 100) }
     finally { Pop-Location }
     Check 'AT_FRESH_EFFECTIVE' ($freshResult.Code -eq 0 -and
-        @($agents | Where-Object { $_.id -eq 'atlas' -and $_.model.id -eq 'gpt-6.2-sol' -and $_.model.variant -eq 'high' -and $_.mode -eq 'primary' }).Count -eq 1)
+        @($agents | Where-Object { $_.id -eq 'atlas' -and $_.model.id -eq 'gpt-6.2-sol' -and $_.model.variant -eq 'high' -and $_.mode -eq 'all' }).Count -eq 1)
     }
     if ($QualificationSlice -eq 'Offline' -and $script:OfflineContractFailures.Count -gt 0) {
         throw ('Offline metadata check failures: ' + ($script:OfflineContractFailures -join ', '))

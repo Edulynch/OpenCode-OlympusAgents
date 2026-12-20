@@ -3,6 +3,9 @@ description: Read-only technical analyst and planner; available as a primary or 
 mode: all
 model: "{{opencode_model}}#{{effort}}"
 permissions:
+  - action: apply_patch
+    resource: "*"
+    effect: deny
   - action: automation_*
     resource: "*"
     effect: deny
@@ -11,18 +14,16 @@ permissions:
     effect: deny
   - action: shell
     resource: "*"
-    effect: ask
+    effect: deny
   - action: edit
     resource: "*"
     effect: deny
   - action: write
     resource: "*"
     effect: deny
-  # If the host maps Code Mode to execute, native ASK gates the read-only use
-  # described in the Atlas prompt; this is not mutation authority.
   - action: execute
     resource: "*"
-    effect: ask
+    effect: deny
   - action: subagent
     resource: "*"
     effect: deny

@@ -70,6 +70,7 @@ def options(values):
 
 
 AUTH = {"forced_login_method": '"chatgpt"', "cli_auth_credentials_store": '"file"'}
+DISABLED_FEATURES = ("shell_tool", "apps", "plugins", "memories", "request_permissions_tool")
 
 
 def authenticate(action, renderer, lab):
@@ -88,8 +89,7 @@ def settings(project):
             "permissions.scope.filesystem": '{":minimal"="read",":workspace_roots"="read"}',
             "features.multi_agent_v2": "{enabled=true,disable_direct_message=true}",
             "features.multi_agent_v2_dynamic_tools": "true",
-            **{"features." + name: "false" for name in (
-                "shell_tool", "apps", "plugins", "memories", "request_permissions_tool")}}
+            **{"features." + name: "false" for name in DISABLED_FEATURES}}
 
 
 class Client:
@@ -161,6 +161,50 @@ class Client:
         require(len(rows) == 1 and all(rows[0][key] == [] for key in ("hooks", "warnings", "errors")),
                 "Active or unresolved hooks in the work profile.")
 
+    def check_project(self, project, provider, *, specialists):
+        """Read effective native settings, including overrides, before spending a turn."""
+        config = self.rpc("config/read", cwd=str(project), includeLayers=False)["config"]
+        require(isinstance(config, dict), "Codex did not return a configuration.")
+        projects = config.get("projects")
+        require(isinstance(projects, dict) and isinstance(projects.get(str(project)), dict)
+                and projects[str(project)].get("trust_level") == "trusted",
+                "Codex did not confirm trust for the isolated work directory. Stop and inspect its configuration.")
+        require(config.get("model_provider") == provider and config.get("model") == MODEL
+                and config.get("model_reasoning_effort") == "low",
+                "Unexpected Codex provider, model or reasoning effort.")
+        require(isinstance(config.get("windows"), dict) and config["windows"].get("sandbox") == "mxc"
+                and config.get("default_permissions") == "scope",
+                "Cannot verify the Codex work sandbox or permission profile.")
+        profiles = config.get("permissions")
+        scope = profiles.get("scope") if isinstance(profiles, dict) else None
+        filesystem = scope.get("filesystem") if isinstance(scope, dict) else None
+        require(isinstance(filesystem, dict)
+                and {k: v for k, v in filesystem.items() if v is not None}
+                == {":minimal": "read", ":workspace_roots": "read"}
+                and all(scope.get(k) is None for k in ("extends", "workspace_roots", "network", "credentials")),
+                "Codex did not confirm read-only access limited to the isolated work scope.")
+        features = config.get("features")
+        require(config.get("web_search") == "disabled" and isinstance(features, dict)
+                and all(features.get(name) is False for name in DISABLED_FEATURES),
+                "Unexpected tool access or memory settings in the isolated Codex session.")
+        if specialists:
+            agents = config.get("agents")
+            delegation = features.get("multi_agent_v2")
+            require(isinstance(delegation, dict) and delegation.get("enabled") is True
+                    and delegation.get("disable_direct_message") is True
+                    and features.get("multi_agent_v2_dynamic_tools") is True,
+                    "Codex did not confirm the isolated specialist route for Kovan.")
+            require(isinstance(agents, dict) and agents.get("enabled") is not False
+                    and type(agents.get("max_depth")) is int and agents["max_depth"] == 1
+                    and type(agents.get("max_concurrent_threads_per_session")) is int
+                    and agents["max_concurrent_threads_per_session"] == 2,
+                    "Codex must confirm one delegation level and two active threads.")
+
+    def check_servers(self):
+        servers = self.rpc("mcpServerStatus/list")
+        require(isinstance(servers, dict) and servers.get("data") == [] and not servers.get("nextCursor"),
+                "External MCP servers are unavailable here.")
+
     def initialize(self, home, project):
         reply = self.rpc("initialize", clientInfo=dict(name="olympuswork", version="1"),
                          capabilities=dict(experimentalApi=True))
@@ -168,8 +212,7 @@ class Client:
                 and reply["userAgent"].startswith(f"olympuswork/{VERSION} "), "Unexpected client or profile.")
         self.send(method="initialized", params={})
         self.check_hooks(cwds=[str(project)])
-        servers = self.rpc("mcpServerStatus/list")
-        require(not servers["data"] and not servers.get("nextCursor"), "External MCP servers are unavailable here.")
+        self.check_servers()
 
     def check_account(self):
         account = self.rpc("account/read", refreshToken=False).get("account")
@@ -224,6 +267,10 @@ def run(session, lab, project, renderer):
 
 
 def execute(session, lab, project, exe, home, env, config, *, offline=False):
+    require(callable(session.recheck), "Missing preflight for the isolated Codex session.")
+    session.recheck()
+    require(config.get("projects") == settings(project)["projects"],
+            "The isolated Codex work root is not trusted. Check the project binding.")
     budget = session.budget
     if budget:
         budget.prepare(lab, config)

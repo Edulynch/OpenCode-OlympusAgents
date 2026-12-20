@@ -4,6 +4,9 @@ description: "Veyra — The Explorer. Read-only researcher worker for bounded re
 mode: subagent
 model: "openai/gpt-6-luna#max"
 permissions:
+  - action: apply_patch
+    resource: "*"
+    effect: deny
   - action: automation_*
     resource: "*"
     effect: deny

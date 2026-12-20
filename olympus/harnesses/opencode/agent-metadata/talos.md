@@ -3,6 +3,9 @@ description: Conditional security defect and trust-boundary diagnosis specialist
 mode: subagent
 model: {{opencode_model}}#{{effort}}
 permissions:
+  - action: apply_patch
+    resource: "*"
+    effect: deny
   - action: "*"
     resource: "*"
     effect: deny

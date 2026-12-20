@@ -3,6 +3,9 @@ description: Trusted-project implementer with shell and explicitly scoped source
 mode: subagent
 model: "{{opencode_model}}#{{effort}}"
 permissions:
+  - action: apply_patch
+    resource: "*"
+    effect: deny
   - action: automation_*
     resource: "*"
     effect: deny

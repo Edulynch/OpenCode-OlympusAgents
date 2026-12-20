@@ -561,7 +561,8 @@ try {
         Assert-Condition ($allowedChildren.Count -eq $expectedChildren.Count -and @($allowedChildren | Where-Object { $_ -notin $expectedChildren }).Count -eq 0 -and @($expectedChildren | Where-Object { $allowedChildren -notcontains $_ }).Count -eq 0) 'Kael delegation allowlist mismatch.' 'BOOTSTRAP_BUG'
         $atlas = Get-Agent $agents 'atlas'
         $atlasChildren = @($atlas.permissions | Where-Object { $_.action -eq 'subagent' -and $_.effect -eq 'allow' } | ForEach-Object resource | Sort-Object)
-        Assert-Condition ((Has-Rule $atlas 'shell' '*' 'ask') -and (Has-Rule $atlas 'edit' '*' 'deny') -and
+        Assert-Condition ((Has-Rule $atlas 'shell' '*' 'deny') -and (Has-Rule $atlas 'edit' '*' 'deny') -and
+            (Has-Rule $atlas 'execute' '*' 'deny') -and (Has-Rule $atlas 'apply_patch' '*' 'deny') -and
             (Has-Rule $atlas 'subagent' '*' 'deny') -and $atlasChildren.Count -eq 0) 'Atlas analysis permission or allowlist mismatch.' 'BOOTSTRAP_BUG'
         }
         if ($QualificationSlice -ne 'Runtime') {

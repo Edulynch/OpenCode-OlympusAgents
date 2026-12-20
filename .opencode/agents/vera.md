@@ -4,6 +4,9 @@ description: "Vera — The Reviewer. Strict read-only reviewer of a supplied fin
 mode: subagent
 model: "openai/gpt-6-luna#max"
 permissions:
+  - action: apply_patch
+    resource: "*"
+    effect: deny
   - action: automation_*
     resource: "*"
     effect: deny

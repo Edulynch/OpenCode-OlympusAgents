@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import unicodedata
 
+from ... import readiness
 from . import work_client
 from .changes import WorkError, snapshot
 from .work_session import MODEL, Session, render, require
@@ -22,6 +23,32 @@ def _export(patch):
         parent.rmdir()
         raise
     return path
+
+
+def _check_workspace(project, files, writable, renderer):
+    """Compare the private launch tree with the in-memory render, never a disk manifest."""
+    for directory, children in ((".", {".git", ".codex", "AGENTS.md"}), (".git", set()),
+                                (".codex", {"agents"})):
+        path = project / directory
+        renderer._validate_output_path(path, directory=True)
+        require({p.name for p in path.iterdir()} == children,
+                "Unexpected project configuration or instruction override. Check the isolated work directory.")
+    agents = project / ".codex/agents"
+    renderer._validate_output_path(agents, directory=True)
+    present = {p.name for p in agents.iterdir()}
+    expected = {Path(name).name for name in files if name.startswith(".codex/agents/")}
+    require(present <= expected, "Unexpected or duplicate specialist in the isolated Codex roster.")
+    require(not writable or "kovan.toml" in present,
+            "Kovan is missing. Restore the specialist before requesting a proposal.")
+    for name, content in files.items():
+        if name != "AGENTS.md" and Path(name).name not in present:
+            continue  # An absent advisory role cannot invalidate an independent read.
+        path = project / name
+        renderer._validate_output_path(path, directory=False, boundary=project)
+        expected_bytes = content.encode()
+        with path.open("rb") as stream:
+            require(stream.read(len(expected_bytes) + 1) == expected_bytes,
+                    "The isolated instructions or role definition changed. Recheck the work environment.")
 
 
 def _work(args, root, renderer, report):
@@ -53,7 +80,24 @@ def _work(args, root, renderer, report):
         (project / ".codex/agents").mkdir(parents=True)
         for name, content in files.items():
             (project / name).write_bytes(content.encode())
-        work_client.run(session, Path(lab), project, renderer)
+
+        def recheck():
+            # Compare with the profile and source selection admitted for this task.
+            require(work_client.profile(renderer) == home, "The isolated Codex home changed.")
+            _check_workspace(project, files, session.writable, renderer)
+            require(snapshot(target, selection, renderer) == sources,
+                    "The selected files changed before dispatch. Refresh the task snapshot.")
+
+        session.recheck = recheck
+        try:
+            work_client.run(session, Path(lab), project, renderer)
+        finally:
+            if session.turn_requested:
+                report["capability"].update(
+                    dispatch=True, readiness="READY", evidence="native checks immediately before turn/start",
+                    client_version=work_client.VERSION, sandbox="mxc, read-only, network disabled",
+                    reason="The isolated route passed preflight for this turn.",
+                    recovery="Review the task result separately. Recheck before any new turn.")
     require(snapshot(target, selection, renderer) == sources,
             "The selected files changed during the task. No patch exported.")
     report.update(mode="completed", answers={role: session.answers[tid] for tid, role in session.roles.items()})
@@ -68,6 +112,8 @@ def _safe(text):
 
 
 def _show(report):
+    if "capability" in report:
+        readiness.show(report["capability"])
     if "budget" in report:
         print("Shared Kael/Kovan budget", report["budget"], "Usage", report.get("usage", "unavailable"))
     if "error" in report:
@@ -103,6 +149,13 @@ def run(args, root, renderer):
     try:
         if args.action == "work":
             report["route"] = "isolated_proposal"
+            proposal = bool(args.file or args.new)
+            report["capability"] = readiness.describe(
+                "codex", report["route"], "kael", "propose" if proposal else "read",
+                "LIMITED", "Preview checks selected files and prepares instructions only.",
+                "Review scope and budget before requesting a turn.",
+                evidence="local preflight", target="kovan" if proposal else None,
+                model=MODEL, effort="low", scope="selected snapshot")
             _work(args, root, renderer, report)
         elif args.execute:
             with tempfile.TemporaryDirectory(prefix="olympus-login-") as lab:
@@ -114,6 +167,9 @@ def run(args, root, renderer):
         report["error"] = "Check the source, local paths and native client contract."
     if "error" in report:
         report["mode"] = "blocked"
+        if "capability" in report and not report["capability"]["dispatch"]:
+            report["capability"].update(readiness="BLOCKED", reason=report["error"],
+                                        recovery="Stop here. Resolve the reported condition before a new request.")
     if args.json:
         print(json.dumps(report, sort_keys=True))
     else:

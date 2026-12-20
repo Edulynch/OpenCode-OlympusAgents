@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## v0.20.0
+
+### Highlights
+
+- Try Codex CLI from a project without replacing local instructions. Preview the optional Kael skill or ask for a Git patch with `olympus codex work`. You review, apply and test the patch.
+- Add `--budget 8 90000 4000` to share up to eight model requests between Kael and Kovan. Token thresholds apply between responses. The final response can exceed them.
+- Preview independent Codex profiles in Studio Web and check an optional EvoSpec Direct integration separately from OpenCode.
+- [English guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/docs/guide/codex.md) · [Guía en español](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/docs/guide/codex-es.md)
+
+### Capability limits
+
+- Codex remains experimental. [One Windows x64 pilot](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428#issuecomment-7884416204) used Codex CLI 0.179.0 and GPT-6 Luna. The live path checks the exact client build and a separate ChatGPT profile. Six-role execution and autonomous writes remain unqualified.
+- OpenCode remains the supported runtime. No personal migration is required.
+
+## Installation
+
+For Fast Install and Fast Uninstall, see the [v0.20.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/docs/INSTALLATION.md). Install the CLI with uv. For OpenCode, run `olympus install` to refresh global resources. For Codex CLI, skip the OpenCode setup.
+
+## Verify installation
+
+For a read-only check, confirm `olympus version` reports `v0.20.0`. For Codex, preview a task without `--run`. For OpenCode, run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.19.2
 
 ### Highlights

@@ -8,11 +8,11 @@
 
 🌐 **English · [Español](README.ES.md)**
 
-[![Latest release](https://img.shields.io/github/v/release/Edulynch/OpenCode-OlympusAgents?style=flat-square)](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) [![Windows qualified](https://img.shields.io/badge/Windows-qualified-2563eb?style=flat-square)](docs/HARNESSES.md) [![Linux (WSL 2)](https://img.shields.io/badge/Linux-WSL%202-2563eb?style=flat-square)](docs/INSTALLATION.md#linux-sh-entrypoint) [![OpenCode v2.6.3](https://img.shields.io/badge/OpenCode-v2.6.3-2563eb?style=flat-square)](https://github.com/anomalyco/opencode/releases/tag/v2.6.3) [![MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/Edulynch/OpenCode-OlympusAgents?style=flat-square)](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) [![Windows qualified](https://img.shields.io/badge/Windows-qualified-2563eb?style=flat-square)](docs/HARNESSES.md) [![Linux (WSL 2)](https://img.shields.io/badge/Linux-WSL%202-2563eb?style=flat-square)](docs/INSTALLATION.md#linux-sh-entrypoint) [![OpenCode v2.6.6](https://img.shields.io/badge/OpenCode-v2.6.6-2563eb?style=flat-square)](https://github.com/anomalyco/opencode/releases/tag/v2.6.6) [![MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
 **[⚡ Install](#fast-install) · [🎯 First task](#your-first-task) · [🧩 Team](#the-team) ·
 [🌐 Studio Web](#studio-web) ·
-[🧪 Codex](#codex) · [🧭 Workflows](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guides](#guides)**
+[🧪 Codex CLI](#codex) · [🧭 Workflows](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guides](#guides)**
 
 </div>
 
@@ -20,16 +20,19 @@
 
 ## ⚡ Install or update
 
-📦 **You’ll need** OpenCode V2, Python 3.11+, Git and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+📦 **You’ll need** Python 3.11+, Git and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 On Windows, you’ll also need PowerShell 7 (`pwsh`).
 
-🔄 **Already using Olympus?** Install the [latest stable release][latest] with the same two commands.
+🧭 **Choose your client.** For OpenCode V2, run both commands. For [Codex CLI](#codex),
+run only the first command and continue in the Codex section.
+
+🔄 **Already using Olympus with OpenCode?** Install the [latest stable release][latest] with the same two commands.
 Your custom profile and enabled extensions carry over.
 
-📌 Replace `v0.17.0` with a published, immutable tag (`vX.Y.Z`).
+📌 Replace `v0.20.0` with a published, immutable tag (`vX.Y.Z`).
 
 ```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.17.0
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.20.0
 olympus install
 ```
 
@@ -104,18 +107,25 @@ If you ask Kael to fix the API, here’s what you might hear depending on the ou
 
 <a id="codex"></a>
 
-## 🧪 Codex Experimental
+## 🧪 Codex CLI · experimental
 
-🧭 Start with `codex` at your project root. Desktop is optional. To keep your local instructions,
-[preview the project skill](docs/guide/codex.md#kael) and select `$kael` when you need it.
+🧭 Open a terminal at your project root. Desktop is optional. To use `$kael` while keeping your
+local instructions, [preview the project skill](docs/guide/codex.md#kael).
 
-🛠️ Use `olympus codex work` from source to ask about selected files or request a Git patch.
-Kael coordinates, Kovan proposes edits and you decide what to apply. Try the offline demo first.
+🔎 **Preview without using quota.** Replace `README.md` with a text file in your project.
 
-🛡️ Tested on Windows with a scripted provider. Live six-role execution is still unqualified.
-Studio Web previews the team separately. The badges above apply to OpenCode.
+```powershell
+olympus codex work --target . --file README.md --task "Clarify installation" --budget 8 90000 4000
+```
 
-[📖 Try the demo, preview a task and review a patch →](docs/guide/codex.md#work)
+🛠️ **To request the patch**, run `olympus codex login --execute` and add `--run` to the previous command.
+Kael coordinates and Kovan proposes changes. You review, apply and test the patch.
+
+🛡️ [One task with Luna](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428) passed on
+Windows x64 with Codex CLI 0.179.0. Live tasks require that exact build. Six-role execution
+still needs validation. The platform badges apply to OpenCode.
+
+[📖 Budgets, file access and patch review →](docs/guide/codex.md#work)
 
 <a id="extensions"></a>
 

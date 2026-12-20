@@ -29,6 +29,8 @@ Desde esta copia del repositorio, usa PowerShell 7, Python 3.11 o superior y Git
 funciona sin cuenta. Para la demo y las tareas necesitas la compilación probada de Codex CLI 0.179.0
 para Windows x64 en el `PATH`. Si el ejecutable es distinto, el flujo se detiene antes de iniciar sesión.
 
+Con la CLI instalada, usa `olympus` en lugar de `py -3 -I -B $cli`. La demo requiere el repositorio.
+
 ### 🧪 Prueba la demo sin consumir cuota
 
 ```powershell
@@ -76,7 +78,7 @@ py -3 -I -B $cli codex login --execute
 `--run` comparte el pedido y los archivos elegidos con Codex. Consume cuota de ChatGPT.
 El cliente comprueba que tengas Luna y cuota disponible en la suscripción, sin créditos extra.
 El límite de cinco minutos no fija el consumo de tokens ni garantiza el coste.
-Aún falta validar esta ruta con inferencia real.
+Se validó [una tarea real](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428) con Luna.
 
 ```powershell
 py -3 -I -B $cli @job --run

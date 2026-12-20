@@ -37,7 +37,7 @@ def _read(root, path, renderer):
     return read_local(root, path, renderer) or b""
 
 
-def _config(root, renderer, limit, size):
+def check_config(root, renderer, limit, size):
     data = tomllib.loads(_read(root, root / ".codex/config.toml", renderer).decode("utf-8"))
     # Only settings whose impact on discovery can be bounded offline.
     allowed = {"model", "model_reasoning_effort", "personality", "project_doc_max_bytes",
@@ -61,9 +61,10 @@ def _config(root, renderer, limit, size):
             raise Conflict("project guide may be truncated")
 
 
-def _agents(root, renderer, managed):
-    agents = root / ".codex/agents"
-    reserved = {Path(name).stem for name in managed} | {"kael"}
+def check_agents(root, renderer, managed, *, directory=".codex/agents"):
+    agents = root / directory
+    renderer._validate_output_path(agents, directory=True, boundary=root)
+    reserved = {*renderer.EXPERIMENTAL_EFFORTS, "kael"}
     if agents.exists():
         for count, path in enumerate(agents.iterdir(), 1):
             if count > 4096:
@@ -79,6 +80,7 @@ def _agents(root, renderer, managed):
 
 def _skills(root, renderer, installed):
     directory = root / ".agents/skills"
+    renderer._validate_output_path(directory, directory=True, boundary=root)
     if not installed and os.path.lexists(directory / "kael"):
         raise Conflict("unowned skill directory")
     if not directory.exists():
@@ -113,6 +115,6 @@ def _skills(root, renderer, installed):
 
 
 def check(root, renderer, managed, installed, limit, guide):
-    _config(root, renderer, limit, len(guide))
-    _agents(root, renderer, managed)
+    check_config(root, renderer, limit, len(guide))
+    check_agents(root, renderer, managed)
     _skills(root, renderer, installed)

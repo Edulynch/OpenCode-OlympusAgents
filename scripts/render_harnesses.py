@@ -447,8 +447,13 @@ def codex_skill_outputs(root: Path, host: dict | None = None) -> dict[Path, str]
     return _codex_outputs(root, host, False, False, False, True)
 
 
+def codex_default_outputs(root: Path, host: dict | None = None, *, global_scope=False) -> dict[Path, str]:
+    """Use the same Core and Direct contract for automatic primary guidance."""
+    return _codex_outputs(root, host, False, False, False, True, default=True, global_scope=global_scope)
+
+
 def _codex_outputs(root: Path, host: dict | None, mediated: bool, host_references: bool,
-                   natural: bool, explicit: bool) -> dict[Path, str]:
+                   natural: bool, native: bool, *, default=False, global_scope=False) -> dict[Path, str]:
     models, _, capabilities, identities, roles = checked_sources(root)
     if "codex" not in capabilities or roles != {"kael", *EXPERIMENTAL_EFFORTS}:
         raise RenderError("missing Codex adapter or incompatible Experimental roster")
@@ -567,11 +572,15 @@ one short original result with references, evidence and blockers. No transcript 
         )
     else:
         guide = instructions(
-            "kael", "native-skill.md" if explicit else "primary.md", **common,
+            "kael", "native-skill.md" if native else "primary.md", **common,
+            **({"doctor": "olympus codex doctor " + ("--global " if global_scope else "") + "--json"}
+               if native else {}),
             lifecycle="\n\n".join(markdown_section(rules, key, lifecycle) for key in sections),
             routing=markdown_section(routing, "# Canonical routing policy", source),
             dispatch=markdown_section(routing, "## Adaptive latency-first dispatch", source),
         )
+    if default:
+        guide = read_text(adapter / "default.md") + "\n" + guide
     if len(guide.encode("utf-8")) > limit:
         raise RenderError("Kael would be truncated by project_doc_max_bytes")
     output[root / "AGENTS.md"] = guide

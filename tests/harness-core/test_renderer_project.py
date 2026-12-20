@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -99,6 +100,191 @@ class CodexProjectTests(unittest.TestCase):
             code = cli.main(["--source", str(ROOT), "codex", action, "--json", *options])
         self.assertEqual(code == 0, ok, stream.getvalue())
         return json.loads(stream.getvalue()) if ok else None
+
+    def test_default_kael_project_and_global_round_trip(self):
+        (self.target / ".git").mkdir()
+        self.direct_files()
+        for flags, root, files in (((), self.target, project.FILES),
+                                   (("--global",), self.home / ".codex", project.GLOBAL_FILES)):
+            with self.subTest(flags=flags):
+                guide = root / "AGENTS.md"
+                original = "Personal · Ω\r\nprivate-test".encode()
+                guide.write_bytes(original)
+                mode = guide.stat().st_mode
+                before = snapshot(self.home)
+                preview = self.local("install", "--default", *flags)
+                self.assertEqual(set(preview["changes"]), {*files, project.STATE})
+                self.assertEqual(preview["scope"], "global" if flags else "project")
+                self.assertEqual(preview["guide_ownership"], "managed_block")
+                self.assertNotIn("private-test", json.dumps(preview))
+                self.assertEqual(snapshot(self.home), before)
+                self.local("install", "--default", *flags, "--execute")
+                self.assertTrue(guide.read_bytes().startswith(original))
+                self.assertEqual(guide.stat().st_mode, mode)
+                self.assertEqual(guide.read_bytes().count(project.defaults.BEGIN), 1)
+                self.assertNotIn(b"private-test", (root / project.STATE).read_bytes())
+                self.assertFalse((self.target / project.skill.GUIDE).exists())
+                doctor = self.local("doctor", *flags)
+                self.assertEqual(doctor["entrypoint"], "default_kael")
+                self.assertEqual(doctor["primary"], "inherited")
+                self.assertEqual(doctor["evospec_direct"]["handoff"], "native_thread")
+                self.assertEqual(doctor["pilot"], "blocked")
+                for name in files[1:]:
+                    agent = tomllib.loads((root / name).read_text(encoding="utf-8"))
+                    self.assertEqual(agent["name"], Path(name).stem)
+                    self.assertEqual(agent["model"], "gpt-6-luna")
+                    self.assertEqual(agent["model_reasoning_effort"], doctor["specialists"][agent["name"]])
+                    self.assertFalse(agent["features"]["shell_tool"])
+                self.assertEqual(self.local("install", "--default", *flags, "--execute")["changes"], [])
+                self.assertEqual(self.local("update", *flags, "--execute")["changes"], [])
+                self.local("uninstall", *flags, "--execute")
+                self.assertEqual(snapshot(self.home), before)
+                guide.unlink()
+
+    def test_default_preserves_outside_edits_and_blocks_owned_drift(self):
+        (self.target / ".git").mkdir()
+        guide = self.target / "AGENTS.md"
+        for original in (None, b"", b"User text\n"):
+            with self.subTest(original=original):
+                if original is not None:
+                    guide.write_bytes(original)
+                self.local("install", "--default", "--execute")
+                intact = b"Before\n" + guide.read_bytes() + b"After\n"
+                guide.write_bytes(intact)
+                self.assertTrue(self.local("doctor")["matches_source"])
+                for edited in (intact + project.defaults.END, intact.replace(project.defaults.BEGIN, b""),
+                               intact.replace(project.defaults.END, b"changed\n" + project.defaults.END)):
+                    guide.write_bytes(edited)
+                    before = snapshot(self.home)
+                    self.local("uninstall", "--execute", ok=False)
+                    self.local("update", "--execute", ok=False)
+                    self.assertEqual(snapshot(self.home), before)
+                guide.write_bytes(intact)
+                self.local("uninstall", "--execute")
+                self.assertEqual(guide.read_bytes(), b"Before\n" + (original or b"") + b"After\n")
+                guide.unlink()
+
+    def test_default_update_rollback_and_interrupted_install(self):
+        (self.target / ".git").mkdir()
+        source = self.revision()
+        with (source / "olympus/harnesses/codex/default.md").open("a") as stream:
+            stream.write("\nRevised.\n")
+        for flags, root in (((), self.target), (("--global",), self.home / ".codex")):
+            guide = root / "AGENTS.md"
+            guide.write_bytes(b"")
+            before = snapshot(self.home)
+            replace = project._replace
+
+            def fail_once(path, *args):
+                if path.name == "kovan.toml":
+                    raise OSError("partial publication")
+                replace(path, *args)
+
+            with patch.object(project, "_replace", fail_once):
+                self.local("install", "--default", *flags, "--execute", ok=False)
+            self.assertEqual(snapshot(self.home), before)
+            self.local("install", "--default", *flags, "--execute")
+            installed = snapshot(self.home)
+            with patch.object(cli, "source_root", return_value=source):
+                self.local("update", *flags, "--execute")
+            self.assertNotEqual(snapshot(self.home), installed)
+            self.local("rollback", *flags, "--execute")
+            self.assertEqual(snapshot(self.home), installed)
+            self.local("uninstall", *flags, "--execute")
+            self.assertEqual(snapshot(self.home), before)
+            guide.unlink()
+
+    def test_global_doctor_is_project_bound_and_rejects_local_role_shadowing(self):
+        home = self.home / ".codex"
+        self.local("install", "--global", "--default", "--execute")
+        skill, _ = self.direct_files()
+        installed = snapshot(home)
+        self.assertEqual(self.local("doctor", "--global")["evospec_direct"]["handoff"], "native_thread")
+        other = self.home / "other"
+        other.mkdir()
+        with patch.object(self, "target", other):
+            self.assertEqual(self.local("doctor", "--global")["evospec_direct"]["handoff"], "unavailable")
+        skill.write_bytes(b"stale")
+        self.assertEqual(self.local("doctor", "--global")["evospec_direct"]["handoff"], "unavailable")
+        agents = self.target / ".codex/agents"
+        agents.mkdir(parents=True)
+        (agents / "other.toml").write_text('name="KoVaN"')
+        self.local("doctor", "--global", ok=False)
+        self.assertEqual(snapshot(home), installed)
+        self.local("uninstall", "--global", "--execute")
+        self.assertEqual(snapshot(home), {"config.toml": b'provider = "private-test"', "auth.json": b"private-test"})
+
+    def test_default_rejects_unsafe_paths_shadowing_budget_and_mode_changes(self):
+        (self.target / ".git").mkdir()
+        for flags, root in (((), self.target), (("--global",), self.home / ".codex")):
+            for name, raw in (("AGENTS.override.md", b"user"), ("AGENTS.md", b"X" * 32768),
+                              ("AGENTS.md", b"\xff"), ("AGENTS.md", project.defaults.BEGIN)):
+                path = root / name
+                path.write_bytes(raw)
+                before = snapshot(self.home)
+                self.local("install", "--default", *flags, "--execute", ok=False)
+                self.assertEqual(snapshot(self.home), before)
+                path.unlink()
+            os.link(self.home / ".codex/auth.json", root / "AGENTS.md")
+            self.local("install", "--default", *flags, "--execute", ok=False)
+            (root / "AGENTS.md").unlink()
+        self.local("install", "--default", "--execute")
+        before = snapshot(self.home)
+        self.local("install", "--kael-skill", "--execute", ok=False)
+        self.assertEqual(snapshot(self.home), before)
+
+    def test_managed_scopes_cannot_stack_at_the_active_root(self):
+        (self.target / ".git").mkdir()
+        self.local("install", "--default", "--execute")
+        self.local("install", "--default", "--global", "--execute", ok=False)
+        # Global setup cannot enumerate the user's other projects.
+        other = self.home / "other"
+        other.mkdir()
+        with patch.object(self, "target", other):
+            self.local("install", "--default", "--global", "--execute")
+        self.local("doctor", "--global", ok=False)
+        self.local("doctor", ok=False)
+        self.local("uninstall", "--execute")
+        self.local("install", "--default", "--execute", ok=False)
+        self.local("install", "--kael-skill", "--execute", ok=False)
+        self.assertTrue(self.local("doctor", "--global")["matches_source"])
+        self.local("uninstall", "--global", "--execute")
+
+    def test_custom_codex_home_and_uninstall_after_new_override(self):
+        custom = self.home / "separate profile"
+        custom.mkdir()
+        with patch.dict(os.environ, CODEX_HOME=str(custom)):
+            self.local("install", "--global", "--default", "--execute")
+            self.assertTrue((custom / "agents/kovan.toml").is_file())
+            self.assertFalse((self.home / ".codex/agents").exists())
+            override = custom / "AGENTS.override.md"
+            override.write_bytes(b"user")
+            self.local("doctor", "--global", ok=False)
+            self.local("uninstall", "--global", "--execute")
+            self.assertEqual(snapshot(custom), {override.name: b"user"})
+
+    def test_global_scope_is_explicit_and_separate(self):
+        for flags in (("install", "--global"), ("install", "--global", "--kael-skill"),
+                      ("install", "--global", "--default", "--target", str(self.target)),
+                      ("install", "--global", "--default", "--host", str(self.host)),
+                      ("update", "--default"), ("login", "--global"), ("work", "--global")):
+            self.local(*flags, ok=False)
+        for path in ("relative", "", str(self.home), str(self.home / "absent"), str(ROOT)):
+            with patch.dict(os.environ, CODEX_HOME=path):
+                self.local("install", "--global", "--default", ok=False)
+        self.assertEqual(snapshot(self.home), self.initial)
+        codex = self.home / ".codex"
+        (codex / "config.toml").write_text("[agents]\nenabled=false")
+        self.local("install", "--global", "--default", ok=False)
+        (codex / "config.toml").write_text("project_doc_max_bytes=10")
+        self.local("install", "--global", "--default", ok=False)
+        (codex / "config.toml").write_text("[agents.vera]\ndescription='user'")
+        self.local("install", "--global", "--default", ok=False)
+        (codex / "config.toml").write_text("")
+        (codex / "agents").mkdir()
+        (codex / "agents/personal.toml").write_text('name="atlas"')
+        self.local("install", "--global", "--default", ok=False)
+        self.assertFalse((codex / "AGENTS.md").exists())
 
     def test_native_skill_without_manual_host(self):
         self.local("install", "--kael-skill", "--execute", ok=False)

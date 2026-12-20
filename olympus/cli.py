@@ -93,15 +93,19 @@ def parser() -> Parser:
     root.add_argument("--json", action="store_true", help="emit version data as JSON (with --version)")
     root.add_argument("--verbose", action="store_true", help="show technical response details")
     commands = root.add_subparsers(dest="command", parser_class=Parser)
-    codex = commands.add_parser("codex", allow_abbrev=False, help="Experimental Codex project only")
-    _set_help(codex, "Start native sessions with codex. Manage an offline project profile here, "
+    codex = commands.add_parser("codex", allow_abbrev=False, help="Experimental Codex CLI")
+    _set_help(codex, "Start native sessions with codex. Manage offline Kael instructions here, "
               "assess native scope offline, or use work for isolated patch proposals. Only work --run starts a turn.",
               'olympus codex work --target . --file src/math.py --task "Fix rounding"')
     codex.add_argument("action", choices=("install", "update", "rollback", "uninstall", "doctor", "profiles",
                                           "integrations", "assess", "work", "login", "logout"))
-    codex.add_argument("--target", type=Path, help="project path (defaults to current project root for the Kael skill)")
-    codex.add_argument("--kael-skill", action="store_true",
-                       help="install Kael as an explicit project skill, preserving local guides")
+    codex.add_argument("--target", type=Path, help="project path (defaults to current project root for Kael)")
+    entry = codex.add_mutually_exclusive_group()
+    entry.add_argument("--kael-skill", action="store_true", help="install Kael as an explicit project skill")
+    entry.add_argument("--default", dest="kael_default", action="store_true",
+                       help="install automatic Kael guidance in a reversible AGENTS.md block")
+    codex.add_argument("--global", dest="global_scope", action="store_true",
+                       help="manage default Kael in CODEX_HOME instead of a project")
     codex.add_argument("--task", help="work request in your language")
     codex.add_argument("--file", action="append", default=[], help="allow a proposal for this relative text file")
     codex.add_argument("--context", action="append", default=[], help="include this relative file for reading only")
@@ -114,7 +118,7 @@ def parser() -> Parser:
     codex.add_argument("--candidate", help="expected immutable candidate ID for the evidence")
     codex.add_argument("--read", choices=("engram", "evospec"), help="show one supplied evidence item")
     codex.add_argument("--recipient", choices=_ROLE_NAMES, help="intended recipient for --read")
-    codex.add_argument("--execute", action="store_true", help="perform project setup or isolated login/logout")
+    codex.add_argument("--execute", action="store_true", help="apply setup changes or perform isolated login/logout")
     codex.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     profiles = commands.add_parser(
         "profiles", help="open Olympus Studio in your browser", allow_abbrev=False,
@@ -1618,10 +1622,16 @@ def _main(argv: list[str] | None = None) -> int:
             for flag in ("--target", "--source", "--host", "--evidence", "--candidate", "--read", "--recipient", "--task", "--budget"):
                 if sum(item.split("=", 1)[0] == flag for item in arguments) > 1:
                     raise CLIError(f"Repeated {flag} is ambiguous.", 2)
-            if args.kael_skill and args.action != "install":
-                raise CLIError("Use --kael-skill with install only. Later actions use the ownership manifest.", 2)
+            if (args.kael_skill or args.kael_default) and args.action != "install":
+                raise CLIError("Use --kael-skill or --default with install only. Later actions use the manifest.", 2)
+            if args.global_scope:
+                if (args.action not in ("install", "doctor", "profiles", "update", "rollback", "uninstall")
+                        or (args.action == "install" and not args.kael_default)
+                        or any(v is not None for v in (args.target, args.host, args.evidence, args.candidate))):
+                    raise CLIError("Use install --global --default or manage it with --global alone.", 2)
+                args.target = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
             account = args.action in ("login", "logout")
-            if args.target is None and (args.kael_skill or args.action in (
+            if args.target is None and (args.kael_skill or args.kael_default or args.action in (
                     "doctor", "profiles", "integrations", "update", "rollback", "uninstall")):
                 here = Path.cwd()
                 if not ((here / ".git").exists() or (here / project.STATE).is_file()

@@ -391,15 +391,21 @@ class UvDistributionQualification(unittest.TestCase):
         root = self.sandbox / "Codex staging"
         root.mkdir()
         (root / "opencode.jsonc").write_bytes(b"{}\n")
-        # Exercise the packaged skill template independently of the classic host fixture.
-        for action, flags in (("install", ["--kael-skill", "--execute"]), ("doctor", []),
-                              ("uninstall", ["--execute"])):
-            result = self._cli("codex", action, "--target", str(root), "--json", *flags)
-            self._require_success(result, f"packaged Kael skill {action}")
-            if action == "doctor":
-                report = json.loads(result.stdout)
-                self.assertTrue(report["matches_source"])
-                self.assertEqual(report["evospec_direct"]["handoff"], "unavailable")
+        # Exercise all native entrypoints without the classic host fixture.
+        codex_home = self.home / ".codex"
+        codex_home.mkdir(exist_ok=True)
+        baseline = _tree_snapshot(codex_home)
+        for entry, scope in (("--kael-skill", ["--target", str(root)]),
+                             ("--default", ["--target", str(root)]), ("--default", ["--global"])):
+            for action, flags in (("install", [entry, "--execute"]), ("doctor", []),
+                                  ("uninstall", ["--execute"])):
+                result = self._cli("codex", action, *scope, "--json", *flags)
+                self._require_success(result, f"packaged {entry} {scope[0]} {action}")
+                if action == "doctor":
+                    report = json.loads(result.stdout)
+                    self.assertTrue(report["matches_source"])
+                    self.assertEqual(report["evospec_direct"]["handoff"], "unavailable")
+            self.assertEqual(baseline, _tree_snapshot(codex_home))
         self.assertEqual({"opencode.jsonc": b"{}\n"}, _tree_snapshot(root))
         (self.sandbox / "host.toml").write_text(
             'trusted_root=true\ndiscovery=true\nlaunch_dir="."\nproject_doc_max_bytes=32768\n'

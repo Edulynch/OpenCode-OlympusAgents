@@ -7,7 +7,7 @@
 | Objetivo | Primer paso |
 | --- | --- |
 | 💬 Usar Codex como siempre | Ejecuta `codex` en la raíz. La sesión controla el acceso y las aprobaciones. |
-| 🧭 Añadir Kael al proyecto | [Revisa el perfil sin conexión](#kael) con `olympus codex install`. |
+| 🧭 Iniciar con Kael | [Elige la activación automática o la skill](#kael). |
 | 🛠️ Pedir un parche de Git | [Elige los archivos](#work) con `olympus codex work`. |
 
 Solo la última ruta usa el entorno aislado de propuestas. OpenCode mantiene su soporte.
@@ -127,7 +127,7 @@ El perfil del proyecto y la vista previa de Studio son opcionales para `olympus 
 | Codex CLI 0.179.0 en Windows | Propuestas, perfiles y [resultados parciales del piloto][pilot] |
 | Codex Desktop en Windows | Sin validación independiente |
 | CLI de Linux o WSL | Falta validar la ejecución del equipo en ambos entornos |
-| Codex en la nube o global | Fuera del alcance de esta prueba |
+| Codex CLI global | Instrucciones personales y cinco agentes. Codex en la nube queda fuera de la prueba. |
 
 🛡️ En Windows no pudimos confirmar que cada especialista recibiera un encargo neutral. El cliente
 marca el mensaje inicial como cifrado. Verificar archivos no demuestra qué vieron o pudieron hacer
@@ -165,21 +165,51 @@ incompatible, la vista previa se detiene.
 
 <a id="kael"></a>
 
-## 📁 Instala Kael en tu proyecto
+## 🧭 Elige cómo iniciar Kael
 
 🧪 **Disponible en el código fuente posterior a v0.20.0.** La versión v0.20.0 aún requiere
 `--host`. Usa una CLI que incluya este cambio. Cierra Codex y abre PowerShell en la raíz
 de un repositorio Git de confianza. Conserva una copia de tus instrucciones locales.
 
+🔎 Elige **una** opción. Revisa las rutas antes de usar el comando con `--execute`.
+Las tres incluyen cinco especialistas. La activación automática añade un bloque que puedes
+retirar de `AGENTS.md`. Mantén tus instrucciones fuera del bloque. Se conservan tu modelo,
+los permisos y el aislamiento de Codex.
+
+### 📁 Automáticamente en este proyecto
+
+```powershell
+olympus codex install --default
+olympus codex install --default --execute
+olympus codex doctor --json
+```
+
+### 🌍 Automáticamente en todos tus proyectos
+
+Comprueba que `CODEX_HOME` apunta a tu directorio personal de Codex. Si no está definido,
+Olympus usa el directorio existente `~/.codex`. Las instrucciones de cada proyecto siguen vigentes.
+
+```powershell
+olympus codex install --global --default
+olympus codex install --global --default --execute
+olympus codex doctor --global --json
+```
+
+💬 Con cualquiera de las dos opciones automáticas, abre una sesión nueva con `codex` en la raíz
+del proyecto. Pregunta «¿Qué trabajo queda pendiente?» sin escribir prefijos ni elegir un perfil.
+Kael coordina el trabajo. Para solicitar un parche aislado, usa [Codex work](#work).
+
+### 🧩 Solo cuando lo pidas
+
 ```powershell
 olympus codex install --kael-skill
 olympus codex install --kael-skill --execute
+olympus codex doctor --json
 ```
 
-🔎 El primer comando muestra los cambios. Revisa las rutas antes de ejecutar el segundo.
-Olympus añade la skill, su política, cinco especialistas y el registro de propiedad.
-Conserva tu `AGENTS.md`. Si ya instalaste esta skill, revisa `olympus codex update`
-y aplica con `olympus codex update --execute`.
+Esta opción conserva intacto tu `AGENTS.md`. Abre `codex` y escribe `$kael` antes de tu solicitud.
+
+### 🧬 Conecta EvoSpec Direct en cada proyecto
 
 🧬 **Para retomar tareas con EvoSpec Direct**, usa [EvoSpec][evo] v0.19.0 o posterior.
 Puedes conectar Direct antes o después de instalar Kael. Si ya usas MCP, revisa primero
@@ -189,18 +219,21 @@ la guía de EvoSpec. La instalación de Kael nunca cambia el modo de integració
 evospec integrate codex --direct --dry-run
 evospec integrate codex --direct
 evospec doctor
-olympus codex doctor --json
 ```
+
+Repite el **diagnóstico de Olympus** de la opción elegida en ese mismo proyecto.
+Incluso con Kael global, cada proyecto necesita su propia integración de Direct.
 
 ✅ Busca `Codex readiness: READY (Direct, experimental)`, `matches_source: true` y
 `evospec_direct.handoff: native_thread`. Sin Direct puedes seguir usando Kael.
 El diagnóstico comprueba archivos locales. La sesión comprueba permisos, modelos y skills
 cuando los necesita. El piloto de seis roles permanece bloqueado.
 
-💬 Abre `codex` desde esa raíz y selecciona la skill local. Ejemplo de petición con consumo de cuota
+💬 Prueba esta petición en una sesión nueva. Añade `$kael` al inicio solo si elegiste la skill.
+Enviar la solicitud consume cuota.
 
 ```text
-$kael Retoma la funcionalidad activa con EvoSpec Direct. Resume qué falta y propón un plan sin escribir.
+Retoma la funcionalidad activa con EvoSpec Direct. Resume qué falta y propón un plan sin escribir.
 ```
 
 Codex consulta Direct en el hilo principal y entrega el contexto a Kael. Para guardar avances
@@ -227,6 +260,11 @@ ni comprobar permisos en vivo.
 
 ## 🔄 Actualiza o vuelve atrás
 
+Con la CLI actual, revisa `olympus codex update` y aplica con `olympus codex update --execute`.
+Para Kael global, usa `olympus codex update --global` y luego `olympus codex update --global --execute`.
+En los ejemplos avanzados, reemplaza `@target` por `--global` para la instalación global.
+Verifícala con `doctor --global --json`.
+
 Conserva intacta la copia original. Prepara otra copia de confianza con plantillas de Codex
 actualizadas. Sustituye `../olympus-next` por su ruta. Revisa los archivos antes de cada `--execute`.
 
@@ -250,22 +288,30 @@ olympus --source "$old" codex doctor --json
 
 ## 🧹 Quita el perfil
 
-Para deshacer la primera instalación o volver a OpenCode, revisa la eliminación y confirma la ruta.
+Antes de cambiar de modo, quita la instalación anterior. Para un proyecto o una skill, usa
 
 ```powershell
 olympus codex uninstall
 olympus codex uninstall --execute
 ```
 
-Olympus elimina únicamente los archivos gestionados intactos y las carpetas vacías que creó.
-EvoSpec se conserva por separado.
+🌍 Para retirar Kael global, usa
+
+```powershell
+olympus codex uninstall --global
+olympus codex uninstall --global --execute
+```
+
+Olympus retira su bloque intacto, sus archivos y las carpetas vacías que creó.
+Tus demás instrucciones y EvoSpec se conservan. Reinicia Codex al terminar.
 
 ## 🩺 Solución de problemas
 
 | Síntoma | Cómo seguir |
 | --- | --- |
 | No reconoce `codex` | Ejecuta los comandos desde esta copia del repositorio. |
-| Hay archivos al instalar | Revisa los conflictos con `install --kael-skill`. |
+| Hay dos perfiles de Olympus | Quita el perfil anterior en su ámbito antes de cambiar de modo. |
+| Otra guía tiene prioridad | Revisa `AGENTS.override.md`. Usa la skill del proyecto para conservarla. |
 | Falta espacio para instrucciones o el modelo | Revisa [los datos de entorno][host]. |
 | Hay cambios manuales o un bloqueo | Compara con tu respaldo y consulta la [recuperación][recovery]. |
 | El diagnóstico pasa y el piloto sigue bloqueado | Es normal. Consulta los [límites][pilot]. |

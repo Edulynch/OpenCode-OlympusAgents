@@ -17,6 +17,10 @@ Falta validar la ejecución de los seis roles en Codex con IA real.
 `olympus codex assess`. Revisa un parche local o comprueba el rol, la tarea, la ruta y los
 permisos declarados. Esta comprobación sin conexión nunca autoriza una escritura.
 
+🧪 [Consulta la prueba sin inferencia con y sin EvoSpec Direct][offline-workflow].
+
+[offline-workflow]: ../../specs/009-shared-olympus-core-for-opencode-and-codex/qualification-427.md
+
 <a id="work"></a>
 
 ## 🛠️ Trabaja con tu código

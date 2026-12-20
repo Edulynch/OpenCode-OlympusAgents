@@ -93,6 +93,8 @@ def settings(project):
 
 
 class Client:
+    budget = None
+
     def __init__(self, process, deadline):
         self.process = process
         self.deadline = deadline
@@ -114,7 +116,20 @@ class Client:
             left = self.deadline - time.monotonic()
             if left <= 0:
                 raise queue.Empty
-            event = self.messages.get(timeout=left)
+            if self.budget:
+                while True:
+                    halt = self.budget.root / "halt"
+                    if halt.exists():
+                        raise WorkError("Budget stopped: " + halt.read_text())
+                    try:
+                        event = self.messages.get(timeout=min(.1, left))
+                        break
+                    except queue.Empty:
+                        left = self.deadline - time.monotonic()
+                        if left <= 0:
+                            raise
+            else:
+                event = self.messages.get(timeout=left)
         except queue.Empty as exc:
             raise WorkError("Timed out waiting for Codex. No patch exported.") from exc
         require(isinstance(event, dict), "Codex disconnected. Check the client and work account.")
@@ -141,6 +156,8 @@ class Client:
 
     def check_hooks(self, **params):
         rows = self.rpc("hooks/list", **params)["data"]
+        if self.budget:
+            return self.budget.verify(rows)
         require(len(rows) == 1 and all(rows[0][key] == [] for key in ("hooks", "warnings", "errors")),
                 "Active or unresolved hooks in the work profile.")
 
@@ -173,11 +190,12 @@ class Client:
 
 
 @contextmanager
-def connect(exe, home, project, env, config):
+def connect(exe, home, project, env, config, *, budget=None):
     with subprocess.Popen([str(exe), "app-server", "--listen", "stdio://", "--strict-config", *options(config)],
                           cwd=project, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True, encoding="utf8") as process:
         client = Client(process, time.monotonic() + 300)
+        client.budget = budget
         reader = threading.Thread(target=client.pump, daemon=True)
         watchdog = threading.Timer(300, process.kill)
         watchdog.daemon = True
@@ -202,6 +220,26 @@ def connect(exe, home, project, env, config):
 def run(session, lab, project, renderer):
     exe = binary()
     home = profile(renderer)
-    with connect(exe, home, project, environment(home, lab), settings(project)) as client:
-        client.check_account()
-        return session.start(client, project, "openai")
+    return execute(session, lab, project, exe, home, environment(home, lab), settings(project))
+
+
+def execute(session, lab, project, exe, home, env, config, *, offline=False):
+    budget = session.budget
+    if budget:
+        budget.prepare(lab, config)
+        with connect(exe, home, project, env, config, budget=budget):
+            budget.trust(config)
+    with connect(exe, home, project, env, config, budget=budget) as client:
+        if offline:
+            require(config["model_provider"] == '"offline"'
+                    and client.rpc("account/read", refreshToken=False)["account"] is None)
+        else:
+            client.check_account()
+        try:
+            result = session.start(client, project, "offline" if offline else "openai")
+            if budget:
+                budget.finish(session.roles)
+            return result
+        finally:
+            if budget:
+                budget.stop(client.process)

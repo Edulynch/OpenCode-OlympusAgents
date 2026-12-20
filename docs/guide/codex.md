@@ -83,6 +83,22 @@ py -3 -I -B $cli @job --run
 Kael coordinates. All specialists can read the same input. Only Kovan can submit a proposal.
 Reviews are advisory. If the original files change during the request, Olympus withholds the patch.
 
+### 🎛️ Share a budget between Kael and Kovan
+
+Add `--budget REQUESTS INPUT OUTPUT` to limit the team to Kael and Kovan.
+Preview the limits before adding `--run`. For example, to allow up to eight model requests
+with thresholds of 90,000 input tokens and 4,000 output tokens, use
+
+```powershell
+py -3 -I -B $cli @job --budget 8 90000 4000
+```
+
+The client waits for the previous usage receipt before admitting another request.
+The last response can cross a token threshold. A blocked request ends the session without
+exporting a patch. These controls apply only to this session. They do not set a billing limit.
+Use `--json` to inspect `budget`, reported `usage` and `receipts_complete` after a run.
+Missing usage means consumption is unknown.
+
 ### ✅ Review and apply
 
 From your project root, use the exact PowerShell commands printed by Olympus. Inspect the patch,

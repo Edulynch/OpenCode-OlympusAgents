@@ -31,7 +31,12 @@ def _work(args, root, renderer, report):
                  + [("context", name) for name in args.context])
     sources = snapshot(target, selection, renderer)
     session = Session(sources, args.task, renderer.EXPERIMENTAL_EFFORTS)
-    files = render(root, renderer, session.writable)
+    files = render(root, renderer, session.writable, limited=args.budget is not None)
+    if args.budget is not None:
+        from .work_budget import Budget
+        require(all(0 < value <= 2**31 - 1 for value in args.budget), "Use three positive 32-bit budget limits.")
+        session.efforts = {"kovan": session.efforts["kovan"]}
+        session.budget = Budget(args.budget, report)
     report.update(model=MODEL, files=[src.describe() for src in sources.values()],
                   delivery="patch for human review" if session.writable else "advice only",
                   project_modified=False)
@@ -63,6 +68,8 @@ def _safe(text):
 
 
 def _show(report):
+    if "budget" in report:
+        print("Shared Kael/Kovan budget", report["budget"], "Usage", report.get("usage", "unavailable"))
     if "error" in report:
         print("Olympus stopped. " + report["error"])
         return

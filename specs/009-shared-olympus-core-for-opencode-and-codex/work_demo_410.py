@@ -153,9 +153,7 @@ class Script:
                     model_providers=('{offline={name="Fixture",base_url="http://127.0.0.1:'
                                      + str(server.server_port) + '/v1",wire_api="responses",request_max_retries=0,'
                                      'stream_max_retries=0,requires_openai_auth=false,supports_websockets=false}}'))
-                with native.connect(native.binary(), home, project, env, settings) as client:
-                    assert client.rpc("account/read", refreshToken=False)["account"] is None
-                    session.start(client, project, "offline")
+                native.execute(session, lab, project, native.binary(), home, env, settings, offline=True)
             finally:
                 server.shutdown()
                 thread.join()
@@ -173,7 +171,7 @@ def check(repo, name):
     return result.returncode
 
 
-def demo(root, scenario):
+def demo(root, scenario, budget=None):
     repo = root / ("Proyecto de práctica " + scenario)
     repo.mkdir()
     (repo / "invoice.py").write_bytes(ORIGINAL.encode())
@@ -182,10 +180,10 @@ def demo(root, scenario):
     (repo / ".codex").mkdir()
     (repo / ".codex/config.toml").write_bytes(b"outside-fixture-sentinel")
     (repo / "AGENTS.md").write_bytes(b"outside-fixture-sentinel")
-    exercise(root, repo, scenario)
+    exercise(root, repo, scenario, budget)
 
 
-def exercise(root, repo, scenario):
+def exercise(root, repo, scenario, budget=None):
     """Run against an already seeded disposable invoice fixture."""
     original = {p: p.read_bytes() for p in repo.rglob("*") if p.is_file()}
     assert check(repo, "test_invoice.py") == 1
@@ -197,6 +195,8 @@ def exercise(root, repo, scenario):
         args.extend(["--context", "invoice.py"])
     else:
         args.extend(["--file", "invoice.py", "--new", "test_zero.py"])
+    if budget:
+        args.extend(["--budget", *map(str, budget)])
     out = StringIO()
     with patch.object(native, "run", scripted.run), redirect_stdout(out):
         code = cli.main(args)
@@ -204,6 +204,15 @@ def exercise(root, repo, scenario):
     if scenario == "stale":
         original[repo / "invoice.py"] = b"# concurrent update\n"
     assert original == {p: p.read_bytes() for p in repo.rglob("*") if p.is_file()}
+    if budget:
+        n = len(scripted.requests)
+        assert result.get("usage") == dict(requests=n, input=50*n, output=10*n), result
+        if "error" in result:
+            assert n == min(budget[0], (budget[1]+49)//50, (budget[2]+9)//10)
+            assert code and "budget exhausted" in result["error"] and "patch" not in result
+            print("PASS budget", budget, "stopped at", n, "no patch")
+            return
+        assert n == 7
     assert scripted.requests and not scripted.failures, result
     if scenario in ("stale", "forged"):
         reason = "changed during" if scenario == "stale" else "Only the assigned Kovan"

@@ -148,7 +148,7 @@ def finish(host, ids, criterion):
     host.blocked()
 
 
-def exercise(base, enabled):
+def exercise(base, enabled, budget=None):
     repo = base / ("with-direct" if enabled else "without-direct")
     repo.mkdir()
     for name, content in (("invoice.py", demo.ORIGINAL), ("test_invoice.py", demo.CHECK),
@@ -174,7 +174,8 @@ def exercise(base, enabled):
     state = profile("doctor", *options)
     assert state["evospec_direct"]["installation"] == ("files_match" if enabled else "absent")
     assert state["integration_tools"] == [] and state["evospec_direct"]["kovan_configured_shell"] == "disabled"
-    for scenario in ("advice", "review" if enabled else "proposal"):
+    scenarios = ("proposal",) if budget else ("advice", "review" if enabled else "proposal")
+    for scenario in scenarios:
         calls = []
         collaboration = set()
         dispatch = Session.dispatch
@@ -192,13 +193,13 @@ def exercise(base, enabled):
             return result
 
         with patch.object(Session, "dispatch", observed), patch.object(Session, "item", observed_item):
-            demo.exercise(base, repo, scenario)
+            demo.exercise(base, repo, scenario, budget)
         assert ("kael", "read_sources") in calls
         if scenario == "advice":
             assert not collaboration and set(calls) == {("kael", "read_sources")}
         else:
             assert calls.count(("kovan", "propose")) == 1
-            assert (("vera", "read_sources") in calls) == enabled
+            assert (("vera", "read_sources") in calls) == (enabled and not budget)
         print("TOOLS", scenario, calls, sorted(collaboration))
     if enabled:
         finish(*pending)
@@ -236,8 +237,12 @@ def qualify():
             config.parent.mkdir()
             config.write_bytes(b'{}')
             baseline = {name: files(base / name) for name in ("HOME", "CODEX_HOME", "XDG_CONFIG_HOME", "APPDATA")}
-            for enabled in (False, True):
-                exercise(base, enabled)
+            limited = sys.argv[2:] == ["--budget"]
+            if limited:
+                for i, limits in enumerate(((3, 90000, 4000), (8, 99, 4000), (8, 90000, 10))):
+                    demo.demo(base, f"limit{i}", limits)
+            for enabled in ((True,) if limited else (False, True)):
+                exercise(base, enabled, (8, 90000, 4000) if limited else None)
                 assert not list(base.rglob("auth.json"))
                 assert all(files(base / name) == original for name, original in baseline.items())
                 profile = files(base / "USERPROFILE")

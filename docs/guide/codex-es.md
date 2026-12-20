@@ -86,6 +86,22 @@ Kael coordina. Todos los especialistas pueden consultar los mismos datos. Solo K
 una propuesta. Las revisiones son orientativas. Si cambias algún archivo seleccionado durante
 la tarea, Olympus descarta el parche.
 
+### 🎛️ Compartir un presupuesto entre Kael y Kovan
+
+Añade `--budget SOLICITUDES ENTRADA SALIDA` para limitar el equipo a Kael y Kovan.
+Revisa los límites antes de añadir `--run`. Este ejemplo permite hasta ocho solicitudes
+con umbrales de 90.000 tokens de entrada y 4.000 de salida.
+
+```powershell
+py -3 -I -B $cli @job --budget 8 90000 4000
+```
+
+El cliente espera el recibo de consumo anterior antes de admitir otra solicitud.
+La última respuesta puede superar un umbral de tokens. Una solicitud bloqueada termina la sesión
+sin exportar el parche. Estos controles solo se aplican a la sesión y no fijan un límite de facturación.
+Usa `--json` para consultar `budget`, el consumo registrado en `usage` y `receipts_complete`.
+Si falta el consumo, se desconoce cuánto se usó.
+
 ### ✅ Revisa y aplica
 
 Desde la raíz de tu proyecto, usa los comandos exactos de PowerShell que muestra Olympus.

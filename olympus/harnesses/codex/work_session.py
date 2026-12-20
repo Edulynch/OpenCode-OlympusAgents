@@ -13,7 +13,7 @@ def require(condition, message="Incomplete native session evidence. No patch exp
         raise WorkError(message)
 
 
-def render(root, renderer, writable):
+def render(root, renderer, writable, *, limited=False):
     models, _, adapters, identities, roles = renderer.checked_sources(root)
     efforts = renderer.EXPERIMENTAL_EFFORTS
     require("codex" in adapters and roles == {"kael", *efforts}
@@ -30,6 +30,8 @@ def render(root, renderer, writable):
 
     authority = renderer.read_text(root / "olympus/policies/authority.md").partition("\n\n")[2].partition("\n\n")[0]
     require(all(f"**{key}**" in authority for key in ("ALLOW", "ASK", "DENY")))
+    if limited:
+        efforts = {"kovan": efforts["kovan"]}
     roster = "\n".join(f"- {role} ({identities[role]})" for role in efforts)
     files = {"AGENTS.md": instructions("kael", "work.md", authority=authority, roster=roster)}
     for role, effort in efforts.items():
@@ -73,6 +75,8 @@ def tools(writable):
 
 
 class Session:
+    budget = None
+
     def __init__(self, sources, task, efforts):
         self.sources = sources
         self.task = task
@@ -151,6 +155,9 @@ class Session:
         data = event["params"]
         tid = data.get("threadId")
         require("id" not in event or method == "item/tool/call", "Unexpected request for an external effect.")
+        if self.budget and method in {"hook/started", "hook/completed"}:
+            self.budget.observe(method, data["run"])
+            return
         require(method not in {"error", "hook/started", "thread/compacted"}, "Native turn interrupted.")
         if method == "turn/started":
             turn = data["turn"]["id"]
@@ -255,6 +262,7 @@ class Session:
                 require(set(changed) <= self.readers[tid], "Read each affected source before proposing a change.")
                 self.patch, self.changed = patch, changed
             except WorkError as exc:
+                require(not self.budget, "Rejected proposal. Budgeted work stops without a retry.")
                 self.rejections += 1
                 require(self.rejections <= 1, "Kovan could not produce unambiguous edits.")
                 result = dict(success=False, errorMessage=str(exc))

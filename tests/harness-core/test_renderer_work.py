@@ -7,12 +7,13 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import tomllib
 import unittest
 from unittest.mock import Mock, patch
 
 from olympus import cli
-from olympus.harnesses.codex import changes, work_client, work_session
+from olympus.harnesses.codex import changes, work_budget, work_client, work_session
 from scripts import render_harnesses as renderer
 
 
@@ -43,6 +44,42 @@ class WorkTests(unittest.TestCase):
         self.assertEqual(ok, status == 0, stream.getvalue())
         self.assertNotIn("secret-sentinel", stream.getvalue())
         return json.loads(stream.getvalue())
+
+    def test_shared_budget_preview_and_invalid_thresholds(self):
+        args = ["work", "--target", str(self.project), "--file", EDIT["file"], "--task", "Repair"]
+        with patch.object(work_client, "run", side_effect=AssertionError):
+            self.assertNotIn("budget", self.command(*args))
+            view = self.command(*args, "--budget", "8", "90000", "4000")
+            self.assertEqual(view["budget"], dict(requests=8, input=90000, output=4000))
+            self.command(*args, "--budget", "8", "0", "4000", ok=False)
+
+    def test_shared_budget_pairs_receipts_before_allowing_more_work(self):
+        guard = work_budget.Budget([2, 100, 20], {})
+        guard.prepare(self.area, {})
+        root = guard.root
+        before = dict(hook_event_name="PreModelRequest", thread_id="root", model=work_session.MODEL,
+                      attempt_number=1, kind="sampling", request_id="one")
+        for invalid in (dict(attempt_number=2), dict(kind="compact"), dict(model="other"), dict(agent_type="vera")):
+            with self.assertRaises(ValueError):
+                work_budget.admit(root, {**before, **invalid})
+        work_budget.admit(root, before)
+        after = dict(before, hook_event_name="PostModelRequest", status="completed",
+                     token_usage=dict(input_tokens=40, output_tokens=3))
+        for invalid in (dict(token_usage=None), dict(request_id="wrong"), dict(status="failed")):
+            with self.assertRaises(ValueError):
+                work_budget.admit(root, {**after, **invalid})
+        child = dict(request_id="two", agent_type="kovan", thread_id="child")
+        worker = threading.Thread(target=work_budget.admit, args=(root, {**before, **child}))
+        worker.start()
+        worker.join(.1)
+        self.assertTrue(worker.is_alive())
+        work_budget.admit(root, after)
+        worker.join(3)
+        self.assertFalse(worker.is_alive())
+        work_budget.admit(root, {**after, **child})
+        self.assertEqual(work_budget.totals(work_budget.meter(root)), dict(requests=2, input=80, output=6))
+        with self.assertRaisesRegex(ValueError, "budget exhausted"):
+            work_budget.admit(root, dict(before, request_id="three"))
 
     def request(self, *, role="kovan", effect="write", option="--file", ok=True, extra=(), **overrides):
         values = dict(trusted_root=self.project.as_posix(), task="Repair", actor=role,

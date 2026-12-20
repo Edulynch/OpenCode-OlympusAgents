@@ -106,6 +106,8 @@ def parser() -> Parser:
     codex.add_argument("--file", action="append", default=[], help="allow a proposal for this relative text file")
     codex.add_argument("--context", action="append", default=[], help="include this relative file for reading only")
     codex.add_argument("--new", action="append", default=[], help="allow a new relative file in the proposal")
+    codex.add_argument("--budget", nargs=3, type=int, metavar=("REQUESTS", "INPUT", "OUTPUT"),
+                       help="limit work to Kael and Kovan with shared request and token thresholds")
     codex.add_argument("--run", action="store_true", help="send work to Codex using the isolated ChatGPT profile")
     codex.add_argument("--host", type=Path, help="offline Experimental host TOML for rendering and diagnosis")
     codex.add_argument("--evidence", type=Path, help="reviewed offline integration evidence TOML")
@@ -1613,7 +1615,7 @@ def _main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "codex":
             from .harnesses.codex import project
-            for flag in ("--target", "--source", "--host", "--evidence", "--candidate", "--read", "--recipient", "--task"):
+            for flag in ("--target", "--source", "--host", "--evidence", "--candidate", "--read", "--recipient", "--task", "--budget"):
                 if sum(item.split("=", 1)[0] == flag for item in arguments) > 1:
                     raise CLIError(f"Repeated {flag} is ambiguous.", 2)
             if args.kael_skill and args.action != "install":
@@ -1621,6 +1623,8 @@ def _main(argv: list[str] | None = None) -> int:
             account = args.action in ("login", "logout")
             if not account and args.target is None:
                 raise CLIError("--target is required for this Codex action.", 2)
+            if args.budget is not None and args.action != "work":
+                raise CLIError("--budget is only available for codex work.", 2)
             if args.action == "assess":
                 from .harnesses.codex import scope
                 if args.run or args.execute or args.evidence or args.read or args.recipient or args.candidate:

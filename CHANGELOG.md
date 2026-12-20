@@ -23,7 +23,7 @@ For Fast Install and Fast Uninstall, see the [v0.21.0 installation guide](https:
 
 ## Verify installation
 
-Confirm `olympus version` reports `v0.21.0`. From the project root, run `olympus codex doctor --json` for a local profile or `olympus codex doctor --global --json` for global Kael. For OpenCode, run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.21.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+For a read-only version check, confirm `olympus version` reports `v0.21.0`. From the project root, run `olympus codex doctor --json` for a local profile or `olympus codex doctor --global --json` for global Kael. For OpenCode, run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.21.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
 
 ## v0.20.0
 

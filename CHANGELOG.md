@@ -18,11 +18,11 @@
 
 ## Installation
 
-Install the [v0.20.0 CLI](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/README.md#fast-install) with uv. For OpenCode, run `olympus install` to refresh global resources. For Codex CLI, skip the OpenCode setup.
+For Fast Install and Fast Uninstall, see the [v0.20.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/docs/INSTALLATION.md). Install the CLI with uv. For OpenCode, run `olympus install` to refresh global resources. For Codex CLI, skip the OpenCode setup.
 
 ## Verify installation
 
-Confirm `olympus version` reports `v0.20.0`. For Codex, preview a task without `--run`. For OpenCode, run `olympus doctor --scope global`. See the [installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/docs/INSTALLATION.md).
+For a read-only check, confirm `olympus version` reports `v0.20.0`. For Codex, preview a task without `--run`. For OpenCode, run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
 
 ## v0.19.2
 

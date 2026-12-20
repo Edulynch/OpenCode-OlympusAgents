@@ -77,3 +77,15 @@ work. The standard project profile still disables Kovan's shell.
 OpenCode model execution, other platforms and the six-role pilot. This result does not satisfy
 #410 L3 or L4. [#428](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428) requires
 a separate decision and budget before any live task.
+
+## Follow-up · project skill without a host file
+
+The updated runner starts at the Git root and compares the project before and after preview.
+It installs the explicit skill without host observations, checks native repository skill discovery
+with an ephemeral Codex App Server, then reads the selected Feature at revision 7 through ordinary
+Direct in the fixture thread. Removing Direct makes the route unavailable without removing Kael.
+
+On Windows x64, Codex CLI 0.179.0 and EvoSpec v0.19.0, the default and `--budget` runs passed.
+OpenCode protocol readback agreed with Direct at revision 10. The budget run also exercised all
+three admission stops. This supplements the original rehearsal. No user account, live provider,
+model-driven choice of commands, protected confirmation or exclusive native writer was tested.

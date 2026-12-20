@@ -1,6 +1,6 @@
 """Exercise CLI ownership on disposable Windows and Linux projects, without a client."""
 
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import chdir, redirect_stdout, redirect_stderr
 from hashlib import sha256
 from io import StringIO
 import json
@@ -92,6 +92,63 @@ class CodexProjectTests(unittest.TestCase):
                     binding_sha256=sha256(binding.encode()).hexdigest())
         manifest.write_text(json.dumps(data), encoding="utf-8")
         return skill, manifest
+
+    def local(self, action, *options, ok=True):
+        stream = StringIO()
+        with chdir(self.target), redirect_stdout(stream), redirect_stderr(stream):
+            code = cli.main(["--source", str(ROOT), "codex", action, "--json", *options])
+        self.assertEqual(code == 0, ok, stream.getvalue())
+        return json.loads(stream.getvalue()) if ok else None
+
+    def test_native_skill_without_manual_host(self):
+        self.local("install", "--kael-skill", "--execute", ok=False)
+        self.assertEqual(snapshot(self.home), self.initial)
+        (self.target / ".git").mkdir()
+        self.local_project()
+        before = snapshot(self.home)
+        preview = self.local("install", "--kael-skill")
+        self.assertEqual(set(preview["changes"]), {*project.SKILL_FILES, project.STATE})
+        self.assertEqual(snapshot(self.home), before)
+        self.local("install", "--kael-skill", "--execute")
+        state = self.local("doctor")
+        self.assertTrue(state["matches_source"])
+        self.assertEqual(state["pilot"], "blocked")
+        self.assertEqual(state["evospec_direct"]["handoff"], "unavailable")
+        self.assertEqual(self.local("update", "--execute")["changes"], [])
+        self.local("uninstall", "--execute")
+        self.assertEqual(snapshot(self.home), before)
+
+    def test_native_handoff_checks_files_at_use_time(self):
+        skill, manifest = self.direct_files()
+        self.local("install", "--kael-skill", "--execute")
+        direct = self.local("doctor")["evospec_direct"]
+        self.assertEqual(direct["handoff"], "native_thread")
+        self.assertEqual(direct["runtime_binding"], "unknown")
+        self.assertEqual(direct["kovan_configured_shell"], "disabled")
+        self.host.write_text(HOST + "[direct]\nshell_enabled = false\n")
+        self.assertEqual(self.invoke("doctor")["evospec_direct"]["handoff"], "unavailable")
+        for path in (skill, manifest):
+            original = path.read_bytes()
+            path.write_bytes(original + b"changed")
+            self.assertEqual(self.local("doctor")["evospec_direct"]["handoff"], "unavailable")
+            path.write_bytes(original)
+        self.local("uninstall", "--execute")
+        self.assertTrue(skill.is_file() and manifest.is_file())
+
+    def test_hostless_skill_keeps_local_conflict_and_budget_checks(self):
+        (self.target / ".git").mkdir()
+        (self.target / ".codex").mkdir()
+        config = self.target / ".codex/config.toml"
+        for value in ("project_doc_max_bytes = 8", "agents.enabled = false"):
+            config.write_text(value)
+            before = snapshot(self.home)
+            self.local("install", "--kael-skill", "--execute", ok=False)
+            self.assertEqual(snapshot(self.home), before)
+        config.unlink()
+        self.host.write_text(HOST.replace("gpt-6-luna", "missing"))
+        self.local("install", "--kael-skill", "--host", str(self.host), "--execute", ok=False)
+        self.local("install", "--target", str(self.target), "--execute", ok=False)
+        self.assertFalse((self.target / project.STATE).exists())
 
     def test_direct_file_evidence_is_independent_of_snapshots_and_execution(self):
         self.invoke("install", execute=True)

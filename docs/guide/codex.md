@@ -162,76 +162,57 @@ profile alone provides no such editor. A missing model or incompatible effort bl
 
 <a id="kael"></a>
 
-## 📁 Prepare the project profile
+## 📁 Install Kael in your project
 
-We checked the skill on Windows with PowerShell 7, Python 3.11 and Codex CLI 0.179.0.
-Start in a trusted checkout that contains `olympus codex`. Keep this terminal open.
-The examples use the source tree so they also work before release. No installed CLI is needed.
-
-1. Keep your current OpenCode setup. Leave older Codex files and personal settings untouched.
-2. Close the target client. Create a fresh temporary folder and **simulated** host observations.
-3. Review the preview. These values only describe the fixture. They do not test your account.
+🧪 **Available in source after v0.20.0.** Version v0.20.0 still requires `--host`.
+Use a CLI that includes this change. Close Codex and open PowerShell at the root of
+a trusted Git repository. Keep a backup of your local instructions.
 
 ```powershell
-$lab = Join-Path ([IO.Path]::GetTempPath()) ("olympus-" + [guid]::NewGuid())
-$project = Join-Path $lab "demo"
-$hostFile = Join-Path $lab "host.toml"
-New-Item -ItemType Directory -Path $project | Out-Null
-@'
-trusted_root = true
-discovery = true
-launch_dir = "."
-project_doc_max_bytes = 32768
-
-[models]
-gpt-6-luna = ["low", "medium", "high"]
-'@ | Set-Content -LiteralPath $hostFile -Encoding utf8NoBOM
+olympus codex install --kael-skill
+olympus codex install --kael-skill --execute
 ```
 
-### 🧭 Add Kael without replacing local instructions
+🔎 Review the paths in the first command before running the second. Olympus adds the skill,
+its policy, five specialists and an ownership record. It preserves your `AGENTS.md`.
+For an existing Kael skill, preview `olympus codex update` and apply with
+`olympus codex update --execute`.
 
-For a first trial, keep the temporary folder. For an existing repository, set
-`$project = (Resolve-Path "../my-project").Path` to its trusted root, outside this checkout.
-Replace the simulated observations with [your own checks][host]. Keep a backup and close Codex.
+🧬 **To resume tasks with EvoSpec Direct**, use [EvoSpec][evo] v0.19.0 or later.
+You can connect Direct before or after installing Kael. If you already use MCP, check
+the EvoSpec guide first. Kael setup never switches your integration mode.
 
 ```powershell
-$setup = @("codex", "install", "--target", $project, "--host", $hostFile, "--kael-skill")
-python -B -m olympus @setup
+evospec integrate codex --direct --dry-run
+evospec integrate codex --direct
+evospec doctor
+olympus codex doctor --json
 ```
 
-Review the eight paths. Expect `SKILL.md` and `agents/openai.yaml` in `.agents/skills/kael/`,
-five specialist files in `.codex/agents/` and `.olympus-codex.json`. Your guides, configuration,
-EvoSpec Direct and custom agents stay in place. Resolve any [conflicts][recovery] before continuing.
+✅ Look for `Codex readiness: READY (Direct, experimental)`, `matches_source: true` and
+`evospec_direct.handoff: native_thread`. Kael also works without Direct.
+The diagnostic checks local files. The session must check permissions, available models
+and skill discovery when needed. The six-role pilot stays blocked.
 
-💡 For the original empty-project setup, omit `--kael-skill` from `$setup` and preview again.
-That mode creates `AGENTS.md` instead of the two skill files. Choose one mode per project.
+💬 Start `codex` at that root and select the local skill. Sending a request consumes quota.
 
-```powershell
-python -B -m olympus @setup --execute
-python -B -m olympus codex profiles --target "$project"
-python -B -m olympus codex doctor --target "$project" --host "$hostFile" --json
+```text
+$kael Resume the active Feature with EvoSpec Direct. Summarize remaining tasks and propose a plan without writing.
 ```
 
-✅ Expect `entrypoint: explicit_skill`, seven owned files, `matches_source: true` and `pilot: blocked`.
-The original profile shows `project_guide` and six files. Later commands read the chosen mode
-from the ownership record. Both profiles keep the same specialist permissions.
+Codex reads Direct in the primary thread and passes context to Kael. Request ordinary
+progress updates explicitly. The thread needs permission and a current revision.
+Protected decisions remain pending. Specialist shells stay disabled.
 
-💬 In a new native `codex` session at the project root, type `$kael` to select the skill explicitly.
-Check that the listed skill belongs to this project. Stop if the name is missing or ambiguous.
-A listing confirms discovery only. Sending a request can consume quota.
-
-Open this project in Studio to inspect the same profile. End the session before using the CLI again.
-
-```powershell
-python -B -m olympus profiles --web --codex-target "$project" --codex-host "$hostFile"
-```
+🧰 Outside a recognized root, use an absolute `--target`. The classic `AGENTS.md` profile and
+advanced assessment still require [host observations][host]. These examples assume the project root.
 
 ## 🔌 Check integrations
 
 [Engram][engram] and [EvoSpec][evo] are optional. Check the default state without connecting to either.
 
 ```powershell
-python -B -m olympus codex integrations --target "$project" --json
+olympus codex integrations --json
 ```
 
 `integrations` lists [reviewed snapshots][snapshots]. A value of `absent` means none was supplied.
@@ -245,20 +226,20 @@ Keep the original checkout unchanged. Use a second trusted checkout with revised
 Replace `../olympus-next` with its path. Preview first and inspect the file list before each `--execute`.
 
 ```powershell
-$old = (Get-Location).Path
+$old = (Resolve-Path "../olympus-previous").Path
 $new = (Resolve-Path "../olympus-next").Path
-$target = @("--target", $project, "--host", $hostFile)
-python -B -m olympus --source "$new" codex update @target
-python -B -m olympus --source "$new" codex update @target --execute
+$target = @("--target", (Get-Location).Path)
+olympus --source "$new" codex update @target
+olympus --source "$new" codex update @target --execute
 ```
 
 A changed update retains one previous set of file hashes. To restore it, use the exact original
 source and the same host observations. Rollback consumes that history. Skip this step after a no-op.
 
 ```powershell
-python -B -m olympus --source "$old" codex rollback @target
-python -B -m olympus --source "$old" codex rollback @target --execute
-python -B -m olympus codex doctor --target "$project" --host "$hostFile" --json
+olympus --source "$old" codex rollback @target
+olympus --source "$old" codex rollback @target --execute
+olympus --source "$old" codex doctor --json
 ```
 
 ## 🧹 Remove the profile
@@ -266,12 +247,12 @@ python -B -m olympus codex doctor --target "$project" --host "$hostFile" --json
 To undo a first install or return to OpenCode, preview removal and confirm the target.
 
 ```powershell
-python -B -m olympus codex uninstall --target "$project"
-python -B -m olympus codex uninstall --target "$project" --execute
+olympus codex uninstall
+olympus codex uninstall --execute
 ```
 
-Only intact managed files and empty directories created by Olympus are removed. Your temporary
-folder and external host file remain yours. No global uninstall is needed.
+Only intact managed files and empty directories created by Olympus are removed. EvoSpec
+remains installed independently.
 
 ## 🩺 Troubleshooting
 

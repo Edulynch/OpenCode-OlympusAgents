@@ -328,6 +328,18 @@ agents, account entitlements or effective permissions. Both commands are read-on
 
 #### Existing projects and explicit activation
 
+At a trusted Git root, preview `olympus codex install --kael-skill` and repeat with `--execute`.
+The project skill can render directly from Core within a 32 KiB local ceiling. No client,
+credentials or catalog are queried. Runtime discovery and Luna availability remain unverified.
+Explicit host observations are optional here and still validated when supplied. The classic
+guide, assessment and mediated experiments retain their separate requirements.
+
+For a project with EvoSpec Direct, the native thread can read and record explicitly requested
+ordinary progress before or after Kael coordination. Run `olympus codex doctor --json` and
+`evospec doctor` first. This does not authorize a specialist, change the sandbox or start a model.
+Kovan-only requests still require the [bound executor](#optional-evospec-direct-executor).
+
+
 Use [`install --kael-skill`](guide/codex.md#kael) for a trusted repository with local instructions.
 The `explicit_skill` mode writes `.agents/skills/kael/SKILL.md`, its `agents/openai.yaml`
 [invocation policy](https://developers.openai.com/codex/skills/), five agent files and the
@@ -385,6 +397,7 @@ EvoSpec, connecting to MCP or changing the project.
 | JSON field under `evospec_direct` | Evidence |
 | --- | --- |
 | `snapshot` | Same value as `integrations.evospec`. A missing snapshot says nothing about local files. |
+| `handoff` | Skill doctor only. `native_thread` identifies a local route, subject to runtime checks. |
 | `installation` | `files_match` means the schema 2 manifest and skill digest match. |
 | `runtime_binding` | `matches_supplied_paths`, `stale` or `unknown` without matching files and both paths. |
 | `kovan_configured_shell` | `disabled` for an intact managed agent that disables its shell, otherwise `unknown`. |

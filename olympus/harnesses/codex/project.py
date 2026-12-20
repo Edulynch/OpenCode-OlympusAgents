@@ -188,17 +188,21 @@ def plan(args, source, renderer, report):
         except renderer.RenderError:
             report["conflicts"].append("shadowing guide, project configuration or extra agent")
     if action in ("doctor", "install", "update", "rollback"):
-        if args.host is None:
-            raise Blocked("supply --host with offline discovery and model observations")
+        local_skill = explicit and hasattr(renderer, "codex_skill_outputs")
+        if args.host is None and not local_skill:
+            raise Blocked("supply --host for the classic guide or use install --kael-skill")
         report["compatibility"] = "unverified or incompatible"
-        renderer._validate_output_path(args.host, directory=False)
-        if not args.host.is_file() or args.host.stat().st_size > 65536:
-            raise Blocked("missing or oversized host observations")
+        host = None
         try:
-            host = renderer.read_toml(args.host)
-            observations = diagnostics.host_observations(host)
-            output = renderer.experimental_outputs(source, host)
-            limit = host["project_doc_max_bytes"]
+            if args.host is not None:
+                renderer._validate_output_path(args.host, directory=False)
+                if not args.host.is_file() or args.host.stat().st_size > 65536:
+                    raise Blocked("missing or oversized host observations")
+                host = renderer.read_toml(args.host)
+                observations = diagnostics.host_observations(host)
+            render = renderer.codex_skill_outputs if local_skill else renderer.experimental_outputs
+            output = render(source, host)
+            limit = renderer.SKILL_BYTE_LIMIT if host is None else host["project_doc_max_bytes"]
         except (ValueError, renderer.RenderError):
             raise Blocked("check host discovery, instruction budget, model inventory and overrides") from None
         desired = {path.relative_to(source).as_posix(): value.encode() for path, value in output.items()}
@@ -213,7 +217,8 @@ def plan(args, source, renderer, report):
             except (ValueError, OSError, renderer.RenderError, RecursionError):
                 report["conflicts"].append("cannot verify project guides, configuration, agents or skills")
         if not report["conflicts"]:
-            report["compatibility"] = "compatible with supplied observations only"
+            report["compatibility"] = ("local files checked; runtime unverified" if host is None
+                                       else "compatible with supplied observations only")
         hashes = {name: _digest(value) for name, value in desired.items()}
         report["matches_source"] = bool(state and hashes == observed)
     if action in ("doctor", "integrations") and not (report["conflicts"] and args.read):
@@ -223,6 +228,14 @@ def plan(args, source, renderer, report):
         report["evospec_direct"] = diagnostics.diagnose(
             root, renderer, observations, report["integrations"]["evospec"], before[kovan] if intact else None
         )
+        if explicit and action == "doctor":
+            direct = report["evospec_direct"]
+            ready = (local_skill and not report["conflicts"] and report.get("matches_source")
+                     and direct["installation"] == "files_match" and direct["runtime_binding"] != "stale"
+                     and direct["effective_shell"] != "reported_no"
+                     and direct["skill_discovery"] != "reported_no"
+                     and direct["execution"] != "reported_no" and direct["kovan_configured_shell"] == "disabled")
+            direct["handoff"] = "native_thread" if ready else "unavailable"
     if report["conflicts"]:
         raise Blocked("unowned, modified, missing or shadowed project files")
     if action == "integrations":

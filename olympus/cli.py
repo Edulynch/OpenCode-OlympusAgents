@@ -99,7 +99,7 @@ def parser() -> Parser:
               'olympus codex work --target . --file src/math.py --task "Fix rounding"')
     codex.add_argument("action", choices=("install", "update", "rollback", "uninstall", "doctor", "profiles",
                                           "integrations", "assess", "work", "login", "logout"))
-    codex.add_argument("--target", type=Path, help="existing project for work, absolute project path for setup")
+    codex.add_argument("--target", type=Path, help="project path (defaults to current project root for the Kael skill)")
     codex.add_argument("--kael-skill", action="store_true",
                        help="install Kael as an explicit project skill, preserving local guides")
     codex.add_argument("--task", help="work request in your language")
@@ -109,7 +109,7 @@ def parser() -> Parser:
     codex.add_argument("--budget", nargs=3, type=int, metavar=("REQUESTS", "INPUT", "OUTPUT"),
                        help="limit work to Kael and Kovan with shared request and token thresholds")
     codex.add_argument("--run", action="store_true", help="send work to Codex using the isolated ChatGPT profile")
-    codex.add_argument("--host", type=Path, help="offline Experimental host TOML for rendering and diagnosis")
+    codex.add_argument("--host", type=Path, help="optional observations for Kael, required for classic guide or assessment")
     codex.add_argument("--evidence", type=Path, help="reviewed offline integration evidence TOML")
     codex.add_argument("--candidate", help="expected immutable candidate ID for the evidence")
     codex.add_argument("--read", choices=("engram", "evospec"), help="show one supplied evidence item")
@@ -1621,6 +1621,13 @@ def _main(argv: list[str] | None = None) -> int:
             if args.kael_skill and args.action != "install":
                 raise CLIError("Use --kael-skill with install only. Later actions use the ownership manifest.", 2)
             account = args.action in ("login", "logout")
+            if args.target is None and (args.kael_skill or args.action in (
+                    "doctor", "profiles", "integrations", "update", "rollback", "uninstall")):
+                here = Path.cwd()
+                if not ((here / ".git").exists() or (here / project.STATE).is_file()
+                        or (here / ".evospec/codex-resources.json").is_file()):
+                    raise CLIError("Run at the project root or supply an absolute --target.", 2)
+                args.target = here
             if not account and args.target is None:
                 raise CLIError("--target is required for this Codex action.", 2)
             if args.budget is not None and args.action != "work":

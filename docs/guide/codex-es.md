@@ -167,9 +167,9 @@ incompatible, la vista previa se detiene.
 
 ## 🧭 Elige cómo iniciar Kael
 
-🧪 **Disponible en el código fuente posterior a v0.20.0.** La versión v0.20.0 aún requiere
-`--host`. Usa una CLI que incluya este cambio. Cierra Codex y abre PowerShell en la raíz
-de un repositorio Git de confianza. Conserva una copia de tus instrucciones locales.
+🧪 **Requiere OlympusAgents v0.21.0 o posterior.** Compruébalo con `olympus version`.
+Cierra Codex y abre PowerShell en la raíz de un repositorio Git de confianza.
+Guarda una copia de tus instrucciones. Estas tres opciones funcionan sin crear `host.toml` a mano.
 
 🔎 Elige **una** opción. Revisa las rutas antes de usar el comando con `--execute`.
 Las tres incluyen cinco especialistas. La activación automática añade un bloque que puedes

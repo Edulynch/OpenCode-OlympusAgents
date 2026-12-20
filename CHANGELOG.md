@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## v0.21.0
+
+### Highlights
+
+- Start Codex CLI with Kael automatically. Preview one project with `olympus codex install --default` or all projects with `olympus codex install --global --default`. Review the paths before adding `--execute`.
+- Prefer to ask for Kael by name? Use `olympus codex install --kael-skill` to preview the optional `$kael` skill. All three options include five native specialists and work without a manual `host.toml`.
+- Keep your own instructions outside the managed block in `AGENTS.md`. Updates and removal preserve that text. Switch modes by uninstalling the old setup first.
+- Resume work with EvoSpec Direct in the current project without MCP. Connect each project separately, even when Kael is global.
+- [English guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.21.0/docs/guide/codex.md#kael) · [Guía en español](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.21.0/docs/guide/codex-es.md#kael)
+
+### Capability limits
+
+- Codex remains experimental. [Windows discovery checks](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.21.0/specs/010-default-kael-for-codex-cli/evidence.md) confirmed the guide and five specialist definitions on Codex CLI 0.179.0 without running a model. Six-role execution and autonomous writes remain unqualified.
+- Kael inherits the session model and permissions. Protected EvoSpec decisions still require human review. OpenCode remains the supported runtime.
+
+## Installation
+
+For Fast Install and Fast Uninstall, see the [v0.21.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.21.0/docs/INSTALLATION.md). Install the CLI with uv. For OpenCode, run `olympus install` to refresh global resources. For Codex, choose one setup in the guide above.
+
+## Verify installation
+
+For a read-only version check, confirm `olympus version` reports `v0.21.0`. From the project root, run `olympus codex doctor --json` for a local profile or `olympus codex doctor --global --json` for global Kael. For OpenCode, run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.21.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.20.0
 
 ### Highlights

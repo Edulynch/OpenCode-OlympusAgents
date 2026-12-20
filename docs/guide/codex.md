@@ -164,9 +164,9 @@ profile alone provides no such editor. A missing model or incompatible effort bl
 
 ## 🧭 Choose how Kael starts
 
-🧪 **Available in source after v0.20.0.** Version v0.20.0 still requires `--host`.
-Use a CLI that includes this change. Close Codex and open PowerShell at the root of
-a trusted Git repository. Keep a backup of your local instructions.
+🧪 **Requires OlympusAgents v0.21.0 or later.** Check with `olympus version`.
+Close Codex and open PowerShell at the root of a trusted Git repository.
+Back up your local instructions. These three options work without a manual `host.toml`.
 
 🔎 Choose **one** option. Preview the paths before running the command with `--execute`.
 Each option includes five specialists. Automatic setup adds a removable block to `AGENTS.md`.

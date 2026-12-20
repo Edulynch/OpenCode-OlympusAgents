@@ -29,17 +29,17 @@ ejecuta solo el primero y continúa en la sección de Codex.
 🔄 **¿Ya usas Olympus con OpenCode?** Instala la [última versión estable][latest] con los mismos dos comandos.
 Conservas tu perfil personalizado y las extensiones activadas.
 
-📌 Cambia `v0.20.0` por la versión publicada que prefieras (`vX.Y.Z`).
+📌 Cambia `v0.21.0` por la versión publicada que prefieras (`vX.Y.Z`).
 
 ```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.20.0
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.21.0
 olympus install
 ```
 
-✅ Verifica con `olympus version` y `olympus doctor --scope global`.
+✅ Verifica la CLI con `olympus version`. Para OpenCode, ejecuta `olympus doctor --scope global`.
 
-💡 `olympus update` te muestra el comando de instalación si hay una versión nueva. Olympus se instala
-solo en OpenCode, de forma global para tu usuario. Kael es el agente inicial.
+💡 `olympus update` muestra el comando de instalación si hay una versión nueva.
+`olympus install` configura OpenCode de forma global para tu usuario. Kael es el agente inicial.
 
 [📖 Antes de v0.17.0](docs/INSTALLATION.md#install-a-specific-version)
 
@@ -115,8 +115,8 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 🧭 **Inicia con Kael** · [Elige un proyecto, todos o la skill `$kael`](docs/guide/codex-es.md#kael).
 Con la activación automática, abre `codex` y haz tu pregunta. Desktop es opcional.
 
-🧬 **EvoSpec Direct** · Retoma el trabajo en cada proyecto conectado sin MCP. Estas opciones
-están en el código fuente posterior a v0.20.0. La CLI v0.20.0 aún requiere `--host`.
+🧬 **EvoSpec Direct** · Retoma el trabajo sin MCP. Conecta cada proyecto por separado, incluso con Kael global.
+Las tres opciones de Kael funcionan sin crear un archivo `host.toml` a mano.
 
 🔎 **Prueba sin consumir cuota.** Cambia `README.md` por un archivo de texto de tu proyecto.
 

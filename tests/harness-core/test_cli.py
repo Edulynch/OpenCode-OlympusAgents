@@ -318,7 +318,7 @@ class SliceA(unittest.TestCase):
         for text in ("--source CHECKOUT", "olympus version", "olympus update", "olympus doctor --scope global",
                      "olympus veyra set-effort high",
                      "olympus config reset --scope global",
-                     "agents, models", "config check, config apply, config recover",
+                     "opencode assess", "agents, models", "config check, config apply, config recover",
                      "models set-family", "agents set-model", "olympus <command> --help"):
             self.assertIn(text, help_result.stdout)
         self.assertLessEqual(len(help_result.stdout.splitlines()), 25)

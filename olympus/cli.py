@@ -44,8 +44,8 @@ class RootParser(Parser):
 
     def format_help(self) -> str:
         return (
-            self.format_usage() + "\n"
-            "Olympus global CLI. Manage OpenCode or run olympus profiles for Studio.\n"
+            self.format_usage()
+            + "Olympus global CLI. Manage OpenCode or run olympus profiles for Studio.\n"
             "\n"
             "Examples:\n"
             "  olympus version                Show the release version\n"

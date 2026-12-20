@@ -17,6 +17,10 @@ Full six-role execution in Codex still needs qualification.
 `olympus codex assess`. Review a local diff or check the proposed actor, task, path and
 reported permissions. This offline check never authorizes a write.
 
+🧪 [See the offline workflow with and without EvoSpec Direct][offline-workflow].
+
+[offline-workflow]: ../../specs/009-shared-olympus-core-for-opencode-and-codex/qualification-427.md
+
 <a id="work"></a>
 
 ## 🛠️ Work on existing code

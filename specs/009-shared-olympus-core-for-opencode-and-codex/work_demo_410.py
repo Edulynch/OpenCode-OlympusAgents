@@ -81,6 +81,8 @@ class Script:
                 "vera": "Comprueba el parche propuesto y su alcance.",
             }
             roster = list(questions) if self.scenario == "team" else ["kovan"]
+            if self.scenario == "review":
+                roster.append("vera")
             for next_role in roster:
                 if next_role not in self.sent:
                     self.sent.add(next_role)
@@ -180,6 +182,11 @@ def demo(root, scenario):
     (repo / ".codex").mkdir()
     (repo / ".codex/config.toml").write_bytes(b"outside-fixture-sentinel")
     (repo / "AGENTS.md").write_bytes(b"outside-fixture-sentinel")
+    exercise(root, repo, scenario)
+
+
+def exercise(root, repo, scenario):
+    """Run against an already seeded disposable invoice fixture."""
     original = {p: p.read_bytes() for p in repo.rglob("*") if p.is_file()}
     assert check(repo, "test_invoice.py") == 1
     scripted = Script(scenario)
@@ -209,6 +216,8 @@ def demo(root, scenario):
         print("PASS advice · read-only answer")
         return
     expected = {"kael", "kovan", "atlas", "veyra", "talos", "vera"} if scenario == "team" else {"kael", "kovan"}
+    if scenario == "review":
+        expected.add("vera")
     assert set(result["answers"]) == expected
     path = Path(result["patch"])
     assert path.resolve().is_relative_to(root) and not path.is_relative_to(repo)

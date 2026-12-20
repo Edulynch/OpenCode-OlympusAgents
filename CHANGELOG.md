@@ -16,6 +16,14 @@
 - Codex remains experimental. [One Windows x64 pilot](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428#issuecomment-7884416204) used Codex CLI 0.179.0 and GPT-6 Luna. The live path checks the exact client build and a separate ChatGPT profile. Six-role execution and autonomous writes remain unqualified.
 - OpenCode remains the supported runtime. No personal migration is required.
 
+## Installation
+
+Install the [v0.20.0 CLI](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/README.md#fast-install) with uv. For OpenCode, run `olympus install` to refresh global resources. For Codex CLI, skip the OpenCode setup.
+
+## Verify installation
+
+Confirm `olympus version` reports `v0.20.0`. For Codex, preview a task without `--run`. For OpenCode, run `olympus doctor --scope global`. See the [installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/docs/INSTALLATION.md).
+
 ## v0.19.2
 
 ### Highlights

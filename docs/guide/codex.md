@@ -76,7 +76,8 @@ py -3 -I -B $cli codex login --execute
 
 `--run` shares the request and selected files with Codex. It consumes ChatGPT quota.
 The client checks for Luna, available subscription quota and no extra credits. The five-minute
-session limit does not cap tokens or guarantee billing. One [live task](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428) passed with Luna.
+session limit does not cap tokens or guarantee billing.
+One [live task](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428) passed with Luna.
 
 ```powershell
 py -3 -I -B $cli @job --run

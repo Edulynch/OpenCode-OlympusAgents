@@ -13,6 +13,17 @@ def require(condition, message="Incomplete native session evidence. No patch exp
         raise WorkError(message)
 
 
+def check_sandbox(sandbox):
+    """Require the protection fields. Additional inert metadata is not a permission."""
+    require(isinstance(sandbox, dict) and sandbox.get("type") == "readOnly"
+            and sandbox.get("networkAccess") is False,
+            "Codex must confirm read-only access with networking disabled.")
+    for key, value in sandbox.items():
+        if key not in ("type", "networkAccess"):
+            require(value is None or value is False or value == [] or value == {},
+                    "Unknown active sandbox capability. Check the Codex permission profile.")
+
+
 def render(root, renderer, writable, *, limited=False):
     models, _, adapters, identities, roles = renderer.checked_sources(root)
     efforts = renderer.EXPERIMENTAL_EFFORTS
@@ -76,6 +87,8 @@ def tools(writable):
 
 class Session:
     budget = None
+    turn_requested = False
+    recheck = None
 
     def __init__(self, sources, task, efforts):
         self.sources = sources
@@ -101,18 +114,22 @@ class Session:
                            allowProviderModelFallback=False, approvalPolicy="never", ephemeral=True,
                            developerInstructions="Use the project Olympus roles. Only the primary thread is Kael.",
                            dynamicTools=tools(self.writable))
-        require(reply["sandbox"] == {"type": "readOnly", "networkAccess": False}
-                and reply["approvalPolicy"] == "never" and reply["model"] == MODEL
-                and reply["modelProvider"] == provider, "Unexpected model or sandbox.")
+        check_sandbox(reply.get("sandbox"))
+        require(reply.get("approvalPolicy") == "never" and reply.get("model") == MODEL
+                and reply.get("modelProvider") == provider, "Unexpected model, provider or approval policy.")
         self.parent = reply["thread"]["id"]
         self.session = reply["thread"]["sessionId"]
         require(self.parent and self.session)
         client.check_hooks(threadId=self.parent)
         self.roles[self.parent] = "kael"
         self.identity(self.parent)
+        client.check_project(project, provider, specialists=self.writable)
+        client.check_servers()
         mode = ("A reviewable proposal was requested. Only Kovan can submit one." if self.writable
                 else "Advisory task only. No changes.")
         request = f"{mode} Read the scoped snapshot via olympus.read_sources.\n\n{self.task}"
+        self.recheck()
+        self.turn_requested = True
         reply = client.rpc("turn/start", threadId=self.parent,
                            input=[{"type": "text", "text": request, "text_elements": []}])
         self.root_turn = reply["turn"]["id"]

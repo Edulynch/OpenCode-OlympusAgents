@@ -4,6 +4,9 @@ description: "Kael — The Orchestrator. Primary OpenCode V2 orchestrator for sc
 mode: primary
 model: "openai/gpt-6.2-sol#high"
 permissions:
+  - action: apply_patch
+    resource: "*"
+    effect: deny
   - action: automation_*
     resource: "*"
     effect: deny

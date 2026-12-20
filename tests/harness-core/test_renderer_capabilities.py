@@ -1,0 +1,284 @@
+"""Capability evidence from disposable profiles and local protocol fixtures."""
+
+from contextlib import redirect_stdout
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from olympus import cli
+from olympus.harnesses.codex import work_client, work_session
+from olympus.harnesses.codex.changes import WorkError
+from olympus.harnesses.opencode import inventory
+
+
+def agent(role):
+    return dict(id=role, mode="primary" if role == "kael" else "subagent",
+                model=dict(providerID="fixture", id="test", variant="low"),
+                permissions=[dict(action="subagent", resource="kovan", effect="allow")])
+
+
+def config(project):
+    return dict(projects={str(project): dict(trust_level="trusted")},
+                windows=dict(sandbox="mxc"), default_permissions="scope",
+                model_provider="offline", model=work_session.MODEL, model_reasoning_effort="low",
+                web_search="disabled",
+                permissions=dict(scope=dict(filesystem={":minimal": "read", ":workspace_roots": "read",
+                                                        "glob_scan_max_depth": None})),
+                features=dict(shell_tool=False, apps=False, plugins=False, memories=False,
+                              request_permissions_tool=False,
+                              multi_agent_v2=dict(enabled=True, disable_direct_message=True),
+                              multi_agent_v2_dynamic_tools=True),
+                agents=dict(max_depth=1, max_concurrent_threads_per_session=2))
+
+
+class DiscoveryTests(unittest.TestCase):
+    def test_permission_and_registration_must_agree_each_time(self):
+        rows = [agent("kael"), agent("kovan")]
+        def observe(version="2.6.4"):
+            return inventory.assess(rows, version, "kael", "delegate", "kovan")
+        self.assertEqual(observe(), "configured_only")
+        self.assertEqual(observe("99.0"), "unknown_version")
+        child = rows.pop()
+        self.assertEqual(observe(), "role_missing")
+        self.assertEqual(inventory.assess(rows, "2.6.4", "kael", "discover"), "role_discovered")
+        rows.append(child)
+        self.assertEqual(observe(), "configured_only")
+        rows.append(child)
+        self.assertEqual(observe(), "role_ambiguous")
+        rows.pop()
+        for value, expected in (("deny", "native_deny"), ("ask", "native_consent_required")):
+            rows[0]["permissions"][0]["effect"] = value
+            self.assertEqual(observe(), expected)
+
+    def test_role_discovery_uses_the_native_roster(self):
+        listing = [agent("kael"), agent("kovan")]
+        for rows, expected in ((listing, None), (listing[:1], "role_missing"),
+                               (listing + [agent("Kovan")], "role_ambiguous"),
+                               ([dict(agent("kovan"), model={})], "model_unverified"),
+                               ([dict(agent("kovan"), mode=None)], "mode_unverified")):
+            items = inventory.read_agents(io.StringIO(json.dumps(rows)))
+            self.assertEqual(inventory.discover(items, "kovan")[1], expected)
+        for raw in ('{"id":"kael"}', '[{"id":"kael","id":"kovan"}]', '[null]', '[{"id":0}]'):
+            with self.assertRaises(ValueError):
+                inventory.read_agents(io.StringIO(raw))
+
+    def test_sandbox_changes(self):
+        safe = dict(type="readOnly", networkAccess=False)
+        work_session.check_sandbox(safe)
+        work_session.check_sandbox(dict(safe, futureOptionalField=False))
+        for value in (None, {}, dict(type="readOnly"), dict(safe, networkAccess=0),
+                      dict(safe, networkAccess=True), dict(safe, type="workspaceWrite"),
+                      dict(safe, writableRoots=["other"]), dict(safe, futurePermission=True)):
+            with self.subTest(value=value), self.assertRaises(WorkError):
+                work_session.check_sandbox(value)
+
+    def test_effective_project_config_is_scoped(self):
+        project = Path("fixture")
+        client = work_client.Client(None, 0)
+        observed = config(project)
+        client.rpc = Mock(return_value={"config": observed})
+        client.check_project(project, "offline", specialists=True)
+        for field in ("projects", "windows", "model", "features", "default_permissions",
+                      "model_provider", "model_reasoning_effort", "agents", "web_search", "permissions"):
+            with self.subTest(field=field), patch.dict(observed):
+                del observed[field]
+                if field == "agents":
+                    client.check_project(project, "offline", specialists=False)
+                with self.assertRaises(WorkError):
+                    client.check_project(project, "offline", specialists=True)
+        for changed in (dict(projects={"elsewhere": {"trust_level": "trusted"}}),
+                        dict(projects={str(project): dict(trust_level="untrusted")}),
+                        dict(agents=dict(max_depth=True, max_concurrent_threads_per_session=2)),
+                        dict(agents=dict(observed["agents"], enabled=False)),
+                        dict(web_search="live"),
+                        dict(permissions=dict(scope=dict(observed["permissions"]["scope"], extends="foreign"))),
+                        dict(features=dict(observed["features"], request_permissions_tool=True)),
+                        dict(features=dict(observed["features"], multi_agent_v2_dynamic_tools=False)),
+                        dict(features=dict(observed["features"], multi_agent_v2={})),
+                        dict(features=dict(observed["features"], shell_tool=True))):
+            with patch.dict(observed, changed), self.assertRaises(WorkError):
+                client.check_project(project, "offline", specialists=True)
+
+    def test_version_mismatch_stops_at_handshake(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client = work_client.Client(None, 0)
+            client.rpc = Mock(return_value=dict(codexHome=tmp, userAgent="olympuswork/99.0 fixture"))
+            with self.assertRaisesRegex(WorkError, "Unexpected client"):
+                client.initialize(Path(tmp), Path(tmp))
+            self.assertEqual(client.rpc.call_count, 1)
+
+
+class CapabilityReportTests(unittest.TestCase):
+    def inspect(self, rows, *args, version="2.6.4"):
+        base = ["opencode", "assess", "--client-version", version, *args]
+        results = []
+        for option in (["--json"], []):
+            out = io.StringIO()
+            with (patch("sys.stdin", io.StringIO(json.dumps(rows))),
+                  patch("subprocess.Popen", side_effect=AssertionError("unexpected process")),
+                  patch("socket.socket", side_effect=AssertionError("unexpected network")), redirect_stdout(out)):
+                rc = cli.main(base + option)
+            results.append((rc, out.getvalue()))
+        report = json.loads(results[0][1])
+        self.assertEqual(results[0][0], results[1][0])
+        self.assertEqual(results[0][0] == 0, report["readiness"] == "READY")
+        self.assertFalse(report["dispatch"])
+        self.assertIsNone(report["quota"])
+        for key in ("role", "effect", "readiness", "reason", "recovery", "scope", "evidence"):
+            self.assertIn(report[key], results[1][1])
+        for _, text in results:
+            self.assertNotIn("private-sentinel", text)
+        return report
+
+    def test_inventory_is_not_execution_authority(self):
+        kael = dict(agent("kael"), system="private-sentinel")
+        both = [kael, agent("kovan")]
+        self.assertEqual(self.inspect(both)["readiness"], "READY")
+        self.assertEqual(self.inspect(both, version="opencode v2.6.4")["client_version"], "2.6.4")
+        self.assertEqual(self.inspect(both, version="9.9.9")["readiness"], "UNVERIFIED")
+        self.assertEqual(self.inspect(None)["code"], "invalid_inventory")
+        args = ("--effect", "delegate", "--to", "kovan")
+        self.assertEqual(self.inspect(both, *args)["readiness"], "LIMITED")
+        self.assertEqual(self.inspect([kael], *args)["code"], "role_missing")
+        self.assertEqual(self.inspect([kael])["readiness"], "READY")
+        self.assertEqual(self.inspect(both, *args)["readiness"], "LIMITED")
+        self.assertEqual(self.inspect(both, "--role", "nox", "--effect", "test")["code"],
+                         "nox_unqualified")
+
+    def test_native_prompt_cannot_override_core(self):
+        atlas = agent("atlas")
+        atlas["permissions"] = [dict(action="shell", resource="*", effect="ask")]
+        result = self.inspect([atlas], "--role", "atlas", "--effect", "shell")
+        self.assertEqual((result["readiness"], result["code"]), ("BLOCKED", "role_denied"))
+
+
+class DispatchTests(unittest.TestCase):
+    """Exercise the real CLI and gates up to a counted, inert turn boundary."""
+
+    def setUp(self):
+        lab = tempfile.TemporaryDirectory()
+        self.addCleanup(lab.cleanup)
+        root = Path(lab.name).resolve()
+        self.home = root / "home"
+        self.repo = root / "source"
+        self.home.mkdir()
+        self.repo.mkdir()
+        self.source = self.repo / "total.py"
+        self.source.write_bytes(b"def total(): return 1\n")
+
+    def run_case(self, change=None, *, late=False, advice=False, reached=False):
+        calls = []
+        opened = []
+        original = self.source.read_bytes()
+
+        def local(session, box, project, renderer):
+            settings = work_client.settings(project)
+            settings["model_provider"] = '"offline"'
+            observed = config(project)
+            child = project / ".codex/agents/kovan.toml"
+            meta = dict(id="root", sessionId="session", ephemeral=True, cwd=str(project),
+                        model=work_session.MODEL, modelProvider="offline",
+                        parentThreadId=None, reasoningEffort="low")
+            sandbox = dict(type="readOnly", networkAccess=False)
+            mcp = []
+
+            def mutate():
+                if change == "missing":
+                    child.unlink()
+                elif change == "modified":
+                    child.write_bytes(b'name = "kovan"\n')
+                elif change == "duplicate":
+                    child.with_name("another.toml").write_bytes(child.read_bytes())
+                elif change == "override":
+                    (project / "AGENTS.override.md").write_bytes(b"private-sentinel")
+                elif change == "config":
+                    (project / ".codex/config.toml").write_bytes(b"# marker")
+                elif change == "untrusted":
+                    settings["projects"] = settings["projects"].replace("trusted", "untrusted")
+                elif change == "observed-trust":
+                    observed["projects"][str(project)]["trust_level"] = "untrusted"
+                elif change == "unexpected-shell":
+                    observed["features"]["shell_tool"] = True
+                elif change == "extra-root":
+                    observed["permissions"]["scope"]["filesystem"][str(self.home)] = "read"
+                elif change == "web-search":
+                    observed["web_search"] = "live"
+                elif change == "no-delegation":
+                    observed["features"]["multi_agent_v2"]["enabled"] = False
+                elif change == "network":
+                    sandbox["networkAccess"] = True
+                elif change == "mcp":
+                    mcp.append({"name": "fixture"})
+                elif change == "source":
+                    self.source.write_bytes(b"new selection")
+                elif change == "other-root":
+                    meta["cwd"] = str(self.home)
+                elif change is not None:
+                    self.fail(change)
+
+            def rpc(method, **params):
+                if method == "turn/start":
+                    calls.append(method)
+                    raise WorkError("Stopped by the test counter.")
+                if method == "thread/start":
+                    if late:
+                        mutate()
+                    return dict(sandbox=sandbox, approvalPolicy="never", model=work_session.MODEL,
+                                modelProvider="offline", thread=meta)
+                replies = {
+                    "account/read": {"account": None}, "thread/read": {"thread": meta},
+                    "hooks/list": {"data": [{"hooks": [], "warnings": [], "errors": []}]},
+                    "config/read": {"config": observed}, "mcpServerStatus/list": {"data": mcp},
+                }
+                return replies[method]
+
+            if not late:
+                mutate()
+            client = work_client.Client(None, 0)
+            client.rpc = rpc
+            with patch.object(work_client, "connect") as connect:
+                connect.return_value.__enter__.return_value = client
+                try:
+                    work_client.execute(session, box, project, None, self.home, {}, settings, offline=True)
+                finally:
+                    opened.append(connect.call_count)
+
+        stream = io.StringIO()
+        args = ["codex", "work", "--run", "--json", "--target", str(self.repo), "--task", "Check",
+                "--context" if advice else "--file", "total.py"]
+        with (patch.object(work_client, "profile", return_value=self.home),
+              patch.object(work_client, "run", local),
+              patch("subprocess.Popen", side_effect=AssertionError("client launch")),
+              patch("socket.socket", side_effect=AssertionError("network")), redirect_stdout(stream)):
+            self.assertEqual(cli.main(args), 1)
+        report = json.loads(stream.getvalue())
+        self.assertEqual(calls, ["turn/start"] if reached else [])
+        self.assertEqual(report["capability"]["dispatch"], reached)
+        self.assertEqual(report["capability"]["readiness"], "READY" if reached else "BLOCKED")
+        self.assertEqual(opened, [int(late or reached)])
+        self.assertNotIn("patch", report)
+        self.assertNotIn("private-sentinel", stream.getvalue())
+        if change != "source":
+            self.assertEqual(self.source.read_bytes(), original)
+        else:
+            self.source.write_bytes(original)
+
+    def test_launch_and_last_moment_drift(self):
+        self.run_case(reached=True)
+        for change in ("missing", "modified", "duplicate", "override", "config", "source"):
+            for late in (False, True):
+                with self.subTest(change=change, late=late):
+                    self.run_case(change, late=late)
+        self.run_case("missing", advice=True, reached=True)
+        self.run_case(reached=True)
+
+    def test_effective_host_controls(self):
+        self.run_case("untrusted")
+        for change in ("observed-trust", "other-root", "network", "mcp", "unexpected-shell", "no-delegation",
+                       "extra-root", "web-search"):
+            with self.subTest(change=change):
+                self.run_case(change, late=True)
+        self.run_case("no-delegation", late=True, advice=True, reached=True)

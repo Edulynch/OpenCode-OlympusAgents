@@ -352,6 +352,9 @@ class CodexProjectTests(unittest.TestCase):
                 for supplied in ((), evidence):
                     report = self.invoke(action, extra=supplied)
                     result = report["evospec_direct"]
+                    if action == "doctor":
+                        self.assertEqual(report["capability"]["readiness"], "READY")
+                        self.assertFalse(report["capability"]["dispatch"])
                     self.assertEqual(report["integrations"]["evospec"], result["snapshot"])
                     self.assertEqual(result["snapshot"], "supplied evidence only" if supplied else "absent")
                     self.assertEqual(result["installation"], "files_match")

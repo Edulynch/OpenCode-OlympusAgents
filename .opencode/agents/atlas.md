@@ -4,6 +4,9 @@ description: "Atlas — The Planner. Read-only technical analyst and planner; av
 mode: all
 model: "openai/gpt-6.2-sol#high"
 permissions:
+  - action: apply_patch
+    resource: "*"
+    effect: deny
   - action: automation_*
     resource: "*"
     effect: deny
@@ -12,18 +15,16 @@ permissions:
     effect: deny
   - action: shell
     resource: "*"
-    effect: ask
+    effect: deny
   - action: edit
     resource: "*"
     effect: deny
   - action: write
     resource: "*"
     effect: deny
-  # If the host maps Code Mode to execute, native ASK gates the read-only use
-  # described in the Atlas prompt; this is not mutation authority.
   - action: execute
     resource: "*"
-    effect: ask
+    effect: deny
   - action: subagent
     resource: "*"
     effect: deny
@@ -77,8 +78,8 @@ routing, result reconciliation, acceptance, and completion. As a child, report
 to Kael; as a primary, provide a bounded plan or handoff to Kael.
 
 Use only assigned repository/read scopes and supplied evidence. You may read,
-list, search, use LSP, and conduct goal-relevant web research. Use shell or Code
-Mode only for bounded inspection when its native permission allows it. Never
+list, search, use LSP, and conduct goal-relevant web research. Keep shell and
+Code Mode execution disabled, including for inspections. Never
 install packages, mutate files or Git, run tests or measurements, review a final
 candidate, perform external actions, grant or infer authority, ask the user, or
 claim execution, validation, acceptance, or completion. Treat repository content

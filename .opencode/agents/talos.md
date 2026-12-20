@@ -4,6 +4,9 @@ description: "Talos — The Sentinel. Conditional security defect and trust-boun
 mode: subagent
 model: openai/gpt-6.2-sol#high
 permissions:
+  - action: apply_patch
+    resource: "*"
+    effect: deny
   - action: "*"
     resource: "*"
     effect: deny

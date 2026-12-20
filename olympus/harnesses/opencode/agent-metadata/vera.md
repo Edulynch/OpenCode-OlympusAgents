@@ -3,6 +3,9 @@ description: Strict read-only reviewer of a supplied final candidate for correct
 mode: subagent
 model: "{{opencode_model}}#{{effort}}"
 permissions:
+  - action: apply_patch
+    resource: "*"
+    effect: deny
   - action: automation_*
     resource: "*"
     effect: deny

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 
+from ... import readiness
 from .changes import WorkError, proposal, snapshot
 
 
@@ -23,12 +24,19 @@ TOOLS = {"kael": {"delegate", "read"}, "atlas": {"read"}, "veyra": {"read"},
 
 def _inventory(data):
     tools = data["tools"]
-    if data["inherited"] != [] or not isinstance(tools, dict) or tools.keys() != TOOLS.keys():
+    if data["inherited"] != [] or not isinstance(tools, dict) or not tools.keys() <= TOOLS.keys():
+        return False
+    # Unrelated specialists are optional for an independent operation.
+    if data["actor"] not in tools:
+        return False
+    if data["effect"] == "delegate" and tools.keys() != TOOLS.keys():
+        return False
+    if data["actor"] != "kael" and "kael" not in tools:
         return False
     for role, routes in tools.items():
         if not isinstance(routes, list) or any(not isinstance(r, str) or r not in TOOLS[role] for r in routes):
             return False
-    return data["sandbox"] != "read-only" or "edit" not in tools["kovan"]
+    return data["sandbox"] != "read-only" or "edit" not in tools.get("kovan", [])
 
 
 def assess(args, renderer, report):
@@ -41,13 +49,20 @@ def assess(args, renderer, report):
         raise WorkError("Use a small external --host TOML file.")
     data = renderer.read_toml(host)
     native = data.get("native")
-    if native in ("deny", "cancelled", "pending"):
+    if data.get("actor") in (*EFFECTS, "nox"):
+        report["actor"] = data["actor"]
+    if data.get("effect") in ("scope", "delegate", "read", "plan", "propose", "write", "review",
+                              "audit", "shell", "test"):
+        report["effect"] = data["effect"]
+    if native in ("deny", "cancelled", "pending", "expired"):
+        report["native_consent"] = native
         return native
     if (set(data) - {"edits"} != FIELDS or not all(isinstance(data[k], str) for k in FIELDS - {"tools", "inherited"})
             or native != "allow" or data["mode"] not in ("assisted", "exclusive")
             or data["approval"] not in ("on-request", "never")
             or data["sandbox"] not in ("workspace-write", "read-only")):
         return "blocked"
+    report.update(native_consent="reported_allow", sandbox=data["sandbox"])
     home = Path.home()
     global_root = Path(os.environ.get("CODEX_HOME") or home / ".codex").absolute()
     if (not Path(data["trusted_root"]).is_absolute() or Path(data["trusted_root"]) != root
@@ -59,7 +74,6 @@ def assess(args, renderer, report):
     if (effect not in EFFECTS.get(actor, ()) or data["parent"] != ("user" if actor == "kael" else "kael")
             or ("edits" in data and effect != "propose")):
         return "deny"
-    report.update(actor=actor, effect=effect)
     editing = effect in ("write", "propose")
     selection = ([("edit", name) for name in args.file] + [("new", name) for name in args.new]
                  + [("context", name) for name in args.context])
@@ -87,6 +101,35 @@ def assess(args, renderer, report):
     return "assisted"
 
 
+def _capability(report):
+    decision = report["decision"]
+    state = "BLOCKED"
+    reason = report.get("error", "The native operation is blocked.")
+    recovery = "Check the role, project and exact task scope."
+    if decision == "assisted":
+        state = "LIMITED"
+        reason = "Scope matches supplied observations only."
+        recovery = "Confirm effective permissions in the active client before acting."
+    elif decision in ("deny", "cancelled", "expired"):
+        reason = f"Operation stopped ({decision})."
+        recovery = "Do not retry or switch routes."
+    elif decision == "pending":
+        reason, recovery = "Native consent is pending.", "Wait for the original request."
+    elif decision in ("exclusive_unverified", "unverified_routes"):
+        state = "UNVERIFIED"
+        reason = ("Exclusive writing is unproven." if decision == "exclusive_unverified"
+                  else "The required roles or tool boundaries are unverified.")
+        recovery = "Inspect the effective role inventory and inherited tools."
+    elif decision == "write_unavailable":
+        reason = "The selected route cannot write this file."
+    elif decision == "scope_mismatch":
+        reason = "The observation does not match this task, path or project."
+    return readiness.describe(
+        "codex", report["route"], report.get("actor"), report.get("effect"), state, reason, recovery,
+        evidence="supplied host observations", scope="single request, freshness unknown",
+        consent=report.get("native_consent", "unknown"), sandbox=report.get("sandbox"))
+
+
 def run(args, renderer):
     report = dict(action="assess", route="native_session", mode="read-only", write_granted=False,
                   project_modified=False, isolation="unverified", decision="blocked")
@@ -98,10 +141,12 @@ def run(args, renderer):
         report["error"] = "Invalid or unsafe observation file or target."
     if report["decision"] in ("exclusive_unverified", "unverified_routes", "write_unavailable"):
         report["alternative"] = "Review a separate olympus codex work preview without --run."
+    report["capability"] = _capability(report)
     if args.json:
         print(json.dumps(report, sort_keys=True))
     else:
         print("Native assessment only. No write granted.")
+        readiness.show(report["capability"])
         for key in ("decision", "alternative", "error"):
             if key in report:
                 print(f"{key}: {report[key]}")

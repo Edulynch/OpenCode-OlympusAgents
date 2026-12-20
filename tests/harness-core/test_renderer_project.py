@@ -313,6 +313,64 @@ class CodexProjectTests(unittest.TestCase):
             path.unlink()
             path.write_bytes(data)
 
+    def test_direct_executor_is_optional_and_never_inherits_snapshot_authority(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from olympus.harnesses.codex.direct import Unavailable, dispatch
+
+        renderer = cli.load_renderer(ROOT)
+        execute = Mock(return_value={"error": {"code": "STALE_REVISION"}})
+        authorize = Mock(return_value=execute)
+        host = SimpleNamespace(actor="kovan", parent="kael", root=self.target,
+                               python=self.home / "private-test", package=self.home / "package", authorize=authorize)
+
+        def send(tool="read", op="status", **kwargs):
+            return dispatch(self.target, renderer, host, tool, op, **kwargs)
+
+        self.invoke("install", execute=True)
+        with self.assertRaises(Unavailable):
+            send()
+        self.assertTrue(self.invoke("doctor")["matches_source"])
+        guide, _ = self.direct_files()
+        initial = snapshot(self.home)
+        for attribute, bad in (("actor", "kael"), ("parent", "atlas"), ("root", self.home),
+                               ("python", self.home / "moved")):
+            with patch.object(host, attribute, bad), self.assertRaises(Unavailable):
+                send()
+        for tool, op, payload in (("confirm", "clarify", {}), ("decide", "complete", {}),
+                                  ("write", "implement", {"phase": "start", "close_feature": True}),
+                                  ("read", "status", {"threadId": "forged"}),
+                                  ("write", "plan", {"approval": True})):
+            with self.assertRaises(Unavailable):
+                send(tool, op, revision=1, data=payload)
+        with self.assertRaises(Unavailable):
+            send("write", "plan")
+        authorize.assert_not_called()
+        for refusal in (None, False, "allow", {"write_granted": True}):
+            authorize.return_value = refusal
+            with self.assertRaises(Unavailable):
+                send()
+        execute.assert_not_called()
+        authorize.return_value = execute
+        data = {"feature_id": "F-1", "plan": "user text --confirm"}
+        result = send("write", "plan", revision=4, data=data)
+        self.assertEqual(result["error"]["code"], "STALE_REVISION")
+        execute.assert_called_once_with()
+        call = authorize.call_args.args[0]
+        self.assertEqual(call.argv, ("evospec", "direct", "write", "plan", "--ordinary", "--data", "-",
+                                     "--revision", "4"))
+        self.assertEqual(json.loads(call.stdin), data)
+        self.assertEqual(snapshot(self.home), initial)
+
+        def drift(_request):
+            guide.write_bytes(b"changed during authorization")
+            return execute
+
+        authorize.side_effect = drift
+        with self.assertRaises(Unavailable):
+            send()
+        execute.assert_called_once_with()
+
     def test_optional_evidence_matrix_and_removal(self):
         self.invoke("install", execute=True)
         installed = snapshot(self.home)

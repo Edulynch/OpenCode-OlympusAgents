@@ -2,9 +2,16 @@
 
 [🏛️ Inicio](../../README.ES.md#codex) · [🌐 English](codex.md) · [📋 Decisión de soporte][decision]
 
-**Empieza con una tarea pequeña que puedas revisar.** Usa `codex work` en un proyecto existente.
-Elige qué archivos compartir y recibe una propuesta en formato de parche de Git. Tu código y tu
-configuración se conservan. OpenCode mantiene su soporte. Falta validar los seis roles con IA real.
+**Empieza en la terminal.** Desktop es opcional. Elige la ruta que necesites.
+
+| Objetivo | Primer paso |
+| --- | --- |
+| 💬 Usar Codex como siempre | Ejecuta `codex` en la raíz. La sesión controla el acceso y las aprobaciones. |
+| 🧭 Añadir Kael al proyecto | [Revisa el perfil sin conexión](#kael) con `olympus codex install`. |
+| 🛠️ Pedir un parche de Git | [Elige los archivos](#work) con `olympus codex work`. |
+
+Solo la última ruta usa el entorno aislado de propuestas. OpenCode mantiene su soporte.
+Falta validar la ejecución de los seis roles en Codex con IA real.
 
 <a id="work"></a>
 
@@ -83,8 +90,7 @@ Para cerrar la sesión separada, ejecuta
 py -3 -I -B $cli codex logout --execute
 ```
 
-Las secciones siguientes explican la vista previa de Studio y la instalación en un proyecto
-temporal. Ambas son opcionales para usar `codex work`.
+El perfil del proyecto y la vista previa de Studio son opcionales para `olympus codex work`.
 
 ## 🧭 Elige tu entorno
 
@@ -131,9 +137,11 @@ Kael hereda el modelo de la sesión de Codex. En las pruebas aisladas también u
 El perfil del proyecto no incluye ese editor. Si falta el modelo o el nivel de razonamiento es
 incompatible, la vista previa se detiene.
 
-## 📁 Prepara un proyecto separado
+<a id="kael"></a>
 
-Probamos estos pasos en Windows con PowerShell 7 y Python 3.13.
+## 📁 Prepara el perfil del proyecto
+
+Probamos la skill en Windows con PowerShell 7, Python 3.11 y Codex CLI 0.179.0.
 Empieza desde una copia de confianza del repositorio que incluya `olympus codex`.
 Mantén abierta la terminal. Los ejemplos usan el código fuente y funcionan antes de publicar
 una versión. No necesitas instalar la CLI.
@@ -156,21 +164,39 @@ project_doc_max_bytes = 32768
 [models]
 gpt-6-luna = ["low", "medium", "high"]
 '@ | Set-Content -LiteralPath $hostFile -Encoding utf8NoBOM
-python -B -m olympus codex install --target "$project" --host "$hostFile"
 ```
 
-Busca `AGENTS.md`, cinco archivos TOML en `.codex/agents/` y el registro de propiedad
-`.olympus-codex.json`. Continúa solo si la vista previa apunta a la carpeta nueva.
+### 🧭 Añade Kael sin reemplazar las instrucciones locales
+
+Para la primera prueba, conserva la carpeta temporal. Si ya tienes un repositorio, ajusta
+`$project = (Resolve-Path "../my-project").Path` a su raíz de confianza, fuera de esta copia.
+Sustituye los datos simulados por [tus comprobaciones][host]. Guarda un respaldo y cierra Codex.
 
 ```powershell
-python -B -m olympus codex install --target "$project" --host "$hostFile" --execute
+$setup = @("codex", "install", "--target", $project, "--host", $hostFile, "--kael-skill")
+python -B -m olympus @setup
+```
+
+Revisa las ocho rutas. Verás `SKILL.md` y `agents/openai.yaml` en `.agents/skills/kael/`,
+cinco especialistas en `.codex/agents/` y `.olympus-codex.json`. Se conservan tus guías, ajustes,
+EvoSpec Direct y agentes personalizados. Resuelve los [conflictos][recovery] antes de continuar.
+
+💡 Para usar el perfil original en una carpeta vacía, omite `--kael-skill` en `$setup` y repite
+la vista previa. Ese modo crea `AGENTS.md` en lugar de la skill y su política. Elige un solo modo.
+
+```powershell
+python -B -m olympus @setup --execute
 python -B -m olympus codex profiles --target "$project"
 python -B -m olympus codex doctor --target "$project" --host "$hostFile" --json
 ```
 
-✅ Debes ver seis archivos gestionados, `matches_source: true` y `pilot: blocked`. La CLI compara
-los archivos con los datos que proporcionaste. La activación, los permisos y la cuenta quedan
-sin verificar.
+✅ Busca `entrypoint: explicit_skill`, siete archivos gestionados, `matches_source: true` y
+`pilot: blocked`. El perfil original muestra `project_guide` y seis archivos. Los siguientes comandos
+leen el modo del registro de propiedad. Ambos perfiles mantienen los permisos de los especialistas.
+
+💬 Abre una sesión nueva con `codex` en la raíz y escribe `$kael` para elegir la skill.
+Comprueba que pertenezca al proyecto. Si falta o hay duplicados, detente. Verla en la lista
+solo confirma que Codex la encontró. Enviar una solicitud puede consumir cuota.
 
 Abre el mismo proyecto en Studio para revisarlo. Cierra la sesión antes de volver a usar la CLI.
 
@@ -186,9 +212,11 @@ python -B -m olympus profiles --web --codex-target "$project" --codex-host "$hos
 python -B -m olympus codex integrations --target "$project" --json
 ```
 
-Ambas fuentes deberían aparecer como ausentes. Puedes aportar [datos revisados][snapshots] de una
-o ambas. El acceso en vivo a la memoria, los cambios de flujo, los servidores MCP heredados y las
-aprobaciones automáticas están deshabilitados.
+`integrations` indica si aportaste [datos revisados][snapshots]. `absent` significa que faltan.
+Consulta aparte `evospec_direct.installation`. El valor `files_match` indica que la skill local
+coincide con su manifiesto. `doctor` permite comparar [rutas y observaciones][snapshots].
+Sin evidencia verás `unknown`. Ambos comandos funcionan sin ejecutar EvoSpec, iniciar un modelo
+ni comprobar permisos en vivo.
 
 ## 🔄 Actualiza o vuelve atrás
 
@@ -230,7 +258,7 @@ Conservas la carpeta temporal y el archivo de entorno externo. No necesitas desi
 | Síntoma | Cómo seguir |
 | --- | --- |
 | No reconoce `codex` | Ejecuta los comandos desde esta copia del repositorio. |
-| Hay archivos al instalar | Usa `work` o elige una carpeta vacía para la instalación. |
+| Hay archivos al instalar | Revisa los conflictos con `install --kael-skill`. |
 | Falta espacio para instrucciones o el modelo | Revisa [los datos de entorno][host]. |
 | Hay cambios manuales o un bloqueo | Compara con tu respaldo y consulta la [recuperación][recovery]. |
 | El diagnóstico pasa y el piloto sigue bloqueado | Es normal. Consulta los [límites][pilot]. |

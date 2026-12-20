@@ -95,6 +95,7 @@ def run(args, root, renderer):
     report = {"action": args.action, "mode": "preview"}
     try:
         if args.action == "work":
+            report["route"] = "isolated_proposal"
             _work(args, root, renderer, report)
         elif args.execute:
             with tempfile.TemporaryDirectory(prefix="olympus-login-") as lab:

@@ -109,6 +109,9 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 
 ## 🧪 Codex experimental
 
+🧭 Inicia `codex` en la raíz del proyecto. Desktop es opcional. Para conservar tus instrucciones,
+[revisa la skill del proyecto](docs/guide/codex-es.md#kael) y elige `$kael` cuando lo necesites.
+
 🛠️ Usa `olympus codex work` desde el código fuente para consultar archivos o pedir un parche de Git.
 Kael coordina, Kovan propone cambios y tú decides qué aplicar. Empieza con la demo sin consumo de cuota.
 
@@ -124,7 +127,8 @@ Studio Web permite ver el equipo por separado. Las insignias de arriba correspon
 ## 🔌 Compatibilidad con otros proyectos
 
 ¿Usas Engram o EvoSpec con **OpenCode**? Instala cada proyecto por separado y activa su extensión
-en Olympus. Ambas vienen desactivadas. [Codex](docs/guide/codex-es.md) solo admite datos revisados.
+en Olympus. Ambas vienen desactivadas. La [guía de Codex](docs/guide/codex-es.md) explica los
+datos revisados y cómo comprobar una instalación independiente de EvoSpec Direct.
 
 | Proyecto | Uso | Compatibilidad |
 | --- | --- | --- |

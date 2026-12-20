@@ -2,9 +2,16 @@
 
 [🏛️ Overview](../../README.md#codex) · [🌐 Español](codex-es.md) · [📋 Support decision][decision]
 
-**Start with a small, reviewable task.** Use `codex work` with an existing project. It reads
-the files you choose and can export a Git patch. Your code and local settings stay in place.
-OpenCode remains the supported runtime. Full six-role execution is still unqualified.
+**Start from the terminal.** Desktop is optional. Choose the path that fits your task.
+
+| Goal | Where to start |
+| --- | --- |
+| 💬 Use Codex normally | Run `codex` at the project root. Your session controls access and approvals. |
+| 🧭 Add Kael to a project | [Preview the offline profile](#kael) with `olympus codex install`. |
+| 🛠️ Request a Git patch | [Preview selected files](#work) with `olympus codex work`. |
+
+Only the last path uses the isolated proposal workflow. OpenCode remains the supported runtime.
+Full six-role execution in Codex still needs qualification.
 
 <a id="work"></a>
 
@@ -80,8 +87,7 @@ To sign out of the separate profile, run
 py -3 -I -B $cli codex logout --execute
 ```
 
-The remaining sections describe the separate Studio preview and disposable project installation.
-Neither is required for `codex work`.
+The project profile and Studio preview below are optional for `olympus codex work`.
 
 ## 🧭 Choose your setup
 
@@ -127,9 +133,11 @@ A normal Codex session keeps its own primary model. The isolated trials used Lun
 🔒 The editor used by Kovan in the Windows lab handles one approved test change. The project
 profile alone provides no such editor. A missing model or incompatible effort blocks the preview.
 
-## 📁 Prepare a separate project
+<a id="kael"></a>
 
-These steps were checked on Windows with PowerShell 7 and Python 3.13.
+## 📁 Prepare the project profile
+
+We checked the skill on Windows with PowerShell 7, Python 3.11 and Codex CLI 0.179.0.
 Start in a trusted checkout that contains `olympus codex`. Keep this terminal open.
 The examples use the source tree so they also work before release. No installed CLI is needed.
 
@@ -151,20 +159,39 @@ project_doc_max_bytes = 32768
 [models]
 gpt-6-luna = ["low", "medium", "high"]
 '@ | Set-Content -LiteralPath $hostFile -Encoding utf8NoBOM
-python -B -m olympus codex install --target "$project" --host "$hostFile"
 ```
 
-Check for `AGENTS.md`, five TOML files under `.codex/agents/` and the ownership record
-`.olympus-codex.json`. Only proceed if the preview targets that new folder.
+### 🧭 Add Kael without replacing local instructions
+
+For a first trial, keep the temporary folder. For an existing repository, set
+`$project = (Resolve-Path "../my-project").Path` to its trusted root, outside this checkout.
+Replace the simulated observations with [your own checks][host]. Keep a backup and close Codex.
 
 ```powershell
-python -B -m olympus codex install --target "$project" --host "$hostFile" --execute
+$setup = @("codex", "install", "--target", $project, "--host", $hostFile, "--kael-skill")
+python -B -m olympus @setup
+```
+
+Review the eight paths. Expect `SKILL.md` and `agents/openai.yaml` in `.agents/skills/kael/`,
+five specialist files in `.codex/agents/` and `.olympus-codex.json`. Your guides, configuration,
+EvoSpec Direct and custom agents stay in place. Resolve any [conflicts][recovery] before continuing.
+
+💡 For the original empty-project setup, omit `--kael-skill` from `$setup` and preview again.
+That mode creates `AGENTS.md` instead of the two skill files. Choose one mode per project.
+
+```powershell
+python -B -m olympus @setup --execute
 python -B -m olympus codex profiles --target "$project"
 python -B -m olympus codex doctor --target "$project" --host "$hostFile" --json
 ```
 
-✅ Expect six owned files, `matches_source: true` and `pilot: blocked`. The CLI checks files
-against the supplied observations. It cannot confirm activation, permissions or account access.
+✅ Expect `entrypoint: explicit_skill`, seven owned files, `matches_source: true` and `pilot: blocked`.
+The original profile shows `project_guide` and six files. Later commands read the chosen mode
+from the ownership record. Both profiles keep the same specialist permissions.
+
+💬 In a new native `codex` session at the project root, type `$kael` to select the skill explicitly.
+Check that the listed skill belongs to this project. Stop if the name is missing or ambiguous.
+A listing confirms discovery only. Sending a request can consume quota.
 
 Open this project in Studio to inspect the same profile. End the session before using the CLI again.
 
@@ -180,8 +207,10 @@ python -B -m olympus profiles --web --codex-target "$project" --codex-host "$hos
 python -B -m olympus codex integrations --target "$project" --json
 ```
 
-Expect both sources to be absent. You may supply [reviewed snapshots][snapshots] for one or both.
-Live memory access, workflow changes, inherited MCP and automatic approvals are disabled.
+`integrations` lists [reviewed snapshots][snapshots]. A value of `absent` means none was supplied.
+Check `evospec_direct.installation` separately. `files_match` means the local skill matches its
+manifest. `doctor` can compare [runtime paths and observations][snapshots]. Missing evidence stays
+`unknown`. Neither command runs EvoSpec, starts a model or checks live permissions.
 
 ## 🔄 Update or roll back
 
@@ -222,7 +251,7 @@ folder and external host file remain yours. No global uninstall is needed.
 | Symptom | Next step |
 | --- | --- |
 | Unknown `codex` command | Run the source commands from this checkout. |
-| Project setup finds existing files | Use `work` or choose an empty folder for installation. |
+| Project setup finds existing files | Preview `install --kael-skill` and check for conflicts. |
 | Insufficient budget or unknown model | Check [discovery and model observations][host]. |
 | Edited files or pending lock | Stop and compare against your backup. Follow [recovery][recovery]. |
 | Doctor succeeds but the pilot is blocked | This is expected. Review the [native limits][pilot]. |

@@ -1,4 +1,4 @@
-"""Explicit, offline, project-only Codex lifecycle. No client or provider calls."""
+"""Explicit, offline Codex lifecycle. No client or provider calls."""
 
 from hashlib import sha256
 import json
@@ -7,15 +7,23 @@ from pathlib import Path
 import re
 import tempfile
 
-from . import diagnostics, skill
+from . import defaults, diagnostics, skill
 from .integrations import EvidenceError, inspect_evidence
 
 
 FILES = ("AGENTS.md", *(f".codex/agents/{role}.toml" for role in ("atlas", "kovan", "talos", "vera", "veyra")))
 SKILL_FILES = (skill.GUIDE, skill.POLICY, *FILES[1:])
+GLOBAL_FILES = (defaults.GUIDE, *(name.removeprefix(".codex/") for name in FILES[1:]))
+CLASSIC = "olympus-codex-v1"
 STATE = ".olympus-codex.json"
 LOCK = ".olympus-codex.lock"
 DIRS = (".codex", ".codex/agents")
+LAYOUTS = {
+    CLASSIC: (FILES, DIRS, "project_guide"),
+    skill.FORMAT: (SKILL_FILES, DIRS + skill.DIRS, "explicit_skill"),
+    defaults.PROJECT: (FILES, DIRS, "default_kael"),
+    defaults.GLOBAL: (GLOBAL_FILES, ("agents",), "default_kael"),
+}
 
 
 class Blocked(Exception):
@@ -56,25 +64,32 @@ def _unique(pairs):
     return obj
 
 
-def _manifest(root, raw):
+def _manifest(root, raw, global_scope=False):
     if raw is None:
         return None
     data = json.loads(raw, object_pairs_hook=_unique)
-    if (not isinstance(data, dict) or set(data) != {"format", "root", "files", "previous", "created"}
-            or data["format"] not in ("olympus-codex-v1", skill.FORMAT)
+    formats = (defaults.GLOBAL,) if global_scope else (CLASSIC, skill.FORMAT, defaults.PROJECT)
+    if not isinstance(data, dict) or data.get("format") not in formats:
+        raise Blocked("invalid or mismatched Codex scope")
+    automatic = data["format"] in (defaults.PROJECT, defaults.GLOBAL)
+    keys = {"format", "root", "files", "previous", "created"}
+    if automatic:
+        keys.add("guide_created")
+    if (set(data) != keys or (automatic and type(data["guide_created"]) is not bool)
             or data["root"] != _digest(os.fsencode(root))):
         raise Blocked("invalid or relocated ownership manifest")
-    explicit = data["format"] == skill.FORMAT
-    extra = skill.DIRS if explicit else ()
+    files, _, _ = LAYOUTS[data["format"]]
+    extra = skill.DIRS if data["format"] == skill.FORMAT else ()
     # Only trailing directories in either tree could have been created together.
-    if data["created"] not in [list(DIRS[i:] + extra[j:]) for i in range(len(DIRS) + 1)
+    dirs = ("agents",) if global_scope else DIRS
+    if data["created"] not in [list(dirs[i:] + extra[j:]) for i in range(len(dirs) + 1)
                                for j in range(len(extra) + 1)]:
         raise Blocked("invalid directory ownership")
     inventories = [data["files"]]
     if data["previous"] is not None:
         inventories.append(data["previous"])
     for hashes in inventories:
-        if (not isinstance(hashes, dict) or hashes.keys() != set(SKILL_FILES if explicit else FILES)
+        if (not isinstance(hashes, dict) or hashes.keys() != set(files)
                 or any(not isinstance(v, str) or not re.fullmatch("[a-f0-9]{64}", v) for v in hashes.values())):
             raise Blocked("invalid ownership hashes")
     return data
@@ -94,12 +109,14 @@ def _replace(path, expected, content, renderer):
         if expected is None:
             os.link(scratch, path)  # exclusive creation without replacing a late arrival
         else:
+            if os.name == "posix" and path.name == defaults.GUIDE:
+                scratch.chmod(path.stat().st_mode & 0o777)
             os.replace(scratch, path)
     finally:
         scratch.unlink(missing_ok=True)
 
 
-def _apply(root, before, after, created, limit, renderer):
+def _apply(root, before, after, created, limit, profile, renderer):
     changed = [name for name in before if before[name] != after[name]]
     if not changed:
         return
@@ -111,9 +128,17 @@ def _apply(root, before, after, created, limit, renderer):
             renderer._validate_output_path(root / name, directory=False)
             if _read(root / name) != expected:
                 raise Blocked("project changed since preflight")
-        explicit = skill.GUIDE in before and after[STATE] is not None
-        if explicit:
-            skill.check(root, renderer, FILES[1:], before[STATE] is not None, limit, after[skill.GUIDE])
+        def recheck(installed):
+            if after[STATE] is None:
+                return
+            defaults.check_other_scope(root, profile == defaults.GLOBAL, STATE, LOCK)
+            if profile == skill.FORMAT:
+                skill.check(root, renderer, FILES[1:], installed, limit, after[skill.GUIDE])
+            elif profile in (defaults.PROJECT, defaults.GLOBAL):
+                files = GLOBAL_FILES if profile == defaults.GLOBAL else FILES
+                defaults.check(root, renderer, files[1:], limit, after[defaults.GUIDE], profile == defaults.GLOBAL)
+
+        recheck(before[STATE] is not None)
         if after[STATE] is not None and before[STATE] is None:
             for name in created:
                 (root / name).mkdir()
@@ -121,8 +146,7 @@ def _apply(root, before, after, created, limit, renderer):
         for name in changed:
             _replace(root / name, before[name], after[name], renderer)
             done.append(name)
-        if explicit:
-            skill.check(root, renderer, FILES[1:], True, limit, after[skill.GUIDE])
+        recheck(True)
         for name, expected in after.items():
             renderer._validate_output_path(root / name, directory=False)
             if _read(root / name) != expected:
@@ -148,23 +172,45 @@ def _apply(root, before, after, created, limit, renderer):
 
 def plan(args, source, renderer, report):
     root = args.target
-    _target(root, source, renderer)
+    global_scope = getattr(args, "global_scope", False)
+    if global_scope:
+        defaults.validate_home(root, source, renderer)
+        renderer._validate_output_path(root / STATE, directory=False, boundary=root)
+        report["location"] = "CODEX_HOME" if os.environ.get("CODEX_HOME") else "~/.codex"
+    else:
+        _target(root, source, renderer)
     if os.path.lexists(root / LOCK):
         raise Blocked("pending project transaction")
     raw = _read(root / STATE)
-    state = _manifest(root, raw)
-    requested = getattr(args, "kael_skill", False)
-    explicit = state["format"] == skill.FORMAT if state else requested
-    if requested and not explicit:
-        raise Blocked("remove the existing managed guide before switching to a skill")
-    files = SKILL_FILES if explicit else FILES
+    state = _manifest(root, raw, global_scope)
+    requested = None
+    if global_scope:
+        requested = defaults.GLOBAL
+    elif getattr(args, "kael_default", False):
+        requested = defaults.PROJECT
+    elif getattr(args, "kael_skill", False):
+        requested = skill.FORMAT
+    profile = state["format"] if state else requested or CLASSIC
+    if requested and profile != requested:
+        raise Blocked("remove the existing managed profile before switching entrypoints")
+    explicit = profile == skill.FORMAT
+    automatic = profile in (defaults.PROJECT, defaults.GLOBAL)
+    files, dirs, entrypoint = LAYOUTS[profile]
     for name in files:
         renderer._validate_output_path(root / name, directory=False, boundary=root)
     before = {name: _read(root / name) for name in files}
     before[STATE] = raw
-    report["entrypoint"] = "explicit_skill" if explicit else "project_guide"
+    report["scope"] = "global" if global_scope else "project"
+    report["entrypoint"] = entrypoint
     report["discovered"] = [name for name in files if before[name] is not None]
     observed = {name: _digest(before[name]) for name in report["discovered"]}
+    if automatic:
+        guide_created = state["guide_created"] if state else before[defaults.GUIDE] is None
+        prefix, current, suffix = defaults.split(before[defaults.GUIDE], state)
+        observed.pop(defaults.GUIDE, None)
+        if current is not None:
+            observed[defaults.GUIDE] = _digest(current)
+        report["guide_ownership"] = "managed_block"
     owned = state["files"] if state else {}
     report["owned"] = sorted(owned)
     report["missing"] = sorted(set(files) - observed.keys())
@@ -182,15 +228,18 @@ def plan(args, source, renderer, report):
         return
     observations = {}
     limit = None
-    if action != "uninstall" and not explicit:
+    if action != "uninstall" and profile == CLASSIC:
         try:
             renderer.check_experimental_root(root, {root / name: None for name in FILES})
         except renderer.RenderError:
             report["conflicts"].append("shadowing guide, project configuration or extra agent")
     if action in ("doctor", "install", "update", "rollback"):
+        defaults.check_other_scope(root, global_scope, STATE, LOCK)
         local_skill = explicit and hasattr(renderer, "codex_skill_outputs")
-        if args.host is None and not local_skill:
-            raise Blocked("supply --host for the classic guide or use install --kael-skill")
+        if automatic and not hasattr(renderer, "codex_default_outputs"):
+            raise Blocked("trusted source lacks default Kael support")
+        if args.host is None and not (local_skill or automatic):
+            raise Blocked("supply --host for the classic guide or use install --default or --kael-skill")
         report["compatibility"] = "unverified or incompatible"
         host = None
         try:
@@ -200,15 +249,24 @@ def plan(args, source, renderer, report):
                     raise Blocked("missing or oversized host observations")
                 host = renderer.read_toml(args.host)
                 observations = diagnostics.host_observations(host)
-            render = renderer.codex_skill_outputs if local_skill else renderer.experimental_outputs
-            output = render(source, host)
+            if automatic:
+                output = renderer.codex_default_outputs(source, host, global_scope=global_scope)
+            else:
+                render = renderer.codex_skill_outputs if local_skill else renderer.experimental_outputs
+                output = render(source, host)
             limit = renderer.SKILL_BYTE_LIMIT if host is None else host["project_doc_max_bytes"]
         except (ValueError, renderer.RenderError):
             raise Blocked("check host discovery, instruction budget, model inventory and overrides") from None
         desired = {path.relative_to(source).as_posix(): value.encode() for path, value in output.items()}
         if desired.keys() != set(FILES):
             raise Blocked("unexpected Experimental roster")
-        if explicit:
+        if automatic:
+            if global_scope:
+                desired = {name.removeprefix(".codex/"): value for name, value in desired.items()}
+            desired[defaults.GUIDE] = defaults.block(desired[defaults.GUIDE], guide_created)
+            combined = prefix + desired[defaults.GUIDE] + suffix
+            defaults.check(root, renderer, files[1:], limit, combined, global_scope)
+        elif explicit:
             skill.render(desired)
             try:
                 skill.check(root, renderer, FILES[1:], bool(state), limit, desired[skill.GUIDE])
@@ -220,17 +278,20 @@ def plan(args, source, renderer, report):
             report["compatibility"] = ("local files checked; runtime unverified" if host is None
                                        else "compatible with supplied observations only")
         hashes = {name: _digest(value) for name, value in desired.items()}
+        if automatic:
+            desired[defaults.GUIDE] = combined
         report["matches_source"] = bool(state and hashes == observed)
     if action in ("doctor", "integrations") and not (report["conflicts"] and args.read):
         report.update(inspect_evidence(args, renderer))
-        kovan = ".codex/agents/kovan.toml"
+        kovan = "agents/kovan.toml" if global_scope else ".codex/agents/kovan.toml"
         intact = kovan in owned and kovan not in report["conflicts"]
+        direct_root = defaults.direct_project(root, renderer) if global_scope else root
         report["evospec_direct"] = diagnostics.diagnose(
-            root, renderer, observations, report["integrations"]["evospec"], before[kovan] if intact else None
+            direct_root, renderer, observations, report["integrations"]["evospec"], before[kovan] if intact else None
         )
-        if explicit and action == "doctor":
+        if (explicit or automatic) and action == "doctor":
             direct = report["evospec_direct"]
-            ready = (local_skill and not report["conflicts"] and report.get("matches_source")
+            ready = ((local_skill or automatic) and not report["conflicts"] and report.get("matches_source")
                      and direct["installation"] == "files_match" and direct["runtime_binding"] != "stale"
                      and direct["effective_shell"] != "reported_no"
                      and direct["skill_discovery"] != "reported_no"
@@ -246,18 +307,21 @@ def plan(args, source, renderer, report):
         return
     if action in ("update", "rollback") and not state:
         raise Blocked("managed installation required")
-    dirs = DIRS + skill.DIRS if explicit else DIRS
     created = state["created"] if state else [name for name in dirs if not (root / name).exists()]
     if action == "uninstall":
         after = dict.fromkeys(before)
+        if automatic:
+            after[defaults.GUIDE] = (prefix + suffix) or (None if guide_created else b"")
     else:
         if action == "install" and state and owned != hashes:
             raise Blocked("use update to change a managed installation")
         if action == "rollback" and hashes != state["previous"]:
             raise Blocked("rollback requires the trusted previous --source and matching host observations")
         previous = None if not state or action == "rollback" else state["files"]
-        data = {"format": skill.FORMAT if explicit else "olympus-codex-v1", "root": _digest(os.fsencode(root)),
+        data = {"format": profile, "root": _digest(os.fsencode(root)),
                 "files": hashes, "previous": previous, "created": created}
+        if automatic:
+            data["guide_created"] = guide_created
         desired[STATE] = before[STATE] if hashes == owned else (json.dumps(data, sort_keys=True) + "\n").encode()
         after = desired
     if action == "install" and not state:
@@ -265,7 +329,7 @@ def plan(args, source, renderer, report):
     elif action == "uninstall" and state:
         report["remove_if_empty"] = list(reversed(created))
     report["changes"] = [name for name in before if before[name] != after[name]]
-    return before, after, created, limit
+    return before, after, created, limit, profile
 
 
 def commit(root, prepared, renderer):
@@ -289,7 +353,7 @@ def run(args, source, renderer):
         if args.execute and prepared is not None:
             commit(args.target, prepared, renderer)
             report["mode"] = "applied"
-    except (Blocked, EvidenceError) as exc:
+    except (Blocked, EvidenceError, skill.Conflict) as exc:
         report["error"] = str(exc)
     except (OSError, ValueError, RecursionError, renderer.RenderError):
         report["error"] = "unsafe path, invalid input or filesystem error"

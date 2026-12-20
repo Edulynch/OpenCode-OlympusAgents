@@ -64,4 +64,7 @@ Estos límites están vinculados a capacidades existentes; no son funciones adic
 - [Shared Olympus Core for OpenCode and Codex](009-shared-olympus-core-for-opencode-and-codex/spec.md)
   — Open · [Tasks](009-shared-olympus-core-for-opencode-and-codex/tasks.md)
   <!-- `F-e397fc10ccc24e36a94f8c68fa33b29c` -->
+- [Default Kael for Codex CLI](010-default-kael-for-codex-cli/spec.md)
+  — Open · [Tasks](010-default-kael-for-codex-cli/tasks.md)
+  <!-- `F-6357c8cd2329499e943cebce35949ff9` -->
 <!-- evospec-index:end -->

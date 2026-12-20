@@ -8,7 +8,7 @@ below, before entering or after leaving Kael coordination. Specialists never per
 
 When the user requests EvoSpec or asks to resume an integrated Feature, verify the trusted
 project root, the project-local evospec skill and the trusted installed CLI paths. Do not
-execute programs from the project. With native permission, run `olympus codex doctor --json`
+execute programs from the project. With native permission, run `{{doctor}}`
 at that root. Require success, `matches_source: true` and `evospec_direct.handoff: native_thread`.
 Check `evospec doctor` for Direct readiness. These checks do not grant permission. If unavailable,
 report the gap and stop the dependent work. Never install, refresh, switch transports, modify

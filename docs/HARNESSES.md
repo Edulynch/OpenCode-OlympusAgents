@@ -305,8 +305,8 @@ capability. Fixture execution cannot establish native Kovan isolation or qualify
 From this checkout, replace the leading `olympus` in the following examples with
 `python -B -m olympus` if your installed CLI lacks the adapter.
 Use `olympus codex` to select the Experimental adapter explicitly. Existing
-commands keep their OpenCode behavior. Global and combined targets are unsupported.
-Use a **new trusted disposable project** for the default `project_guide` mode.
+commands keep their OpenCode behavior. Choose a single Codex scope.
+Use a **new trusted disposable project** for the classic `project_guide` mode.
 Keep the target separate from the source and Codex home. Close the client and
 keep the project under exclusive control. Use the simulated `host.toml` above
 outside the project. Raw renderer previews have no installation record.
@@ -325,6 +325,37 @@ files, conflicts and settings before adding `--execute`. Profiles lists the sole
 Experimental mapping offline. Doctor compares owned files to their recorded
 hashes, the trusted source and supplied observations. It cannot verify loaded
 agents, account entitlements or effective permissions. Both commands are read-only.
+
+#### Default Kael in a project or Codex home
+
+At a trusted project root, [choose one setup](guide/codex.md#kael). Preview with
+`olympus codex install --default` or `olympus codex install --global --default` and repeat
+with `--execute`. Start a fresh CLI thread with `codex`. The `default_kael` entrypoint uses
+[native instructions](https://developers.openai.com/codex/guides/agents-md/) and
+[custom agents](https://developers.openai.com/codex/subagents/). It keeps the current model
+and leaves `config.toml` unchanged. It does not create a named `codex -p` configuration.
+
+| Scope | Guide | Specialists | Direct check from the project root |
+| --- | --- | --- | --- |
+| Project | `AGENTS.md` | `.codex/agents/` | `olympus codex doctor --json` |
+| Global | `$CODEX_HOME/AGENTS.md` | `$CODEX_HOME/agents/` | `olympus codex doctor --global --json` |
+
+- The global target must already exist. Check the trusted absolute `CODEX_HOME`, or
+  `~/.codex` when unset. Global lifecycle actions require `--global` every time.
+  Global doctor checks the **current** project for conflicting agents and optional Direct.
+  No other projects are enumerated. Run it again before using Kael in a different repository.
+- Olympus owns one delimited block in UTF-8 `AGENTS.md` and records its hash in the selected
+  root's manifest. Edits outside the block survive update, rollback and removal. Keep the
+  delimiters and their line breaks intact. An override in the same layer, conflicting agent
+  names, modified managed bytes or an oversized guide block setup. Resolve conflicts first.
+- The offline checks cannot certify every configuration layer. Inspect more specific project
+  instructions, personal agents, profiles and the effective instruction budget. Close Codex
+  and keep both roots under exclusive control while changing profiles.
+- On Codex CLI 0.179.0 for Windows, `codex debug prompt-input` can inspect a fresh prompt
+  locally without sending a turn. Keep the output private. See the [isolated checks][default-checks].
+  Global discovery is partial. Prompt inclusion does not prove specialist launch or enforcement.
+
+[default-checks]: ../specs/010-default-kael-for-codex-cli/evidence.md
 
 #### Existing projects and explicit activation
 
@@ -352,7 +383,8 @@ overrides retain their normal precedence. Nested launches are outside this check
 - The supported configuration subset covers model, reasoning effort, personality, project guide
   budget, read-only or workspace-write sandbox, reviewed approval policies and enabled agent limits.
   The smaller supplied or local guide budget also bounds the rendered skill as a precaution.
-- The preflight covers project files only. Check for personal or system naming conflicts in the
+- Preflight checks for an overlapping Olympus manifest or lock without reading personal settings.
+  Check for personal or system naming conflicts in the
   native skill list. Discovery and a prompt reference do not prove execution.
 - Reinstalling the same profile is idempotent. Updates, rollback and removal infer the mode.
   To switch modes, review and uninstall the managed profile first. Never delete foreign guides.
@@ -373,7 +405,7 @@ olympus codex uninstall --target "$project" --execute
 
 The project-local `.olympus-codex.json` records ownership, hashes and created
 directories. It detects drift within a trusted project and is not a signature.
-In the default guide mode, existing instructions, extra agents or project configuration block setup.
+In the classic guide mode, existing instructions, extra agents or project configuration block setup.
 There is no TOML merge or force option. Preserve edits separately and resolve
 conflicts before retrying. Uninstall removes only intact owned files and empty
 directories it created. Credentials, providers, MCP and OpenCode settings are

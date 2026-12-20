@@ -12,7 +12,7 @@
 
 **[⚡ Instala](#fast-install) · [🎯 Primera tarea](#your-first-task) · [🧩 Equipo](#the-team) ·
 [🌐 Studio Web](#studio-web) ·
-[🧪 Codex](#codex) · [🧭 Flujos](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guías](#guides)**
+[🧪 Codex CLI](#codex) · [🧭 Flujos](#task-parallelism) · [🛠️ CLI](#portable-cli) · [📚 Guías](#guides)**
 
 </div>
 
@@ -20,16 +20,19 @@
 
 ## ⚡ Instala o actualiza
 
-📦 **Necesitas** OpenCode V2, Python 3.11+, Git y [uv](https://docs.astral.sh/uv/getting-started/installation/).
+📦 **Necesitas** Python 3.11+, Git y [uv](https://docs.astral.sh/uv/getting-started/installation/).
 En Windows también necesitas PowerShell 7 (`pwsh`).
 
-🔄 **¿Ya usas Olympus?** Instala la [última versión estable][latest] con los mismos dos comandos.
+🧭 **Elige tu entorno.** Para OpenCode V2, ejecuta ambos comandos. Para [Codex CLI](#codex),
+ejecuta solo el primero y continúa en la sección de Codex.
+
+🔄 **¿Ya usas Olympus con OpenCode?** Instala la [última versión estable][latest] con los mismos dos comandos.
 Conservas tu perfil personalizado y las extensiones activadas.
 
-📌 Cambia `v0.17.0` por la versión publicada que prefieras (`vX.Y.Z`).
+📌 Cambia `v0.20.0` por la versión publicada que prefieras (`vX.Y.Z`).
 
 ```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.17.0
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.20.0
 olympus install
 ```
 
@@ -107,18 +110,25 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 
 <a id="codex"></a>
 
-## 🧪 Codex experimental
+## 🧪 Codex CLI · experimental
 
-🧭 Inicia `codex` en la raíz del proyecto. Desktop es opcional. Para conservar tus instrucciones,
-[revisa la skill del proyecto](docs/guide/codex-es.md#kael) y elige `$kael` cuando lo necesites.
+🧭 Abre la terminal en la raíz de tu proyecto. Desktop es opcional. Para usar `$kael` sin sustituir
+tus instrucciones, [revisa la instalación de la skill](docs/guide/codex-es.md#kael).
 
-🛠️ Usa `olympus codex work` desde el código fuente para consultar archivos o pedir un parche de Git.
-Kael coordina, Kovan propone cambios y tú decides qué aplicar. Empieza con la demo sin consumo de cuota.
+🔎 **Prueba sin consumir cuota.** Cambia `README.md` por un archivo de texto de tu proyecto.
 
-🛡️ Probado en Windows con respuestas simuladas. Falta validar los seis roles con IA real.
-Studio Web permite ver el equipo por separado. Las insignias de arriba corresponden a OpenCode.
+```powershell
+olympus codex work --target . --file README.md --task "Aclara la instalación" --budget 8 90000 4000
+```
 
-[📖 Prueba la demo, prepara una tarea y revisa un parche →](docs/guide/codex-es.md#work)
+🛠️ **Para pedir el parche**, ejecuta `olympus codex login --execute` y añade `--run` al comando anterior.
+Kael coordina y Kovan propone los cambios. Tú revisas, aplicas y pruebas el parche.
+
+🛡️ [Probamos una tarea con Luna](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428)
+en Windows x64 con Codex CLI 0.179.0. Se exige esa compilación para ejecutar la tarea.
+Falta validar los seis roles juntos. Las insignias de plataforma corresponden a OpenCode.
+
+[📖 Presupuesto, archivos permitidos y revisión del parche →](docs/guide/codex-es.md#work)
 
 <a id="extensions"></a>
 

@@ -29,6 +29,8 @@ From this checkout, use PowerShell 7, Python 3.11+ and Git. You can preview with
 For the native demo and tasks, use the tested Windows x64 build of Codex CLI 0.179.0 on `PATH`.
 A different executable stops before login or dispatch.
 
+With the installed CLI, use `olympus` in place of `py -3 -I -B $cli`. The demo requires a checkout.
+
 ### 🧪 Try the offline demo
 
 ```powershell
@@ -74,7 +76,7 @@ py -3 -I -B $cli codex login --execute
 
 `--run` shares the request and selected files with Codex. It consumes ChatGPT quota.
 The client checks for Luna, available subscription quota and no extra credits. The five-minute
-session limit does not cap tokens or guarantee billing. The live path still needs qualification.
+session limit does not cap tokens or guarantee billing. One [live task](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428) passed with Luna.
 
 ```powershell
 py -3 -I -B $cli @job --run

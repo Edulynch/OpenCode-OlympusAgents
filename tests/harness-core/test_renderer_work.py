@@ -44,6 +44,77 @@ class WorkTests(unittest.TestCase):
         self.assertNotIn("secret-sentinel", stream.getvalue())
         return json.loads(stream.getvalue())
 
+    def request(self, *, role="kovan", effect="write", option="--file", ok=True, extra=(), **overrides):
+        values = dict(trusted_root=self.project.as_posix(), task="Repair", actor=role,
+                      parent="user" if role == "kael" else "kael", effect=effect, path=EDIT["file"],
+                      mode="assisted", sandbox="workspace-write", approval="on-request", native="allow",
+                      inherited=[])
+        routes = dict(kael=["read", "delegate"], atlas=["read"], veyra=["read"],
+                      kovan=["read", "edit"], vera=[], talos=[])
+        tools = overrides.pop("tools", routes)
+        edits = overrides.pop("edits", [])
+        values.update(overrides)
+        host = self.area / "host.toml"
+        lines = [f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in values.items()]
+        lines += ["[tools]"] + [f"{k} = {json.dumps(v)}" for k, v in tools.items()]
+        for edit in edits:
+            lines += ["[[edits]]"] + [f"{k} = {json.dumps(v)}" for k, v in edit.items()]
+        host.write_text("\n".join(lines), encoding="utf-8")
+        with patch.object(subprocess, "Popen", side_effect=AssertionError("unexpected launch")):
+            result = self.command("assess", "--target", str(self.project), "--task", "Repair",
+                                  "--host", str(host), option, EDIT["file"], *extra, ok=ok)
+        self.assertFalse(result["write_granted"])
+        self.assertFalse(result["project_modified"])
+        return result
+
+    def test_native_actor_effect_matrix(self):
+        matrix = {"kael": ("scope", "delegate", "read"), "atlas": ("plan", "read"), "veyra": ("read",),
+                  "kovan": ("read", "propose", "write"), "vera": ("review",), "talos": ("audit",)}
+        for role, allowed in matrix.items():
+            for effect in ("scope", "delegate", "plan", "read", "write", "propose", "review", "audit", "shell"):
+                with self.subTest(role=role, effect=effect):
+                    result = self.request(role=role, effect=effect, ok=effect in allowed,
+                                          option="--file" if effect in ("write", "propose") else "--context")
+                    self.assertEqual(result["decision"], "assisted" if effect in allowed else "deny")
+
+    def test_native_denial_and_conflicts(self):
+        for flag in ("--run", "--execute"):
+            self.command("assess", "--target", str(self.project), "--task", "Repair", flag, ok=False)
+        for native in ("deny", "cancelled", "pending"):
+            with patch("olympus.harnesses.codex.scope.snapshot", side_effect=AssertionError("unexpected read")):
+                result = self.request(native=native, ok=False)
+            self.assertEqual(result["decision"], native)
+            self.assertNotIn("alternative", result)
+        with patch.dict(os.environ, {"CODEX_HOME": str(self.project)}):
+            self.assertEqual(self.request(ok=False)["decision"], "scope_mismatch")
+        for conflict in (dict(task="another"), dict(parent="atlas"), dict(path="other.py"),
+                         dict(trusted_root=self.area.as_posix()), dict(option="--context"),
+                         dict(sandbox="danger-full-access"), dict(approval="unknown"),
+                         dict(native="unknown"), dict(tools={}), dict(inherited=["mcp.edit"]),
+                         dict(extra=("--context", "AGENTS.md"))):
+            self.request(ok=False, **conflict)
+        for role in ("kael", "atlas", "veyra", "kovan", "vera", "talos"):
+            tools = {key: [] for key in ("kael", "atlas", "veyra", "kovan", "vera", "talos")}
+            tools["kovan"] = ["edit"]
+            tools[role].append("apply_patch")
+            self.assertEqual(self.request(tools=tools, ok=False)["decision"], "unverified_routes")
+        self.assertEqual(self.request(mode="exclusive", ok=False)["decision"], "exclusive_unverified")
+        tools = {key: [] for key in ("kael", "atlas", "veyra", "kovan", "vera", "talos")}
+        for sandbox in ("workspace-write", "read-only"):
+            blocked = self.request(sandbox=sandbox, tools=tools, ok=False)
+            self.assertEqual(blocked["decision"], "write_unavailable")
+            self.assertIn("alternative", blocked)
+
+    def test_native_proposals_are_explicit_bounded_and_never_applied(self):
+        before = {p: p.read_bytes() for p in self.project.rglob("*") if p.is_file()}
+        result = self.request(effect="propose", edits=[EDIT], sandbox="read-only",
+                              tools=dict(kael=["delegate"], atlas=[], veyra=[], kovan=["read"], vera=[], talos=[]))
+        self.assertIn("+    return price * count", result["proposal"])
+        for edits in ([EDIT, EDIT], [dict(EDIT, file="AGENTS.md")], [dict(EDIT, search="missing")]):
+            self.assertNotIn("proposal", self.request(effect="propose", edits=edits, ok=False))
+        self.assertNotIn("proposal", self.request(edits=[EDIT], ok=False))
+        self.assertEqual(before, {p: p.read_bytes() for p in self.project.rglob("*") if p.is_file()})
+
     def test_ordinary_cli_never_starts_a_turn_and_preserves_the_user_tree(self):
         before = {p: p.read_bytes() for p in self.project.rglob("*") if p.is_file()}
         args = ["work", "--target", str(self.project), "--task", "Corregir", "--file", EDIT["file"]]

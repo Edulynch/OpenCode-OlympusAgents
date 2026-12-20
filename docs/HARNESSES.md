@@ -179,6 +179,92 @@ underscores. The grant pins the original and expected SHA-256 digests. No free-f
 commands or patches are accepted. The external editor owns the file handle. This API does
 not confer direct filesystem access on Kovan or qualify general Codex support.
 
+### Assess one native task offline
+
+`olympus codex assess` evaluates a single request against a supplied observation file.
+It never starts Codex, applies edits, enables tools or changes the installed profile.
+Kael owns the task and delegates directly. Only Kovan can propose an edit or be designated
+as its intended executor. The operator must establish effective permissions separately.
+
+| Actor | Parent | Permitted effects | Largest reported tool set |
+| --- | --- | --- | --- |
+| Kael | user | `scope`, `delegate`, `read` | `read`, `delegate` |
+| Atlas | Kael | `plan`, `read` | `read` |
+| Veyra | Kael | `read` | `read` |
+| Kovan | Kael | `read`, `propose`, `write` | `read`, `edit` |
+| Vera | Kael | `review` of supplied material | none |
+| Talos | Kael | `audit` of supplied material | none |
+
+Use one exact relative `--context` file for non-editing effects. For `propose` and `write`,
+use one `--file` or `--new`. The task and path must match the external file exactly.
+The same source path, link, encoding and size restrictions as `work` apply.
+
+#### Rehearse a proposal
+
+From the checkout in PowerShell 7, create a disposable project and an external TOML file.
+This simulation supplies the replacement locally. The JSON diff can contain source text.
+
+```powershell
+$lab = Join-Path ([IO.Path]::GetTempPath()) (New-Guid).Guid
+$root = (New-Item -ItemType Directory -Path (Join-Path $lab "project")).FullName
+$observations = Join-Path $lab "scope.toml"
+"price + count" | Set-Content (Join-Path $root "total.txt") -Encoding utf8NoBOM
+@"
+trusted_root = '$root'
+task = "Fix total"
+actor = "kovan"
+parent = "kael"
+effect = "propose"
+path = "total.txt"
+mode = "assisted"
+sandbox = "read-only"
+approval = "on-request"
+native = "allow"
+inherited = []
+
+[tools]
+kael = ["delegate", "read"]
+atlas = ["read"]
+veyra = ["read"]
+kovan = ["read"]
+vera = []
+talos = []
+
+[[edits]]
+file = "total.txt"
+search = "price + count"
+replace = "price * count"
+"@ | Set-Content $observations -Encoding utf8NoBOM
+python -B -m olympus codex assess --target "$root" --host "$observations" --task "Fix total" --file total.txt --json
+```
+
+Expect `decision=assisted`, a reviewable `proposal` and `write_granted=false`.
+The source file still contains `price + count`. Optional `[[edits]]` are accepted only
+for `propose` with `--json`. Conflicting, ambiguous or stale search text stops the proposal.
+
+#### Interpret native evidence
+
+Use trustworthy observations from the same task, including the effective parent sandbox,
+approval policy, native decision and all six effective tool inventories. The example is
+synthetic. Never reuse it as proof of a real session. Keep the file outside the project.
+If an observation is missing, stop. Do not infer it from a role, prompt or disabled shell.
+
+- `read` means a scoped reader and `edit` a scoped editor. List every route, including
+  inherited tools in `inherited`. Extra routes, generic shell, unrestricted patch access,
+  MCP, missing roles and conflicting inventories prevent an assisted result.
+- `on-request` and `never` describe the approval policy. Neither grants an action.
+  A separate native `allow` is required. `deny`, `pending` and `cancelled` stop immediately.
+  Never reissue the same request through a different tool to avoid a refusal.
+- For `write`, omit edits. Only `workspace-write` with Kovan's observed `edit` route can
+  match the assisted convention. An operator must check restrictions for the exact file
+  at execution time. The assessment leaves `write_granted=false` even on success.
+- `exclusive` requires enforceable native identity and isolation for writes. This command
+  cannot prove them. It refuses the write and suggests a separate `olympus codex work`
+  preview if permitted. It never launches that workflow. A blocked decision exits nonzero.
+
+This assessment leaves the read-only project profile, OpenCode and the separate #410
+laboratory gates unchanged. It supplies no L3 or L4 evidence.
+
 ### Reversible Codex project CLI
 
 From this checkout, replace the leading `olympus` in the following examples with

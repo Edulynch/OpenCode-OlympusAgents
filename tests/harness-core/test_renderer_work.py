@@ -50,6 +50,7 @@ class WorkTests(unittest.TestCase):
         with patch.object(subprocess, "Popen", side_effect=AssertionError("unexpected client")):
             result = self.command(*args, "--context", "AGENTS.md", "--new", "tests/sí más.py")
             self.assertEqual("preview", result["mode"])
+            self.assertEqual("isolated_proposal", result["route"])
             self.assertEqual({"edit", "context", "new"}, {x["access"] for x in result["files"]})
             self.assertNotIn("return price", json.dumps(result))
             self.assertEqual("preview", self.command("login")["mode"])

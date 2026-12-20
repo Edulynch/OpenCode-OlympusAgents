@@ -94,11 +94,14 @@ def parser() -> Parser:
     root.add_argument("--verbose", action="store_true", help="show technical response details")
     commands = root.add_subparsers(dest="command", parser_class=Parser)
     codex = commands.add_parser("codex", allow_abbrev=False, help="Experimental Codex project only")
-    _set_help(codex, "Preview a scoped task or manage an experimental Codex project. Only work --run starts a turn.",
+    _set_help(codex, "Start native sessions with codex. Manage an offline project profile here, "
+              "or use work for isolated patch proposals. Only work --run starts a turn.",
               'olympus codex work --target . --file src/math.py --task "Fix rounding"')
     codex.add_argument("action", choices=("install", "update", "rollback", "uninstall", "doctor", "profiles",
                                           "integrations", "work", "login", "logout"))
-    codex.add_argument("--target", type=Path, help="existing project for work, absolute disposable project for setup")
+    codex.add_argument("--target", type=Path, help="existing project for work, absolute project path for setup")
+    codex.add_argument("--kael-skill", action="store_true",
+                       help="install Kael as an explicit project skill, preserving local guides")
     codex.add_argument("--task", help="work request in your language")
     codex.add_argument("--file", action="append", default=[], help="allow a proposal for this relative text file")
     codex.add_argument("--context", action="append", default=[], help="include this relative file for reading only")
@@ -1613,6 +1616,8 @@ def _main(argv: list[str] | None = None) -> int:
             for flag in ("--target", "--source", "--host", "--evidence", "--candidate", "--read", "--recipient", "--task"):
                 if sum(item.split("=", 1)[0] == flag for item in arguments) > 1:
                     raise CLIError(f"Repeated {flag} is ambiguous.", 2)
+            if args.kael_skill and args.action != "install":
+                raise CLIError("Use --kael-skill with install only. Later actions use the ownership manifest.", 2)
             account = args.action in ("login", "logout")
             if not account and args.target is None:
                 raise CLIError("--target is required for this Codex action.", 2)

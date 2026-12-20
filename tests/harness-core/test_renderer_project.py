@@ -1,6 +1,7 @@
 """Exercise CLI ownership on disposable Windows and Linux projects, without a client."""
 
 from contextlib import redirect_stdout, redirect_stderr
+from hashlib import sha256
 from io import StringIO
 import json
 import os
@@ -76,6 +77,241 @@ class CodexProjectTests(unittest.TestCase):
                      'recipients = ["kael", "veyra"]\n')
         path.write_text(text, encoding="utf-8")
         return ("--candidate", "revision-1", "--evidence", str(path))
+
+    def direct_files(self):
+        skill = self.target / ".agents/skills/evospec/SKILL.md"
+        skill.parent.mkdir(parents=True, exist_ok=True)
+        skill.write_bytes(b"---\nname: evospec\ndescription: Test\n---\nprivate-test\n")
+        manifest = self.target / ".evospec/codex-resources.json"
+        manifest.parent.mkdir(exist_ok=True)
+        info = self.target.lstat()
+        paths = (self.target, self.home / "private-test", self.home / "package")
+        binding = json.dumps([info.st_dev, info.st_ino, *(os.path.normcase(p) for p in paths)])
+        data = dict(schema=2, integration="codex", transport="direct",
+                    skill_sha256=sha256(skill.read_bytes()).hexdigest(),
+                    binding_sha256=sha256(binding.encode()).hexdigest())
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        return skill, manifest
+
+    def test_direct_file_evidence_is_independent_of_snapshots_and_execution(self):
+        self.invoke("install", execute=True)
+        evidence = self.evidence("evospec")
+        absent = self.invoke("integrations", extra=evidence)
+        self.assertEqual(absent["route"], "offline_profile")
+        self.assertEqual(absent["routes"]["native_session"], "codex")
+        self.assertEqual(absent["routes"]["isolated_proposal"], "olympus codex work")
+        self.assertEqual(absent["evospec_direct"]["installation"], "absent")
+        self.direct_files()
+        initial = snapshot(self.home)
+        with (patch("subprocess.Popen", side_effect=AssertionError("client launch")),
+              patch("socket.socket", side_effect=AssertionError("network"))):
+            for action in ("doctor", "integrations"):
+                for supplied in ((), evidence):
+                    report = self.invoke(action, extra=supplied)
+                    result = report["evospec_direct"]
+                    self.assertEqual(report["integrations"]["evospec"], result["snapshot"])
+                    self.assertEqual(result["snapshot"], "supplied evidence only" if supplied else "absent")
+                    self.assertEqual(result["installation"], "files_match")
+                    self.assertEqual(result["kovan_configured_shell"], "disabled")
+                    for key in ("runtime_binding", "skill_discovery", "effective_shell", "execution"):
+                        self.assertEqual(result[key], "unknown")
+                    self.assertEqual(report["live_integrations"], "disabled")
+                    self.assertEqual(report["integration_tools"], [])
+            for executable, expected in (("private-test", "matches_supplied_paths"), ("moved", "stale")):
+                observations = (f'[direct]\npython = "{self.home.as_posix()}/{executable}"\n'
+                                f'package = "{self.home.as_posix()}/package"\n'
+                                'skill_discovered = true\nshell_enabled = false\nexecuted = false\n')
+                self.host.write_text(HOST + observations, encoding="utf-8")
+                result = self.invoke("doctor")["evospec_direct"]
+                self.assertEqual(result["runtime_binding"], expected)
+                self.assertEqual(result["skill_discovery"], "reported_yes")
+                self.assertEqual(result["effective_shell"], "reported_no")
+                self.assertEqual(result["execution"], "reported_no")
+        self.assertEqual(snapshot(self.home), initial)
+
+    def test_direct_drift_and_ambiguous_inputs_never_grant_access(self):
+        skill, manifest = self.direct_files()
+        skill.write_bytes(b"modified")
+        original = manifest.read_bytes()
+        mcp = dict(schema=1, integration="codex", created_config=False, block_sha256="0" * 64,
+                   skill_sha256=sha256(skill.read_bytes()).hexdigest())
+        for raw, expected in ((original, "drifted"), (b'{"schema":2,"schema":2}', "unverified"),
+                              (json.dumps(mcp).encode(), "other_transport"), (None, "unmanaged")):
+            if raw is None:
+                manifest.unlink()
+            else:
+                manifest.write_bytes(raw)
+            result = self.invoke("integrations")["evospec_direct"]
+            self.assertEqual(result["installation"], expected)
+            self.assertEqual(result["execution"], "unknown")
+        for field in ('python = "private-test"', 'executed = "true"', 'unknown = true'):
+            self.host.write_text(HOST + "[direct]\n" + field)
+            self.invoke("install", execute=True, ok=False)
+        self.assertFalse((self.target / project.STATE).exists())
+
+    def local_project(self):
+        for name, data in {
+            "AGENTS.md": b"private-test\r\n",
+            "AGENTS.override.md": b"project override\n",
+            "nested/AGENTS.md": b"nested instructions\n",
+            ".codex/config.toml": b'model_reasoning_effort = "medium"\n[agents]\nmax_depth = 1\n',
+            ".codex/agents/local.toml": b'name = "local"\ndescription = "Local"\ndeveloper_instructions = "Read"\n',
+            ".opencode/agents/kael.md": b"OpenCode private-test\n",
+            ".agents/skills/tools/other/SKILL.md": b'---\nname: "other"\ndescription: Example\n---\n',
+        }.items():
+            path = self.target / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_bytes(data)
+
+    def test_explicit_skill_preserves_existing_project_and_both_direct_orders(self):
+        self.local_project()
+        options = ("--kael-skill",)
+        for first in (False, True):
+            with self.subTest(direct_first=first):
+                if first:
+                    self.direct_files()
+                before = snapshot(self.home)
+                self.invoke("install", execute=True, ok=False)
+                preview = self.invoke("install", extra=options)
+                self.assertEqual(snapshot(self.home), before)
+                self.assertEqual(preview["entrypoint"], "explicit_skill")
+                self.assertEqual(set(preview["changes"]), {*project.SKILL_FILES, project.STATE})
+                self.assertNotIn("AGENTS.md", preview["changes"])
+                self.assertEqual(preview["create_directories"], [".agents/skills/kael", ".agents/skills/kael/agents"])
+                self.invoke("install", execute=True, extra=options)
+                if not first:
+                    self.direct_files()
+                installed = snapshot(self.home)
+                skill = self.target / project.skill.GUIDE
+                policy = self.target / project.skill.POLICY
+                self.assertIn(b"\nname: kael\n", skill.read_bytes().split(b"\n---\n", 1)[0])
+                self.assertEqual(policy.read_bytes(), b"policy:\n  allow_implicit_invocation: false\n")
+                self.assertEqual(self.invoke("install", execute=True, extra=options)["changes"], [])
+                self.assertEqual(self.invoke("update", execute=True)["changes"], [])
+                self.assertEqual(self.invoke("doctor")["evospec_direct"]["installation"], "files_match")
+                self.assertEqual(self.invoke("profiles")["entrypoint"], "explicit_skill")
+                self.assertEqual(snapshot(self.home), installed)
+                self.invoke("uninstall", execute=True)
+                managed = (*project.SKILL_FILES, project.STATE)
+                self.assertFalse(any((self.target / name).exists() for name in managed))
+                remaining = snapshot(self.home)
+                self.assertTrue(before.items() <= remaining.items())
+                if first:
+                    self.assertEqual(remaining, before)
+                self.assertEqual(self.invoke("integrations", ok=False)["evospec_direct"]["installation"], "files_match")
+
+    def test_skill_rollback_and_drift_do_not_claim_project_guides(self):
+        self.local_project()
+        self.invoke("install", execute=True, extra=("--kael-skill",))
+        before = snapshot(self.home)
+        self.invoke("update", source=self.revision(), execute=True)
+        self.assertNotEqual(before, snapshot(self.home))
+        self.invoke("rollback", execute=True)
+        self.assertEqual(before, snapshot(self.home))
+        for name in (project.skill.GUIDE, project.skill.POLICY):
+            path = self.target / name
+            original = path.read_bytes()
+            path.write_bytes(b"private-test")
+            edited = snapshot(self.home)
+            for action in ("update", "uninstall"):
+                self.invoke(action, execute=True, ok=False)
+            self.assertEqual(edited, snapshot(self.home))
+            path.write_bytes(original)
+        (self.target / "AGENTS.md").write_bytes(b"updated by user")
+        self.invoke("uninstall", execute=True)
+        self.assertEqual((self.target / "AGENTS.md").read_bytes(), b"updated by user")
+
+    def test_skill_preflight_rejects_shadowing_and_unreviewed_settings(self):
+        options = ("--kael-skill",)
+        for name, data in (
+            (".codex/agents/local.toml", b'name = "KoVaN"\n'),
+            (".codex/agents/kael.toml", b'name = "other"\n'),
+            (".codex/config.toml", b'[agents]\nenabled = false\n'),
+            (".codex/config.toml", b'[mcp_servers.test]\ncommand = "private-test"\n'),
+            (".codex/config.toml", b'project_doc_max_bytes = 12\n'),
+            ("AGENTS.override.md", b"X" * 32769),
+            (".agents/skills/example/SKILL.md", b"---\nname: 'Kael'\n---\n"),
+            (".agents/skills/example/SKILL.md", b'---\nname: other\n"name": kael\n---\n'),
+            (".agents/skills/kael/unowned", b"private-test"),
+        ):
+            with self.subTest(name=name):
+                path = self.target / name
+                path.parent.mkdir(exist_ok=True, parents=True)
+                path.write_bytes(data)
+                initial = snapshot(self.home)
+                result = self.invoke("install", execute=True, extra=options, ok=False)
+                self.assertTrue(result["conflicts"])
+                self.assertEqual(snapshot(self.home), initial)
+                path.unlink()
+
+    def test_skill_install_reverses_partial_write_and_rechecks_local_agents(self):
+        initial = snapshot(self.home)
+        original = project._replace
+
+        def fail_once(path, expected, content, renderer):
+            if path.name == "atlas.toml" and content:
+                raise OSError("private-test")
+            original(path, expected, content, renderer)
+
+        with patch.object(project, "_replace", fail_once):
+            failure = self.invoke("install", execute=True, extra=("--kael-skill",), ok=False)
+        self.assertIn("reversed", failure["error"])
+        self.assertEqual(snapshot(self.home), initial)
+        self.local_project()
+        replace = self.target / ".codex/agents/local.toml"
+
+        def late_collision(path, expected, content, renderer):
+            if path.name == "atlas.toml" and content:
+                replace.write_text('name = "Kovan"')
+            original(path, expected, content, renderer)
+
+        with patch.object(project, "_replace", late_collision):
+            failure = self.invoke("install", execute=True, extra=("--kael-skill",), ok=False)
+        self.assertIn("reversed", failure["error"])
+        self.assertEqual(replace.read_text(), 'name = "Kovan"')
+        self.assertTrue(all(not (self.target / name).exists() for name in (*project.SKILL_FILES, project.STATE)))
+
+    def test_skill_mode_is_explicit_and_respects_directory_ownership(self):
+        options = ("--kael-skill",)
+        self.invoke("install", execute=True)
+        classic = snapshot(self.home)
+        self.invoke("install", extra=options, execute=True, ok=False)
+        self.invoke("update", extra=options, execute=True, ok=False)
+        self.assertEqual(snapshot(self.home), classic)
+        self.invoke("uninstall", execute=True)
+        self.invoke("install", extra=options, execute=True)
+        managed = snapshot(self.home)
+        self.assertEqual(self.invoke("install", execute=True)["changes"], [])
+        self.assertEqual(snapshot(self.home), managed)
+        foreign = self.target / ".agents/skills/local/SKILL.md"
+        foreign.parent.mkdir()
+        foreign.write_bytes(b"---\nname: kael\n---\n")
+        self.invoke("doctor", ok=False)
+        self.invoke("update", execute=True, ok=False)
+        self.assertTrue(managed.items() <= snapshot(self.home).items())
+        self.invoke("uninstall", execute=True)
+        self.assertTrue(foreign.exists())
+        self.assertFalse((self.target / ".agents/skills/kael").exists())
+
+    def test_redirected_project_inputs_cannot_be_claimed_or_read(self):
+        secret = self.home / ".codex/auth.json"
+        for name in ("AGENTS.md", ".agents/skills/other/SKILL.md", ".codex/config.toml"):
+            path = self.target / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            os.link(secret, path)
+            before = snapshot(self.home)
+            self.invoke("install", extra=("--kael-skill",), execute=True, ok=False)
+            self.assertEqual(before, snapshot(self.home))
+            path.unlink()
+        skill, manifest = self.direct_files()
+        for path in (skill, manifest):
+            data = path.read_bytes()
+            path.unlink()
+            os.link(secret, path)
+            result = self.invoke("integrations")["evospec_direct"]
+            self.assertEqual(result["installation"], "unverified")
+            path.unlink()
+            path.write_bytes(data)
 
     def test_optional_evidence_matrix_and_removal(self):
         self.invoke("install", execute=True)

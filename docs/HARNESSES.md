@@ -185,10 +185,10 @@ From this checkout, replace the leading `olympus` in the following examples with
 `python -B -m olympus` if your installed CLI lacks the adapter.
 Use `olympus codex` to select the Experimental adapter explicitly. Existing
 commands keep their OpenCode behavior. Global and combined targets are unsupported.
-Use a **new trusted disposable project**, separate from the source and Codex home.
-Keep the client closed and the project under exclusive control. Use the simulated
-`host.toml` above, outside the project. Do not reuse a raw renderer preview as
-an installation. It has no ownership record.
+Use a **new trusted disposable project** for the default `project_guide` mode.
+Keep the target separate from the source and Codex home. Close the client and
+keep the project under exclusive control. Use the simulated `host.toml` above
+outside the project. Raw renderer previews have no installation record.
 
 ```powershell
 $project = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) (New-Guid).Guid)).FullName
@@ -201,12 +201,31 @@ olympus codex doctor --target "$project" --host "$hostFile" --json
 
 Install, update, rollback and uninstall preview by default. Inspect the reported
 files, conflicts and settings before adding `--execute`. Profiles lists the sole
-Experimental mapping offline. Doctor compares six files to their recorded
+Experimental mapping offline. Doctor compares owned files to their recorded
 hashes, the trusted source and supplied observations. It cannot verify loaded
 agents, account entitlements or effective permissions. Both commands are read-only.
 
+#### Existing projects and explicit activation
+
+Use [`install --kael-skill`](guide/codex.md#kael) for a trusted repository with local instructions.
+The `explicit_skill` mode writes `.agents/skills/kael/SKILL.md`, its `agents/openai.yaml`
+[invocation policy](https://developers.openai.com/codex/skills/), five agent files and the
+ownership record. Select `$kael` in a fresh native session at the project root. Local guides and
+overrides retain their normal precedence. Nested launches are outside this check.
+
+- Olympus leaves project guides, other skills, custom agents and project configuration untouched.
+  It rejects unowned Kael directories, ambiguous skill names, conflicting agent names or paths,
+  redirects and unknown project settings. Use a separate project if the checks fail.
+- The supported configuration subset covers model, reasoning effort, personality, project guide
+  budget, read-only or workspace-write sandbox, reviewed approval policies and enabled agent limits.
+  The smaller supplied or local guide budget also bounds the rendered skill as a precaution.
+- The preflight covers project files only. Check for personal or system naming conflicts in the
+  native skill list. Discovery and a prompt reference do not prove execution.
+- Reinstalling the same profile is idempotent. Updates, rollback and removal infer the mode.
+  To switch modes, review and uninstall the managed profile first. Never delete foreign guides.
+
 To change versions, point to trusted source checkouts containing the Codex renderer.
-Keep the previous checkout. Rollback requires an exact match to the previous six
+Keep the previous checkout. Rollback requires an exact match to all previous
 SHA-256 digests and consumes that one-step history. Remove a first install with
 uninstall. Both sources and host observations must be trusted.
 
@@ -221,18 +240,59 @@ olympus codex uninstall --target "$project" --execute
 
 The project-local `.olympus-codex.json` records ownership, hashes and created
 directories. It detects drift within a trusted project and is not a signature.
-Existing instructions, extra agents or project configuration block installation.
+In the default guide mode, existing instructions, extra agents or project configuration block setup.
 There is no TOML merge or force option. Preserve edits separately and resolve
 conflicts before retrying. Uninstall removes only intact owned files and empty
 directories it created. Credentials, providers, MCP and OpenCode settings are
 outside the write set.
 
 Caught publication failures reverse completed changes. A process crash or
-failed reversal can leave `.olympus-codex.lock`. Stop and inspect the disposable
+failed reversal can leave `.olympus-codex.lock`. Stop and inspect the affected
 project against its original snapshot. Automatic crash recovery is unsupported.
 No command starts a model.
 
 ### Optional Codex evidence from Engram and EvoSpec
+
+The `routes` object distinguishes a native `codex` session, offline project setup
+and the isolated `olympus codex work` proposal path. Desktop is optional.
+`doctor` and `integrations` retain the existing `integrations` object for supplied
+snapshots. Both add `evospec_direct` for a separate installation of
+[EvoSpec Direct](https://github.com/Edulynch/OpenCode-EvoSpec).
+These commands inspect local files without launching a client, importing
+EvoSpec, connecting to MCP or changing the project.
+
+| JSON field under `evospec_direct` | Evidence |
+| --- | --- |
+| `snapshot` | Same value as `integrations.evospec`. A missing snapshot says nothing about local files. |
+| `installation` | `files_match` means the schema 2 manifest and skill digest match. |
+| `runtime_binding` | `matches_supplied_paths`, `stale` or `unknown` without matching files and both paths. |
+| `kovan_configured_shell` | `disabled` for an intact managed agent that disables its shell, otherwise `unknown`. |
+| `skill_discovery`, `effective_shell`, `execution` | Each is `reported_yes`, `reported_no` or `unknown`. |
+
+Without a Direct manifest, `installation` is `absent` or `unmanaged` if the skill exists alone.
+A different transport yields `other_transport`. A missing or changed registered skill yields
+`drifted`. Unsafe paths and malformed manifests yield `unverified`.
+
+For `doctor` only, you can append this optional table to your external `--host` TOML.
+This example is simulated. Use the canonical absolute paths to the interpreter and
+package directory of the Direct installation. Provide both paths or omit both.
+Omit unobserved flags. Keep this table out of the standalone renderer input.
+
+```toml
+[direct]
+python = "D:/example/python.exe"
+package = "D:/example/site-packages/evospec"
+skill_discovered = true
+shell_enabled = false
+executed = false
+```
+
+Olympus compares the project identity and supplied paths with the manifest binding.
+It never opens the supplied runtime paths. A match cannot establish trust, current
+permissions or a successful command. If stale, check the project copy and the
+EvoSpec runtime before reviewing a refresh in EvoSpec. Olympus never repairs Direct.
+
+#### Reviewed snapshots
 
 Standalone use needs neither integration. The Experimental CLI accepts
 **reviewed offline evidence**. An operator can supply either section below,
@@ -295,8 +355,8 @@ Future live checks require separate authorization, verified project isolation,
 an effective per-role tool inventory and proof of read-only behavior.
 Until then both live paths remain disabled.
 
-To remove an integration, omit its section or stop supplying the file. The CLI
-never persists its contents. Uninstall leaves the caller-owned file untouched.
+To stop supplying a snapshot, omit its section or the file. The CLI never persists
+its contents. Uninstall leaves the caller-owned file and EvoSpec Direct untouched.
 
 ### Experimental isolation and pilot gates
 

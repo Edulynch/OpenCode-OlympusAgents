@@ -106,6 +106,9 @@ If you ask Kael to fix the API, here’s what you might hear depending on the ou
 
 ## 🧪 Codex Experimental
 
+🧭 Start with `codex` at your project root. Desktop is optional. To keep your local instructions,
+[preview the project skill](docs/guide/codex.md#kael) and select `$kael` when you need it.
+
 🛠️ Use `olympus codex work` from source to ask about selected files or request a Git patch.
 Kael coordinates, Kovan proposes edits and you decide what to apply. Try the offline demo first.
 
@@ -121,7 +124,8 @@ Studio Web previews the team separately. The badges above apply to OpenCode.
 ## 🔌 Project compatibility
 
 Using Engram or EvoSpec with **OpenCode**? Install each project separately and enable its extension
-in Olympus. Both are off by default. [Codex](docs/guide/codex.md) accepts reviewed snapshots only.
+in Olympus. Both are off by default. The [Codex guide](docs/guide/codex.md) explains reviewed
+snapshots and how to check a separate EvoSpec Direct installation.
 
 | Project | Purpose | Compatibility |
 | --- | --- | --- |

@@ -115,6 +115,9 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 🧭 Abre la terminal en la raíz de tu proyecto. Desktop es opcional. Para usar `$kael` sin sustituir
 tus instrucciones, [revisa la instalación de la skill](docs/guide/codex-es.md#kael).
 
+🧬 **Kael y EvoSpec Direct** · El [flujo desde el código fuente](docs/guide/codex-es.md#kael)
+permite instalar la skill sin `host.toml` y retomar tareas sin MCP. La v0.20.0 aún requiere `--host`.
+
 🔎 **Prueba sin consumir cuota.** Cambia `README.md` por un archivo de texto de tu proyecto.
 
 ```powershell

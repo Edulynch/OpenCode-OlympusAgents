@@ -433,27 +433,49 @@ def codex_agent(**fields: str) -> str:
 def experimental_outputs(root: Path, host: dict, *, mediated: bool = False, host_references: bool = False,
                          natural: bool = False) -> dict[Path, str]:
     """Render only against explicit offline observations, never the user's Codex home."""
+    if host is None:
+        raise RenderError("explicit observations required for the project guide")
+    return _codex_outputs(root, host, mediated, host_references, natural, False)
+
+
+# A packaging ceiling for the local skill, never a claim about the running client.
+SKILL_BYTE_LIMIT = 32768
+
+
+def codex_skill_outputs(root: Path, host: dict | None = None) -> dict[Path, str]:
+    """Prepare a project skill. Defer live capability checks to the native session."""
+    return _codex_outputs(root, host, False, False, False, True)
+
+
+def _codex_outputs(root: Path, host: dict | None, mediated: bool, host_references: bool,
+                   natural: bool, explicit: bool) -> dict[Path, str]:
     models, _, capabilities, identities, roles = checked_sources(root)
     if "codex" not in capabilities or roles != {"kael", *EXPERIMENTAL_EFFORTS}:
         raise RenderError("missing Codex adapter or incompatible Experimental roster")
-    if set(host) - {"launch_dir", "trusted_root", "discovery", "project_doc_max_bytes", "models", "overrides"}:
-        raise RenderError("unknown Experimental host field")
-    if host.get("trusted_root") is not True or host.get("discovery") is not True:
-        raise RenderError("trusted project root and agent discovery must be confirmed")
-    if host.get("launch_dir") != ".":
-        raise RenderError("only launch from the project root is supported, nested guides may override Kael")
-    limit = host.get("project_doc_max_bytes")
-    if type(limit) is not int or limit <= 0:
-        raise RenderError("missing or invalid project_doc_max_bytes")
     model = models["families"].get("luna", {}).get("codex")
-    inventory = host.get("models")
-    available = inventory.get(model) if isinstance(inventory, dict) else None
-    if (model != "gpt-6-luna" or not isinstance(available, list)
-            or not all(isinstance(level, str) for level in available)):
-        raise RenderError("Experimental requires confirmed gpt-6-luna availability")
-    overrides = host.get("overrides", {})
-    if not isinstance(overrides, dict) or not overrides.keys() <= EXPERIMENTAL_EFFORTS.keys():
-        raise RenderError("invalid specialist overrides")
+    if model != "gpt-6-luna":
+        raise RenderError("unexpected Codex specialist model")
+    available = None
+    overrides = {}
+    limit = SKILL_BYTE_LIMIT
+    if host is not None:
+        if set(host) - {"launch_dir", "trusted_root", "discovery", "project_doc_max_bytes", "models", "overrides"}:
+            raise RenderError("unknown Experimental host field")
+        if host.get("trusted_root") is not True or host.get("discovery") is not True:
+            raise RenderError("trusted project root and agent discovery must be confirmed")
+        if host.get("launch_dir") != ".":
+            raise RenderError("only launch from the project root is supported, nested guides may override Kael")
+        limit = host.get("project_doc_max_bytes")
+        if type(limit) is not int or limit <= 0:
+            raise RenderError("missing or invalid project_doc_max_bytes")
+        inventory = host.get("models")
+        available = inventory.get(model) if isinstance(inventory, dict) else None
+        if (not isinstance(available, list)
+                or not all(isinstance(level, str) for level in available)):
+            raise RenderError("Experimental requires confirmed gpt-6-luna availability")
+        overrides = host.get("overrides", {})
+        if not isinstance(overrides, dict) or not overrides.keys() <= EXPERIMENTAL_EFFORTS.keys():
+            raise RenderError("invalid specialist overrides")
 
     if natural and not host_references:
         raise RenderError("natural delegation requires supervisor evidence")
@@ -477,7 +499,8 @@ def experimental_outputs(root: Path, host: dict, *, mediated: bool = False, host
     output = {}
     roster = []
     for role, effort in EXPERIMENTAL_EFFORTS.items():
-        if effort not in available or effort not in models["efforts"]["codex"].get(model, []):
+        if (effort not in models["efforts"]["codex"].get(model, [])
+                or (available is not None and effort not in available)):
             raise RenderError(f"unavailable Experimental effort for {role}: {effort}")
         pin = {"model": model, "model_reasoning_effort": effort}
         override = overrides.get(role, {})
@@ -544,7 +567,7 @@ one short original result with references, evidence and blockers. No transcript 
         )
     else:
         guide = instructions(
-            "kael", "primary.md", **common,
+            "kael", "native-skill.md" if explicit else "primary.md", **common,
             lifecycle="\n\n".join(markdown_section(rules, key, lifecycle) for key in sections),
             routing=markdown_section(routing, "# Canonical routing policy", source),
             dispatch=markdown_section(routing, "## Adaptive latency-first dispatch", source),

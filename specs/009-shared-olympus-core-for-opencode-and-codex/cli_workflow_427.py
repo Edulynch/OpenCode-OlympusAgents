@@ -148,6 +148,25 @@ def finish(host, ids, criterion):
     host.blocked()
 
 
+def discover(base, repo, enabled):
+    """Use the pinned native client only for local skill discovery. No model turn."""
+    lab = base / ("direct-discovery" if enabled else "kael-discovery")
+    home = lab / "client"
+    home.mkdir(parents=True)
+    env = work_client.environment(home, lab)
+    env.update(HTTPS_PROXY="http://127.0.0.1:1", HTTP_PROXY="http://127.0.0.1:1",
+               ALL_PROXY="http://127.0.0.1:1", NO_PROXY="127.0.0.1,localhost")
+    settings = work_client.settings(repo)
+    settings["cli_auth_credentials_store"] = '"ephemeral"'
+    with work_client.connect(work_client.binary(), home, repo, env, settings) as client:
+        assert client.rpc("account/read", refreshToken=False)["account"] is None
+        skills = client.rpc("skills/list", cwds=[str(repo)], forceReload=True)["data"][0]["skills"]
+        found = sorted(s["name"] for s in skills if s["enabled"] and s["scope"] == "repo"
+                       and s["name"] in ("kael", "evospec"))
+        assert found == (["evospec", "kael"] if enabled else ["kael"]), found
+        print("PASS Codex skills", found)
+
+
 def exercise(base, enabled, budget=None):
     repo = base / ("with-direct" if enabled else "without-direct")
     repo.mkdir()
@@ -157,21 +176,27 @@ def exercise(base, enabled, budget=None):
     initial = files(repo)
     host = Fixture(repo)
     host.blocked()
-    host_file = base / "host.toml"
-    host_file.write_text('trusted_root = true\ndiscovery = true\nlaunch_dir = "."\nproject_doc_max_bytes = 32768\n'
-                         '[models]\ngpt-6-luna = ["low", "medium", "high"]\n', encoding="utf-8")
+    (repo / ".git").mkdir()
 
     def profile(action, *options):
         stream = StringIO()
-        with redirect_stdout(stream):
-            assert cli.main(["codex", action, "--target", str(repo), "--json", *options]) == 0, stream.getvalue()
+        with chdir(repo), redirect_stdout(stream):
+            assert cli.main(["codex", action, "--json", *options]) == 0, stream.getvalue()
         return json.loads(stream.getvalue())
 
-    options = ["--host", str(host_file)]
-    profile("install", *options, "--kael-skill", "--execute")
+    profile("install", "--kael-skill")
+    assert files(repo) == initial
+    profile("install", "--kael-skill", "--execute")
+    assert profile("doctor")["evospec_direct"]["handoff"] == "unavailable"
     if enabled:
         pending = begin(host)
-    state = profile("doctor", *options)
+    state = profile("doctor")
+    assert state["evospec_direct"]["handoff"] == ("native_thread" if enabled else "unavailable")
+    discover(base, repo, enabled)
+    if enabled:
+        with chdir(repo), patch.dict(os.environ, CODEX_THREAD_ID=pending[0].session):
+            view = ev("direct", "read", "status", "--ordinary")
+            assert view["revision"] == 7 and view["feature"]["id"] == pending[1]["feature_id"]
     assert state["evospec_direct"]["installation"] == ("files_match" if enabled else "absent")
     assert state["integration_tools"] == [] and state["evospec_direct"]["kovan_configured_shell"] == "disabled"
     scenarios = ("proposal",) if budget else ("advice", "review" if enabled else "proposal")
@@ -203,6 +228,7 @@ def exercise(base, enabled, budget=None):
         print("TOOLS", scenario, calls, sorted(collaboration))
     if enabled:
         finish(*pending)
+        assert profile("doctor")["evospec_direct"]["handoff"] == "unavailable"
     profile("uninstall", "--execute")
     expected = dict(initial, **{"invoice.py": demo.EXPECTED.encode(), "test_zero.py": demo.REGRESSION.encode()})
     remaining = files(repo)

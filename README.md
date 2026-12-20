@@ -112,6 +112,9 @@ If you ask Kael to fix the API, here’s what you might hear depending on the ou
 🧭 Open a terminal at your project root. Desktop is optional. To use `$kael` while keeping your
 local instructions, [preview the project skill](docs/guide/codex.md#kael).
 
+🧬 **Kael and EvoSpec Direct** · The [source workflow](docs/guide/codex.md#kael) lets you install
+the skill without `host.toml` and resume tasks without MCP. Version v0.20.0 still requires `--host`.
+
 🔎 **Preview without using quota.** Replace `README.md` with a text file in your project.
 
 ```powershell

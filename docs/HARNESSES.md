@@ -265,6 +265,41 @@ If an observation is missing, stop. Do not infer it from a role, prompt or disab
 This assessment leaves the read-only project profile, OpenCode and the separate #410
 laboratory gates unchanged. It supplies no L3 or L4 evidence.
 
+### Optional EvoSpec Direct executor
+
+The Python adapter [direct.dispatch](../olympus/harnesses/codex/direct.py) supports one
+[ordinary EvoSpec request](https://github.com/Edulynch/OpenCode-EvoSpec/issues/233) at a time.
+It is for a native host that already has an authorized Kovan executor. The read-only project
+profile does not supply one. The offline assessment above cannot be used as a grant.
+
+```python
+from olympus.harnesses.codex.direct import dispatch
+
+status = dispatch(root, renderer, executor, "read", "status")
+```
+
+Pass the trusted absolute project root, the Olympus renderer and an executor supplied by the
+host. The executor exposes its pinned `root`, native `actor` and `parent` (Kovan under Kael,
+lowercase), and canonical `python` and `package` paths for the trusted EvoSpec installation.
+Keep that object outside task data. The adapter checks the local Direct skill and runtime
+binding before requesting authorization and again before invoking the returned continuation.
+
+- `authorize(invocation)` must verify native identity, session, permissions and the exact immutable
+  root, read/write effect, argument vector and UTF-8 input. Refuse if any check is unavailable.
+  A denial, cancellation or pending approval returns no continuation.
+- A grant is a one-shot callable with no arguments. At execution the host must recheck the
+  binding and run the pinned EvoSpec CLI at the root in the same thread. Pass the fixed arguments
+  without shell interpolation and feed `stdin` as bytes. Never look up an executable in the
+  project, set thread variables or accept a permission field from the caller.
+- Return the Direct result unchanged. Read the actual revision, select the exact Feature and
+  follow EvoSpec's ordinary operation contract. Keep begin and report in one thread.
+  The Core owns persistence and serializes changes. Reconcile stale state before a fresh request.
+- Catch `Unavailable` to report a missing integration or authorization. Keep unrelated work
+  available. Never retry automatically, switch to MCP, open Desktop or synthesize consent.
+
+This port performs no scheduling and starts no process itself. A host must provide the native
+capability. Fixture execution cannot establish native Kovan isolation or qualify the #410 pilot.
+
 ### Reversible Codex project CLI
 
 From this checkout, replace the leading `olympus` in the following examples with

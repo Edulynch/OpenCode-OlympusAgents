@@ -95,10 +95,10 @@ def parser() -> Parser:
     commands = root.add_subparsers(dest="command", parser_class=Parser)
     codex = commands.add_parser("codex", allow_abbrev=False, help="Experimental Codex project only")
     _set_help(codex, "Start native sessions with codex. Manage an offline project profile here, "
-              "or use work for isolated patch proposals. Only work --run starts a turn.",
+              "assess native scope offline, or use work for isolated patch proposals. Only work --run starts a turn.",
               'olympus codex work --target . --file src/math.py --task "Fix rounding"')
     codex.add_argument("action", choices=("install", "update", "rollback", "uninstall", "doctor", "profiles",
-                                          "integrations", "work", "login", "logout"))
+                                          "integrations", "assess", "work", "login", "logout"))
     codex.add_argument("--target", type=Path, help="existing project for work, absolute project path for setup")
     codex.add_argument("--kael-skill", action="store_true",
                        help="install Kael as an explicit project skill, preserving local guides")
@@ -1621,6 +1621,11 @@ def _main(argv: list[str] | None = None) -> int:
             account = args.action in ("login", "logout")
             if not account and args.target is None:
                 raise CLIError("--target is required for this Codex action.", 2)
+            if args.action == "assess":
+                from .harnesses.codex import scope
+                if args.run or args.execute or args.evidence or args.read or args.recipient or args.candidate:
+                    raise CLIError("Assessment is offline. Use --task, --host and one scoped file.", 2)
+                return scope.run(args, load_renderer(source_root(args.source)))
             if args.action != "work" and (args.run or args.file or args.new or args.context or args.task is not None):
                 raise CLIError("Task options are only available for codex work.", 2)
             if args.action == "work" or account:

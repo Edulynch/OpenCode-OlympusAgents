@@ -13,6 +13,10 @@
 Solo la última ruta usa el entorno aislado de propuestas. OpenCode mantiene su soporte.
 Falta validar la ejecución de los seis roles en Codex con IA real.
 
+🔎 [Evalúa una solicitud nativa](../HARNESSES.md#assess-one-native-task-offline) con
+`olympus codex assess`. Revisa un parche local o comprueba el rol, la tarea, la ruta y los
+permisos declarados. Esta comprobación sin conexión nunca autoriza una escritura.
+
 <a id="work"></a>
 
 ## 🛠️ Trabaja con tu código

@@ -13,6 +13,10 @@
 Only the last path uses the isolated proposal workflow. OpenCode remains the supported runtime.
 Full six-role execution in Codex still needs qualification.
 
+🔎 [Assess one native request](../HARNESSES.md#assess-one-native-task-offline) with
+`olympus codex assess`. Review a local diff or check the proposed actor, task, path and
+reported permissions. This offline check never authorizes a write.
+
 <a id="work"></a>
 
 ## 🛠️ Work on existing code

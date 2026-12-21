@@ -25,7 +25,7 @@ class PermissionTests(unittest.TestCase):
         self.assertEqual(assess(self.host, self.read, "APPROVED"), "BLOCKED")
 
     def test_denial_cancellation_and_missing_consent(self):
-        for disposition in ("DENY", "CANCELLED"):
+        for disposition in ("DENY", "CANCELLED", "EXPIRED"):
             policy = Authority(frozenset({self.read}), frozenset())
             self.assertEqual(policy.assess(self.host, self.read, "ASK"), "ASK")
             for event in (disposition, "ALLOW", "APPROVED"):
@@ -88,10 +88,28 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(self.trace.consume(self.result), "SUCCESS")
         self.assertEqual(self.trace.results["test"].cleanup_scope, "tmp/fixture")
         self.assertEqual(self.trace.consume(self.result), "DUPLICATE")
+        self.assertFalse(self.trace.complete({"test"}))
+        self.trace.finish(self.job, "session", closed=True)
         self.assertTrue(self.trace.complete({"test"}))
         self.assertFalse(self.trace.complete({"test", "review"}))
         self.assertEqual(self.trace.consume(replace(self.result, passed=9)), "CONFLICT")
         self.assertFalse(self.trace.complete({"test"}))
+
+    def test_writer_without_a_test_still_needs_original_cleanup_and_closure(self):
+        job = replace(self.job, test_selector="")
+        trace = Trace(2, 2)
+        trace.reserve(job, stable=True)
+        trace.bind(job, "worker")
+        trace.finish(job, "worker")
+        result = Result(job, "worker", "original", True, True)
+        self.assertEqual(trace.consume(result), "COMPLETION_UNCONFIRMED")
+        self.assertFalse(trace.complete({"test"}))
+        self.assertEqual(trace.consume(replace(result, cleanup_scope="writer job empty")), "SUCCESS")
+        with self.assertRaises(ValueError):
+            trace.reserve(self.peer, stable=True, independent=True)
+        self.assertFalse(trace.complete({"test"}))
+        trace.finish(job, "worker", closed=True)
+        self.assertTrue(trace.complete({"test"}))
 
     def test_354_summary_gap_preserves_scoped_original(self):
         self.finish()
@@ -175,6 +193,7 @@ class LifecycleTests(unittest.TestCase):
         self.finish()
         self.assertEqual(self.trace.consume(replace(self.result, accepted=False, failed=1)), "FAILED")
         self.assertFalse(self.trace.complete({"test"}))
+        self.trace.finish(self.job, "session", closed=True)
         self.trace.reserve(self.peer, stable=True, independent=True)
         self.trace.bind(self.peer, "reviewer")
         self.trace.finish(self.peer, "reviewer")

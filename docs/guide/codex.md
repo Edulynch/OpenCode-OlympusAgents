@@ -75,8 +75,10 @@ py -3 -I -B $cli codex login --execute
 ```
 
 `--run` shares the request and selected files with Codex. It consumes ChatGPT quota.
-The client checks for Luna, available subscription quota and no extra credits. The five-minute
-session limit does not cap tokens or guarantee billing.
+Before opening a thread, Olympus checks that the Windows MXC sandbox is ready and that
+Codex reports a read-only workspace with networking disabled. It checks the Luna model,
+requires explicit permission to use included quota and refuses available paid credits.
+The five-minute session limit does not cap tokens or guarantee billing.
 One [live task](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428) passed with Luna.
 
 ```powershell
@@ -84,7 +86,13 @@ py -3 -I -B $cli @job --run
 ```
 
 Kael coordinates. All specialists can read the same input. Only Kovan can submit a proposal.
-Reviews are advisory. If the original files change during the request, Olympus withholds the patch.
+Reviews are advisory. Olympus checks the selected files before sharing them, accepting edits
+and exporting the patch. Replacing a file, even with identical bytes, stops the task.
+In a Git repository, the current commit must remain available and unchanged.
+Commit the initial revision before starting work in a new Git repository.
+
+Every run checks the native agent, turn, Windows sandbox and subscription before each request.
+All participating roles share one queue. A missing receipt stops the next request.
 
 ### 🎛️ Share a budget between Kael and Kovan
 
@@ -96,11 +104,15 @@ with thresholds of 90,000 input tokens and 4,000 output tokens, use
 py -3 -I -B $cli @job --budget 8 90000 4000
 ```
 
-The client waits for the previous usage receipt before admitting another request.
-The last response can cross a token threshold. A blocked request ends the session without
-exporting a patch. These controls apply only to this session. They do not set a billing limit.
-Use `--json` to inspect `budget`, reported `usage` and `receipts_complete` after a run.
-Missing usage means consumption is unknown.
+The request count is a limit. The last response can cross either token threshold.
+Use these controls for a single run. Separate invocations keep their own totals.
+If you need an absolute token or spending ceiling, stay in preview.
+
+Use `--json` to see `usage` and `receipts_complete` after a run. The optional thresholds appear in
+`budget`. Missing usage or an incomplete receipt list means the total is unknown.
+A blocked session exports no patch. If Kovan already submitted a proposal, the
+`proposal_receipt` field preserves its SHA-256 digest. You cannot apply a digest or use it
+as proof that the session finished.
 
 ### ✅ Review and apply
 

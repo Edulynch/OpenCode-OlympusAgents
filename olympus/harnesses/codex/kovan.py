@@ -69,6 +69,12 @@ def directory(path):
         plain(part, True)
 
 
+def _identity(directory_path):
+    info = plain(directory_path, True)
+    require(info.st_ino)
+    return info.st_dev, info.st_ino
+
+
 @dataclass(frozen=True)
 class Grant:
     assignment: Assignment
@@ -159,9 +165,13 @@ class KovanGate:
         self.root = Path(a.tree)
         directory(self.root)
         directory(state)
-        require(
-            not state.is_relative_to(self.root) and not self.root.is_relative_to(state)
-        )
+        # The host owns one private disposable container. Project and journals are siblings.
+        require(state.parent == self.root.parent and state != self.root and state.parent.parent != state.parent)
+        self.root_id = _identity(self.root)
+        self.state_id = _identity(state)
+        key = digest(os.fsencode(os.path.normcase(self.root.name)))
+        self.shared = self.root.parent / (".olympus-writers-" + key)
+        require(self.shared not in (self.root, state))
         self.path = self.root / "policy.json"
         info = plain(self.path)
         require(info.st_size <= 4096 and info.st_ino)
@@ -175,15 +185,31 @@ class KovanGate:
         self.state = state
         self.owner = state / "writer.lock"
         self.receipt = state / digest(json.dumps([a.task, a.attempt]).encode())
+        self.claim = self.shared / self.owner.name
+        self.original = self.shared / self.receipt.name
         self.child = self.turn = self.call = None
         self.status = "WAITING"
         self.spent = False
 
+    def _check_roots(self):
+        directory(self.root)
+        directory(self.state)
+        require(_identity(self.root) == self.root_id and _identity(self.state) == self.state_id)
+
+    def _available(self):
+        self._check_roots()
+        if os.path.lexists(self.shared):
+            directory(self.shared)
+        require(not any(os.path.lexists(path) for path in
+                        (self.claim, self.original, self.owner, self.receipt)))
+
     def _reserve(self):
         g = self.grant
         a = g.assignment
-        directory(self.state)
-        require(not os.path.lexists(self.receipt))
+        self._available()
+        self.shared.mkdir(mode=0o700, exist_ok=True)
+        directory(self.shared)
+        self.shared_id = _identity(self.shared)
         record = json.dumps(
             [
                 a.task,
@@ -199,11 +225,14 @@ class KovanGate:
                 self.call,
                 g.base,
                 g.result,
+                self.root_id,
+                self.file_id,
             ]
         ).encode()
         self.record = digest(record).encode()
-        # No automatic unlock, even after a crash between these two durable writes.
-        for path in (self.owner, self.receipt):
+        # Claim the project first, independently of the host's chosen journal.
+        # A crash at any later point leaves the original claim in place.
+        for path in (self.claim, self.original, self.owner, self.receipt):
             with path.open("xb") as f:
                 f.write(self.record)
                 f.flush()
@@ -212,9 +241,29 @@ class KovanGate:
     def require_reservation(self):
         """Verify the private journal before launch, confirmation or release."""
         require(self.spent)
-        directory(self.state)
-        for path in (self.owner, self.receipt):
+        self._check_roots()
+        directory(self.shared)
+        require(_identity(self.shared) == self.shared_id)
+        for path in (self.claim, self.original, self.owner, self.receipt):
             require(plain(path).st_size == len(self.record) and path.read_bytes() == self.record)
+
+    def inspect_effect(self):
+        """Observe bytes against the original reservation. Never infer execution or unlock."""
+        try:
+            self.require_reservation()
+            with self.path.open("rb") as stream:
+                info = os.fstat(stream.fileno())
+                require((info.st_dev, info.st_ino) == self.file_id and info.st_size <= 4096)
+                observed = digest(stream.read(4097))
+            require(os.path.samestat(info, plain(self.path)))
+            self.require_reservation()
+            if observed == self.grant.base:
+                return "MATCHES_BASE"
+            if observed == self.grant.result:
+                return "MATCHES_RESULT"
+        except (Blocked, OSError, AttributeError):
+            pass
+        return "UNCONFIRMED"
 
     def revoke(self):
         self.status = "COMPLETION_UNCONFIRMED" if self.spent else "DENIED"
@@ -337,6 +386,7 @@ class KovanGate:
             self._check(*read())
             # Host callbacks may drain terminal events or outlive the grant.
             require(self.status == "CHECKING")
+            self._available()
             require(authorize(self.grant) is True)
             require(self.status == "CHECKING" and time.monotonic() < self.grant.deadline)
             self.spent = True
@@ -369,13 +419,7 @@ class KovanGate:
                 self.revoke()
 
     def _matches_result(self):
-        directory(self.root)
-        info = plain(self.path)
-        return (
-            (info.st_dev, info.st_ino) == self.file_id
-            and info.st_size == len(self.output)
-            and self.path.read_bytes() == self.output
-        )
+        return self.inspect_effect() == "MATCHES_RESULT"
 
     def reconcile(self, assignment, *, effects_verified, reviewed):
         """The host calls this only after Kael consumes independent effect evidence."""
@@ -388,4 +432,5 @@ class KovanGate:
         require(self._matches_result())
         self.require_reservation()
         self.owner.unlink()
+        self.claim.unlink()
         self.status = "RECONCILED"

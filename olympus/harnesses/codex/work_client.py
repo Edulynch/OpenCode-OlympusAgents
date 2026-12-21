@@ -13,6 +13,7 @@ import threading
 import time
 
 from .changes import WorkError
+from .work_access import account_event, subscription
 from .work_session import MODEL, require
 
 
@@ -26,10 +27,14 @@ def binary():
     found = shutil.which("codex.exe", path=os.environ["PATH"])
     require(found, "Install Codex CLI 0.179.0 for Windows first.")
     exe = Path(found).resolve(strict=True)
+    verify_binary(exe)
+    return exe
+
+
+def verify_binary(exe):
     with exe.open("rb") as stream:
         require(hashlib.file_digest(stream, "sha256").hexdigest() == WINDOWS_SHA256,
                 "Unrecognized Codex executable. This preview requires the tested Windows 0.179.0 build.")
-    return exe
 
 
 def profile(renderer, *, create=False):
@@ -101,6 +106,7 @@ class Client:
         self.pending = deque()
         self.messages = queue.Queue()
         self.number = 0
+        self.owner = None
 
     def pump(self):
         try:
@@ -133,6 +139,9 @@ class Client:
         except queue.Empty as exc:
             raise WorkError("Timed out waiting for Codex. No patch exported.") from exc
         require(isinstance(event, dict), "Codex disconnected. Check the client and work account.")
+        # Do not defer revocation while another RPC is waiting for a reply.
+        if self.owner is not None:
+            account_event(event.get("method"), event.get("params"), MODEL)
         return event
 
     def send(self, **message):
@@ -151,7 +160,15 @@ class Client:
                         f"Native {method} failed. No patch exported.")
                 return message["result"]
 
-    def next_event(self):
+    def next_event(self, session):
+        # The first hook notification need not be the first hook to acquire the meter.
+        # Keep consuming native events until the owner and its notification both exist.
+        while self.budget and self.budget.waiting and not self.pending and self.messages.empty():
+            require(time.monotonic() < self.deadline, "Timed out waiting for request admission.")
+            if (self.budget.root / "halt").exists():
+                break
+            if not self.budget.authorize(session):
+                time.sleep(.01)
         return self.pending.popleft() if self.pending else self.receive()
 
     def check_hooks(self, **params):
@@ -161,9 +178,16 @@ class Client:
         require(len(rows) == 1 and all(rows[0][key] == [] for key in ("hooks", "warnings", "errors")),
                 "Active or unresolved hooks in the work profile.")
 
+    def check_windows(self):
+        ready = self.rpc("windowsSandbox/readiness")
+        require(isinstance(ready, dict) and ready.get("status") == "ready",
+                "Windows sandbox is unavailable. Check MXC readiness before trying a new task.")
+
     def check_project(self, project, provider, *, specialists):
         """Read effective native settings, including overrides, before spending a turn."""
-        config = self.rpc("config/read", cwd=str(project), includeLayers=False)["config"]
+        self.check_windows()
+        result = self.rpc("config/read", cwd=str(project), includeLayers=False)
+        config = result.get("config") if isinstance(result, dict) else None
         require(isinstance(config, dict), "Codex did not return a configuration.")
         projects = config.get("projects")
         require(isinstance(projects, dict) and isinstance(projects.get(str(project)), dict)
@@ -173,7 +197,7 @@ class Client:
                 and config.get("model_reasoning_effort") == "low",
                 "Unexpected Codex provider, model or reasoning effort.")
         require(isinstance(config.get("windows"), dict) and config["windows"].get("sandbox") == "mxc"
-                and config.get("default_permissions") == "scope",
+                and config.get("default_permissions") == "scope" and config.get("approval_policy") == "never",
                 "Cannot verify the Codex work sandbox or permission profile.")
         profiles = config.get("permissions")
         scope = profiles.get("scope") if isinstance(profiles, dict) else None
@@ -211,24 +235,29 @@ class Client:
         require(Path(reply["codexHome"]).resolve() == home.resolve()
                 and reply["userAgent"].startswith(f"olympuswork/{VERSION} "), "Unexpected client or profile.")
         self.send(method="initialized", params={})
+        self.check_windows()
         self.check_hooks(cwds=[str(project)])
         self.check_servers()
 
+    def check_subscription(self):
+        current = subscription(self, MODEL)
+        # Revocation may have arrived while the first account RPC was still pending.
+        if self.owner is None:
+            for event in self.pending:
+                account_event(event.get("method"), event.get("params"), MODEL)
+        require(self.owner is None or self.owner == current, "The Codex account or plan changed. Stop this task.")
+        self.owner = current
+
     def check_account(self):
-        account = self.rpc("account/read", refreshToken=False).get("account")
-        require(account and account["type"] == "chatgpt",
-                "Run olympus codex login --execute. Only the separate ChatGPT profile is supported.")
-        rates = self.rpc("account/rateLimits/read")["rateLimits"]
-        credits = rates.get("credits") or {}
-        require(credits.get("hasCredits") is False and credits.get("unlimited") is False
-                and credits.get("balance") is not None and float(credits["balance"]) == 0
-                and not rates.get("rateLimitReachedType")
-                and not rates.get("spendControlReached") and rates.get("primary")
-                and all(0 <= x["usedPercent"] < 95 for x in (rates["primary"], rates.get("secondary")) if x),
-                "Missing quota evidence, available credits or subscription near its limit. No turn started.")
-        models = self.rpc("model/list", limit=200)["data"]
-        require(any(m["id"] == MODEL and {"low", "medium", "high"} <= {
-            e["reasoningEffort"] for e in m["supportedReasoningEfforts"]} for m in models),
+        self.check_subscription()
+        response = self.rpc("model/list", limit=200)
+        models = response.get("data") if isinstance(response, dict) else None
+        require(isinstance(models, list) and any(
+            isinstance(m, dict) and m.get("id") == MODEL
+            and isinstance(m.get("supportedReasoningEfforts"), list)
+            and {"low", "medium", "high"} <= {e["reasoningEffort"] for e in m["supportedReasoningEfforts"]
+                                             if isinstance(e, dict) and isinstance(e.get("reasoningEffort"), str)}
+            for m in models),
             "The subscription does not advertise Luna and the required efforts.")
 
 
@@ -272,10 +301,10 @@ def execute(session, lab, project, exe, home, env, config, *, offline=False):
     require(config.get("projects") == settings(project)["projects"],
             "The isolated Codex work root is not trusted. Check the project binding.")
     budget = session.budget
-    if budget:
-        budget.prepare(lab, config)
-        with connect(exe, home, project, env, config, budget=budget):
-            budget.trust(config)
+    require(budget is not None, "Missing request admission controls.")
+    budget.prepare(lab, config)
+    with connect(exe, home, project, env, config, budget=budget):
+        budget.trust(config)
     with connect(exe, home, project, env, config, budget=budget) as client:
         if offline:
             require(config["model_provider"] == '"offline"'
@@ -284,9 +313,7 @@ def execute(session, lab, project, exe, home, env, config, *, offline=False):
             client.check_account()
         try:
             result = session.start(client, project, "offline" if offline else "openai")
-            if budget:
-                budget.finish(session.roles)
+            budget.finish(session.roles)
             return result
         finally:
-            if budget:
-                budget.stop(client.process)
+            budget.stop(client.process)

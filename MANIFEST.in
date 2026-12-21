@@ -14,7 +14,7 @@ include olympus/harnesses/codex/kovan.py olympus/harnesses/codex/kovan_windows.p
 include olympus/harnesses/codex/qualification.py olympus/harnesses/codex/project.py
 include olympus/harnesses/codex/observation.py
 include olympus/harnesses/codex/changes.py olympus/harnesses/codex/work.py
-include olympus/harnesses/codex/work_budget.py
+include olympus/harnesses/codex/work_budget.py olympus/harnesses/codex/work_access.py
 include olympus/harnesses/codex/work_client.py olympus/harnesses/codex/work_session.py
 include opencode.jsonc
 include .opencode/agents/atlas.md .opencode/agents/kael.md

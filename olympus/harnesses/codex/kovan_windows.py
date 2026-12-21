@@ -8,7 +8,8 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
-from .kovan import directory, require
+from . import work_client
+from .kovan import Blocked, directory, require
 
 
 def _supervise(exe, project, env, cmd, limit, stop):
@@ -108,6 +109,31 @@ finally:os.close(fd)
 """
 
 
+def _profile(python):
+    return (
+        'default_permissions = "writer"\napproval_policy = "never"\nweb_search = "disabled"\n'
+        'check_for_update_on_startup = false\n[analytics]\nenabled = false\n[windows]\nsandbox = "mxc"\n'
+        '[permissions.writer.filesystem]\n":minimal" = "read"\n'
+        + json.dumps(str(python.parent))
+        + ' = "read"\n[permissions.writer.filesystem.":workspace_roots"]\n"policy.json" = "write"\n'
+    )
+
+
+def _verify_profile(client, root, python):
+    config = client.rpc("config/read", cwd=str(root), includeLayers=False)["config"]
+    writer = config["permissions"]["writer"]
+    files = {k: v for k, v in writer["filesystem"].items() if v is not None}
+    require(
+        config["windows"]["sandbox"] == "mxc"
+        and config["default_permissions"] == "writer"
+        and config["approval_policy"] == "never"
+        and config["web_search"] == "disabled"
+        and all(writer.get(k) is None for k in ("network", "credentials", "extends", "workspace_roots"))
+        and files == {":minimal": "read", str(python.parent): "read",
+                      ":workspace_roots": {"policy.json": "write"}}
+    )
+
+
 def apply(gate, *, codex: Path, python: Path, stop):
     """Run one already reserved edit with host-approved external tools and MXC."""
     import win32con
@@ -122,8 +148,13 @@ def apply(gate, *, codex: Path, python: Path, stop):
             and binary.resolve(strict=True) == binary
             and binary.is_file()
             and not binary.is_relative_to(gate.root)
+            and not gate.root.is_relative_to(binary.parent)
         )
-    require(not (gate.root / ".codex/config.toml").exists())
+    try:
+        work_client.verify_binary(codex)
+    except work_client.WorkError as exc:
+        raise Blocked("Unverified Codex editor") from exc
+    require(not os.path.lexists(gate.root / ".codex/config.toml"))
     with ExitStack() as stack:
         # Deny renaming path components for the lifetime of the child.
         for path in (*reversed(gate.root.parents), gate.root):
@@ -139,12 +170,7 @@ def apply(gate, *, codex: Path, python: Path, stop):
             stack.callback(handle.Close)
         directory(gate.root)
         home = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=gate.state)))
-        config = (
-            'default_permissions = "writer"\napproval_policy = "never"\nweb_search = "disabled"\ncheck_for_update_on_startup = false\n[analytics]\nenabled = false\n[windows]\nsandbox = "mxc"\n[permissions.writer.filesystem]\n":minimal" = "read"\n'
-            + json.dumps(str(python.parent))
-            + ' = "read"\n'
-            + '[permissions.writer.filesystem.":workspace_roots"]\n"." = "read"\n"policy.json" = "write"\n'
-        )
+        config = _profile(python)
         (home / "config.toml").write_text(config, encoding="utf8")
         env = {
             k: v
@@ -186,6 +212,15 @@ def apply(gate, *, codex: Path, python: Path, stop):
             )
 
         require(not lost(0))
+        try:
+            # initialize() checks the active MXC backend, hook inventory and MCP surface.
+            with work_client.connect(codex, home, gate.root, env, {}) as client:
+                _verify_profile(client, gate.root, python)
+        except work_client.WorkError as exc:
+            raise Blocked("Cannot confirm the isolated editor environment") from exc
+        require(not lost(0) and (home / "config.toml").read_text(encoding="utf8") == config)
+        require(not os.path.lexists(gate.root / ".codex/config.toml"))
+        gate.require_reservation()
         cmd = [
             python,
             "-I",

@@ -1,9 +1,11 @@
 """One native Kael turn. Attribute proposals to the original child, never to a summary."""
 
 import hashlib
+from dataclasses import dataclass
 from pathlib import Path
 
 from .changes import MAX_EDITS, WorkError, proposal
+from .work_access import account_event
 
 MODEL = "gpt-6-luna"
 
@@ -85,6 +87,14 @@ def tools(writable):
     return [dict(type="namespace", name="olympus", description="Approved project snapshot.", tools=operations)]
 
 
+@dataclass(frozen=True)
+class ProposalReceipt:
+    worker: str
+    call: str
+    binding: tuple
+    sha256: str
+
+
 class Session:
     budget = None
     turn_requested = False
@@ -103,6 +113,7 @@ class Session:
         self.calls = {}
         self.readers = {}
         self.patch = None
+        self.receipt = None
         self.changed = []
         self.rejections = 0
 
@@ -110,6 +121,9 @@ class Session:
         self.client = client
         self.project = project
         self.provider = provider
+        # No thread or dynamic tools until the isolated directory and active backend are verified.
+        # Repeat after thread creation to catch drift before exposing the task.
+        client.check_project(project, provider, specialists=self.writable)
         reply = client.rpc("thread/start", cwd=str(project), modelProvider=provider, model=MODEL,
                            allowProviderModelFallback=False, approvalPolicy="never", ephemeral=True,
                            developerInstructions="Use the project Olympus roles. Only the primary thread is Kael.",
@@ -134,13 +148,27 @@ class Session:
                            input=[{"type": "text", "text": request, "text_elements": []}])
         self.root_turn = reply["turn"]["id"]
         while self.parent not in self.finished:
-            self.observe(client.next_event())
-        require(self.finished == set(self.roles) == set(self.turns) == {self.parent, *self.spawned}
+            self.observe(client.next_event(self))
+        self.require_completion()
+        return self
+
+    def require_completion(self):
+        require(self.turn_requested and self.finished == set(self.roles) == set(self.turns)
+                == set(self.answers) == {self.parent, *self.spawned}
                 and not self.calls, "A specialist or tool did not close. No patch exported.")
         require(self.readers, "No agent read the selected sources.")
-        if self.writable and not self.patch:
-            raise WorkError("Kovan did not submit a valid proposal. No project file was changed.")
-        return self
+        if self.writable:
+            require(self.patch and self.receipt, "Kovan did not submit a valid proposal. No project file was changed.")
+            tid, call = self.receipt.worker, self.receipt.call
+            require(tid in self.spawned and self.roles[tid] == "kovan" and call
+                    and self.receipt == self._receipt(tid, call), "The original Kovan proposal could not be verified.")
+        else:
+            require(self.patch is None and self.receipt is None)
+
+    def _receipt(self, tid, call):
+        binding = (self.session, self.parent, self.root_turn, self.turns[tid], self.task,
+                   tuple(self.sources.items()), tuple(self.changed))
+        return ProposalReceipt(tid, call, binding, hashlib.sha256(self.patch).hexdigest())
 
     def identity(self, tid, *, active=False):
         meta = self.client.rpc("thread/read", threadId=tid)["thread"]
@@ -170,10 +198,12 @@ class Session:
     def observe(self, event):
         method = event["method"]
         data = event["params"]
+        account_event(method, data, MODEL)
         tid = data.get("threadId")
         require("id" not in event or method == "item/tool/call", "Unexpected request for an external effect.")
         if self.budget and method in {"hook/started", "hook/completed"}:
-            self.budget.observe(method, data["run"])
+            require(tid in self.turns and self.turns[tid] == data["turnId"])
+            self.budget.observe(method, data)
             return
         require(method not in {"error", "hook/started", "thread/compacted"}, "Native turn interrupted.")
         if method == "turn/started":
@@ -268,6 +298,8 @@ class Session:
         require(stamp == (data["namespace"], data["tool"], args) and data["namespace"] == "olympus"
                 and delivered is None and data["supportedResultFormat"] == "structuredContent")
         self.identity(tid, active=True)
+        require(callable(self.recheck), "Missing check for the approved task.")
+        self.recheck()
         if data["tool"] == "read_sources":
             result = dict(success=True, structuredContent=self.read(tid, args))
         else:
@@ -278,13 +310,15 @@ class Session:
                 patch, changed = proposal(self.sources, args["edits"])
                 require(set(changed) <= self.readers[tid], "Read each affected source before proposing a change.")
                 self.patch, self.changed = patch, changed
+                self.receipt = self._receipt(tid, data["callId"])
             except WorkError as exc:
-                require(not self.budget, "Rejected proposal. Budgeted work stops without a retry.")
+                require(not self.budget or self.budget.limits is None,
+                        "Rejected proposal. Budgeted work stops without a retry.")
                 self.rejections += 1
                 require(self.rejections <= 1, "Kovan could not produce unambiguous edits.")
                 result = dict(success=False, errorMessage=str(exc))
             else:
                 result = dict(success=True, structuredContent=dict(
-                    proposed=self.changed, sha256=hashlib.sha256(self.patch).hexdigest(), applied=False))
+                    proposed=self.changed, sha256=self.receipt.sha256, applied=False))
         self.calls[key] = (stamp, result["success"])
         self.client.send(id=event["id"], result=result)

@@ -76,7 +76,9 @@ py -3 -I -B $cli codex login --execute
 ```
 
 `--run` comparte el pedido y los archivos elegidos con Codex. Consume cuota de ChatGPT.
-El cliente comprueba que tengas Luna y cuota disponible en la suscripción, sin créditos extra.
+Antes de abrir el hilo, Olympus comprueba que el entorno aislado de Windows (MXC) esté listo
+y que Codex confirme acceso de solo lectura sin red. Verifica que Luna esté disponible, exige
+permiso explícito para usar la cuota incluida y se detiene si hay créditos de pago disponibles.
 El límite de cinco minutos no fija el consumo de tokens ni garantiza el coste.
 Se validó [una tarea real](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428) con Luna.
 
@@ -85,8 +87,13 @@ py -3 -I -B $cli @job --run
 ```
 
 Kael coordina. Todos los especialistas pueden consultar los mismos datos. Solo Kovan puede enviar
-una propuesta. Las revisiones son orientativas. Si cambias algún archivo seleccionado durante
-la tarea, Olympus descarta el parche.
+una propuesta. Las revisiones son orientativas. Olympus comprueba los archivos antes de
+compartirlos, aceptar cambios y exportar el parche. Si reemplazas un archivo, aunque tenga
+el mismo contenido, la tarea se detiene. En un repositorio Git, la revisión actual debe
+estar disponible y mantenerse sin cambios. Si el repositorio es nuevo, haz el primer commit.
+
+Antes de cada solicitud, Olympus verifica el agente, el turno, el entorno aislado y la
+suscripción. Todos los agentes comparten una cola. Si falta un recibo, la cola se detiene.
 
 ### 🎛️ Compartir un presupuesto entre Kael y Kovan
 
@@ -98,11 +105,15 @@ con umbrales de 90.000 tokens de entrada y 4.000 de salida.
 py -3 -I -B $cli @job --budget 8 90000 4000
 ```
 
-El cliente espera el recibo de consumo anterior antes de admitir otra solicitud.
-La última respuesta puede superar un umbral de tokens. Una solicitud bloqueada termina la sesión
-sin exportar el parche. Estos controles solo se aplican a la sesión y no fijan un límite de facturación.
-Usa `--json` para consultar `budget`, el consumo registrado en `usage` y `receipts_complete`.
-Si falta el consumo, se desconoce cuánto se usó.
+El número de solicitudes es un máximo. La última respuesta puede superar cualquiera de los
+umbrales de tokens. Cada ejecución lleva su propia cuenta. Si necesitas un límite absoluto
+de tokens o de gasto, usa solo la vista previa.
+
+Con `--json` puedes consultar el consumo en `usage` y comprobar `receipts_complete`.
+Los límites opcionales aparecen en `budget`. Si falta el consumo o algún recibo, el total
+es desconocido. Una sesión bloqueada termina sin exportar el parche. Si Kovan ya envió
+una propuesta, `proposal_receipt` conserva su huella SHA-256. La huella solo identifica
+la propuesta. Para aplicar los cambios necesitas el parche revisado.
 
 ### ✅ Revisa y aplica
 

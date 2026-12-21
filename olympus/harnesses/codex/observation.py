@@ -77,7 +77,7 @@ def _eligible(role, required, trace):
                for r in predecessors)
 
 
-def _consume(trace, event, required, delivered):
+def _consume(trace, event, required, delivered, cleanup):
     role, kind = event.role, event.kind
     if (type(role) is not str or role not in required or event.bound is not True
             or type(kind) is not str):
@@ -110,7 +110,8 @@ def _consume(trace, event, required, delivered):
         if type(event.accepted) is not bool:
             return "ungraded"
         result = Result(job, role, str(event.original), event.accepted,
-                        role != "kovan" or delivered is True)
+                        role != "kovan" or delivered is True,
+                        cleanup_scope=job.tree if job.writer and cleanup is True else "")
         outcome = trace.consume(result)
         if outcome not in ("SUCCESS", "FAILED"):
             return outcome.lower()
@@ -143,7 +144,7 @@ def replay(required, events, facts):
             verified = True
             continue
         try:
-            reason = _consume(trace, event, required, verified and facts.delivery is True)
+            reason = _consume(trace, event, required, verified and facts.delivery is True, facts.cleanup)
         except ValueError:
             reason = "sequence"
         if reason == "duplicate":
@@ -165,8 +166,10 @@ def replay(required, events, facts):
     inputs = ("not-required" if required == {"kovan"} else
               "simulated" if facts.inputs is True else _state(facts.inputs))
     failed = any(r.accepted is False for r in trace.results.values())
+    # An accepted original can establish the objective while its thread still awaits closure.
+    # Report.complete separately requires cleanup, an empty inventory and released slots.
     objective = ("failed" if failed or facts.objective is False else
-                 _state(facts.objective) if trace.complete(required) else "unconfirmed")
+                 _state(facts.objective) if collected else "unconfirmed")
     transport = "confirmed" if collected and not reason else "unconfirmed"
     cleanup = _state(facts.cleanup) if unloaded else "unconfirmed"
     checks = (

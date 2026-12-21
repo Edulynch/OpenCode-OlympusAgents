@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import tomllib
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -399,6 +400,24 @@ class WorkTests(unittest.TestCase):
             with self.assertRaises(changes.WorkError):
                 self.submit(session)
             self.assertIsNone(session.patch)
+
+    def test_compare_change_times_only_between_descriptors(self):
+        actual = os.fstat
+
+        def shifted(fd):
+            info = actual(fd)
+            return SimpleNamespace(st_nlink=info.st_nlink, st_dev=info.st_dev, st_ino=info.st_ino,
+                                   st_size=info.st_size, st_mtime_ns=info.st_mtime_ns, st_ctime_ns=123)
+
+        selected = self.selection[:1]
+        with patch.object(os, "fstat", side_effect=shifted):
+            self.assertTrue(changes.snapshot(self.project, selected, renderer))
+        with self.source.open("rb") as source:
+            before = shifted(source.fileno())
+            after = shifted(source.fileno())
+            after.st_ctime_ns += 1
+        with patch.object(os, "fstat", side_effect=[before, after]), self.assertRaises(changes.WorkError):
+            changes.snapshot(self.project, selected, renderer)
 
     def test_same_byte_substitution_and_new_parent_are_changes(self):
         replacement = self.project / "replacement"

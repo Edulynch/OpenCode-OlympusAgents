@@ -109,7 +109,7 @@ def _parents(target, path):
 def _file(stat):
     if stat.st_nlink != 1 or not stat.st_ino:
         raise WorkError("Cannot verify a unique source file.")
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
 def snapshot(target, selection, renderer):
@@ -140,11 +140,16 @@ def snapshot(target, selection, renderer):
                 raw = b""
             else:
                 with path.open("rb") as stream:
-                    before = _file(os.fstat(stream.fileno()))
+                    before = os.fstat(stream.fileno())
+                    file_key = _file(before)
                     raw = stream.read(remaining + 1)
-                    if before != _file(os.fstat(stream.fileno())) or before != _file(path.lstat()):
+                    after = os.fstat(stream.fileno())
+                    # Windows Python 3.12 can expose different ctime values by handle and path.
+                    # Compare ctime only between handles, including across snapshot rechecks.
+                    if (before.st_ctime_ns != after.st_ctime_ns or file_key != _file(after)
+                            or file_key != _file(path.lstat())):
                         raise WorkError("A selected file changed while reading the snapshot.")
-                    identity += (before,)
+                    identity += ((*file_key, before.st_ctime_ns),)
                 remaining -= len(raw)
                 if remaining < 0:
                     raise WorkError("Select at most 128 KiB of source text in total.")

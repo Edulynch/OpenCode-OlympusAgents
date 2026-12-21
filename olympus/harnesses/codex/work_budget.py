@@ -205,6 +205,8 @@ class Budget:
             session.client.check_subscription()
         else:
             require(session.provider == "offline" and session.client.owner is None)
+            if session.trial is not None:
+                session.trial.check_usage()
         require(not (self.root / "halt").exists() and not (self.root / "closing").exists()
                 and json.loads((self.root / "active").read_text()) == owner)
         self.waiting.remove((tid, turn))

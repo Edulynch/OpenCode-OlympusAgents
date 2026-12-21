@@ -93,7 +93,9 @@ el mismo contenido, la tarea se detiene. En un repositorio Git, la revisión act
 estar disponible y mantenerse sin cambios. Si el repositorio es nuevo, haz el primer commit.
 
 Antes de cada solicitud, Olympus verifica el agente, el turno, el entorno aislado y la
-suscripción. Todos los agentes comparten una cola. Si falta un recibo, la cola se detiene.
+suscripción. Comprueba el espacio de trabajo de ChatGPT con los datos de la cuenta y de la cuota.
+Si cambia, no puede identificarse o los datos se contradicen, la tarea se detiene.
+Todos los agentes comparten una cola. Si falta un recibo, la cola se detiene.
 
 ### 🎛️ Compartir un presupuesto entre Kael y Kovan
 

@@ -16,6 +16,7 @@ include olympus/harnesses/codex/observation.py
 include olympus/harnesses/codex/changes.py olympus/harnesses/codex/work.py
 include olympus/harnesses/codex/work_budget.py olympus/harnesses/codex/work_access.py
 include olympus/harnesses/codex/work_client.py olympus/harnesses/codex/work_session.py
+include olympus/harnesses/codex/work_trial.py olympus/harnesses/codex/work_result.py
 include opencode.jsonc
 include .opencode/agents/atlas.md .opencode/agents/kael.md
 include .opencode/agents/kovan.md .opencode/agents/talos.md

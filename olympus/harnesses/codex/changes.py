@@ -205,6 +205,12 @@ def _diff(source, after):
 
 
 def proposal(sources, edits):
+    patch, updated = materialize(sources, edits)
+    return patch, list(updated)
+
+
+def materialize(sources, edits):
+    """Produce the patch and the exact candidate bytes from one validated edit set."""
     if not isinstance(edits, list) or not 1 <= len(edits) <= MAX_EDITS:
         raise WorkError("Send 1–48 exact replacements together.")
     grouped = {}
@@ -221,10 +227,12 @@ def proposal(sources, edits):
             raise WorkError("Reduce the size of the proposed edits.")
         grouped.setdefault(name, []).append((edit["search"], edit["replace"]))
     parts = []
+    updated = {}
     for name, operations in grouped.items():
         source = sources[name]
         after = _replace(source.text, operations)
         if after == source.text:
             raise WorkError("The proposal contains an unchanged file.")
         parts.extend(_diff(source, after))
-    return "".join(parts).encode(), list(grouped)
+        updated[name] = source.encode(after)
+    return "".join(parts).encode(), updated

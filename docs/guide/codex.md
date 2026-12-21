@@ -92,6 +92,8 @@ In a Git repository, the current commit must remain available and unchanged.
 Commit the initial revision before starting work in a new Git repository.
 
 Every run checks the native agent, turn, Windows sandbox and subscription before each request.
+Olympus checks the active ChatGPT workspace using the account and quota responses. If the
+workspace changes, cannot be identified or the two responses disagree, the task stops.
 All participating roles share one queue. A missing receipt stops the next request.
 
 ### 🎛️ Share a budget between Kael and Kovan

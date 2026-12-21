@@ -4,7 +4,7 @@ import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
-from .changes import MAX_EDITS, WorkError, proposal
+from .changes import MAX_EDITS, WorkError, materialize
 from .work_access import account_event
 
 MODEL = "gpt-6-luna"
@@ -97,6 +97,7 @@ class ProposalReceipt:
 
 class Session:
     budget = None
+    trial = None
     turn_requested = False
     recheck = None
 
@@ -307,10 +308,8 @@ class Session:
                     and tid in self.readers and set(args) == {"edits"} and self.patch is None,
                     "Only the assigned Kovan can submit one batch after reading the snapshot.")
             try:
-                patch, changed = proposal(self.sources, args["edits"])
-                require(set(changed) <= self.readers[tid], "Read each affected source before proposing a change.")
-                self.patch, self.changed = patch, changed
-                self.receipt = self._receipt(tid, data["callId"])
+                patch, updated = materialize(self.sources, args["edits"])
+                require(set(updated) <= self.readers[tid], "Read each affected source before proposing a change.")
             except WorkError as exc:
                 require(not self.budget or self.budget.limits is None,
                         "Rejected proposal. Budgeted work stops without a retry.")
@@ -318,6 +317,10 @@ class Session:
                 require(self.rejections <= 1, "Kovan could not produce unambiguous edits.")
                 result = dict(success=False, errorMessage=str(exc))
             else:
+                self.patch, self.changed = patch, list(updated)
+                self.receipt = self._receipt(tid, data["callId"])
+                if self.trial is not None:
+                    self.trial.capture(self, updated)
                 result = dict(success=True, structuredContent=dict(
                     proposed=self.changed, sha256=self.receipt.sha256, applied=False))
         self.calls[key] = (stamp, result["success"])

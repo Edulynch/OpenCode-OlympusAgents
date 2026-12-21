@@ -47,6 +47,20 @@ def _usage(snapshot, model, *, complete):
                 _limits(bucket, complete=False)
 
 
+def _workspace(account, snapshot):
+    # Either response can omit the workspace. Never substitute a user or plan ID.
+    routing = account.get("workspaceRouting")
+    quota = snapshot.get("accountId")
+    if routing is not None:
+        routed = routing.get("chatgptAccountId") if isinstance(routing, dict) else None
+        if routed is None or (quota is not None and quota != routed):
+            raise WorkError("Conflicting or invalid Codex workspace evidence. Stop this task.")
+        quota = routed
+    if not isinstance(quota, str) or not quota or quota != quota.strip():
+        raise WorkError("Cannot identify the active Codex workspace. Stop this task.")
+    return quota
+
+
 def subscription(client, model):
     account = client.rpc("account/read", refreshToken=False)
     owner = account.get("account") if isinstance(account, dict) else None
@@ -54,8 +68,7 @@ def subscription(client, model):
         raise WorkError("Run olympus codex login --execute. Only the separate ChatGPT profile is supported.")
     snapshot = client.rpc("account/rateLimits/read")
     _usage(snapshot, model, complete=True)
-    # userId and accountId have distinct meanings. Compare each only to its own prior value.
-    identity = (account.get("userId"), snapshot.get("accountId"), owner.get("planType"))
+    identity = (account.get("userId"), _workspace(account, snapshot), owner.get("planType"))
     _check(all(value is None or isinstance(value, str) and value.strip() for value in identity))
     return identity
 

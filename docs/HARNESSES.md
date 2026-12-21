@@ -183,6 +183,35 @@ underscores. The grant pins the original and expected SHA-256 digests. No free-f
 commands or patches are accepted. The external editor owns the file handle. This API does
 not confer direct filesystem access on Kovan or qualify general Codex support.
 
+### Verify a Kovan proposal offline on Windows
+
+The [qualification runner](../tests/harness-core/verify_work_windows.py) exercises the
+[Codex adapter](../olympus/harnesses/codex/work_trial.py) in a private disposable directory.
+It requires Windows x64, the pinned Codex CLI 0.179.0 with MXC, Git and an isolated Python
+environment with pywin32 backed by a standalone Python installation. From the checkout,
+run the following with that environment's interpreter.
+
+```powershell
+python -I -B tests/harness-core/verify_work_windows.py
+```
+
+The native App Server receives scripted replies over loopback. Account data and consent are
+synthetic. The host fixes the expected file hashes and individual Python assertion scripts
+before dispatch. Only the assigned native Kovan may propose the correction. Once both turns
+and their usage receipts are complete, MXC runs the baseline check, edits a separate copy
+and runs the checks again. Only the editor has write access to the selected output files.
+The host checks the resulting files and verifies that each Windows job has stopped.
+
+The runner also exercises denial, a workspace switch and three interrupted processes.
+The host retains its own receipt outside the copy. [Recovery](../olympus/harnesses/codex/work_result.py)
+compares the original selection, attempt, patch and evidence with that receipt. It can return a
+verified patch for review. Incomplete work stays blocked. Recovery never runs another command.
+The temporary evidence includes private code and is removed with the fixture.
+
+This qualification applies only to this bounded offline route. The ordinary
+`olympus codex work` command still produces advice or a patch for human review. It does
+not enable the editor or keep a recovery journal.
+
 ### Check an operation before dispatch
 
 Use the listing from the same trusted OpenCode installation and project.

@@ -195,20 +195,35 @@ run the following with that environment's interpreter.
 python -I -B tests/harness-core/verify_work_windows.py
 ```
 
-The native App Server receives scripted replies over loopback. Account data and consent are
-synthetic. The host fixes the expected file hashes and individual Python assertion scripts
-before dispatch. Only the assigned native Kovan may propose the correction. Once both turns
-and their usage receipts are complete, MXC runs the baseline check, edits a separate copy
-and runs the checks again. Only the editor has write access to the selected output files.
-The host checks the resulting files and verifies that each Windows job has stopped.
+The native App Server receives local, deterministic replies. Account data and consent are
+synthetic. Only the assigned Kovan can propose a correction. The runner exercises two cases.
 
-The runner also exercises denial, a workspace switch and three interrupted processes.
+- **Known output.** The host fixes the file hashes and named Python checks before dispatch.
+- **Independent checks.** The host selects one existing function and keeps the checks private.
+  The responder reads the source and two public examples through Kovan's native tool call.
+  It searches a small set of arithmetic expressions. The host has no reference patch or
+  expected output hash. [Review](../olympus/harnesses/codex/work_review.py) binds consent
+  to the actual patch, file bytes, assignment and original scope. The function must keep
+  its signature and use only integer arithmetic with addition, subtraction and multiplication.
+
+After both turns close and their usage receipts match, MXC runs the original checks, edits
+a separate copy and checks it again. The editor alone can write the selected files. Each
+Windows job must stop. Two different corrections can satisfy the same examples and 30
+private cases. A correction that fits only the examples fails with `CHECK_FAILED` and
+exports no patch. To run just the independent checks, use the following command.
+
+```powershell
+python -I -B tests/harness-core/verify_work_windows.py derive reverse sum overfit unbound derive_after derive_sealed
+```
+
+The full runner also exercises denial, a workspace switch and interrupted processes.
 The host retains its own receipt outside the copy. [Recovery](../olympus/harnesses/codex/work_result.py)
 compares the original selection, attempt, patch and evidence with that receipt. It can return a
 verified patch for review. Incomplete work stays blocked. Recovery never runs another command.
 The temporary evidence includes private code and is removed with the fixture.
 
-This qualification applies only to this bounded offline route. The ordinary
+This qualifies the offline execution path for these fixtures. It cannot measure how well
+a live model diagnoses a bug or establish safety for arbitrary Python. The ordinary
 `olympus codex work` command still produces advice or a patch for human review. It does
 not enable the editor or keep a recovery journal.
 

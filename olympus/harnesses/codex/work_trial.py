@@ -1,6 +1,6 @@
 """Offline Windows qualification of one native proposal in a private, single-use copy.
 
-The trusted host fixes the source selection, expected bytes and assertions in advance.
+The host pins the source and checks. Output bytes are pinned up front or reviewed after proposal.
 No provider or CLI argument can select this path, supply a command or change the grant.
 """
 
@@ -14,7 +14,7 @@ import sys
 import time
 import tomllib
 
-from . import kovan_windows, work_budget, work_client
+from . import kovan_windows, work_budget, work_client, work_review
 from .changes import MAX_BYTES, revision, snapshot
 from .kovan import directory, digest, plain
 from .work_result import Journal, encode
@@ -112,23 +112,49 @@ class Scope:
     task: str
     sources: tuple
     base: tuple | None
-    expected: tuple
+    expected: tuple | None
     checks: tuple
 
     @classmethod
     def prepare(cls, target, attempt, task, selection, expected, checks, renderer):
+        require(isinstance(expected, dict) and expected, "Missing pinned output hashes.")
+        return cls._prepare(target, attempt, task, selection, expected, checks, renderer)
+
+    @classmethod
+    def for_review(cls, target, attempt, task, product, checks, renderer):
+        """Expose only one existing function. The host owns the independent assertion scripts."""
+        checks = tuple(checks)
+        require(not product.lower().startswith("test_"))
+        selected = [("edit", product), *(("context", name) for name in checks)]
+        scope = cls._prepare(target, attempt, task, selected, None, checks, renderer)
+        work_review.signature(scope.original[product])
+        return scope
+
+    @classmethod
+    def _prepare(cls, target, attempt, task, selection, expected, checks, renderer):
         directory(target)
         sources = snapshot(target, selection, renderer)
         names = {name for name, source in sources.items() if source.mode != "context"}
         require(isinstance(attempt, str) and attempt.strip() and task.strip())
-        require(names and set(expected) == names and 1 <= len(sources) <= 8)
+        require(names and 1 <= len(sources) <= 8)
         require(all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}\.py", name) for name in sources))
-        require(all(re.fullmatch(r"[0-9a-f]{64}", value) for value in expected.values()))
+        if expected is not None:
+            require(set(expected) == names and all(re.fullmatch(r"[0-9a-f]{64}", value)
+                                                   for value in expected.values()))
+            expected = tuple(sorted(expected.items()))
         require(checks and len(set(checks)) == len(checks) and set(checks) <= set(sources))
         require(all(name.startswith("test_") and sources[name].mode != "edit" for name in checks))
         require(any(sources[name].mode == "context" for name in checks))
-        return cls(target, attempt, task, tuple(sources.values()), revision(target),
-                   tuple(sorted(expected.items())), tuple(checks))
+        return cls(target, attempt, task, tuple(sources.values()), revision(target), expected, tuple(checks))
+
+    @property
+    def visible(self):
+        if self.expected is not None:
+            return self.sources
+        visible = tuple(s for s in self.sources if s.mode != "context")
+        require(len(visible) == 1 and visible[0].mode == "edit"
+                and self.checks and self.checks == tuple(s.name for s in self.sources if s.mode == "context"))
+        return visible
 
     @property
     def original(self):
@@ -159,11 +185,14 @@ def recover(scope, renderer, reference):
     records, patch = Journal.read(state, reference)
     require(records[0]["scope"] == scope.binding(), "The attempt or approved selection changed.")
     receipt = dict(status="COMPLETION_UNCONFIRMED", sha256=records[0]["sha256"], evidence=records)
-    if records[-1]["phase"] == "verified":
+    if records[-1]["phase"] in ("verified", "rejected"):
         require(records[-1]["candidate"] == _candidate(state / "candidate"),
                 "The verified disposable copy changed.")
         scope.current(renderer)
-        receipt.update(status="REVIEW_REQUIRED", patch=patch, answers=records[1]["answers"])
+        if records[-1]["phase"] == "rejected":
+            receipt.update(status="CHECK_FAILED")
+        else:
+            receipt.update(status="REVIEW_REQUIRED", patch=patch, answers=records[1]["answers"])
     return receipt
 
 
@@ -179,9 +208,15 @@ class Trial:
         self.cancelled = cancelled
         self.witness = witness
         self.receipt = None
+        self.review = None
+        self.rejected = False
         self.results = []
         self.started = False
         self.approved = False
+
+    @property
+    def outputs(self):
+        return self.scope.expected if self.review is None else self.review.outputs
 
     def _lost(self, _active):
         return self.cancelled() or time.monotonic() >= self.deadline
@@ -190,7 +225,7 @@ class Trial:
         require(not self.started and math.isfinite(self.deadline) and not self._lost(0))
         self.started = True
         require(session.budget.limits and set(session.efforts) == {"kovan"} and session.writable)
-        require(self.scope.task == session.task and tuple(session.sources.values()) == self.scope.sources)
+        require(self.scope.task == session.task and tuple(session.sources.values()) == self.scope.visible)
         require(config["model_provider"] == '"offline"' and config["cli_auth_credentials_store"] == '"ephemeral"')
         providers = tomllib.loads("providers=" + config["model_providers"])["providers"]
         require(set(providers) == {"offline"})
@@ -211,6 +246,7 @@ class Trial:
                 and not self.renderer._paths_overlap(self.state, home))
         self.state.mkdir(mode=0o700)
         self.state_id = _identity(self.state)
+        self.scope_id = self.scope.binding()
         self.journal = Journal(self.state, self.witness)
         self.candidate = self.state / "candidate"
         self.check_usage()
@@ -227,29 +263,40 @@ class Trial:
         actor = ["kovan", receipt.worker, session.session, session.turns[receipt.worker]]
         require(any(owner[1:] == actor for owner in self.budget.admitted),
                 "The original Kovan request was not admitted.")
-        require(_hashes(updated) == dict(self.scope.expected), "Unapproved candidate bytes.")
+        binding = dict(scope=self.scope_id, session=session.session, parent=session.parent,
+                       root_turn=session.root_turn, worker=receipt.worker, role="kovan",
+                       turn=session.turns[receipt.worker], call=receipt.call)
+        if self.scope.expected is None:
+            self.review = work_review.Review.from_call(session, updated, binding)
+            binding.update(approval_id=self.review.approval_id, outputs=self.review.outputs)
+        else:
+            require(_hashes(updated) == dict(self.scope.expected), "Unapproved candidate bytes.")
         self.receipt = receipt
         self.updated = updated.copy()
         self._recheck(session)
         self.check_usage()
-        require(self.authorize(self.scope, receipt) is True, "Offline correction refused.")
+        decision = self.authorize(self.scope, self.review or receipt)
+        if self.review is None:
+            require(decision is True, "Offline correction refused.")
+        else:
+            require(type(decision) is str and decision == binding["approval_id"],
+                    "Offline correction refused or the approval belongs to another proposal.")
         self._recheck(session)
-        self.journal.capture(session.patch, scope=self.scope.binding(), session=session.session,
-                             parent=session.parent, root_turn=session.root_turn, worker=receipt.worker,
-                             role="kovan", turn=session.turns[receipt.worker], call=receipt.call)
+        self.journal.capture(session.patch, **binding)
         self._recheck(session)
         self.approved = True
 
     def _recheck(self, session):
         directory(self.state)
         require(session is self.session and session.budget is self.budget
-                and _identity(self.state) == self.state_id and not self._lost(0))
+                and _identity(self.state) == self.state_id and not self._lost(0)
+                and self.scope.binding() == self.scope_id)
         self.scope.current(self.renderer)
         self.journal.check()
         session.recheck()
         require(self.receipt == session.receipt == session._receipt(self.receipt.worker, self.receipt.call)
-                and self.scope.task == session.task and tuple(session.sources.values()) == self.scope.sources
-                and _hashes(self.updated) == dict(self.scope.expected))
+                and self.scope.task == session.task and tuple(session.sources.values()) == self.scope.visible
+                and _hashes(self.updated) == dict(self.outputs))
 
     def _run(self, session, name, paths, program, args, before, after):
         def recheck():
@@ -297,7 +344,7 @@ class Trial:
         before = _hashes(original | staged)
         initial, self.file_ids = _manifest(self.candidate)
         require(initial == before)
-        after = before | dict(self.scope.expected)
+        after = before | dict(self.outputs)
         failures = 0
         for name in self.scope.checks:
             if name in original:
@@ -312,8 +359,11 @@ class Trial:
                 "The isolated correction failed.")
         for name in self.scope.checks:
             access = dict.fromkeys(original | self.updated, "read")
-            require(self._run(session, name, access, _CHECK, [name, *access], after, after) == 0,
-                    "The corrected copy did not pass its focused check.")
+            rc = self._run(session, name, access, _CHECK, [name, *access], after, after)
+            if rc == 11:
+                self.journal.record("rejected", candidate=_candidate(self.candidate))
+                self.rejected = True
+            require(rc == 0, "The corrected copy did not pass its focused check.")
         self.check_usage()
         self._recheck(session)
         require(_manifest(self.candidate) == (after, self.file_ids))

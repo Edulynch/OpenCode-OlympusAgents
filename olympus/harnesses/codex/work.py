@@ -99,8 +99,10 @@ def _work(args, root, renderer, report):
         finally:
             if session.receipt:
                 # Correlate an interrupted handoff without exporting unverified model content.
+                rejected = session.trial is not None and session.trial.rejected
                 report["proposal_receipt"] = dict(
-                    sha256=session.receipt.sha256, exported=False, status="COMPLETION_UNCONFIRMED")
+                    sha256=session.receipt.sha256, exported=False,
+                    status="CHECK_FAILED" if rejected else "COMPLETION_UNCONFIRMED")
             if session.turn_requested:
                 report["capability"].update(
                     dispatch=True, readiness="READY", evidence="native checks immediately before turn/start",
@@ -130,7 +132,9 @@ def _show(report):
     if "error" in report:
         print("Olympus stopped. " + report["error"])
         if "proposal_receipt" in report:
-            print("Unconfirmed proposal. No patch exported. SHA-256", report["proposal_receipt"]["sha256"])
+            receipt = report["proposal_receipt"]
+            reason = "Failed check." if receipt["status"] == "CHECK_FAILED" else "Unconfirmed proposal."
+            print(reason, "No patch exported. SHA-256", receipt["sha256"])
         return
     if report["action"] != "work":
         print(f"Codex {report['action']} · isolated Olympus work profile · {report['mode']}")

@@ -2,12 +2,17 @@
 
 import os
 import tempfile
+import threading
 import time
+import tomllib
 import unittest
 from dataclasses import replace
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import Mock
 
 from olympus.harnesses.codex.kovan import TOOL, Blocked, Grant, KovanGate, digest, proposal
+from olympus.harnesses.codex import kovan_windows
 from olympus.harnesses.codex.qualification import Assignment, Host
 from olympus.harnesses.codex.tool_catalog import project_request
 from scripts.render_harnesses import RenderError, experimental_outputs
@@ -83,8 +88,8 @@ class KovanTests(unittest.TestCase):
         }
         self.launches = 0
 
-    def ready(self):
-        gate = KovanGate(self.g, self.h, self.channel, self.state)
+    def ready(self, *, state=None, grant=None):
+        gate = KovanGate(grant or self.g, self.h, self.channel, state or self.state)
         gate.observe(
             self.channel,
             "item/completed",
@@ -137,6 +142,24 @@ class KovanTests(unittest.TestCase):
         }
         return gate.handle(**(defaults | overrides))
 
+    def test_editor_requires_only_the_fixed_policy_path_in_the_effective_profile(self):
+        client = Mock()
+        python = self.state / "python"
+        config = tomllib.loads(kovan_windows._profile(python))
+        client.rpc.return_value = {"config": config}
+        kovan_windows._verify_profile(client, self.root, python)
+        writer = config["permissions"]["writer"]
+        workspace = writer["filesystem"][":workspace_roots"]
+        self.assertEqual(workspace, {"policy.json": "write"})
+        for key, mode in ((".", "read"), ("other", "write"), ("policy.json", "read")):
+            writer["filesystem"][":workspace_roots"] = {**workspace, key: mode}
+            with self.assertRaises(Blocked):
+                kovan_windows._verify_profile(client, self.root, python)
+        writer["filesystem"][":workspace_roots"] = workspace
+        writer["network"] = {"enabled": True}
+        with self.assertRaises(Blocked):
+            kovan_windows._verify_profile(client, self.root, python)
+
     def test_independent_writer_rejects_parent_other_child_and_expired_grant(self):
         from unittest.mock import patch
 
@@ -167,8 +190,66 @@ class KovanTests(unittest.TestCase):
         gate.reconcile(self.assignment, effects_verified=True, reviewed=True)
         self.policy.write_bytes(BASE)
         self.assertFalse(self.submit(self.ready()))
+        other = self.state.with_name("another-journal")
+        other.mkdir()
+        prompt = Mock(return_value=True)
+        self.assertFalse(self.submit(self.ready(state=other), authorize=prompt))
+        prompt.assert_not_called()
         self.assertFalse(gate.owner.exists())
+        self.assertFalse(gate.claim.exists())
+        self.assertTrue(gate.original.exists())
         self.assertEqual(self.launches, 1)
+
+    def test_distinct_journals_compete_for_one_workspace_before_launch(self):
+        other = self.state.with_name("another-journal")
+        other.mkdir()
+        first = self.ready()
+        second = self.ready(state=other, grant=replace(self.g, assignment=replace(self.assignment,
+                                                                               attempt="another")))
+        self.assertEqual(first.claim, second.claim)
+        barrier = threading.Barrier(2, timeout=5)
+
+        def consent(grant):
+            barrier.wait()
+            return True
+
+        def compete(gate):
+            return self.submit(gate, authorize=consent)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(compete, (first, second)))
+        self.assertEqual(sorted(outcomes), [False, True])
+        self.assertEqual(self.launches, 1)
+        winner = (first, second)[outcomes.index(True)]
+        self.assertEqual(winner.claim.read_bytes(), winner.record)
+        self.assertEqual(self.policy.read_bytes(), RESULT)
+
+    def test_interruption_preserves_claim_across_journals_and_rejects_replay(self):
+        other = self.state.with_name("another-journal")
+        other.mkdir()
+        first = self.ready()
+        second = self.ready(state=other)
+        self.assertFalse(self.submit(first, editor=lambda gate: False))
+        self.assertEqual(first.status, "COMPLETION_UNCONFIRMED")
+        self.assertEqual(first.inspect_effect(), "MATCHES_BASE")
+        self.assertTrue(first.claim.exists())
+        self.assertEqual(first.original.read_bytes(), first.receipt.read_bytes())
+        self.assertFalse(self.submit(second))
+        self.assertEqual(self.launches, 0)
+        self.assertEqual(self.policy.read_bytes(), BASE)
+
+    def test_missing_common_receipt_does_not_release_the_original_writer(self):
+        gate = self.ready()
+        self.assertTrue(self.submit(gate))
+        gate.observe(self.channel, "item/completed", self.event("completed"))
+        gate.observe(self.channel, "turn/completed", {
+            "threadId": "child", "turn": {"id": "turn", "status": "completed"}})
+        gate.original.unlink()
+        self.assertEqual(gate.inspect_effect(), "UNCONFIRMED")
+        with self.assertRaises((Blocked, OSError)):
+            gate.reconcile(self.assignment, effects_verified=True, reviewed=True)
+        self.assertTrue(gate.claim.exists())
+        self.assertTrue(gate.owner.exists())
 
     def test_observations_cannot_be_replaced_by_arguments(self):
         for field in ("threadId", "turnId", "callId", "namespace", "tool"):
@@ -330,6 +411,7 @@ class KovanTests(unittest.TestCase):
     def test_unconfirmed_write_never_retries(self):
         gate = self.ready()
         self.assertFalse(self.submit(gate, verify=lambda: False))
+        self.assertEqual(gate.inspect_effect(), "MATCHES_RESULT")
         self.assertEqual(gate.status, "COMPLETION_UNCONFIRMED")
         self.assertTrue(gate.owner.exists())
         self.assertFalse(self.submit(gate))

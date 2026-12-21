@@ -1,6 +1,5 @@
 """Reviewable development tasks on an existing codebase, separate from project installation."""
 
-import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -8,7 +7,8 @@ import unicodedata
 
 from ... import readiness
 from . import work_client
-from .changes import WorkError, snapshot
+from .changes import WorkError, revision, snapshot
+from .work_budget import Budget
 from .work_session import MODEL, Session, render, require
 
 
@@ -60,15 +60,21 @@ def _work(args, root, renderer, report):
     session = Session(sources, args.task, renderer.EXPERIMENTAL_EFFORTS)
     files = render(root, renderer, session.writable, limited=args.budget is not None)
     if args.budget is not None:
-        from .work_budget import Budget
         require(all(0 < value <= 2**31 - 1 for value in args.budget), "Use three positive 32-bit budget limits.")
         session.efforts = {"kovan": session.efforts["kovan"]}
+    if args.run or args.budget is not None:
         session.budget = Budget(args.budget, report)
     report.update(model=MODEL, files=[src.describe() for src in sources.values()],
                   delivery="patch for human review" if session.writable else "advice only",
                   project_modified=False)
     if not args.run:
         return
+    original = revision(target)
+
+    def check_inputs():
+        require(snapshot(target, selection, renderer) == sources and revision(target) == original,
+                "The selected files or Git revision changed. Refresh the task snapshot.")
+
     require(not Path(tempfile.gettempdir()).resolve().is_relative_to(target.resolve()),
             "Choose a project separate from the temporary directory.")
     home = work_client.profile(renderer)
@@ -85,26 +91,29 @@ def _work(args, root, renderer, report):
             # Compare with the profile and source selection admitted for this task.
             require(work_client.profile(renderer) == home, "The isolated Codex home changed.")
             _check_workspace(project, files, session.writable, renderer)
-            require(snapshot(target, selection, renderer) == sources,
-                    "The selected files changed before dispatch. Refresh the task snapshot.")
+            check_inputs()
 
         session.recheck = recheck
         try:
             work_client.run(session, Path(lab), project, renderer)
         finally:
+            if session.receipt:
+                # Correlate an interrupted handoff without exporting unverified model content.
+                report["proposal_receipt"] = dict(
+                    sha256=session.receipt.sha256, exported=False, status="COMPLETION_UNCONFIRMED")
             if session.turn_requested:
                 report["capability"].update(
                     dispatch=True, readiness="READY", evidence="native checks immediately before turn/start",
                     client_version=work_client.VERSION, sandbox="mxc, read-only, network disabled",
                     reason="The isolated route passed preflight for this turn.",
                     recovery="Review the task result separately. Recheck before any new turn.")
-    require(snapshot(target, selection, renderer) == sources,
-            "The selected files changed during the task. No patch exported.")
+    check_inputs()
+    session.require_completion()
     report.update(mode="completed", answers={role: session.answers[tid] for tid, role in session.roles.items()})
     if session.patch:
         output = _export(session.patch)
-        report.update(patch=str(output), changed=session.changed,
-                      sha256=hashlib.sha256(session.patch).hexdigest(), mode="proposed")
+        report["proposal_receipt"].update(exported=True, status="REVIEW_REQUIRED")
+        report.update(patch=str(output), changed=session.changed, sha256=session.receipt.sha256, mode="proposed")
 
 
 def _safe(text):
@@ -116,8 +125,12 @@ def _show(report):
         readiness.show(report["capability"])
     if "budget" in report:
         print("Shared Kael/Kovan budget", report["budget"], "Usage", report.get("usage", "unavailable"))
+    if report.get("receipts_complete") is False:
+        print("Usage is incomplete. The total is unknown.")
     if "error" in report:
         print("Olympus stopped. " + report["error"])
+        if "proposal_receipt" in report:
+            print("Unconfirmed proposal. No patch exported. SHA-256", report["proposal_receipt"]["sha256"])
         return
     if report["action"] != "work":
         print(f"Codex {report['action']} · isolated Olympus work profile · {report['mode']}")

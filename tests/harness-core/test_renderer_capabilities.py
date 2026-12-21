@@ -24,7 +24,7 @@ def config(project):
     return dict(projects={str(project): dict(trust_level="trusted")},
                 windows=dict(sandbox="mxc"), default_permissions="scope",
                 model_provider="offline", model=work_session.MODEL, model_reasoning_effort="low",
-                web_search="disabled",
+                web_search="disabled", approval_policy="never",
                 permissions=dict(scope=dict(filesystem={":minimal": "read", ":workspace_roots": "read",
                                                         "glob_scan_max_depth": None})),
                 features=dict(shell_tool=False, apps=False, plugins=False, memories=False,
@@ -79,7 +79,8 @@ class DiscoveryTests(unittest.TestCase):
         project = Path("fixture")
         client = work_client.Client(None, 0)
         observed = config(project)
-        client.rpc = Mock(return_value={"config": observed})
+        client.rpc = Mock(side_effect=lambda method, **kw: {"status": "ready"}
+                          if method == "windowsSandbox/readiness" else {"config": observed})
         client.check_project(project, "offline", specialists=True)
         for field in ("projects", "windows", "model", "features", "default_permissions",
                       "model_provider", "model_reasoning_effort", "agents", "web_search", "permissions"):
@@ -93,7 +94,7 @@ class DiscoveryTests(unittest.TestCase):
                         dict(projects={str(project): dict(trust_level="untrusted")}),
                         dict(agents=dict(max_depth=True, max_concurrent_threads_per_session=2)),
                         dict(agents=dict(observed["agents"], enabled=False)),
-                        dict(web_search="live"),
+                        dict(web_search="live"), dict(approval_policy="on-request"),
                         dict(permissions=dict(scope=dict(observed["permissions"]["scope"], extends="foreign"))),
                         dict(features=dict(observed["features"], request_permissions_tool=True)),
                         dict(features=dict(observed["features"], multi_agent_v2_dynamic_tools=False)),
@@ -109,6 +110,22 @@ class DiscoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(WorkError, "Unexpected client"):
                 client.initialize(Path(tmp), Path(tmp))
             self.assertEqual(client.rpc.call_count, 1)
+
+
+    def test_missing_or_weak_mxc_blocks_before_thread_start(self):
+        project = Path("fixture")
+        for readiness in (None, {}, {"status": "updateRequired"}, {"status": "notConfigured"},
+                          {"status": "unknown"}, {"status": True}, {"status": "ready"}):
+            with self.subTest(readiness=readiness):
+                client = work_client.Client(None, 0)
+                data = config(project)
+                data["windows"]["sandbox"] = "unelevated"
+                client.rpc = Mock(side_effect=[readiness, {"config": data}])
+                session = work_session.Session({}, "private-sentinel", {})
+                with self.assertRaises(WorkError):
+                    session.start(client, project, "offline")
+                self.assertFalse(session.turn_requested)
+                self.assertNotIn("thread/start", [c.args[0] for c in client.rpc.call_args_list])
 
 
 class CapabilityReportTests(unittest.TestCase):
@@ -229,6 +246,7 @@ class DispatchTests(unittest.TestCase):
                     return dict(sandbox=sandbox, approvalPolicy="never", model=work_session.MODEL,
                                 modelProvider="offline", thread=meta)
                 replies = {
+                    "windowsSandbox/readiness": {"status": "ready"},
                     "account/read": {"account": None}, "thread/read": {"thread": meta},
                     "hooks/list": {"data": [{"hooks": [], "warnings": [], "errors": []}]},
                     "config/read": {"config": observed}, "mcpServerStatus/list": {"data": mcp},
@@ -237,8 +255,10 @@ class DispatchTests(unittest.TestCase):
 
             if not late:
                 mutate()
-            client = work_client.Client(None, 0)
+            client = work_client.Client(Mock(), 0)
             client.rpc = rpc
+            # This stub stops at turn/start. The separate discovery connection has no process.
+            session.budget.discovered = {"pre": "fixture", "post": "fixture"}
             with patch.object(work_client, "connect") as connect:
                 connect.return_value.__enter__.return_value = client
                 try:
@@ -258,7 +278,7 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(calls, ["turn/start"] if reached else [])
         self.assertEqual(report["capability"]["dispatch"], reached)
         self.assertEqual(report["capability"]["readiness"], "READY" if reached else "BLOCKED")
-        self.assertEqual(opened, [int(late or reached)])
+        self.assertEqual(opened, [2 if late or reached else 0])
         self.assertNotIn("patch", report)
         self.assertNotIn("private-sentinel", stream.getvalue())
         if change != "source":

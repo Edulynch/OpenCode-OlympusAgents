@@ -44,9 +44,9 @@ class Authority:
         if role not in {"kael", "atlas", "veyra", "kovan", "vera", "talos"}:
             return "DENY"
         prior = self._consent.get(request)
-        if prior in {"DENY", "CANCELLED"}:
+        if prior in {"DENY", "CANCELLED", "EXPIRED"}:
             return prior
-        if native in {"DENY", "CANCELLED"}:
+        if native in {"DENY", "CANCELLED", "EXPIRED"}:
             self._consent[request] = native
             return native
         if (host.sandbox != "read-only" or host.approval not in {"never", "on-request"}
@@ -143,7 +143,7 @@ class Trace:
         for old in self.tasks.values():
             if old.task == job.task or old.attempt == job.attempt:
                 raise ValueError("duplicate task or attempt")
-            if (old.task not in self.results and (old.writer or job.writer)
+            if ((old.task not in self.results or old.task not in self.closed) and (old.writer or job.writer)
                     and (old.tree == job.tree or old.candidate == job.candidate
                          or old.resources & job.resources)):
                 raise ValueError("unreconciled writer or unstable input")
@@ -200,6 +200,8 @@ class Trace:
         self.originals[job.task] = result
         if result.effects_reconciled is not True or type(result.accepted) is not bool:
             return "COMPLETION_UNCONFIRMED"
+        if job.writer and not result.cleanup_scope.strip():
+            return "COMPLETION_UNCONFIRMED"
         if any(item.reference == result.reference for item in self.originals.values() if item.assignment != job):
             self.conflicts.add(job.task)
             return "CONFLICT"
@@ -215,5 +217,6 @@ class Trace:
         return "SUCCESS" if result.accepted else "FAILED"
 
     def complete(self, required: frozenset[str]) -> bool:
-        return (bool(required) and not self.conflicts and required == self.tasks.keys() == self.results.keys()
+        return (bool(required) and not self.conflicts
+                and required == self.tasks.keys() == self.results.keys() == self.closed
                 and all(result.accepted for result in self.results.values()))

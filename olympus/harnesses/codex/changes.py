@@ -4,8 +4,10 @@ import difflib
 import hashlib
 import io
 import ntpath
+import os
 import re
-from dataclasses import dataclass
+import subprocess
+from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
 
@@ -49,6 +51,7 @@ class Source:
     text: str
     newline: str
     bom: bool
+    identity: tuple = field(default=(), repr=False)
 
     def encode(self, text):
         return (BOM if self.bom else b"") + text.replace("\n", self.newline).encode()
@@ -57,6 +60,56 @@ class Source:
         raw = self.encode(self.text)
         return {"file": self.name, "access": self.mode, "bytes": len(raw),
                 "sha256": hashlib.sha256(raw).hexdigest() if self.mode != "new" else None}
+
+
+def revision(target):
+    """Pin Git projects at run time. Plain source folders need no Git installation."""
+    marker = next((p / ".git" for p in (target, *target.parents)
+                   if os.path.lexists(p / ".git")), None)
+    if marker is None:
+        return None
+    # Never resolve a program from the target or an implicit current directory.
+    binary = "git.exe" if os.name == "nt" else "git"
+    candidates = (Path(part) / binary for part in os.get_exec_path() if Path(part).is_absolute())
+    git = next((p.resolve() for p in candidates if p.is_file()
+                and not p.resolve().is_relative_to(marker.parent.resolve())), None)
+    message = "Cannot pin the Git revision. Check the repository and the external Git executable."
+    if not git:
+        raise WorkError(message)
+    env = {k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_NO_LAZY_FETCH="1",
+               GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0")
+    try:
+        result = subprocess.run([str(git), "--no-optional-locks", "--no-replace-objects",
+                                 "-C", str(target), "rev-parse", "--verify", "HEAD"],
+                                cwd=git.parent, env=env, timeout=5, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise WorkError(message) from exc
+    head = result.stdout.strip()
+    if result.returncode or not re.fullmatch(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?", head):
+        raise WorkError(message)
+    return marker.parent, head
+
+
+def _parents(target, path):
+    # New files may have missing ancestors. Pin the existing prefix too.
+    chain = []
+    for parent in reversed(path.relative_to(target).parents):
+        try:
+            stat = (target / parent).lstat()
+        except FileNotFoundError:
+            break
+        if not stat.st_ino:
+            raise WorkError("Cannot verify a selected directory.")
+        chain.append((stat.st_dev, stat.st_ino))
+    return tuple(chain)
+
+
+def _file(stat):
+    if stat.st_nlink != 1 or not stat.st_ino:
+        raise WorkError("Cannot verify a unique source file.")
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
 def snapshot(target, selection, renderer):
@@ -80,20 +133,30 @@ def snapshot(target, selection, renderer):
             seen.add(key)
             path = target / name
             renderer._validate_output_path(path, directory=False, boundary=target)
+            identity = _parents(target, path)
             if mode == "new":
-                if path.exists():
+                if os.path.lexists(path):
                     raise WorkError("A --new path already exists. Review it before using --file.")
                 raw = b""
             else:
                 with path.open("rb") as stream:
+                    before = os.fstat(stream.fileno())
+                    file_key = _file(before)
                     raw = stream.read(remaining + 1)
+                    after = os.fstat(stream.fileno())
+                    # Windows Python 3.12 can expose different ctime values by handle and path.
+                    # Compare ctime only between handles, including across snapshot rechecks.
+                    if (before.st_ctime_ns != after.st_ctime_ns or file_key != _file(after)
+                            or file_key != _file(path.lstat())):
+                        raise WorkError("A selected file changed while reading the snapshot.")
+                    identity += ((*file_key, before.st_ctime_ns),)
                 remaining -= len(raw)
                 if remaining < 0:
                     raise WorkError("Select at most 128 KiB of source text in total.")
             text = raw.decode("utf-8-sig")
             newline = "\r\n" if "\r\n" in text else "\n"
             text = text.replace(newline, "\n")
-            item = Source(name, mode, text, newline, raw.startswith(BOM))
+            item = Source(name, mode, text, newline, raw.startswith(BOM), identity)
             if not _valid_text(text) or item.encode(text) != raw:
                 raise WorkError("Supply UTF-8 text with consistent LF or CRLF line endings.")
             out[name] = item

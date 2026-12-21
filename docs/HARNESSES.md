@@ -156,21 +156,25 @@ not install a writer. OpenCode requires no changes.
    Register [kovan.TOOL](../olympus/harnesses/codex/kovan.py) on the existing App Server
    connection. Require V2 and dynamic tool inheritance. Do not enable either globally.
 2. Create one `KovanGate` with a host-issued `Grant`, verified `Host`, original connection
-   and a private, stable state directory outside the worktree. All attempts for a worktree
-   must share this directory. Never recreate missing state to bypass an earlier reservation.
+   and a private, stable state directory. Put the worktree and state directory side by side
+   under one private disposable parent. The host reserves the worktree under a shared
+   `.olympus-writers-*` directory there so separate journals cannot dispatch competing edits.
+   Keep the original directory and receipt for the life of the assignment.
    Bind the actual assignment, session, parent turn, spawn call and monotonic deadline.
    The host must rule out other write routes, MCP and recursive delegation independently.
 3. Feed ordered native notifications to `observe`. On `item/tool/call`, use
    [kovan_windows.dispatch](../olympus/harnesses/codex/kovan_windows.py) with trusted absolute
    paths to the Windows Codex and standalone Python executables. The host requires pywin32
-   and a compatible MXC backend. Keep the adapter state and executable paths off the wire.
+   and the pinned Codex build. It checks MXC readiness and the effective single-file permission
+   profile before starting the fixed editor. Keep state and executable paths off the wire.
 4. The host supplies `read` for fresh thread and permission evidence, `authorize` for the
    exact assignment and native consent, `stop` to pump cancellation events during execution
    and `verify` for an independent manifest comparison. Fail closed on missing evidence.
    Revoke on disconnect or lost authority. Keep processing events until terminal delivery.
 5. Only after independent review and Kael's reconciliation may the host call `reconcile`.
-   Keep the receipt. If shutdown, delivery or effects are uncertain, preserve the lock
-   and investigate the original operation. Never automatically retry a timed-out write.
+   If delivery or shutdown is uncertain, preserve the lock and use `inspect_effect()` to compare
+   the original file with the approved before and after digests. Matching bytes alone cannot
+   prove which process wrote them or whether cleanup finished. Never retry an uncertain write.
 
 The only operation changes one pre-approved flag in an existing `policy.json`. The file
 must be compact UTF-8 JSON with one trailing LF, at most 4096 bytes, containing sections

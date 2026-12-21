@@ -60,8 +60,157 @@ class TrialTests(unittest.TestCase):
             trial.reserve(self.session, self.root / "codex.exe", self.root / "project", self.root / "home", self.config)
 
     def close(self):
+        self.session.calls.clear()
         self.session.finished = set(self.session.roles)
         self.session.answers = dict.fromkeys(self.session.roles, "complete")
+
+    def review_case(self, expression="x * y"):
+        source = "def amount(x, y):\n    return x + y\n"
+        (self.target / "amount.py").write_bytes(source.encode())
+        (self.target / "test_amount.py").write_bytes(b"from amount import amount\nassert amount(4, 0) == 0\n")
+        self.scope = work_trial.Scope.for_review(self.target, "case", "task", "amount.py",
+                                                  ("test_amount.py",), renderer)
+        self.trial = self.new()
+        s = self.session
+        s.sources = {f.name: f for f in self.scope.visible}
+        s.readers.clear()
+        self.assertEqual([r["file"] for r in s.read("worker", {})["sources"]], ["amount.py"])
+        with self.assertRaises(changes.WorkError):
+            s.read("worker", {"file": "test_amount.py"})
+        edits = [dict(file="amount.py", search="x + y", replace=expression)]
+        s.patch, self.updated = changes.materialize(s.sources, edits)
+        s.changed = list(self.updated)
+        s.receipt = s._receipt("worker", "call")
+        s.calls["worker", "call"] = (("olympus", "propose", {"edits": edits}), None)
+        self.approve.side_effect = lambda scope, review: review.approval_id
+
+    def test_review_binds_late_output_and_keeps_holdout_private(self):
+        self.review_case()
+        self.assertIsNone(self.scope.expected)
+        self.simulate_commands()
+        review = self.approve.call_args.args[1]
+        self.assertEqual(review.patch, self.session.patch)
+        self.assertEqual(review.outputs, tuple(work_trial._hashes(self.updated).items()))
+        record = work_trial.recover(self.scope, renderer, self.references[-1])
+        self.assertEqual(record["status"], "REVIEW_REQUIRED")
+        self.assertEqual(record["evidence"][0]["approval_id"], review.approval_id)
+        self.assertEqual(record["patch"], review.patch)
+        (self.target / "test_amount.py").write_bytes(b"assert True\n")
+        with self.assertRaises(changes.WorkError):
+            work_trial.recover(self.scope, renderer, self.references[-1])
+
+    def test_no_blanket_or_replayed_approval_for_unpinned_code(self):
+        self.review_case()
+        self.reserve(self.trial)
+        self.approve.side_effect = None
+        self.approve.return_value = True
+        with self.assertRaises(changes.WorkError):
+            self.trial.capture(self.session, self.updated)
+        denied = self.approve.call_args.args[1]
+        self.assertFalse(self.trial.approved)
+        self.assertFalse(self.trial.candidate.exists())
+        self.assertFalse(self.references)
+        self.assertNotEqual(denied.approval_id, self.session.receipt.sha256)
+        self.approve.return_value = denied.approval_id
+        with self.assertRaises(changes.WorkError):
+            self.trial.capture(self.session, self.updated)
+        self.approve.assert_called_once()
+
+    def test_no_review_for_wrong_patch_or_changed_private_check(self):
+        self.review_case()
+        self.reserve(self.trial)
+        with self.assertRaises(changes.WorkError):
+            self.trial.capture(self.session, {"amount.py": b"def amount(x, y):\n    return y * x\n"})
+        (self.target / "test_amount.py").write_bytes(b"assert True\n")
+        with self.assertRaises(changes.WorkError):
+            self.trial.capture(self.session, self.updated)
+        self.approve.assert_not_called()
+
+    def test_identical_patch_still_needs_a_new_approval_in_another_copy(self):
+        self.review_case()
+        self.reserve(self.trial)
+        self.trial.capture(self.session, self.updated)
+        previous = self.approve.call_args.args[1]
+        self.target = self.root / "separate"
+        self.target.mkdir()
+        self.review_case()
+        self.approve.side_effect = lambda *_: previous.approval_id
+        self.reserve(self.trial)
+        with self.assertRaisesRegex(changes.WorkError, "another proposal"):
+            self.trial.capture(self.session, self.updated)
+        current = self.approve.call_args.args[1]
+        self.assertEqual(previous.patch, current.patch)
+        self.assertNotEqual(previous.approval_id, current.approval_id)
+        self.assertFalse(self.trial.candidate.exists())
+
+    def test_review_rejects_leaked_checks_and_untrusted_baseline(self):
+        self.review_case()
+        self.session.sources = {s.name: s for s in self.scope.sources}
+        with self.assertRaises(changes.WorkError):
+            self.reserve(self.trial)
+        self.assertFalse(self.scope.state.exists())
+        (self.target / "amount.py").write_bytes(b"import helper\ndef amount(x, y): return x + y\n")
+        with self.assertRaises(changes.WorkError):
+            work_trial.Scope.for_review(self.target, "case", "task", "amount.py", ("test_amount.py",), renderer)
+        self.approve.assert_not_called()
+
+    def test_holdout_change_during_review_invalidates_the_decision(self):
+        self.review_case()
+        self.reserve(self.trial)
+
+        def stale(scope, review):
+            (scope.target / scope.checks[0]).write_bytes(b"assert True\n")
+            return review.approval_id
+
+        self.approve.side_effect = stale
+        with self.assertRaises(changes.WorkError):
+            self.trial.capture(self.session, self.updated)
+        self.approve.assert_called_once()
+        self.assertFalse(self.references)
+        self.assertFalse(self.trial.approved)
+        self.assertFalse(self.trial.candidate.exists())
+
+    def test_signature_change_is_rejected_before_review(self):
+        self.review_case()
+        self.reserve(self.trial)
+        s = self.session
+        for signature in ("other(x, y)", "amount(y, x)", "amount(x, y=2)", "amount(x: int, y)"):
+            edits = [dict(file="amount.py", search="amount(x, y)", replace=signature)]
+            s.calls["worker", "call"] = (("olympus", "propose", {"edits": edits}), None)
+            s.patch, updated = changes.materialize(s.sources, edits)
+            s.receipt = s._receipt("worker", "call")
+            with self.subTest(signature=signature), self.assertRaises(changes.WorkError):
+                self.trial.capture(s, updated)
+        self.approve.assert_not_called()
+
+    def test_check_rejection_is_terminal_without_patch_or_retry(self):
+        self.review_case("x + x")
+        with self.assertRaisesRegex(changes.WorkError, "focused check"):
+            self.simulate_commands(reject=True)
+        self.assertEqual([r["exit_code"] for r in self.trial.results], [11, 0, 11])
+        with patch.object(kovan_windows, "_run", side_effect=AssertionError):
+            outcome = work_trial.recover(self.scope, renderer, self.references[-1])
+            self.assertEqual(outcome["status"], "CHECK_FAILED")
+            self.assertNotIn("patch", outcome)
+            with self.assertRaises(changes.WorkError):
+                self.trial.finish(self.session)
+        self.approve.assert_called_once()
+
+    def test_unpinned_edit_cannot_supply_executable_setup_or_touch_checks(self):
+        self.review_case()
+        self.reserve(self.trial)
+        s = self.session
+        for replacement in ("f(x)", "x.__class__", "x\nimport os", "x\n    return y",
+                            "x ** y", "x\n\ndef extra(): return y", "x if y else 0", "x * " * 40 + "y"):
+            edits = [dict(file="amount.py", search="x + y", replace=replacement)]
+            s.calls["worker", "call"] = (("olympus", "propose", {"edits": edits}), None)
+            s.patch, updated = changes.materialize(s.sources, edits)
+            s.receipt = s._receipt("worker", "call")
+            with self.subTest(replacement=replacement), self.assertRaises(changes.WorkError):
+                self.trial.capture(s, updated)
+        self.approve.assert_not_called()
+        with self.assertRaises(changes.WorkError):
+            changes.materialize(s.sources, [dict(file="test_amount.py", search="0", replace="1")])
 
     def test_live_route_and_untrusted_provider_rejected_before_connect(self):
         cfg = work_client.settings(self.target)
@@ -164,7 +313,7 @@ class TrialTests(unittest.TestCase):
         self.assertFalse(self.trial.approved)
         self.assertFalse(self.trial.candidate.exists())
 
-    def simulate_commands(self, *, substitute=False):
+    def simulate_commands(self, *, substitute=False, reject=False):
         self.reserve(self.trial)
         self.trial.capture(self.session, self.updated)
         self.close()
@@ -186,7 +335,7 @@ class TrialTests(unittest.TestCase):
                 selected = root / "amount.py"
                 selected.rename(root.parent / "preserved")
                 selected.write_bytes((root.parent / "preserved").read_bytes())
-            return 0 if (root / "amount.py").read_bytes() == self.updated["amount.py"] else 11
+            return 0 if not reject and (root / "amount.py").read_bytes() == self.updated["amount.py"] else 11
 
         with patch.object(work_budget, "meter", return_value=rows), patch.object(kovan_windows, "_run", fake):
             self.trial.finish(self.session)

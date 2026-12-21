@@ -240,12 +240,18 @@ class Client:
         self.check_servers()
 
     def check_subscription(self):
+        offset = len(self.pending)
         current = subscription(self, MODEL)
         # Revocation may have arrived while the first account RPC was still pending.
         if self.owner is None:
             for event in self.pending:
                 account_event(event.get("method"), event.get("params"), MODEL)
-        require(self.owner is None or self.owner == current, "The Codex account or plan changed. Stop this task.")
+        # A routing change between the two RPCs leaves the binding indeterminate.
+        require(not any(i >= offset and event.get("method") == "account/updated"
+                        for i, event in enumerate(self.pending)),
+                "Codex routing changed during the subscription check. Stop this task.")
+        require(self.owner is None or self.owner == current,
+                "The Codex account, workspace or plan changed. Stop this task.")
         self.owner = current
 
     def check_account(self):
@@ -295,13 +301,18 @@ def run(session, lab, project, renderer):
     return execute(session, lab, project, exe, home, environment(home, lab), settings(project))
 
 
-def execute(session, lab, project, exe, home, env, config, *, offline=False):
+def execute(session, lab, project, exe, home, env, config, *, offline=False, trial=None):
     require(callable(session.recheck), "Missing preflight for the isolated Codex session.")
     session.recheck()
     require(config.get("projects") == settings(project)["projects"],
             "The isolated Codex work root is not trusted. Check the project binding.")
     budget = session.budget
     require(budget is not None, "Missing request admission controls.")
+    require(session.trial is None, "Cannot reuse a verification session.")
+    if trial is not None:
+        require(offline is True, "Verification is for isolated offline qualification only.")
+        trial.reserve(session, exe, project, home, config)
+        session.trial = trial
     budget.prepare(lab, config)
     with connect(exe, home, project, env, config, budget=budget):
         budget.trust(config)
@@ -314,6 +325,9 @@ def execute(session, lab, project, exe, home, env, config, *, offline=False):
         try:
             result = session.start(client, project, "offline" if offline else "openai")
             budget.finish(session.roles)
-            return result
         finally:
             budget.stop(client.process)
+    if trial is not None:
+        # The provider, all native turns and the meter must be closed before any effect.
+        trial.finish(session)
+    return result

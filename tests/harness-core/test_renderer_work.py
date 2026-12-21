@@ -315,6 +315,52 @@ class WorkTests(unittest.TestCase):
         with self.assertRaises(changes.WorkError):
             client.check_subscription()
 
+    def test_workspace_continuity_with_optional_quota_identity(self):
+        def replies(routing, quota):
+            account = dict(account=dict(type="chatgpt", email=None, planType="plus"),
+                           requiresOpenaiAuth=True, userId="user")
+            if routing is not None:
+                account["workspaceRouting"] = dict(chatgptAccountId=routing,
+                    backendOrigin="https://example.invalid", accountRoutingOverride="NO_CONSTRAINT")
+            limits = dict(ordinaryUsageAllowed=True, rateLimits=dict(
+                primary=dict(usedPercent=4), credits=dict(hasCredits=False, unlimited=False, balance="0")))
+            if quota is not None:
+                limits["accountId"] = quota
+            return [account, limits]
+
+        for route, quota in (("A", None), (None, "A"), ("A", "A")):
+            client = work_client.Client(None, 0)
+            client.rpc = Mock(side_effect=replies(route, quota) * 2)
+            client.check_subscription()
+            client.check_subscription()
+            for later in (("B", None), ("A", "B"), ("B", "B"), (None, "B"), (None, None)):
+                with self.subTest(initial=(route, quota), later=later):
+                    client.rpc = Mock(side_effect=replies(*later))
+                    with self.assertRaises(changes.WorkError):
+                        client.check_subscription()
+        bad = [replies(*pair) for pair in ((None, None), ("A", "B"), (" ", None), ("A", True))]
+        for invalid in ([], "A", {}, {"chatgptAccountId": 12}):
+            account, limits = replies(None, "A")
+            bad.append([dict(account, workspaceRouting=invalid), limits])
+        for pair in bad:
+            client = work_client.Client(None, 0)
+            client.rpc = Mock(side_effect=pair)
+            with self.assertRaises(changes.WorkError):
+                client.check_subscription()
+            self.assertIsNone(client.owner)
+
+    def test_routing_change_during_admission_stops_an_otherwise_valid_check(self):
+        client = work_client.Client(Mock(), time.monotonic() + 5)
+        client.messages.put(dict(id=1, result=dict(account=dict(type="chatgpt"))))
+        client.messages.put(dict(method="account/updated",
+                                 params=dict(authMode="chatgpt", reason="workspaceRoutingReady")))
+        client.messages.put(dict(id=2, result=dict(accountId="A", ordinaryUsageAllowed=True,
+            rateLimits=dict(primary=dict(usedPercent=4), credits=dict(hasCredits=False,
+                             unlimited=False, balance="0")))))
+        with self.assertRaisesRegex(changes.WorkError, "routing changed"):
+            client.check_subscription()
+        self.assertIsNone(client.owner)
+
     def test_account_revocation_interrupts_pending_rpc_and_session(self):
         session = work_session.Session(self.inputs, "test", {})
         method = "account/rateLimits/updated"
@@ -343,7 +389,7 @@ class WorkTests(unittest.TestCase):
         client = work_client.Client(None, 0)
         client.pending.append(dict(method="account/rateLimits/updated",
                                    params={"rateLimits": {"spendControlReached": True}}))
-        valid = dict(ordinaryUsageAllowed=True, rateLimits=dict(
+        valid = dict(ordinaryUsageAllowed=True, accountId="workspace", rateLimits=dict(
             primary=dict(usedPercent=4), credits=dict(hasCredits=False, unlimited=False, balance="0")))
         client.rpc = Mock(side_effect=[{"account": {"type": "chatgpt"}}, valid])
         with self.assertRaises(changes.WorkError):

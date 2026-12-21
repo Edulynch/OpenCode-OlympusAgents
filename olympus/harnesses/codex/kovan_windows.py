@@ -109,17 +109,22 @@ finally:os.close(fd)
 """
 
 
-def _profile(python):
+def _profile(python, paths=None):
+    if paths is None:
+        paths = {"policy.json": "write"}
     return (
         'default_permissions = "writer"\napproval_policy = "never"\nweb_search = "disabled"\n'
         'check_for_update_on_startup = false\n[analytics]\nenabled = false\n[windows]\nsandbox = "mxc"\n'
         '[permissions.writer.filesystem]\n":minimal" = "read"\n'
         + json.dumps(str(python.parent))
-        + ' = "read"\n[permissions.writer.filesystem.":workspace_roots"]\n"policy.json" = "write"\n'
+        + ' = "read"\n[permissions.writer.filesystem.":workspace_roots"]\n'
+        + "".join(f"{json.dumps(name)} = {json.dumps(mode)}\n" for name, mode in paths.items())
     )
 
 
-def _verify_profile(client, root, python):
+def _verify_profile(client, root, python, paths=None):
+    if paths is None:
+        paths = {"policy.json": "write"}
     config = client.rpc("config/read", cwd=str(root), includeLayers=False)["config"]
     writer = config["permissions"]["writer"]
     files = {k: v for k, v in writer["filesystem"].items() if v is not None}
@@ -130,34 +135,33 @@ def _verify_profile(client, root, python):
         and config["web_search"] == "disabled"
         and all(writer.get(k) is None for k in ("network", "credentials", "extends", "workspace_roots"))
         and files == {":minimal": "read", str(python.parent): "read",
-                      ":workspace_roots": {"policy.json": "write"}}
+                      ":workspace_roots": paths}
     )
 
 
-def apply(gate, *, codex: Path, python: Path, stop):
-    """Run one already reserved edit with host-approved external tools and MXC."""
+def _run(root, state, codex, python, paths, program, arguments, deadline, lost, recheck):
+    """Run an adapter-owned Python entry point with exactly the named MXC permissions."""
     import win32con
     import win32file
 
-    require(gate.status == "RUNNING")
-    gate.require_reservation()
-    require(gate.grant.deadline > time.monotonic())
+    require(deadline > time.monotonic() and not lost(0))
+    recheck()
     for binary in (codex, python):
         require(
             binary.is_absolute()
             and binary.resolve(strict=True) == binary
             and binary.is_file()
-            and not binary.is_relative_to(gate.root)
-            and not gate.root.is_relative_to(binary.parent)
+            and not binary.is_relative_to(root)
+            and not root.is_relative_to(binary.parent)
         )
     try:
         work_client.verify_binary(codex)
     except work_client.WorkError as exc:
         raise Blocked("Unverified Codex editor") from exc
-    require(not os.path.lexists(gate.root / ".codex/config.toml"))
+    require(not os.path.lexists(root / ".codex/config.toml"))
     with ExitStack() as stack:
         # Deny renaming path components for the lifetime of the child.
-        for path in (*reversed(gate.root.parents), gate.root):
+        for path in (*reversed(root.parents), root):
             handle = win32file.CreateFile(
                 str(path),
                 0,
@@ -168,9 +172,9 @@ def apply(gate, *, codex: Path, python: Path, stop):
                 None,
             )
             stack.callback(handle.Close)
-        directory(gate.root)
-        home = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=gate.state)))
-        config = _profile(python)
+        directory(root)
+        home = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=state)))
+        config = _profile(python, paths)
         (home / "config.toml").write_text(config, encoding="utf8")
         env = {
             k: v
@@ -204,39 +208,32 @@ def apply(gate, *, codex: Path, python: Path, stop):
         )
         env["PATH"] = str(Path(env["SYSTEMROOT"]) / "System32")
 
-        def lost(active):
-            return (
-                stop(active)
-                or gate.status != "RUNNING"
-                or time.monotonic() >= gate.grant.deadline
-            )
-
         require(not lost(0))
         try:
             # initialize() checks the active MXC backend, hook inventory and MCP surface.
-            with work_client.connect(codex, home, gate.root, env, {}) as client:
-                _verify_profile(client, gate.root, python)
+            with work_client.connect(codex, home, root, env, {}) as client:
+                _verify_profile(client, root, python, paths)
         except work_client.WorkError as exc:
             raise Blocked("Cannot confirm the isolated editor environment") from exc
         require(not lost(0) and (home / "config.toml").read_text(encoding="utf8") == config)
-        require(not os.path.lexists(gate.root / ".codex/config.toml"))
-        gate.require_reservation()
-        cmd = [
-            python,
-            "-I",
-            "-B",
-            "-S",
-            "-c",
-            _WORKER,
-            *gate.file_id,
-            gate.grant.base,
-            gate.grant.result,
-            gate.offset,
-        ]
-        limit = min(8000, int((gate.grant.deadline - time.monotonic()) * 1000))
+        require(not os.path.lexists(root / ".codex/config.toml"))
+        recheck()
+        cmd = [python, "-I", "-B", "-S", "-c", program, *arguments]
+        limit = min(8000, int((deadline - time.monotonic()) * 1000))
         require(limit > 0)
-        expired, active, rc = _supervise(str(codex), gate.root, env, cmd, limit, lost)
-        return not expired and not active and rc == 0 and not lost(0)
+        expired, active, rc = _supervise(str(codex), root, env, cmd, limit, lost)
+        require(not expired and not active and not lost(0))
+        return rc
+
+
+def apply(gate, *, codex: Path, python: Path, stop):
+    """Run one already reserved edit with host-approved external tools and MXC."""
+    def lost(active):
+        return stop(active) or gate.status != "RUNNING" or time.monotonic() >= gate.grant.deadline
+
+    args = [*gate.file_id, gate.grant.base, gate.grant.result, gate.offset]
+    return _run(gate.root, gate.state, codex, python, None, _WORKER, args,
+                gate.grant.deadline, lost, gate.require_reservation) == 0
 
 
 def dispatch(gate, connection, params, *, read, authorize, verify, codex, python, stop):

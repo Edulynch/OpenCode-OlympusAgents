@@ -378,6 +378,51 @@ class WorkTests(unittest.TestCase):
                 client.check_subscription()
             self.assertIsNone(client.owner)
 
+    def test_initial_routing_requires_a_second_stable_subscription_snapshot(self):
+        account = dict(account=dict(type="chatgpt", planType="plus"), userId="user")
+        limits = dict(ordinaryUsageAllowed=True, accountId="A", rateLimits=dict(
+            primary=dict(usedPercent=4), credits=dict(hasCredits=False, unlimited=False, balance="0")))
+        ready = dict(method="account/updated", params=dict(authMode="chatgpt", reason="workspaceRoutingReady"))
+        routed = dict(account, workspaceRouting=dict(chatgptAccountId="A"))
+
+        def check_stream(first=ready, second=routed, quota=limits, extra=()):
+            client = work_client.Client(Mock(), time.monotonic() + 2)
+            for message in (dict(id=1, result=account), first, dict(id=2, result=limits),
+                            dict(id=3, result=second), *extra, dict(id=4, result=quota)):
+                client.messages.put(message)
+            client.messages.put(None)
+            return client
+
+        client = check_stream()
+        client.check_subscription()
+        self.assertEqual(client.owner, ("user", "A", "plus"))
+        self.assertEqual([json.loads(call.args[0])["method"] for call in client.process.stdin.write.call_args_list],
+                         ["account/read", "account/rateLimits/read"] * 2)
+        self.assertEqual(list(client.pending), [ready])
+        for changeset in (
+            dict(first=dict(ready, id=42)),
+            dict(first=dict(ready, params=dict(ready["params"], planType="pro"))),
+            dict(first=dict(ready, params=dict(ready["params"], reason="unknown"))),
+            dict(first=dict(ready, params=dict(ready["params"], authMode="apikey"))),
+            dict(second=dict(routed, userId="other")),
+            dict(second=dict(routed, account=dict(type="chatgpt", planType="pro"))),
+            dict(second=account, quota=dict(limits, accountId="B")),
+            dict(quota=dict(limits, ordinaryUsageAllowed=False)),
+            dict(quota=dict(limits, rateLimits=dict(limits["rateLimits"], planType="pro"))),
+            dict(quota=dict(limits, rateLimits=dict(limits["rateLimits"], credits=dict(hasCredits=True)))),
+            dict(quota=dict(limits, rateLimits=dict(limits["rateLimits"], primary=dict(usedPercent=95)))),
+            dict(extra=(ready,)),
+            dict(extra=(dict(method="account/login/completed", params={}),)),
+            dict(extra=(dict(method="account/rateLimits/updated",
+                             params=dict(rateLimits=dict(spendControlReached=True))),)),
+        ):
+            with self.subTest(changeset=changeset):
+                client = check_stream(**changeset)
+                with self.assertRaises(changes.WorkError):
+                    client.check_subscription()
+                self.assertIsNone(client.owner)
+                self.assertLessEqual(client.number, 4)
+
     def test_routing_change_during_admission_stops_an_otherwise_valid_check(self):
         client = work_client.Client(Mock(), time.monotonic() + 5)
         client.messages.put(dict(id=1, result=dict(account=dict(type="chatgpt"))))
@@ -663,6 +708,20 @@ class AdmissionTests(unittest.TestCase):
         self.assertTrue(self.report["receipts_complete"])
         self.assertEqual(self.report["usage"], {"input": 40, "output": 3, "requests": 1})
         self.assertNotIn("budget", self.report)
+
+    def test_late_routing_ready_cannot_grant_a_model_request(self):
+        self.pending()
+        client = work_client.Client(Mock(), time.monotonic() + 2)
+        client.owner = ("user", "A", "plus")
+        client.check_windows = Mock()
+        self.session.client = client
+        client.messages.put(dict(method="account/updated",
+                                 params=dict(authMode="chatgpt", reason="workspaceRoutingReady")))
+        with self.assertRaisesRegex(changes.WorkError, "routing changed"):
+            self.guard.authorize(self.session)
+        self.assertFalse((self.root / "permit").exists())
+        self.assertFalse(self.guard.admitted)
+        self.assertEqual(client.number, 1)
 
     def test_no_grant_for_wrong_turn_session_role_or_missing_native_event(self):
         owner = self.pending()

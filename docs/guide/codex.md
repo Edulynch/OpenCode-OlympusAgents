@@ -178,15 +178,21 @@ profile alone provides no such editor. A missing model or incompatible effort bl
 
 ## 🧭 Choose how Kael starts
 
-💬 With Kael active, ask “Fix the total when the quantity is zero.”
-Kael can explain existing code. For new code or a diff, the guide tells Kael to delegate to
-Kovan, even for a one-line correction to pasted code with no file edits. If Kael cannot
-verify Kovan, Kael should explain the blocker and leave that part pending.
+💬 **Adaptive · global Kael.** Paste a function and ask for a small, low-risk correction.
+Kael can suggest a diff in chat and should label it unverified. For changes across files,
+sensitive work or tasks requiring tests, the guide tells Kael to delegate to Kovan. If that
+is unavailable, Kael should explain the blocker. The global profile does not apply changes.
 
-🔎 The global profile guides the model. To require a verified proposal from Kovan,
-[request a patch](#work) with `--file` or `--new`. You decide whether to apply it.
+🔒 **Strict · Kovan proposal.** [Request a patch](#work) with `--file` or `--new`.
+Olympus exports a patch only after verifying that Kovan submitted it for this task.
+Review the patch itself before applying it. Using only `--context` keeps the task advisory.
 
-🧪 **Requires OlympusAgents v0.21.0 or later.** Check with `olympus version`.
+🔎 Run `olympus codex doctor --global --json` and look for `"delegation_policy": "adaptive"`.
+If you have an earlier version, [review the update steps](#update) first.
+The project profile and explicit skill retain their instructions to delegate code to Kovan.
+
+🧪 **Global activation requires OlympusAgents v0.21.0 or later.** Check with `olympus version`.
+Version v0.21.0 predates adaptive guidance. Check the policy with `doctor` as shown above.
 Close Codex and open PowerShell at the root of a trusted Git repository.
 Back up your local instructions. These three options work without a manual `host.toml`.
 
@@ -273,6 +279,8 @@ olympus codex integrations --json
 Check `evospec_direct.installation` separately. `files_match` means the local skill matches its
 manifest. `doctor` can compare [runtime paths and observations][snapshots]. Missing evidence stays
 `unknown`. Neither command runs EvoSpec, starts a model or checks live permissions.
+
+<a id="update"></a>
 
 ## 🔄 Update or roll back
 

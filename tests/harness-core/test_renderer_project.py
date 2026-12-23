@@ -122,10 +122,11 @@ class CodexProjectTests(unittest.TestCase):
                 self.assertTrue(guide.read_bytes().startswith(original))
                 self.assertEqual(guide.stat().st_mode, mode)
                 self.assertEqual(guide.read_bytes().count(project.defaults.BEGIN), 1)
-                self.check_code_authorship(guide)
+                self.check_code_authorship(guide, adaptive=bool(flags))
                 self.assertNotIn(b"private-test", (root / project.STATE).read_bytes())
                 self.assertFalse((self.target / project.skill.GUIDE).exists())
                 doctor = self.local("doctor", *flags)
+                self.assertEqual(doctor.get("delegation_policy"), "adaptive" if flags else None)
                 self.assertEqual(doctor["entrypoint"], "default_kael")
                 self.assertEqual(doctor["primary"], "inherited")
                 self.assertEqual(doctor["evospec_direct"]["handoff"], "native_thread")
@@ -287,10 +288,12 @@ class CodexProjectTests(unittest.TestCase):
         self.local("install", "--global", "--default", ok=False)
         self.assertFalse((codex / "AGENTS.md").exists())
 
-    def check_code_authorship(self, guide):
-        policy = (ROOT / "olympus/harnesses/codex/code-authorship.md").read_text(encoding="utf-8").strip()
-        self.assertTrue(policy)
-        self.assertEqual(guide.read_text(encoding="utf-8").count(policy), 1)
+    def check_code_authorship(self, guide, *, adaptive=False):
+        text = guide.read_text(encoding="utf-8")
+        for filename, expected in (("adaptive-global.md", adaptive), ("code-authorship.md", not adaptive)):
+            policy = (ROOT / "olympus/harnesses/codex" / filename).read_text(encoding="utf-8").strip()
+            self.assertTrue(policy)
+            self.assertEqual(text.count(policy), int(expected))
 
     def test_global_profile_without_kovan_fails_diagnosis_without_repair(self):
         (self.target / ".git").mkdir()

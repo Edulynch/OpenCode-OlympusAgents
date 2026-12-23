@@ -65,6 +65,7 @@ class WorkTests(unittest.TestCase):
                 with self.subTest(option=option):
                     view = self.command("work", "--target", str(self.project), option, path, "--task", task)
                     info = view["capability"]
+                    self.assertEqual(view["delegation_policy"], "strict" if target else "advisory")
                     self.assertEqual((info["role"], info["target_role"], info["dispatch"]),
                                      ("kael", target, False))
                     mode = "edit" if option == "--file" else option[2:]
@@ -584,6 +585,17 @@ class WorkTests(unittest.TestCase):
                     session.observe(dict(method="item/tool/call", id=6, params=params))
             session.client.send.assert_not_called()
             self.assertIsNone(session.patch)
+
+    def test_parent_suggestion_cannot_become_a_strict_proposal(self):
+        session, _ = self.session()
+        session.turn_requested = True
+        session.read("parent", {})
+        session.answers = {"child": "No proposal", "parent": "return price * count"}
+        session.finished = set(session.answers)
+        with self.assertRaises(changes.WorkError):
+            session.require_completion()
+        self.assertIsNone(session.patch)
+        self.assertIsNone(session.receipt)
 
     def test_export_requires_original_proposal_and_all_terminal_results(self):
         session, _ = self.session()

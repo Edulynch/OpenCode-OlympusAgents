@@ -304,6 +304,12 @@ def plan(args, source, renderer, report):
     if action == "doctor":
         if not state or not report["matches_source"]:
             raise Blocked("missing installation or different source revision")
+        if global_scope:
+            policy = source / "olympus/harnesses/codex/adaptive-global.md"
+            if policy.is_file():
+                adaptive = renderer.read_text(policy).strip().encode()
+                if adaptive and adaptive in desired[defaults.GUIDE]:
+                    report["delegation_policy"] = "adaptive"
         return
     if action in ("update", "rollback") and not state:
         raise Blocked("managed installation required")

@@ -180,6 +180,11 @@ incompatible, la vista previa se detiene.
 
 ## 🧭 Elige cómo iniciar Kael
 
+💬 Con Kael activo, basta con pedir «Corrige el cálculo del total cuando la cantidad es cero».
+Kael recibe la instrucción de delegar el trabajo técnico a Kovan sin que tengas que nombrarlo.
+Las preguntas sencillas las responde Kael. Si Codex impide delegar o escribir, Kael te explica
+el límite. [Pedir un parche](#work) sigue siendo una acción aparte y requiere tu iniciativa.
+
 🧪 **Requiere OlympusAgents v0.21.0 o posterior.** Compruébalo con `olympus version`.
 Cierra Codex y abre PowerShell en la raíz de un repositorio Git de confianza.
 Guarda una copia de tus instrucciones. Estas tres opciones funcionan sin crear `host.toml` a mano.

@@ -178,6 +178,11 @@ profile alone provides no such editor. A missing model or incompatible effort bl
 
 ## 🧭 Choose how Kael starts
 
+💬 With Kael active, ask “Fix the total when the quantity is zero.”
+Kael is instructed to delegate development work to Kovan without asking you to name a specialist.
+Kael answers simple questions directly and explains when Codex blocks delegation or writing.
+[Requesting a patch](#work) remains a separate step that you initiate.
+
 🧪 **Requires OlympusAgents v0.21.0 or later.** Check with `olympus version`.
 Close Codex and open PowerShell at the root of a trusted Git repository.
 Back up your local instructions. These three options work without a manual `host.toml`.

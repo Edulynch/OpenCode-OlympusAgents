@@ -55,6 +55,35 @@ class WorkTests(unittest.TestCase):
             self.assertEqual(view["budget"], dict(requests=8, input=90000, output=4000))
             self.command(*args, "--budget", "8", "0", "4000", ok=False)
 
+    def test_scoped_route_uses_effect_not_a_specialist_name(self):
+        with patch.object(work_client, "run", side_effect=AssertionError):
+            for option, path, task, target in (
+                ("--file", EDIT["file"], "Corrige el total", "kovan"),
+                ("--new", "zero.py", "Cover zero quantity", "kovan"),
+                ("--context", EDIT["file"], "Explain Kovan's calculation", None),
+            ):
+                with self.subTest(option=option):
+                    view = self.command("work", "--target", str(self.project), option, path, "--task", task)
+                    info = view["capability"]
+                    self.assertEqual((info["role"], info["target_role"], info["dispatch"]),
+                                     ("kael", target, False))
+                    mode = "edit" if option == "--file" else option[2:]
+                    sources = changes.snapshot(self.project, [(mode, path)], renderer)
+                    session = work_session.Session(sources, task, renderer.EXPERIMENTAL_EFFORTS)
+                    client = Mock()
+                    client.rpc.side_effect = changes.WorkError("stop before turn")
+                    with self.assertRaises(changes.WorkError):
+                        session.start(client, self.project, "offline")
+                    request = client.rpc.call_args.kwargs
+                    guide = work_session.render(ROOT, renderer, session.writable)["AGENTS.md"]
+                    route = work_session.assignment(target is not None)
+                    self.assertNotEqual(route, work_session.assignment(target is None))
+                    self.assertIn(route, guide)
+                    self.assertIn(route, request["developerInstructions"])
+                    self.assertNotIn(task, request["developerInstructions"])
+                    tools = request["dynamicTools"][0]["tools"]
+                    self.assertEqual(any(t["name"] == "propose" for t in tools), bool(target))
+
     def test_shared_budget_pairs_receipts_before_allowing_more_work(self):
         guard = work_budget.Budget([2, 100, 20], {})
         guard.prepare(self.area, {})

@@ -76,6 +76,8 @@ class WorkTests(unittest.TestCase):
                         session.start(client, self.project, "offline")
                     request = client.rpc.call_args.kwargs
                     guide = work_session.render(ROOT, renderer, session.writable)["AGENTS.md"]
+                    policy = renderer.read_text(ROOT / "olympus/harnesses/codex/code-authorship.md").strip()
+                    self.assertEqual(guide.count(policy), 1)
                     route = work_session.assignment(target is not None)
                     self.assertNotEqual(route, work_session.assignment(target is None))
                     self.assertIn(route, guide)

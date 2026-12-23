@@ -122,6 +122,7 @@ class CodexProjectTests(unittest.TestCase):
                 self.assertTrue(guide.read_bytes().startswith(original))
                 self.assertEqual(guide.stat().st_mode, mode)
                 self.assertEqual(guide.read_bytes().count(project.defaults.BEGIN), 1)
+                self.check_code_authorship(guide)
                 self.assertNotIn(b"private-test", (root / project.STATE).read_bytes())
                 self.assertFalse((self.target / project.skill.GUIDE).exists())
                 doctor = self.local("doctor", *flags)
@@ -286,6 +287,20 @@ class CodexProjectTests(unittest.TestCase):
         self.local("install", "--global", "--default", ok=False)
         self.assertFalse((codex / "AGENTS.md").exists())
 
+    def check_code_authorship(self, guide):
+        policy = (ROOT / "olympus/harnesses/codex/code-authorship.md").read_text(encoding="utf-8").strip()
+        self.assertTrue(policy)
+        self.assertEqual(guide.read_text(encoding="utf-8").count(policy), 1)
+
+    def test_global_profile_without_kovan_fails_diagnosis_without_repair(self):
+        (self.target / ".git").mkdir()
+        self.local("install", "--default", "--global", "--execute")
+        agent = self.home / ".codex/agents/kovan.toml"
+        agent.unlink()
+        before = snapshot(self.home)
+        self.local("doctor", "--global", ok=False)
+        self.assertEqual(snapshot(self.home), before)
+
     def test_native_skill_without_manual_host(self):
         self.local("install", "--kael-skill", "--execute", ok=False)
         self.assertEqual(snapshot(self.home), self.initial)
@@ -296,6 +311,7 @@ class CodexProjectTests(unittest.TestCase):
         self.assertEqual(set(preview["changes"]), {*project.SKILL_FILES, project.STATE})
         self.assertEqual(snapshot(self.home), before)
         self.local("install", "--kael-skill", "--execute")
+        self.check_code_authorship(self.target / ".agents/skills/kael/SKILL.md")
         state = self.local("doctor")
         self.assertTrue(state["matches_source"])
         self.assertEqual(state["pilot"], "blocked")

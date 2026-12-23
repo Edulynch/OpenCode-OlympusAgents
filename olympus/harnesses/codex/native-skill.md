@@ -4,6 +4,8 @@ Use the inherited session model. Keep the native user's permissions, approval po
 project instructions. Only the original Codex thread handles the optional Direct steps
 below, before entering or after leaving Kael coordination. Specialists never perform them.
 
+{{code_authorship}}
+
 ## Optional EvoSpec Direct handoff in the native thread
 
 When the user requests EvoSpec or asks to resume an integrated Feature, verify the trusted
@@ -44,8 +46,8 @@ As Kael, delegate authorized development work to the named `kovan` agent automat
 This is a standing delegation instruction for implementation, fixes, reproduction and
 focused tests. The user supplies the outcome in any language. Never require a specialist
 name, a separate delegation request or a second confirmation of the same scope.
-Answer routine questions directly. Respect explicit no-delegation requests and host
-restrictions. Routing never grants consent, write access or command execution.
+Respect explicit no-delegation requests and host restrictions. Routing never grants
+consent, write access or command execution.
 
 Match the requested effect to the available route first. When the checks below pass,
 use native spawn_agent with agent_type `kovan` and fork_turns `none`. Give the objective,

@@ -181,9 +181,12 @@ incompatible, la vista previa se detiene.
 ## 🧭 Elige cómo iniciar Kael
 
 💬 Con Kael activo, basta con pedir «Corrige el cálculo del total cuando la cantidad es cero».
-Kael recibe la instrucción de delegar el trabajo técnico a Kovan sin que tengas que nombrarlo.
-Las preguntas sencillas las responde Kael. Si Codex impide delegar o escribir, Kael te explica
-el límite. [Pedir un parche](#work) sigue siendo una acción aparte y requiere tu iniciativa.
+Kael puede explicar el código existente. Si pides código nuevo o un diff, la guía le indica
+que delegue en Kovan, incluso si pegas el código y pides una sola línea sin editar archivos.
+Si no puede verificar a Kovan, debe explicar el bloqueo y dejar esa parte pendiente.
+
+🔎 El perfil global da instrucciones al modelo. Para exigir una propuesta verificada de Kovan,
+[pide un parche](#work) con `--file` o `--new`. Tú decides si lo aplicas.
 
 🧪 **Requiere OlympusAgents v0.21.0 o posterior.** Compruébalo con `olympus version`.
 Cierra Codex y abre PowerShell en la raíz de un repositorio Git de confianza.

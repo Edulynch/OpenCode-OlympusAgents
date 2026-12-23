@@ -573,6 +573,7 @@ one short original result with references, evidence and blockers. No transcript 
     else:
         guide = instructions(
             "kael", "native-skill.md" if native else "primary.md", **common,
+            code_authorship=read_text(adapter / "code-authorship.md").strip(),
             **({"doctor": "olympus codex doctor " + ("--global " if global_scope else "") + "--json"}
                if native else {}),
             lifecycle="\n\n".join(markdown_section(rules, key, lifecycle) for key in sections),

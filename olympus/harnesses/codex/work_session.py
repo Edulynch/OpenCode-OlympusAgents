@@ -15,7 +15,8 @@ def assignment(writable):
         return ("Kael, delegate this scoped proposal once to Kovan using native spawn_agent "
                 "with agent_type kovan and fork_turns none. The user need not name Kovan. "
                 "Only Kovan may submit a patch. Respect prohibitions and report blocked work.")
-    return "Advisory only. Answer routine questions directly. Never request a patch."
+    return ("Advisory only. Explain existing code directly. Delegate any authorized code example "
+            "to Kovan. Never request a managed patch or broaden the file scope.")
 
 
 def require(condition, message="Incomplete native session evidence. No patch exported."):
@@ -55,6 +56,7 @@ def render(root, renderer, writable, *, limited=False):
         efforts = {"kovan": efforts["kovan"]}
     roster = "\n".join(f"- {role} ({identities[role]})" for role in efforts)
     files = {"AGENTS.md": instructions("kael", "work.md", authority=authority, roster=roster,
+                                       code_authorship=renderer.read_text(adapter / "code-authorship.md").strip(),
                                        assignment=assignment(writable))}
     for role, effort in efforts.items():
         operation = "Read and advise only. You cannot submit a proposal."

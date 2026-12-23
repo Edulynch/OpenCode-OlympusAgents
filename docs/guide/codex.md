@@ -179,9 +179,12 @@ profile alone provides no such editor. A missing model or incompatible effort bl
 ## 🧭 Choose how Kael starts
 
 💬 With Kael active, ask “Fix the total when the quantity is zero.”
-Kael is instructed to delegate development work to Kovan without asking you to name a specialist.
-Kael answers simple questions directly and explains when Codex blocks delegation or writing.
-[Requesting a patch](#work) remains a separate step that you initiate.
+Kael can explain existing code. For new code or a diff, the guide tells Kael to delegate to
+Kovan, even for a one-line correction to pasted code with no file edits. If Kael cannot
+verify Kovan, Kael should explain the blocker and leave that part pending.
+
+🔎 The global profile guides the model. To require a verified proposal from Kovan,
+[request a patch](#work) with `--file` or `--new`. You decide whether to apply it.
 
 🧪 **Requires OlympusAgents v0.21.0 or later.** Check with `olympus version`.
 Close Codex and open PowerShell at the root of a trusted Git repository.

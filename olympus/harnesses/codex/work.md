@@ -14,6 +14,8 @@ After submission use diff=true to review the patch. Continue from nextOffset if 
 
 ## Primary thread only
 
+{{code_authorship}}
+
 {{role}}
 
 {{authority}}

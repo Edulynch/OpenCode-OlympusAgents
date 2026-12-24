@@ -55,7 +55,7 @@ class RootParser(Parser):
             "\n"
             "More commands:\n"
             "  install, uninstall          Manage global OpenCode resources. See olympus codex --help.\n"
-            "  opencode assess             Inspect a native agent listing without dispatching\n"
+            "  opencode assess, native     Inspect a listing or launch Kael and Atlas\n"
             "  agents, models, config      View or configure models and settings\n"
             "  status, completion, help    Read metadata, set up completion, or see help\n"
             "  olympus veyra set-effort high  Change an agent's reasoning effort\n"
@@ -94,16 +94,23 @@ def parser() -> Parser:
     root.add_argument("--json", action="store_true", help="emit version data as JSON (with --version)")
     root.add_argument("--verbose", action="store_true", help="show technical response details")
     commands = root.add_subparsers(dest="command", parser_class=Parser)
-    opencode = commands.add_parser("opencode", allow_abbrev=False, help="Inspect OpenCode capabilities")
-    _set_help(opencode, "Inspect a fresh OpenCode agent listing from standard input. Never starts a client.",
+    opencode = commands.add_parser("opencode", allow_abbrev=False, help="Inspect or launch OpenCode")
+    _set_help(opencode, "Inspect an agent listing offline or launch native Olympus primaries.",
+              "olympus opencode native --check")
+    actions = opencode.add_subparsers(dest="action", required=True, parser_class=Parser)
+    assess = actions.add_parser("assess", allow_abbrev=False, help="Inspect a listing from standard input")
+    _set_help(assess, "Inspect a fresh OpenCode agent listing from standard input. Never starts a client.",
               'opencode debug agents --standalone | olympus opencode assess --client-version "$(opencode --version)"')
-    opencode.add_argument("action", choices=("assess",))
-    opencode.add_argument("--client-version", help="version from the same OpenCode executable")
-    opencode.add_argument("--role", choices=(*_ROLE_NAMES, "nox"), default="kael")
-    opencode.add_argument("--effect", choices=("discover", "read", "delegate", "write", "shell", "test"),
-                          default="discover")
-    opencode.add_argument("--to", choices=(*_ROLE_NAMES, "nox"), help="required for delegation")
-    opencode.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    assess.add_argument("--client-version", help="version from the same OpenCode executable")
+    assess.add_argument("--role", choices=(*_ROLE_NAMES, "nox"), default="kael")
+    assess.add_argument("--effect", choices=("discover", "read", "delegate", "write", "shell", "test"),
+                        default="discover")
+    assess.add_argument("--to", choices=(*_ROLE_NAMES, "nox"), help="required for delegation")
+    assess.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    native = actions.add_parser("native", allow_abbrev=False, help="Start a private OpenCode session")
+    _set_help(native, "Use Kael on Build and Atlas on Plan in the current trusted directory.",
+              "olympus opencode native --check")
+    native.add_argument("--check", action="store_true", help="verify activation and exit without opening the UI")
     codex = commands.add_parser("codex", allow_abbrev=False, help="Experimental Codex CLI")
     _set_help(codex, "Start native sessions with codex. Manage offline Kael instructions here, "
               "assess native scope offline, or use work for isolated patch proposals. Only work --run starts a turn.",
@@ -1629,6 +1636,11 @@ def _main(argv: list[str] | None = None) -> int:
             print(cli_parser.format_help(), end="")
             return 0
         if args.command == "opencode":
+            if args.action == "native":
+                if args.source is not None or args.json:
+                    raise CLIError("OpenCode native uses the current directory and interactive output.", 2)
+                from .harnesses.opencode import native_session
+                return native_session.run(args.check)
             from .harnesses.opencode import inventory
             if (args.effect == "delegate") != (args.to is not None):
                 raise CLIError("Use --to with --effect delegate only. Name the intended specialist.", 2)

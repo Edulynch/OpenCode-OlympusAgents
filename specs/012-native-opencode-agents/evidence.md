@@ -480,3 +480,45 @@ denial for that path took precedence in the installed fixture. This only
 checks native file-edit decisions. Shell access remains a separate trusted
 capability. The lifecycle test exercises a local resource refresh, without
 downloading a release or upgrading the CLI package.
+
+## Native primary launcher · OpenCode 2.6.7
+
+Based on `2fc5eed` for #458. The [launcher](../../olympus/harnesses/opencode/native_session.py)
+reads the effective Olympus prompts and checks the configured primary
+denials. It starts a password-protected server on an ephemeral loopback
+port. Only that process receives the plugin registration and empty primary
+system overrides. The [plugin](../../olympus/harnesses/opencode/native/index.ts)
+adds the effective role texts as selection instructions. It preserves
+Plan transitions and restricts Atlas to inspection tools. The launcher
+compares the actual server catalog with the original before connecting
+the terminal. There is no change to the installed files or project edit
+rules. The installed agents must already include the #467 permission fixes.
+
+The version-sensitive contracts are the [agent configuration order](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/config/plugin/agent.ts),
+[selection instructions](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/instructions/agent.ts)
+and [Plan transitions](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/plugin/plan.ts).
+Build on this version uses the model's native prompt without a custom
+system replacement. The launcher rejects custom parent system prompts.
+
+### Windows checks
+
+- Run `py -3 -B specs/012-native-opencode-agents/native_launch.py`. The
+  global and project profiles retained their model, effort and permission
+  lists. The captured requests included the native opening and full selected
+  role instructions. Atlas → Kael → Atlas preserved Plan exit and re-entry.
+  Build kept its project edit prompt. Atlas denied plan edits and delegation.
+  A scripted session grant exposed the child tool, but the plugin rejected
+  the dispatch before a child was created. An inactive transform blocked
+  startup and a fresh regular catalog matched the original.
+- Run `py -3 -B specs/012-native-opencode-agents/lifecycle.py`. Native checks
+  passed after global install, update and repair. Uninstall restored the
+  user default and preserved user rules. A separate offline wheel build
+  passed the same CLI activation check from the unpacked distribution.
+- The terminal opened with Kael selected and exited normally in a disposable
+  profile. Request inspection used loopback providers with scripted responses
+  or an intentional HTTP stop. No live inference or user installation change.
+
+The launcher verifies one directory at startup. It does not revoke existing
+worker permissions, police other plugins or authorize Atlas delegation.
+Use a fresh process when changing projects. The earlier scope and coverage
+harnesses remain separate experiments.

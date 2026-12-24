@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from olympus import cli
 from olympus.harnesses.codex import work_client, work_session
 from olympus.harnesses.codex.changes import WorkError
-from olympus.harnesses.opencode import inventory
+from olympus.harnesses.opencode import inventory, native_session
 
 
 def agent(role):
@@ -170,6 +170,42 @@ class CapabilityReportTests(unittest.TestCase):
         atlas["permissions"] = [dict(action="shell", resource="*", effect="ask")]
         result = self.inspect([atlas], "--role", "atlas", "--effect", "shell")
         self.assertEqual((result["readiness"], result["code"]), ("BLOCKED", "role_denied"))
+
+
+class NativePrimaryTests(unittest.TestCase):
+    def test_native_check_is_explicit(self):
+        with patch.object(native_session, "run", return_value=0) as launch:
+            self.assertEqual(cli.main(["opencode", "native", "--check"]), 0)
+            launch.assert_called_once_with(True)
+
+    def test_inline_config_preserved(self):
+        with patch("subprocess.Popen", side_effect=AssertionError("unexpected process")):
+            with self.assertRaisesRegex(ValueError, "inline"):
+                with native_session.activate("unused", {"OPENCODE_CONFIG_CONTENT": "{}"}):
+                    self.fail("Conflicting configuration started")
+
+    def test_activation_is_bound_to_original_policy_and_transitions(self):
+        agents = {"plan": {"instructions": {"selected": "enter", "unselected": "exit"}}, "build": {}}
+        for role in ("kael", "atlas"):
+            agents[role] = dict(mode="all" if role == "atlas" else "primary",
+                                system="# " + role.title() + " fixture",
+                                permissions=[dict(action="*", resource="*", effect="deny")])
+        rows = json.loads(json.dumps(agents))
+        for role in ("kael", "atlas"):
+            row = rows[role]
+            row["name"] = role.title()
+            row["instructions"] = {"selected": "enter " + row.pop("system"), "unselected": "exit"}
+        native_session.verify(agents, rows)
+        rows["atlas"]["instructions"]["unselected"] = "other"
+        with self.assertRaisesRegex(ValueError, "Plan transitions"):
+            native_session.verify(agents, rows)
+        rows["atlas"]["instructions"]["unselected"] = "exit"
+        rows["build"]["permissions"] = []
+        with self.assertRaisesRegex(ValueError, "permissions"):
+            native_session.verify(agents, rows)
+        agents["atlas"]["permissions"].append(dict(action="subagent", resource="kovan", effect="allow"))
+        with self.assertRaisesRegex(ValueError, "subagent"):
+            native_session.prompts(agents)
 
 
 class DispatchTests(unittest.TestCase):

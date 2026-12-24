@@ -6,7 +6,8 @@ include scripts/retired-preferences.ps1 scripts/target-writer-lock.ps1 scripts/m
 include scripts/render_harnesses.py scripts/olympus_cli.py scripts/olympus
 include scripts/launch-latest.ps1 scripts/launch-latest.py
 recursive-include olympus *.md *.toml *.json *.jsonc *.ts *.tsx *.ps1
-include olympus/harnesses/opencode/inventory.py
+include olympus/harnesses/opencode/inventory.py olympus/harnesses/opencode/native_session.py
+include olympus/harnesses/opencode/native/index.ts
 include olympus/harnesses/codex/integrations.py olympus/harnesses/codex/direct.py
 include olympus/harnesses/codex/diagnostics.py olympus/harnesses/codex/skill.py olympus/harnesses/codex/scope.py
 include olympus/harnesses/codex/tool_catalog.py olympus/harnesses/codex/pilot_guard.py

@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -115,7 +116,14 @@ def main(exe, root):
                 decision(api, path, "kovan", "edit", "protected.txt") == "deny",
                 "Lost session edit restriction",
             )
-        print("Installed permission matrix passed", flush=True)
+        subprocess.run(
+            [sys.executable, "-B", "-m", "olympus", "opencode", "native", "--check"],
+            cwd=work,
+            env={**env, "PYTHONPATH": str(ROOT)},
+            check=True,
+            timeout=90,
+        )
+        print("Installed permission matrix and native activation passed", flush=True)
 
     install()
     files = [

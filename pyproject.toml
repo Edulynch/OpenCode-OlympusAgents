@@ -36,6 +36,7 @@ olympus = [
     "harnesses/codex/*.py",
     "harnesses/opencode/*",
     "harnesses/opencode/**/*",
+    "harnesses/opencode/native/index.ts",
 ]
 "olympus.source" = [
     "studio/package.json",

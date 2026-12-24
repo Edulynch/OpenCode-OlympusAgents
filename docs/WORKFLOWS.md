@@ -116,9 +116,37 @@ can be overridden by Kovan's agent rules. Apply restrictions to the
 session before dispatch and verify effective permissions. File tool
 restrictions alone do not limit what a shell command can access.
 
-The installed agents use their rendered prompts. Native Build and Plan
-instruction inheritance remains experimental. The installer does not
-activate the laboratory plugin or its test-only scope controls.
+### Start Kael on Build and Atlas on Plan
+
+With the current Olympus CLI and agents installed, open a trusted project
+and use OpenCode 2.6.7. This opt-in path was verified on Windows.
+
+```powershell
+olympus opencode native --check
+olympus opencode native
+```
+
+The first command starts and verifies a private local server, then exits
+without submitting a prompt. The second repeats the checks and opens the
+OpenCode terminal on the verified server. Select Kael for coordination
+and Atlas for analysis. Kael keeps Build's native model instructions and
+the installed Olympus rules. Atlas receives Plan's entry and exit notices,
+keeps plans in chat and cannot delegate or write plan files. The original
+Build and Plan agents keep their own settings.
+
+Both commands load the current directory's OpenCode configuration and
+plugins. Use a fresh launch for each project and restart after changing
+configuration. The launcher uses normal OpenCode accounts and session
+storage. Its temporary instructions and authenticated loopback server
+last for the process. Exit the terminal normally to stop the server.
+Running `opencode` directly uses the existing rendered agents.
+
+If verification fails, the terminal stays closed. Check the exact OpenCode
+version, the installed agent resources and local overrides. An existing
+`OPENCODE_CONFIG_CONTENT` is never replaced. Use a separate terminal
+without an inline override only if the same required restrictions are
+already present in the profile. The launcher does not install the lab's
+test-only controls or change the user's global settings.
 
 ## Task results and handoffs
 

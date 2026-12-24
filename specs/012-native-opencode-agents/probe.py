@@ -313,11 +313,7 @@ def check_requests(api, catalog, requests, project):
     )
 
 
-@contextmanager
-def runtime(exe, env, work):
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+def client(url, env):
     auth = base64.b64encode(
         ("opencode:" + env["OPENCODE_SERVER_PASSWORD"]).encode()
     ).decode()
@@ -325,7 +321,7 @@ def runtime(exe, env, work):
 
     def api(path, data=None, method=None):
         req = urllib.request.Request(
-            f"http://127.0.0.1:{port}/api/{path}",
+            f"{url}/api/{path}",
             method=method,
             headers={
                 "Authorization": "Basic " + auth,
@@ -336,6 +332,16 @@ def runtime(exe, env, work):
         with client.open(req, timeout=10) as response:
             obj = json.loads(response.read() or b"{}")
             return obj.get("data", obj) if isinstance(obj, dict) else obj
+
+    return api
+
+
+@contextmanager
+def runtime(exe, env, work):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    api = client(f"http://127.0.0.1:{port}", env)
 
     proc = subprocess.Popen(
         [exe, "serve", "--hostname", "127.0.0.1", "--port", str(port)],

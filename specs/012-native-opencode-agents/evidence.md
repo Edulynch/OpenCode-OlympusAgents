@@ -616,3 +616,41 @@ Keep Atlas delegation disabled. Reject outstanding approvals and confirm
 process exit before switching. Background shells, detached descendants,
 other operating systems and approvals outside these test sessions were
 not exercised. No live inference or installation changes.
+
+## Automatic guard for the Atlas switch
+
+Based on `de370f0` plus the #458 native terminal guard. The earlier
+in-flight measurements above describe the [original probe](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/de370f090e72830aa9cc99e30e8ced95ab9f46bf/specs/012-native-opencode-agents/inflight.py).
+OpenCode 2.6.7 exposes session selection over HTTP without a pre-switch
+plugin hook. The launcher now routes its terminal through an authenticated
+loopback check. The server uses a separate credential. No stored session
+rules or permission replies are changed by the guard.
+
+Windows, Node 26.13.0, real OpenCode servers, disposable profiles and a
+scripted loopback provider. No live inference or installation change.
+
+- `python -B inflight.py` passed nine scenarios per profile (global and
+  project). A pending request on an idle session blocked the switch.
+  A background shell blocked it even with idle agents, while an unrelated
+  session could switch. Foreground work and pending child approval also
+  returned HTTP 409 and left Kael selected. Approving once in Kael still
+  blocked Atlas until the command finished. Rejection and cancellation
+  prevented the process from starting.
+- Both interruption orderings still occurred in Kael. The guard leaves
+  cancellation to the operator. An immediate switch request after interrupt
+  must either be rejected or find the process already exited. After work
+  settled, retry selected Atlas and new Kovan shell checks were denied.
+- Interactive terminal check with a background Node command in a temporary
+  profile. The selector previewed Atlas. Submission showed
+  `Failed to prepare session` and `UnexpectedStatus: 409`. The server
+  retained Kael and the message count stayed unchanged. After process
+  completion, resubmitting the draft selected Atlas.
+- `worker_permissions.py`, `native_launch.py` and `shell_probe.py` passed.
+  The held worker test now checks refusal before changing the session rules
+  to test late tool denial. Python unit tests cover ownership, malformed
+  state, authentication and an unavailable server using local fixtures.
+
+The guard samples OpenCode state and excludes concurrent terminal mutations
+during the switch. It cannot provide an atomic guarantee against independent
+server-side changes or track processes detached from OpenCode. Its scope
+is the launched terminal and project. Atlas delegation stays disabled.

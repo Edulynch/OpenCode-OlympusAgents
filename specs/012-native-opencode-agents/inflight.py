@@ -1,15 +1,16 @@
-"""Measure tool admission versus process lifetime in disposable Windows sessions."""
+"""Verify Atlas admission against foreground, background and pending Windows work."""
 
 import _winapi as win
 import tempfile
 import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 
-from children import MODEL, child_path, decision, switch, wait_for
+from children import MODEL, child_path, decision, idle_ids, switch, wait_for
 from execution import results
 from probe import executable, require
-from worker_permissions import WorkerReplay, native_fixture, server
+from worker_permissions import WorkerReplay, blocked_switch, native_fixture, server
 
 SCRIPT = """
 const fs = require('node:fs')
@@ -44,7 +45,7 @@ def run(api, sink, work, name):
     args = {"agent": "kovan", "description": "Local timing check", "prompt": name}
     command = "node marker.cjs " + name
     sink.root = [("subagent", args)]
-    sink.worker = [("shell", {"command": command})]
+    sink.worker = [("shell", {"command": command, "background": name == "background"})]
     api(parent + "/prompt", {"text": name})
     child = wait_for(lambda: child_path(api, parent, name), "child")
     handle = None
@@ -70,6 +71,14 @@ def run(api, sink, work, name):
             )
 
         require(not finished.exists(), "Premature completion")
+        if name == "background":
+            wait_for(lambda: len(idle_ids(api, parent)) >= 2, "background parent idle")
+            idle(api, child)
+            require(
+                child.split("/")[-1] not in api("session/active"), "Worker still busy"
+            )
+            other = "session/" + api("session", {"agent": "kael"})["id"]
+            switch(api, other, "atlas")
         if name == "stop_first":
             api(child + "/interrupt", {})
             idle(api, child)
@@ -77,11 +86,8 @@ def run(api, sink, work, name):
                 win.WaitForSingleObject(handle, 5000) == win.WAIT_OBJECT_0,
                 "Still running",
             )
-        switch(api, parent, "atlas")
-        require(
-            decision(api, child, "kovan", "shell", command) == "deny",
-            "New check allowed",
-        )
+        else:
+            blocked_switch(api, parent)
         if pending:
             require(
                 api(child + "/permission") == [request] and not started.exists(),
@@ -93,9 +99,24 @@ def run(api, sink, work, name):
                     child + "/permission/" + request["id"] + "/reply",
                     {"decision": reply},
                 )
+                if name == "approve":
+                    wait_for(started.exists, "approved process")
+                    blocked_switch(api, parent)
         if name in ("cancel", "race", "wait"):
             api(child + "/interrupt", {})
         if name == "wait":
+            try:
+                api(parent + "/agent", {"agent": "atlas"})
+            except HTTPError as error:
+                require(
+                    error.code == 409 and api(parent)["agent"] == "kael",
+                    "Interrupt conflict",
+                )
+            else:
+                require(
+                    win.WaitForSingleObject(handle, 0) == win.WAIT_OBJECT_0,
+                    "Switched while running",
+                )
             idle(api, child)
             require(
                 win.WaitForSingleObject(handle, 0) == win.WAIT_OBJECT_0, "Alive at idle"
@@ -112,13 +133,23 @@ def run(api, sink, work, name):
         if handle is not None:
             win.CloseHandle(handle)
 
+    wait_for(
+        lambda: len(idle_ids(api, parent)) >= (3 if name == "background" else 2),
+        "parent completion",
+    )
+    switch(api, parent, "atlas")
+    require(
+        decision(api, child, "kovan", "shell", command) == "deny", "New check allowed"
+    )
     (state,) = results(api, child)
     require(
         api(parent)["agent"] == "atlas" and not api(child + "/permission"),
         "Unsettled state",
     )
-    completed = name in ("running", "approve")
-    if completed:
+    completed = name in ("running", "approve", "background")
+    if name == "background":
+        require(state["status"] == "completed", "Background launch failed")
+    elif completed:
         require(
             state["status"] == "completed" and state["metadata"]["exit"] == 0,
             "Shell failed",
@@ -147,7 +178,30 @@ def exercise(exe, root, project, sink):
     sink.marker = "unused"
     print("Project" if project else "Global", flush=True)
     with server(exe, env, work) as api:
+        # A permission request alone can outlive an active execution.
+        path = "session/" + api("session", {"agent": "kael"})["id"]
+        rules = [{"action": "shell", "resource": "*", "effect": "ask"}]
+        api(path, {"permissions": rules}, "PATCH")
+        require(
+            decision(api, path, "kovan", "shell", "node --version") == "ask",
+            "Missing ask",
+        )
+        request = api(
+            path + "/permission",
+            {
+                "agent": "kovan",
+                "action": "shell",
+                "resources": ["node --version"],
+                "save": ["node --version"],
+            },
+        )
+        require(request["effect"] == "ask", "Unexpected approval")
+        blocked_switch(api, path)
+        api(path + "/permission/" + request["id"] + "/reply", {"decision": "reject"})
+        switch(api, path, "atlas")
+        print("Idle permission blocked and cleared", flush=True)
         for case in (
+            "background",
             "running",
             "approve",
             "reject",

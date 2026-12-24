@@ -5,6 +5,7 @@ import threading
 from contextlib import chdir, contextmanager
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 
 from children import (
     MODEL,
@@ -39,6 +40,16 @@ def access(api, path, expected):
     for action, resource in (("shell", "node --version"), ("edit", "sample.txt")):
         effect = decision(api, path, "kovan", action, resource)
         require(effect == expected, f"{action}: expected {expected}, got {effect}")
+
+
+def blocked_switch(api, parent):
+    try:
+        api(parent + "/agent", {"agent": "atlas"})
+    except HTTPError as error:
+        require(error.code == 409, f"Unexpected transition error {error.code}")
+        require(api(parent)["agent"] == "kael", "Selection changed on conflict")
+        return
+    raise AssertionError("Atlas selected with outstanding work")
 
 
 def dispatch(api, sink, parent, marker, child=None, *, hold=False, blocked=False):
@@ -98,7 +109,8 @@ def exercise(exe, root, project, sink):
         try:
             old = dispatch(api, sink, parent, "initial", hold=True)
             access(api, old, "allow")
-            switch(api, parent, "atlas")
+            blocked_switch(api, parent)
+            api(parent, {"permissions": RULES}, "PATCH")
             access(api, old, "deny")
         finally:
             sink.release.set()
@@ -110,8 +122,8 @@ def exercise(exe, root, project, sink):
             "Late shell was not blocked",
         )
         wait_for(lambda: len(idle_ids(api, parent)) >= 2, "parent idle")
+        switch(api, parent, "atlas")
         switch(api, parent, "kael")
-        api(parent, {"permissions": RULES}, "PATCH")
         access(api, old, "deny")
         dispatch(api, sink, parent, "stale", old, blocked=True)
         fresh = dispatch(api, sink, parent, "fresh")

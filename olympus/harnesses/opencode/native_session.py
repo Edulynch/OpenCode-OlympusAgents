@@ -15,6 +15,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from .inventory import read_agents
+from .transition import guarded
 
 PLUGIN = Path(__file__).with_name("native")
 PARENTS = {"kael": "build", "atlas": "plan"}
@@ -219,9 +220,12 @@ def activate(exe, env):
             "OPENCODE_SERVER_USERNAME": "opencode",
             "OPENCODE_SERVER_PASSWORD": secrets.token_hex(32),
         }
-        with server(
-            exe, {**client, "OPENCODE_CONFIG_CONTENT": json.dumps(overlay)}
-        ) as url:
+        upstream = {
+            **client,
+            "OPENCODE_SERVER_PASSWORD": secrets.token_hex(32),
+            "OPENCODE_CONFIG_CONTENT": json.dumps(overlay),
+        }
+        with server(exe, upstream) as backend, guarded(backend, upstream, client) as url:
             after = listing(exe, client, url)
             verify(before, after)
             yield url, client, after

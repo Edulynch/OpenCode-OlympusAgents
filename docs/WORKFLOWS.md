@@ -143,17 +143,23 @@ current scope in Kael and start a new child if authorized. Worker forks
 cannot substitute for a fresh child. These checks also apply to sessions
 created before launch and after a server restart.
 
-Switching to Atlas blocks new worker tool calls while Atlas is selected.
-**An earlier shell approval request can still start a command under Atlas.**
-Reject pending requests before switching. If you already switched, reject
-any outstanding request from the earlier session. Approving it once can
-still run the command.
+The native terminal checks the session and its children before switching
+to Atlas. Active turns, running shells (including background shells) and
+pending permissions block the switch. The launcher leaves the current
+agent selected and never decides an approval or cancels work for you.
+Once Atlas is active, the worker checks block further tool calls.
 
-Let running work finish or interrupt the worker and verify that the process
-has exited before switching. Check any side effects. On Windows a command
-can still write after the interrupt request returns, even if the tool later
-reports an error. Returning to Kael with matching rules can allow work again.
-The launcher leaves stored permissions unchanged and covers only its server.
+The selector can preview Atlas before you submit. If the terminal shows
+`Failed to prepare session` with status `409`, resolve pending requests,
+wait for work to finish and retry the draft. After an interruption, wait
+for actual exit and check side effects. Status `503` means the launcher
+could not verify work state. Check the local server before retrying.
+
+The check runs on the launcher's authenticated loopback connection for
+one project. An active shell with no identifiable owner also blocks the
+switch. OpenCode cannot account for detached processes it no longer
+tracks. Direct connections, other servers and internal plugin actions
+are outside this terminal check.
 
 When Kael delegates to Kovan, direct foreground shell calls include the
 exit code observed by OpenCode. Kael also receives a separate summary in

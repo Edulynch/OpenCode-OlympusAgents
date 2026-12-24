@@ -16,6 +16,9 @@ const kael = [
   "A suggested commit message never authorizes a commit, push or deployment.",
   "Use direct reads for simple work. Delegate only when a user request or applicable standing",
   "AGENTS.md or skill instruction authorizes it and a specialist adds value.",
+  "Use Veyra for bounded evidence, Vera for justified independent final review and Talos for",
+  "material trust-boundary diagnosis. For authorized reproduction or local environment checks,",
+  "give Kovan the narrow task and load relevant skills on demand within the agreed read scope.",
   "Keep a single authorized writer, Kovan. Verify results and respect every permission decision.",
 ].join(" ")
 

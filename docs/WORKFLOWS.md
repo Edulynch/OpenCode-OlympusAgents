@@ -143,10 +143,17 @@ current scope in Kael and start a new child if authorized. Worker forks
 cannot substitute for a fresh child. These checks also apply to sessions
 created before launch and after a server restart.
 
-Switching to Atlas blocks further worker tools while Atlas is selected.
-Returning to Kael with matching rules can allow work again. The checks do
-not change stored permissions, cancel commands already admitted or cover
-sessions running on a different server.
+Switching to Atlas blocks new worker tool calls while Atlas is selected.
+**An earlier shell approval request can still start a command under Atlas.**
+Reject pending requests before switching. If you already switched, reject
+any outstanding request from the earlier session. Approving it once can
+still run the command.
+
+Let running work finish or interrupt the worker and verify that the process
+has exited before switching. Check any side effects. On Windows a command
+can still write after the interrupt request returns, even if the tool later
+reports an error. Returning to Kael with matching rules can allow work again.
+The launcher leaves stored permissions unchanged and covers only its server.
 
 When Kael delegates to Kovan, direct foreground shell calls include the
 exit code observed by OpenCode. Kael also receives a separate summary in

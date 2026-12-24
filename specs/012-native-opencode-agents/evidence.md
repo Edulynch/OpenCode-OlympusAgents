@@ -585,3 +585,34 @@ These observations apply at permission evaluation and tool admission in
 the opt-in process. They do not prove cancellation of work already admitted,
 atomic revocation during a pending approval, or safe delegation from Atlas.
 Atlas delegation remains disabled. No live inference or installation change.
+
+## In-flight commands at the Kael to Atlas switch
+
+Tested `33da4f5` on Windows with OpenCode 2.6.7 and Node 26.13.0.
+Run `python -B inflight.py` here. The loopback provider scripted Kael and
+Kovan. Native session switches, shell prompts and foreground Node processes
+were real. Each case used a fresh session in a disposable profile. The
+fixture answered only its own identified local shell request. Atlas never
+dispatched a worker. Every new shell permission check after switching was
+denied. The following results concern the earlier call.
+
+| Case | Observed in global and project profiles |
+| --- | --- |
+| Running at switch | Wrote the final marker under Atlas and exited 0. |
+| Pending, approve once after switch | The same request remained pending. Node started after approval, wrote the final marker and exited 0. |
+| Pending, reject after switch | Tool error. No process start marker. |
+| Pending, interrupt child after switch | Request cleared. Tool error. No process start marker. |
+| Running, release immediately after interrupt returns | Tool error in both profiles. The final write occurred in some runs and was absent in others. |
+| Running, wait for child idle after interrupt | The Windows process handle signaled exit by idle in these runs. No final write. |
+| Interrupt and verify exit before switching | Start marker present. No final write. |
+
+The start marker contains the Node PID. The test opens a synchronization
+handle while that process waits for an independent release file. It checks
+actual process exit and file effects separately from OpenCode tool status.
+The immediate-release case accepts either ordering to expose the race.
+A passing probe reproduces the gap. It does not certify atomic revocation.
+
+Keep Atlas delegation disabled. Reject outstanding approvals and confirm
+process exit before switching. Background shells, detached descendants,
+other operating systems and approvals outside these test sessions were
+not exercised. No live inference or installation changes.

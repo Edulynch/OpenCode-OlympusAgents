@@ -50,10 +50,11 @@ try {
         $atlasMetadata -match '(?m)^  - action: question\r?\n    resource: "\*"\r?\n    effect: deny$' -and
         $atlasMetadata -match '(?m)^  - action: execute\r?\n    resource: "\*"\r?\n    effect: deny\r?$')
     Check AT16 ($atlasChildren.Count -eq 0)
-    $missingReadRules = @('read','glob','grep','list','lsp','webfetch','websearch') | Where-Object {
-        $atlasMetadata -notmatch ('(?m)^  - action: ' + $_ + '\r?\n    resource: "\*"\r?\n    effect: allow$')
+    # Native permission tests check allowed and denied reads on the installed agent.
+    $readOverrides = @('read','glob','grep','list','lsp','webfetch','websearch') | Where-Object {
+        $atlasMetadata -match ('(?m)^  - action: ' + $_ + '$')
     }
-    Check 'AT_READ_ALLOWED' (@($missingReadRules).Count -eq 0)
+    Check 'AT_READ_INHERITED' (@($readOverrides).Count -eq 0)
     }
     $script:CollectOfflineContracts = $false
 

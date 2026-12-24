@@ -4,6 +4,7 @@ description: "Kovan — The Developer. Trusted-project implementer with shell an
 mode: subagent
 model: "openai/gpt-6-luna#max"
 permissions:
+  # Inherit read and search policy so specific user denials remain effective.
   - action: apply_patch
     resource: "*"
     effect: deny
@@ -159,21 +160,6 @@ permissions:
   - action: edit
     resource: "docs/HARNESS-CAPABILITIES.md"
     effect: deny
-  - action: read
-    resource: "*"
-    effect: allow
-  - action: glob
-    resource: "*"
-    effect: allow
-  - action: grep
-    resource: "*"
-    effect: allow
-  - action: list
-    resource: "*"
-    effect: allow
-  - action: lsp
-    resource: "*"
-    effect: allow
   - action: edit
     resource: ".codex/**"
     effect: deny

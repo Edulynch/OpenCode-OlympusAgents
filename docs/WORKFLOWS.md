@@ -102,6 +102,24 @@ The stable role IDs are `kael`, `atlas`, `veyra`, `kovan`, `vera`, and `talos`.
 The exact captions shown by OpenCode's native agent selector have not been
 verified; use the stable IDs rather than treating selector text as a contract.
 
+### OpenCode permission checks
+
+Kael, Atlas, Kovan, Vera and Veyra inherit file read permissions from
+OpenCode. A specific read denial in your profile still applies. Talos
+works from supplied evidence and denies file reads. Atlas cannot launch
+children. Switching to Atlas does not revoke an existing worker's access.
+Finish active workers before changing authority.
+
+Kovan has explicit edit and shell permissions for trusted projects.
+OpenCode 2.6.7 applies the last matching rule. A global file edit denial
+can be overridden by Kovan's agent rules. Apply restrictions to the
+session before dispatch and verify effective permissions. File tool
+restrictions alone do not limit what a shell command can access.
+
+The installed agents use their rendered prompts. Native Build and Plan
+instruction inheritance remains experimental. The installer does not
+activate the laboratory plugin or its test-only scope controls.
+
 ## Task results and handoffs
 
 For operational updates, use localized human-facing **Status** followed by a

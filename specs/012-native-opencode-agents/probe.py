@@ -52,7 +52,7 @@ class Sink(BaseHTTPRequestHandler):
         self.server.requests.put(body)
 
 
-def prepare(root, project, sink):
+def isolated(root):
     env = {
         key: os.environ[key]
         for key in (
@@ -95,6 +95,11 @@ def prepare(root, project, sink):
     work.mkdir()
     config = root / "XDG_CONFIG_HOME/opencode"
     config.mkdir()
+    return env, work, config
+
+
+def prepare(root, project, sink):
+    env, work, config = isolated(root)
     agents = (work / ".opencode" if project else config) / "agents"
     agents.mkdir(parents=True)
     outputs = outputs_for(ROOT, "opencode")
@@ -105,13 +110,6 @@ def prepare(root, project, sink):
             header, sep, _ = text.partition("\n---\n")
             require(sep, "Missing rendered frontmatter")
             text = header + sep
-            if role == "atlas":
-                # Inherit user read restrictions instead of appending blanket grants.
-                text = re.sub(
-                    r'(?m)^  - action: \w+\n    resource: "\*"\n    effect: allow\n',
-                    "",
-                    text,
-                )
             if not project:
                 text = text.replace(f"{MODEL}#high", f"{OVERRIDE}#medium")
         (agents / (role + ".md")).write_text(text, encoding="utf-8")

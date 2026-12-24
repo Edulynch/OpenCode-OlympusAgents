@@ -47,6 +47,8 @@ class Provider(Script):
                 call = None
         else:
             call = state.calls.pop(0) if state.calls else None
+        if callable(call):
+            call = call(request["messages"][-1])
         if not call:
             message = "Fixture finished."
             if state.reporting and "subagent" in tools:

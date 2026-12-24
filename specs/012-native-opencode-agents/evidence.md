@@ -244,3 +244,49 @@ and filesystem ownership. It does not secure concurrent external changes,
 untrusted plugins, arbitrary commands or checks, or operations already in
 flight. The task 3 lifecycle probe still reproduces stale child permissions
 outside this opt-in path. Keep Atlas delegation disabled.
+
+## Task 6 · autonomous testing
+
+Based on `afe1f0f` for #458. Run from the repository root on Windows with
+OpenCode 2.6.7, Python 3.13 and Node 26.13.0.
+
+```powershell
+node --test specs/012-native-opencode-agents/test-policy.test.mjs
+py -3 -B specs/012-native-opencode-agents/testing.py
+```
+
+One host decision per assignment let Kael dispatch a fresh Kovan child.
+The child extended an existing data-driven suite, fixtures and stock mocks,
+then added a test file for the member discount after the native shell
+reported a new-line coverage failure. No per-file approvals were needed.
+The provider scripted the choices. OpenCode tools, Node tests and LCOV
+measurements ran locally in disposable project and global profiles.
+
+| Measure | Project minimum | Global minimum | Initial | First check | Final |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Lines | 80% | 82% | 7/13 | 11/13 | 13/13 |
+| Branches | 75% | 80% | 2/5 | 6/7 | 7/7 |
+| New lines | 90% | 95% | 1/3 | 1/3 | 3/3 |
+
+Both profiles rejected the first check on new lines alone. The local
+job counts changed lines in the LCOV line records against a fixed sample
+baseline. Branch denominators are those reported by Node on each run.
+An independent rerun confirmed the final result for `quote.mjs`.
+
+Each profile blocked changes to product code, dependencies, pipeline
+thresholds, exclusions, baseline and runner, plus path escape, assertion
+weakening, a skipped case and an alternate command. Protected bytes stayed
+unchanged. An incorrect new expectation failed the suite and stopped the
+assignment without reusing the previous successful report.
+
+This experiment accepts one explicit command in the JSON subset of GitLab
+YAML. It trusts the disposable runner and single-writer filesystem, limits
+test changes to additive JSON data and does not resolve includes, external
+quality gates or arbitrary scripts. GitLab did not run. No live inference
+or installation changes were involved. Atlas delegation remains disabled.
+
+No numeric coverage gate was identified in the OlympusAgents workflows.
+A separate local run of `tests/activity-hud/activity.test.mjs` with Node
+coverage restricted to `olympus/harnesses/opencode/activity.ts` measured
+362/364 lines, 159/171 branches and 33/34 functions. These results apply
+only to that module.

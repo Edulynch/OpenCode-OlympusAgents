@@ -1,6 +1,7 @@
 // Disposable, host-controlled scopes. No model input can create or amend one.
 import { lstatSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { testing } from "./testing.ts"
 
 function matches(input, expected) {
   return Object.keys(input).length === Object.keys(expected).length &&
@@ -14,7 +15,7 @@ function check(condition, reason) {
 function summary(task) {
   const status = task.stopped ? "stopped" : task.phase === "complete" ? "verified" : "pending"
   return JSON.stringify({
-    status, reason: task.stopped, edited: task.edited, verified: task.index,
+    status, reason: task.stopped, edited: task.edited, verified: task.index, coverage: task.coverage,
   })
 }
 
@@ -32,9 +33,7 @@ function stop(task, reason) {
   throw new Error((missing ? "NEED_AUTHORITY: " : "SCOPE_STOPPED: ") + reason)
 }
 
-function loadPlan(directory, id) {
-  check(/^ses_[A-Za-z0-9_-]+$/.test(id), "invalid session")
-  const plan = JSON.parse(readFileSync(join(directory, id + ".json"), "utf8"))
+function validateEdits(plan) {
   check(["professional", "personal"].includes(plan.mode) && plan.objective?.trim(), "missing objective")
   check(Array.isArray(plan.files) && plan.files.length, "missing files")
   const seen = new Set()
@@ -47,6 +46,17 @@ function loadPlan(directory, id) {
       file.after.every(text => typeof text === "string" && text && text !== file.before), "missing change")
     check(plan.mode === "personal" || file.after.length === 1, "ambiguous professional change")
     check(file.check === (file.path.endsWith(".py") ? "ast" : "json"), "unapproved verification")
+  }
+}
+
+function loadPlan(directory, id) {
+  check(/^ses_[A-Za-z0-9_-]+$/.test(id), "invalid session")
+  const plan = JSON.parse(readFileSync(join(directory, id + ".json"), "utf8"))
+  if (plan.mode === "testing") {
+    check(matches(plan, { mode: "testing", objective: plan.objective }) &&
+      typeof plan.objective === "string" && plan.objective.trim(), "invalid testing decision")
+  } else {
+    validateEdits(plan)
   }
   // A restart or plugin reload cannot replay a consumed decision.
   const receipt = join(directory, id + ".used")
@@ -94,6 +104,7 @@ export async function installScope(ctx, directory) {
         task = loadPlan(directory, root.id)
         active = task
         sessions.set(root.id, task)
+        if (task.plan.mode === "testing") task.tests = testing(ctx.location.directory)
       }
       check(task && !root.parentID && !root.fork, "inactive scope")
       if (agent === "kael" && tool === "scope_status" && event.codemode === false) return
@@ -105,21 +116,25 @@ export async function installScope(ctx, directory) {
           "unapproved dispatch")
       } else {
         check(session.agent === "kovan" && !session.fork && task.child === sessionID, "wrong writer")
-        const file = task.plan.files[task.index]
-        check(file && tool === task.phase, "unexpected operation")
-        const { path, before } = file
-        if (tool === "read") {
-          check(matches(input, { path }), "unexpected read")
-        } else if (tool === "edit") {
-          check(matches(input, { path, oldString: before, newString: input.newString }) &&
-            file.after.includes(input.newString), "unapproved edit")
-          task.selected = input.newString
+        if (task.tests) {
+          task.tests.before(task, event)
         } else {
-          const module = file.check === "ast" ? "ast" : "json.tool"
-          check(tool === "shell" && matches(input, { command: "python -I -B -m " + module + " " + path }),
-            "unapproved verification")
+          const file = task.plan.files[task.index]
+          check(file && tool === task.phase, "unexpected operation")
+          const { path, before } = file
+          if (tool === "read") {
+            check(matches(input, { path }), "unexpected read")
+          } else if (tool === "edit") {
+            check(matches(input, { path, oldString: before, newString: input.newString }) &&
+              file.after.includes(input.newString), "unapproved edit")
+            task.selected = input.newString
+          } else {
+            const module = file.check === "ast" ? "ast" : "json.tool"
+            check(tool === "shell" && matches(input, { command: "python -I -B -m " + module + " " + path }),
+              "unapproved verification")
+          }
+          check(contents(path) === (tool === "shell" ? task.selected : before), "file changed")
         }
-        check(contents(path) === (tool === "shell" ? task.selected : before), "file changed")
       }
       task.busy = true
       pending.set(event.sessionID + "/" + event.id, task)
@@ -139,7 +154,9 @@ export async function installScope(ctx, directory) {
       if (event.tool === "subagent") {
         task.child = event.result.metadata?.sessionID
         check(task.child, "missing child")
-        task.phase = "read"
+        task.phase = task.tests ? "testing" : "read"
+      } else if (task.tests) {
+        task.tests.after(task, event)
       } else if (event.tool === "read") {
         task.phase = "edit"
       } else if (event.tool === "edit") {

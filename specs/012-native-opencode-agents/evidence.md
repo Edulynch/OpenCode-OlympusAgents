@@ -426,3 +426,57 @@ in these samples while using more uncached input. One observation per
 cell, differing cache use and model-specific native instructions preclude
 a general ranking. Retain current model assignments. Autonomous child
 scheduling under live inference remains untested.
+
+## Task 9 · installed OpenCode permissions and lifecycle
+
+OpenCode-only qualification from `46169ac` on Windows with OpenCode 2.6.7.
+The change promotes the permission fixes to the canonical OpenCode metadata
+and renders the five affected agents. Codex compatibility is deferred.
+No release, live inference or real installation was involved.
+
+### What changed
+
+Before the fix, Atlas allowed a globally denied read of `private.txt` and
+a denied web fetch. Kovan also allowed that read. The earlier prototype
+removed Atlas grants in the fixture, masking the installed behavior.
+The renderer now preserves inherited read and search policy for Atlas,
+Kovan, Vera and Veyra. Kael already inherited file reads. Both primaries
+deny patch, session and worktree actions along with generation and
+classification tools. Atlas still denies all delegation.
+
+The global installer manages rendered Markdown agents and the Activity
+plugin. It does not register the laboratory transform. Keep the native
+Build and Plan experiment isolated until registration, failure handling
+and removal can preserve effective permissions. The prototype moves the
+project edit prompt into the transform. Deploying its configuration alone
+could remove Build's prompt. The task 3 stale-child limitation also remains.
+
+### Regression checklist
+
+Run from the repository root with PowerShell 7 and Python 3.11+.
+
+1. Run `python -B scripts/render_harnesses.py check --harness opencode`.
+   Check all generated resources against their canonical sources.
+2. Run `py -3 -B specs/012-native-opencode-agents/lifecycle.py`.
+   The fixture verifies isolated config and data roots before using the
+   global installer. It checks the six registered roles after installation,
+   same-source update and explicit repair. Verification detected modified
+   Atlas bytes without rewriting them. Repair restored the original bytes.
+   Uninstall removed eight managed files and the manifest, restored Build,
+   and preserved user permissions and an unrelated file.
+3. Run `pwsh -NoProfile -File tests/global-installer/native-permission-api-smoke.ps1 -NativeToolRead`.
+   The Native V2 Permission API Windows job now checks that the five
+   reading roles allow ordinary reads and deny private reads and web
+   fetches under the fixture policy. The existing real read attempt
+   against an external denial uses a scripted loopback provider. No file
+   content was returned. Permission prompts were rejected via the API.
+4. Run the seven earlier probes in this directory with `py -3 -B`. They
+   passed with the rendered metadata. The child lifetime probe passes
+   when it reproduces stale access. Keep Atlas delegation disabled.
+
+OpenCode 2.6.7 applied the last matching rule. Kovan's explicit edit grant
+can override an earlier global denial for `protected.txt`. The session
+denial for that path took precedence in the installed fixture. This only
+checks native file-edit decisions. Shell access remains a separate trusted
+capability. The lifecycle test exercises a local resource refresh, without
+downloading a release or upgrading the CLI package.

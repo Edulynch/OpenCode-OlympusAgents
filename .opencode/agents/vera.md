@@ -4,6 +4,7 @@ description: "Vera — The Reviewer. Strict read-only reviewer of a supplied fin
 mode: subagent
 model: "openai/gpt-6-luna#max"
 permissions:
+  # Inherit read and search policy so specific user denials remain effective.
   - action: apply_patch
     resource: "*"
     effect: deny
@@ -37,18 +38,6 @@ permissions:
   - action: websearch
     resource: "*"
     effect: deny
-  - action: read
-    resource: "*"
-    effect: allow
-  - action: glob
-    resource: "*"
-    effect: allow
-  - action: grep
-    resource: "*"
-    effect: allow
-  - action: list
-    resource: "*"
-    effect: allow
   - action: edit
     resource: "olympus/**"
     effect: deny

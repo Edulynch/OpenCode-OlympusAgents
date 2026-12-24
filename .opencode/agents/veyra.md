@@ -4,6 +4,7 @@ description: "Veyra — The Explorer. Read-only researcher worker for bounded re
 mode: subagent
 model: "openai/gpt-6-luna#max"
 permissions:
+  # Inherit read and search policy so specific user denials remain effective.
   - action: apply_patch
     resource: "*"
     effect: deny
@@ -45,27 +46,6 @@ permissions:
     resource: "*"
     effect: allow
   - action: serena_get_diagnostics_for_file
-    resource: "*"
-    effect: allow
-  - action: read
-    resource: "*"
-    effect: allow
-  - action: glob
-    resource: "*"
-    effect: allow
-  - action: grep
-    resource: "*"
-    effect: allow
-  - action: list
-    resource: "*"
-    effect: allow
-  - action: lsp
-    resource: "*"
-    effect: allow
-  - action: webfetch
-    resource: "*"
-    effect: allow
-  - action: websearch
     resource: "*"
     effect: allow
   - action: edit

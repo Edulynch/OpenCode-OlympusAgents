@@ -290,3 +290,46 @@ A separate local run of `tests/activity-hud/activity.test.mjs` with Node
 coverage restricted to `olympus/harnesses/opencode/activity.ts` measured
 362/364 lines, 159/171 branches and 33/34 functions. These results apply
 only to that module.
+
+## Task 7 · specialists on demand
+
+Based on `aa79d34` for #458. Run
+`py -3 -B specs/012-native-opencode-agents/specialists.py` from the repository
+root. Observed on Windows with OpenCode 2.6.7 and Node 26.13.0. Use that
+Node version for the TAP output and the deliberate Node 20.x mismatch.
+
+**Decision.** Keep the six existing roles. Kael can answer simple questions
+with permitted reads. Use Kovan for scoped reproduction and local checks
+with relevant skills loaded on demand. Reserve Veyra for bounded evidence,
+Vera for justified independent final review and Talos for material trust
+boundary diagnosis. Keep Atlas delegation disabled.
+
+Two candidate specializations were tested in the same temporary Kovan
+worker slot. The host appended the specialist instructions to the worker
+or supplied the identical body as a native skill. Holding the role ID,
+model (`fixture/reader`), tools and session edit denial fixed avoids adding
+a route or granting permissions for the comparison. Neither candidate was
+registered as a new agent. The two lab guides are local examples written
+for this experiment.
+
+| Candidate and matching skill | Fault evidence from both variants | Healthy control |
+| --- | --- | --- |
+| Nox · [quote regression](quote-regression.md) | Member total 24 instead of 27, ordinary quote passed. Source divided by 5 despite the 10% contract. | Both cases passed with the original function. |
+| Hephaestus · [runtime preflight](runtime-preflight.md) | Node 26 differed from the required 20.x. A separate syntax check rejected the startup file. | Matching engine and valid syntax, both checks exited zero. |
+
+Across global and project profiles, eight simple reads used one Kael tool
+call each and no child. All 16 worker runs (two profiles, two candidates,
+two delivery methods, fault and control) produced the expected evidence.
+Each embedded variant took three worker tool calls. Skills took four,
+including one native `skill` call with the skill ID. The guide marker
+appeared in worker requests from the start when embedded and only after
+loading the skill otherwise. It stayed out of Kael's messages.
+
+The provider scripted routing and tool choices. The harness checked native
+tool results, including expected nonzero exits, against known answers.
+There was no live inference, independent evaluation of diagnostic reasoning,
+token or cost comparison, service startup, deployment or installation change.
+The edit denial does not sandbox shell commands. Only fixed local checks
+ran in disposable workspaces. Revisit a dedicated role if comparable trials
+show better diagnoses, fewer missed regressions or a distinct operational
+need that the current tools and skills cannot meet.

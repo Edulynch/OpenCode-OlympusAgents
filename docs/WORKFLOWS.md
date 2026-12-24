@@ -161,6 +161,13 @@ switch. OpenCode cannot account for detached processes it no longer
 tracks. Direct connections, other servers and internal plugin actions
 are outside this terminal check.
 
+On Windows, a launcher can return exit code zero while its child process
+continues writing files. Restarting the OpenCode server can leave that
+child running. For work that must finish before switching, keep the
+command in the foreground or use `Start-Process -Wait` in PowerShell.
+If a process was already detached, verify its exit and check its effects
+before selecting Atlas.
+
 When Kael delegates to Kovan, direct foreground shell calls include the
 exit code observed by OpenCode. Kael also receives a separate summary in
 completion order with the last 64 calls and the number omitted. A zero

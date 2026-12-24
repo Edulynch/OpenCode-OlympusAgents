@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -307,8 +308,8 @@ def check_requests(api, catalog, requests, project):
     )
 
 
-def run(exe, root, project, sink):
-    env, work = prepare(root, project, sink)
+@contextmanager
+def runtime(exe, env, work):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -325,7 +326,7 @@ def run(exe, root, project, sink):
                 "Authorization": "Basic " + auth,
                 "Content-Type": "application/json",
             },
-            data=json.dumps(data).encode() if data else None,
+            data=json.dumps(data).encode() if data is not None else None,
         )
         with client.open(req, timeout=10) as response:
             obj = json.loads(response.read() or b"{}")
@@ -351,14 +352,13 @@ def run(exe, root, project, sink):
             time.sleep(0.1)
         else:
             raise RuntimeError("Agent registration timed out")
-        check_permissions(api, project, Path(env["USERPROFILE"]))
-        check_requests(api, catalog, sink.requests, project)
+        yield api, catalog
     finally:
         proc.terminate()
         proc.wait(timeout=10)
 
 
-if __name__ == "__main__":
+def executable():
     if len(sys.argv) == 2:
         exe = Path(sys.argv[1]).resolve(strict=True)
     else:
@@ -370,6 +370,11 @@ if __name__ == "__main__":
         == "opencode v2.6.7",
         "Expected OpenCode 2.6.7",
     )
+    return exe
+
+
+if __name__ == "__main__":
+    exe = executable()
     for project in (True, False):
         print("Project" if project else "Global", flush=True)
         with (
@@ -379,7 +384,10 @@ if __name__ == "__main__":
             sink.requests = queue.Queue()
             threading.Thread(target=sink.serve_forever, daemon=True).start()
             try:
-                run(exe, Path(tmp), project, sink)
+                env, work = prepare(Path(tmp), project, sink)
+                with runtime(exe, env, work) as (api, catalog):
+                    check_permissions(api, project, Path(env["USERPROFILE"]))
+                    check_requests(api, catalog, sink.requests, project)
             finally:
                 sink.shutdown()
     print("PASS: native assembly and permission checks, no inference")

@@ -339,7 +339,7 @@ need that the current tools and skills cannot meet.
 Based on `6cb0df5` for #458 and [#268](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/268).
 Run `py -3 -B specs/012-native-opencode-agents/parallelism.py` from the
 repository root. This Windows run used OpenCode 2.6.7 in disposable project
-profiles. The loopback provider supplied scripted decisions. No live model,
+profiles. The loopback provider supplied scripted decisions. The scheduling probe used no live model,
 installation change, Atlas delegation or concurrency default change.
 
 ### Observed results
@@ -379,7 +379,7 @@ D waited for B. In a separate rejection control the provider marked A
 unusable, C never started and B and D finished. This tests a scripted
 decision, with real native dispatch and result delivery.
 
-### Decision and remaining comparison
+### Decision and live comparison
 
 Keep small or coupled changes with one writer. Reassess independent reads
 as each result arrives. Neither these timings nor the observed peak of two
@@ -387,9 +387,42 @@ establish an optimal limit. Across the 12 timed read trials the harness
 accepted 36/36 expected reads with no duplicates, retries or human decisions.
 Known answers and scripted choices limit what this says about defects.
 
-The live model comparison remains open. With owner authorization, repeat
-the same inputs and checks at matched effort and access, change only the
-model, and record accepted results, defects, interventions, rework, reported
-input and output tokens, and time through verification per run. Count
-failed attempts and preserve missing usage as unknown. The offline provider
-cannot measure model judgment, token cost or autonomous scheduling quality.
+With explicit owner authorization, four separate live Kael sessions used
+OpenCode 2.6.7 and the existing OpenAI connection. Temporary configuration
+and synthetic workspaces were removed. OpenCode used its normal data store
+for authentication and session history. This pilot is separate from the
+offline command above. Repeating it requires authorization.
+
+Each fresh session used medium effort, a deny-all session policy with two
+file reads allowed, and no delegation. Both models saw the same task and
+files within each pair. The order was Luna then Sol for pricing and Sol
+then Luna for dependencies. The short names below refer to
+`openai/gpt-6-luna` and `openai/gpt-6.2-sol`.
+
+| Case | Model | Seconds | Input | Cache read | Output | Reasoning | Turns with reads |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pricing | Luna | 7.65 | 1481 | 2722 | 56 | 27 | 2 |
+| Pricing | Sol | 4.11 | 2487 | 2323 | 66 | 0 | 1 |
+| Dependencies | Sol | 4.61 | 2599 | 2333 | 122 | 0 | 1 |
+| Dependencies | Luna | 7.13 | 1503 | 2762 | 66 | 92 | 2 |
+
+Token fields sum OpenCode assistant message counters separately. Cache
+writes were zero. These are usage observations, with no billing estimate.
+Time includes prompt submission through observed idle, sampled every
+0.5 s, excluding setup and subsequent answer review.
+
+- Pricing used 12 units less 5 reserved in the only eligible warehouse,
+  6 ordered at 15 credits each and a 10% member discount. Both answers
+  correctly reported 7 available, 81 credits due and fulfillment possible.
+- The two-slot graph used A (2 min) then C (3), B (7) then D (4), and E
+  (2) after C and D. Both returned start times 2, 7 and 11 for C, D and E,
+  finish 13 and exactly C and E blocked on rejection of A.
+
+All four answers matched the predefined criteria on the first attempt,
+each with two successful reads, zero observed defects, corrections or
+human interventions during the task. Sol grouped the calls in one assistant
+message and Luna used two. Neither launched children. Sol finished sooner
+in these samples while using more uncached input. One observation per
+cell, differing cache use and model-specific native instructions preclude
+a general ranking. Retain current model assignments. Autonomous child
+scheduling under live inference remains untested.

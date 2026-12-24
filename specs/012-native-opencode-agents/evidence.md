@@ -552,3 +552,36 @@ record contained zero.
   directory explicitly. The CLI case retried its initial version query.
   No real Olympus installation was changed. These checks cover direct
   foreground shell calls in the opt-in launcher.
+
+## Existing worker permissions in the native launcher
+
+Base `7454158` plus the #458 worker permission change. Windows, OpenCode
+2.6.7, local scripted provider and disposable global and project profiles.
+
+- `python -B children.py` reproduced the original problem without the new
+  launcher guard. A held Kovan and a resumed one retained edit and shell
+  access after the parent changed. A fork retained its own snapshot.
+- `python -B worker_permissions.py` created an unrestricted child before
+  loading the launcher. After restricting the parent, native checks still
+  allowed the old child on the original server. Under the launcher, both
+  the permission checks and Kael's resume attempt were denied.
+- With the launcher active, a provider response was held while the parent
+  switched from Kael to Atlas. The pending shell tool returned a guard
+  error before execution. Back in Kael with stricter rules, the old worker
+  remained blocked. A fresh worker retained read access, denied shell and
+  edit, and resumed under matching rules.
+- A worker fork lacked a parent ID. Checking its source blocked it even
+  after selecting Kael in the fork. The original child stayed blocked
+  after completed compaction and server restart. The compatible child
+  resumed again in Kael. Stored session rules remained unchanged.
+- Hook simulations in `shell-reports.test.mjs` also cover all five Kael
+  destinations, reordered rules, missing records, cycles and preservation
+  of native ask and deny decisions. The native launcher regression checks
+  Atlas dispatch denial even with a session override. An initial identity
+  check also blocked permission queries on unselected primary sessions.
+  Identity checks now allow those queries and still verify worker identity.
+
+These observations apply at permission evaluation and tool admission in
+the opt-in process. They do not prove cancellation of work already admitted,
+atomic revocation during a pending approval, or safe delegation from Atlas.
+Atlas delegation remains disabled. No live inference or installation change.

@@ -11,13 +11,19 @@ after(() => rmSync(directory, { recursive: true }))
 const prompts = join(directory, "prompts.json")
 writeFileSync(prompts, "{}")
 
-async function fixture() {
+async function nativeHooks(records) {
   const hooks = {}
   const hook = (name, fn) => { hooks[name] = fn }
   await plugin.setup({
     options: { prompts },
-    tool: { hook }, session: { hook }, agent: { transform() {} },
+    tool: { hook }, permission: { hook }, agent: { transform() {} },
+    session: { hook, get: async ({ sessionID }) => records.get(sessionID) },
   })
+  return hooks
+}
+
+async function fixture() {
+  const hooks = await nativeHooks(new Map())
   const after = hooks["execute.after"]
   function dispatch() {
     after({ agent: "kael", tool: "subagent", sessionID: "root", input: { agent: "kovan" },
@@ -79,4 +85,56 @@ test("bounded history discloses omitted calls", async () => {
   assert.equal(report.omitted, 1)
   assert.equal(report.calls.length, 64)
   assert.deepEqual(report.calls[0], { step: 2, exit: 1 })
+})
+
+test("specialists require the current direct Kael parent and identical ordered rules", async () => {
+  const parent = { id: "root", agent: "kael" }
+  const child = { id: "child", parentID: "root" }
+  const records = new Map([["root", parent], ["child", child]])
+  const hooks = await nativeHooks(records)
+  const before = hooks["execute.before"]
+  for (const agent of ["kovan", "veyra", "talos", "vera", "atlas"]) {
+    child.agent = agent
+    const call = { agent, sessionID: child.id, tool: "read", codemode: false }
+    const resume = { agent: "kael", sessionID: parent.id, tool: "subagent",
+      input: { agent, sessionID: child.id } }
+    const deny = { action: "read", resource: "private.txt", effect: "deny" }
+    const ask = { action: "read", resource: "*", effect: "ask" }
+    parent.permissions = [ask, deny]
+    child.permissions = [ask, deny]
+    await before(call)
+    await before(resume)
+    for (const effect of ["ask", "deny"]) {
+      const native = { ...call, action: "read", effect }
+      await hooks.evaluate(native)
+      assert.equal(native.effect, effect)
+    }
+    child.permissions = [deny, ask]
+    await assert.rejects(before(call), /Worker authority/)
+    await assert.rejects(before(resume), /Worker authority/)
+    const stale = { ...call, action: "read", effect: "allow" }
+    await hooks.evaluate(stale)
+    assert.equal(stale.effect, "deny")
+    child.permissions = [ask, deny]
+    parent.agent = "atlas"
+    await assert.rejects(before(call), /Worker authority/)
+    parent.agent = "kael"
+    child.parentID = "other"
+    await assert.rejects(before(resume), /Worker authority/)
+    await assert.rejects(before(call), /Worker authority/)
+    child.parentID = "root"
+  }
+})
+
+test("missing or cyclic origins fail closed and unrelated native children keep their tools", async () => {
+  const parent = { id: "root", agent: "build" }
+  const child = { id: "child", parentID: "root", agent: "general" }
+  const records = new Map([["root", parent], ["child", child]])
+  const before = (await nativeHooks(records))["execute.before"]
+  const call = { agent: "general", sessionID: "child", tool: "read" }
+  await before(call)
+  parent.fork = { sessionID: "missing" }
+  await assert.rejects(before(call), /Worker authority/)
+  parent.fork.sessionID = "root"
+  await assert.rejects(before(call), /Worker authority/)
 })

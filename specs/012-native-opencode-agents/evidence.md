@@ -654,3 +654,36 @@ The guard samples OpenCode state and excludes concurrent terminal mutations
 during the switch. It cannot provide an atomic guarantee against independent
 server-side changes or track processes detached from OpenCode. Its scope
 is the launched terminal and project. Atlas delegation stays disabled.
+
+## Detached descendants across the Atlas switch
+
+Tested `10e4046` on Windows with OpenCode 2.6.7, Node 26.13.0 and
+PowerShell 7.6.9. Run `python -B detached.py` here. This characterizes
+the current limit. A successful reproduction of the gap does not establish
+safe isolation.
+
+Kael dispatched Kovan through the native launcher in disposable global and
+project profiles. A scripted loopback provider selected the calls. Windows
+processes, permission checks, switches and file writes were real. The
+foreground command started a bounded Node fixture that waited for a
+release file. The probe held a synchronization and query handle to the
+same process across the switch and checked the final marker and exit code.
+
+| Case | Observed in both profiles |
+| --- | --- |
+| Detached Node child | The launcher exited 0. The child was alive when Atlas became active and wrote afterward. |
+| PowerShell Start-Process without waiting | The same late write occurred after a successful switch. |
+| PowerShell Start-Process with -Wait | The switch returned 409 and retained Kael. A retry succeeded after the child finished. |
+| Detached Node child across server restart | The original child survived the restart. Atlas selection succeeded before the final write. |
+
+For all six detached runs the server reported no active turns, running
+shells or pending permissions before selection. Atlas denied new Kovan
+shell requests. Only after confirming Atlas and a still-live process did
+the test release that process to write. All eight fixture processes exited
+with code zero. All files were confined to the disposable profiles.
+
+The 18 existing `inflight.py` cases and the `worker_permissions.py`
+checks passed again. Managed background shells remain covered. This
+experiment did not test persistent services, other operating systems or
+automatic containment. No live inference, installed profile change or
+Atlas delegation.

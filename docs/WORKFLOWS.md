@@ -134,6 +134,14 @@ the installed Olympus rules. Atlas receives Plan's entry and exit notices,
 keeps plans in chat and cannot delegate or write plan files. The original
 Build and Plan agents keep their own settings.
 
+When Kael delegates to Kovan, direct foreground shell calls include the
+exit code observed by OpenCode. Kael also receives a separate summary in
+completion order with the last 64 calls and the number omitted. A zero
+code still requires checking the requested result. Missing or conflicting
+codes are unknown. Background launches are pending and Code Mode is outside
+this report. The launcher keeps up to 128 active child records and 128
+recent reports in memory. Restarting the server clears them.
+
 Both commands load the current directory's OpenCode configuration and
 plugins. Use a fresh launch for each project and restart after changing
 configuration. The launcher uses normal OpenCode accounts and session

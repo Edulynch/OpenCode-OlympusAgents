@@ -142,3 +142,50 @@ with no prior rules. It is unsafe to assume that updating one session covers
 its other descendants. Before enabling shared delegation, isolate privileged
 work from investigation sessions, including running turns, resumes and forks.
 Keep these routes unavailable whenever their effective authority is unknown.
+
+## Task 4 · protected investigation
+
+Windows, OpenCode 2.6.7, based on `9fd9627`. The [lab plugin](plugin/index.ts)
+now limits Atlas to **read** on named snapshots. This supersedes the wider
+Atlas tool list observed in task 2. The installed agents are unchanged.
+Atlas delegation remains disabled because the task 3 result still holds.
+
+Run `py -3 -B specs/012-native-opencode-agents/investigation.py` from the
+repository root. The optional executable argument works as in the first
+probe. Rerun `probe.py` and `children.py` to check transitions and lifecycle
+behavior. All three passed their expected observations in both profiles.
+
+The native agent transform starts with a blanket denial for Atlas and
+adds literal read targets. A before-execution hook rejects other tools,
+Code Mode calls and nonliteral paths even if a scripted provider requests
+an unadvertised operation. Target names refer to individual files in the
+disposable workspace root. The hook checks for a regular, single-link file.
+The harness controls the directory and all writers. This check alone does
+not protect a mutable directory against concurrent replacement.
+
+| Per profile | Observed result |
+| --- | --- |
+| Approved reads | A text file, Python source and four bounded data snapshots reached native read results |
+| Unapproved reads | Private file, hard-link alias, parent path, alternate spelling and directory rejected |
+| Write attempts | Edit, write, patch, apply_patch, shell, Code Mode, external publish and a write during the built-in review command all returned hook errors |
+| Delegation | All seven tested destinations denied. No child requested by Atlas |
+| Integrity | No pending permission prompts. File paths and contents identical before and after Atlas turns |
+| Positive controls | In separate Build sessions the same external tool and Code Mode each wrote a disposable marker |
+
+The [investigation probe](investigation.py) creates a synthetic SQLite
+database outside the workspace. A read-only connection returns a fixed
+aggregate and rejects an UPDATE with SQLITE_READONLY. Atlas receives only
+the aggregate. The other projections expose selected fields for one
+synthetic Kubernetes deployment, Argo CD application and GitLab pipeline.
+There are no production endpoints, credentials, live clusters or arbitrary
+query interfaces. A scripted provider returns SQL, a proposed fix, file
+list, check and commit message in chat. This verifies delivery and tool
+enforcement. It does not evaluate reasoning or the quality of a live fix.
+
+**Command boundary.** The harness supplies a fixed built-in review request
+and checks the native command catalog. It never imports custom templates.
+OpenCode [evaluates configured commands](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/config/plugin/command.ts)
+before a model tool hook can enforce Atlas policy. The test covers a write
+requested during review. It does not qualify arbitrary slash commands,
+plugins, attachments, user profiles or direct server access. Keep this
+prototype isolated from real installations.

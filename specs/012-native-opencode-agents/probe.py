@@ -116,7 +116,12 @@ def prepare(root, project, sink):
                 text = text.replace(f"{MODEL}#high", f"{OVERRIDE}#medium")
         (agents / (role + ".md")).write_text(text, encoding="utf-8")
     cfg = {
-        "plugins": [{"package": str(LAB / "plugin"), "options": {"project": project}}],
+        "plugins": [
+            {
+                "package": str(LAB / "plugin"),
+                "options": {"project": project, "sources": ["sample.txt"]},
+            }
+        ],
         "providers": {
             "openai": {
                 "settings": {
@@ -251,6 +256,8 @@ def check_requests(api, catalog, requests, project):
             "Wire model",
         )
         tools = {t["name"] for t in data["tools"]}
+        if role == "atlas":
+            require(tools == {"read"}, "Unexpected Atlas tools")
         if role in ("kael", "atlas"):
             require(
                 tools

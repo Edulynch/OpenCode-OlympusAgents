@@ -58,6 +58,9 @@ class Script(BaseHTTPRequestHandler):
             if not state.release.wait(30):
                 self.send_error(408)
                 return
+        self.respond(delta, finish)
+
+    def respond(self, delta, finish):
         chunks = []
         for item, reason in ((delta, None), ({}, finish)):
             frame = {

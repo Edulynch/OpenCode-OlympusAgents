@@ -92,3 +92,53 @@ to this repository. No model made a delegation decision.
 - The HTTP stop exercises request assembly and session selection. Successful
   model turns, child inheritance, live tool execution, compaction and restart
   remain untested. Keep Atlas delegation disabled pending task 3.
+
+## Task 3 · native child isolation
+
+**Keep Atlas delegation disabled.** On Windows with OpenCode 2.6.7 and
+the prototype from `fb3150c`, tightening the parent session did not revoke
+an existing child's edit or shell permission. The same result appeared in
+both project and global fixtures. No child was launched or resumed by Atlas.
+
+Run `py -3 -B specs/012-native-opencode-agents/children.py` from the root.
+It accepts the same optional executable as the first probe. A successful
+exit means the observations below were reproduced. It does **not** certify
+read-only delegation. Investigate any change in outcomes before interpreting
+it as an improvement or a regression.
+
+The [child probe](children.py) reuses the isolated profiles and plugin above.
+It redirects all six role models to a single scripted provider on loopback.
+The provider returns canned tool calls, text and summaries. OpenCode performs
+the actual subagent dispatch, session switch, fork, compaction and restart.
+The probe checks agent IDs, parent and fork links, child turn completion,
+session rules and permission decisions. The only model-requested tool is
+subagent. No shell command or file modification is requested of a child.
+
+| Kovan session | Edit and shell decisions |
+| --- | --- |
+| Started by Kael without session denials | ALLOW, despite Kael's own agent restrictions |
+| Same turn held at the provider while parent receives DENY and switches to Atlas | ALLOW |
+| Same child resumed by Kael under the tightened parent | ALLOW |
+| New child launched by Kael under that same parent | DENY |
+| Fork of each child, then manual compaction of each original | Each retained its own decisions |
+| New server process with the same temporary database | Both originals and both forks retained their decisions |
+| Restricted child resumed after restart | DENY |
+| Original privileged child explicitly restricted and resumed by Kael | DENY, but its earlier fork still returned ALLOW |
+
+The test starts with Atlas → Kael → Atlas. The parent receives session-wide
+denials for edit, shell and execute while the first Kovan request is waiting.
+Each switch checks the five specialist targets. Atlas denies delegation,
+Kael permits the configured targets. All dispatches use the same rendered
+Kovan definition. The probe correlates each native call with its own prompt
+marker and returned session ID. It requires a completed compaction record
+for each original before and after restart. An early canned summary failed
+the native template check and was discarded. The final fixture supplies an
+objective heading and both compactions complete in each profile.
+
+The permission API measures decisions for a sample file and shell resource.
+It does not prove cancellation of already issued operations or isolation of
+external tools. The explicit child update only targets a disposable session
+with no prior rules. It is unsafe to assume that updating one session covers
+its other descendants. Before enabling shared delegation, isolate privileged
+work from investigation sessions, including running turns, resumes and forks.
+Keep these routes unavailable whenever their effective authority is unknown.

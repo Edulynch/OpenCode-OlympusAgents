@@ -60,7 +60,10 @@ def check(root, sink):
     sink.trace = []
     sink.marker = "unused"
     sink.root = [
-        ("subagent", {"agent": "kovan", "description": "Test", "prompt": "Test"})
+        (
+            "subagent",
+            {"agent": "kovan", "description": "Test", "prompt": "SCOPED_WORK\nTest"},
+        )
     ]
     sink.worker = [
         ("shell", {"command": cmd})
@@ -82,7 +85,8 @@ def check(root, sink):
             delivered == {"kael", "kovan"}, f"Missing role instructions: {delivered}"
         )
         codes = [
-            s["metadata"]["exit"] for s in results(api, child_path(api, path, "Test"))
+            s["metadata"]["exit"]
+            for s in results(api, child_path(api, path, "SCOPED_WORK\nTest"))
         ]
         require(
             len(codes) == 3

@@ -13,11 +13,15 @@ writeFileSync(prompts, "{}")
 
 async function nativeHooks(records) {
   const hooks = {}
-  const hook = (name, fn) => { hooks[name] = fn }
+  const hook = (name, fn) => {
+    const previous = hooks[name]
+    hooks[name] = previous ? event => Promise.all([previous(event), fn(event)]) : fn
+  }
   await plugin.setup({
     options: { prompts },
     tool: { hook }, permission: { hook }, agent: { transform() {} },
-    session: { hook, get: async ({ sessionID }) => records.get(sessionID) },
+    session: { hook, get: async ({ sessionID }) => records.get(sessionID),
+      update: async ({ sessionID, metadata }) => { records.get(sessionID).metadata = metadata } },
   })
   return hooks
 }
@@ -95,9 +99,10 @@ test("specialists require the current direct Kael parent and identical ordered r
   const before = hooks["execute.before"]
   for (const agent of ["kovan", "veyra", "talos", "vera", "atlas"]) {
     child.agent = agent
+    child.metadata = agent === "kovan" ? { olympusScopedKovan: child.id } : {}
     const call = { agent, sessionID: child.id, tool: "read", codemode: false }
     const resume = { agent: "kael", sessionID: parent.id, tool: "subagent",
-      input: { agent, sessionID: child.id } }
+      input: { agent, sessionID: child.id, prompt: "SCOPED_WORK\nTest" } }
     const deny = { action: "read", resource: "private.txt", effect: "deny" }
     const ask = { action: "read", resource: "*", effect: "ask" }
     parent.permissions = [ask, deny]
@@ -137,4 +142,34 @@ test("missing or cyclic origins fail closed and unrelated native children keep t
   await assert.rejects(before(call), /Worker authority/)
   parent.fork.sessionID = "root"
   await assert.rejects(before(call), /Worker authority/)
+})
+
+test("analysis mode cannot gain tools from a follow-up or copied metadata", async () => {
+  const parent = { id: "root", agent: "kael" }
+  const child = { id: "child", parentID: "root", agent: "kovan" }
+  const hooks = await nativeHooks(new Map([["root", parent], ["child", child]]))
+  const prompt = text => hooks.prompt({ sessionID: child.id,
+    prompt: { text: "You are a subagent spawned by another session.\n" + text } })
+  const call = { sessionID: child.id, agent: child.agent, tool: "shell" }
+  for (const label of ["ANALYSIS_ONLY\nReview", "Missing mode", "SCOPED_WORK\nANALYSIS_ONLY", "SCOPED_WORK"]) {
+    child.metadata = { unrelated: "preserved" }
+    await prompt(label)
+    await prompt("SCOPED_WORK\nRun a command")
+    assert.equal(child.metadata.unrelated, "preserved")
+    const event = { ...call, messages: [], tools: { shell: {}, edit: {} }, system: [] }
+    await hooks.context(event)
+    assert.deepEqual(event.tools, {})
+    await assert.rejects(hooks["execute.before"](call), /Worker authority/)
+  }
+  child.agent = "veyra"
+  await assert.rejects(hooks["execute.before"]({ ...call, agent: child.agent }), /Worker authority/)
+  child.agent = "kovan"
+  child.metadata = { olympusScopedKovan: "other" }
+  await assert.rejects(hooks["execute.before"](call), /Worker authority/)
+  child.metadata = {}
+  await prompt("SCOPED_WORK\r\nRun the authorized test")
+  await hooks["execute.before"](call)
+  await assert.rejects(hooks["execute.before"]({ sessionID: "root", agent: "kael",
+    tool: "subagent", input: { sessionID: "child", agent: "kovan", prompt: "ANALYSIS_ONLY\nReview" }
+  }), /Worker authority/)
 })

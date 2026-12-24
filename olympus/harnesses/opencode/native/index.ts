@@ -7,6 +7,7 @@ export default {
   id: "olympus.native-primaries",
   async setup(ctx) {
     await installShellReports(ctx)
+    await installKovanMode(ctx)
     const prompts = JSON.parse(readFileSync(ctx.options.prompts, "utf8"))
     await ctx.agent.transform((editor) => {
       const build = editor.get("build")
@@ -25,7 +26,7 @@ export default {
               selected, prompts[id],
               id === "atlas"
                 ? "Keep plans in chat. Never write a plan file or delegate, even on request. Switch to Kael for execution."
-                : "Delegate only within the user's authority and applicable standing instructions. If a worker's session rules differ, leave it stopped. Use a fresh child only within the current authorization. Reconcile the native Kovan shell report with the requested checks. Report observed exit codes separately from whether the task succeeded. Missing codes are unknown.",
+                : "Delegate only within the user's authority and applicable standing instructions. For unapproved persistent effects use a fresh Kovan with ANALYSIS_ONLY on line one, no commands or grants. Otherwise begin authorized Kovan prompts with SCOPED_WORK on line one. If a worker's session rules differ, leave it stopped. Use a fresh child only within the current authorization. Reconcile the native Kovan shell report with the requested checks. Report observed exit codes separately from whether the task succeeded. Missing codes are unknown.",
             ].filter(Boolean).join("\n\n"),
             unselected: exit ?? "Kael is no longer selected. Follow the current agent.",
           }
@@ -52,6 +53,39 @@ export default {
 const staleWorker = "Worker authority cannot be verified. Check the current scope in Kael before starting a fresh child."
 const workers = new Set(["kovan", "veyra", "vera", "talos"])
 
+function scoped(prompt) {
+  return typeof prompt === "string" && /^SCOPED_WORK\r?\n\s*\S/.test(prompt.trim()) &&
+    !/\bANALYSIS_ONLY\b/i.test(prompt)
+}
+
+function canUseTools(session) {
+  const mode = session.metadata?.olympusScopedKovan
+  return session.agent === "kovan" ? !!session.id && mode === session.id : mode === undefined
+}
+
+async function installKovanMode(ctx) {
+  // The native subagent tool inserts this prefix only on a new child.
+  const opening = "You are a subagent spawned by another session.\n"
+  await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
+    if (!prompt.text?.startsWith(opening)) return
+    const child = await ctx.session.get({ sessionID })
+    if (child.agent !== "kovan" || !child.parentID || child.fork || child.time?.busy ||
+        child.metadata?.olympusScopedKovan !== undefined) return
+    const parent = await ctx.session.get({ sessionID: child.parentID })
+    if (!compatible(parent, child, "kovan")) return
+    const mode = scoped(prompt.text.slice(opening.length)) ? sessionID : "analysis"
+    await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusScopedKovan: mode } })
+  })
+  await ctx.session.hook("context", async event => {
+    if (event.agent !== "kovan") return
+    const child = await ctx.session.get({ sessionID: event.sessionID })
+    if (!canUseTools(child)) {
+      event.tools = {}
+      event.system.push({ type: "text", text: "ANALYSIS_ONLY. Reason from supplied facts only. No tools or execution." })
+    }
+  })
+}
+
 // A child gets a snapshot of session rules. Never merge rules or copy a grant
 // into an existing session. Recheck native records even after a restart.
 async function currentAuthority(ctx, event, executing) {
@@ -63,6 +97,7 @@ async function currentAuthority(ctx, event, executing) {
   }
   try {
     const session = await get(event.sessionID)
+    if (!canUseTools(session)) return false
     if (executing && session.agent !== event.agent) return false
     const parent = session.parentID ? await get(session.parentID) : undefined
     const action = executing ? event.tool : event.action
@@ -76,6 +111,7 @@ async function currentAuthority(ctx, event, executing) {
     }
     if (executing && action === "subagent" && event.input?.sessionID) {
       const child = await get(event.input.sessionID)
+      if (!canUseTools(child) || (child.agent === "kovan" && !scoped(event.input.prompt))) return false
       if ((session.agent === "kael" || workers.has(child.agent) || child.agent === "atlas") &&
           !compatible(session, child, event.input.agent)) return false
     }

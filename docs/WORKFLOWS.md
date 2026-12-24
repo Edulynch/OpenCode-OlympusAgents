@@ -107,8 +107,9 @@ verified; use the stable IDs rather than treating selector text as a contract.
 Kael, Atlas, Kovan, Vera and Veyra inherit file read permissions from
 OpenCode. A specific read denial in your profile still applies. Talos
 works from supplied evidence and denies file reads. Atlas cannot launch
-children. Switching to Atlas does not revoke an existing worker's access.
-Finish active workers before changing authority.
+children. A standard OpenCode launch leaves existing workers' permissions
+intact when you switch to Atlas. Finish active workers before changing
+authority, including commands already running in the background.
 
 Kovan has explicit edit and shell permissions for trusted projects.
 OpenCode 2.6.7 applies the last matching rule. A global file edit denial
@@ -133,6 +134,19 @@ and Atlas for analysis. Kael keeps Build's native model instructions and
 the installed Olympus rules. Atlas receives Plan's entry and exit notices,
 keeps plans in chat and cannot delegate or write plan files. The original
 Build and Plan agents keep their own settings.
+
+The native launcher checks each Olympus worker against its current parent
+when evaluating permissions, before tool calls and on resume. The parent
+must still be Kael and both sessions must have identical session rules in
+the same order. If the rules differ, leave the worker stopped. Review the
+current scope in Kael and start a new child if authorized. Worker forks
+cannot substitute for a fresh child. These checks also apply to sessions
+created before launch and after a server restart.
+
+Switching to Atlas blocks further worker tools while Atlas is selected.
+Returning to Kael with matching rules can allow work again. The checks do
+not change stored permissions, cancel commands already admitted or cover
+sessions running on a different server.
 
 When Kael delegates to Kovan, direct foreground shell calls include the
 exit code observed by OpenCode. Kael also receives a separate summary in

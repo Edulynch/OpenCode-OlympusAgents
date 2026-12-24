@@ -18,16 +18,24 @@ sys.path.insert(0, str(ROOT))
 from olympus.harnesses.opencode import native_session as native
 
 
-def check(root, sink):
-    env, work = setup(root, False, sink)
+def native_fixture(root, sink, project=False):
+    env, work = setup(root, project, sink)
     cfg = root / "XDG_CONFIG_HOME/opencode"
     for role in ("kael", "atlas"):
         name = role + ".md"
-        shutil.copyfile(ROOT / ".opencode/agents" / name, cfg / "agents" / name)
+        shutil.copyfile(
+            ROOT / ".opencode/agents" / name,
+            (work / ".opencode" if project else cfg) / "agents" / name,
+        )
     config = cfg / "opencode.json"
     data = json.loads(config.read_text())
     data["plugins"] = []  # Exercise the packaged launcher only.
     config.write_text(json.dumps(data))
+    return env, work
+
+
+def check(root, sink):
+    env, work = native_fixture(root, sink)
     receipts = []
     exits = []
 

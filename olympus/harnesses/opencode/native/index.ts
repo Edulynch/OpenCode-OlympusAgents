@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { isDeepStrictEqual } from "node:util"
 
 // Loaded only by the native launcher. OpenCode applies installed agent metadata
 // after this transform. Never copy Plan's file exception or Build's grants.
@@ -24,7 +25,7 @@ export default {
               selected, prompts[id],
               id === "atlas"
                 ? "Keep plans in chat. Never write a plan file or delegate, even on request. Switch to Kael for execution."
-                : "Delegate only within the user's authority and applicable standing instructions. Reconcile the native Kovan shell report with the requested checks. Report observed exit codes separately from whether the task succeeded. Missing codes are unknown.",
+                : "Delegate only within the user's authority and applicable standing instructions. If a worker's session rules differ, leave it stopped. Use a fresh child only within the current authorization. Reconcile the native Kovan shell report with the requested checks. Report observed exit codes separately from whether the task succeeded. Missing codes are unknown.",
             ].filter(Boolean).join("\n\n"),
             unselected: exit ?? "Kael is no longer selected. Follow the current agent.",
           }
@@ -33,12 +34,71 @@ export default {
     })
     // A session override must never turn Atlas into a writer or dispatcher.
     const inspection = new Set(["read", "glob", "grep", "list", "lsp", "skill", "webfetch", "websearch"])
-    await ctx.tool.hook("execute.before", (event) => {
+    await ctx.tool.hook("execute.before", async (event) => {
       if (event.agent === "atlas" && (event.codemode !== false || !inspection.has(event.tool))) {
         throw new Error("Atlas can only inspect permitted sources")
       }
+      if (!(await currentAuthority(ctx, event, true))) throw new Error(staleWorker)
+    })
+    await ctx.permission.hook("evaluate", async (event) => {
+      if (event.effect !== "deny" && !(await currentAuthority(ctx, event, false))) {
+        event.effect = "deny"
+        event.message = staleWorker
+      }
     })
   },
+}
+
+const staleWorker = "Worker authority cannot be verified. Check the current scope in Kael before starting a fresh child."
+const workers = new Set(["kovan", "veyra", "vera", "talos"])
+
+// A child gets a snapshot of session rules. Never merge rules or copy a grant
+// into an existing session. Recheck native records even after a restart.
+async function currentAuthority(ctx, event, executing) {
+  const get = async sessionID => {
+    if (!sessionID) throw new Error(staleWorker)
+    const session = await ctx.session.get({ sessionID })
+    if (session?.id !== sessionID) throw new Error(staleWorker)
+    return session
+  }
+  try {
+    const session = await get(event.sessionID)
+    if (executing && session.agent !== event.agent) return false
+    const parent = session.parentID ? await get(session.parentID) : undefined
+    const action = executing ? event.tool : event.action
+    // A new primary can be queried before any agent is selected.
+    if (parent && (!parent.agent || !session.agent)) return false
+    if (parent && (workers.has(session.agent) || session.agent === "atlas" ||
+        parent.agent === "kael" || parent.agent === "atlas")) {
+      if (action === "subagent" || !compatible(parent, session, event.agent ?? session.agent)) return false
+    } else if (!parent && workers.has(session.agent)) {
+      return false
+    }
+    if (executing && action === "subagent" && event.input?.sessionID) {
+      const child = await get(event.input.sessionID)
+      if ((session.agent === "kael" || workers.has(child.agent) || child.agent === "atlas") &&
+          !compatible(session, child, event.input.agent)) return false
+    }
+    // Native forks drop parentID. Follow the primary's origin even when
+    // checking a child, so changing a fork's agent cannot restore access.
+    let source = parent ?? session
+    const seen = new Set([source.id])
+    while (source.fork) {
+      if (seen.size >= 32 || seen.has(source.fork.sessionID)) return false
+      source = await get(source.fork.sessionID)
+      if (source.parentID || workers.has(source.agent)) return false
+      seen.add(source.id)
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+function compatible(parent, child, agent) {
+  return parent.agent === "kael" && !parent.parentID && child.parentID === parent.id &&
+    !child.fork && child.agent === agent && (workers.has(agent) || agent === "atlas") &&
+    Array.isArray(parent.permissions ?? []) && isDeepStrictEqual(parent.permissions ?? [], child.permissions ?? [])
 }
 
 // OpenCode 2.6.7 can omit exit 0 from the model-facing shell text.

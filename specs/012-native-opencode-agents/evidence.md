@@ -189,3 +189,58 @@ before a model tool hook can enforce Atlas policy. The test covers a write
 requested during review. It does not qualify arbitrary slash commands,
 plugins, attachments, user profiles or direct server access. Keep this
 prototype isolated from real installations.
+
+## Task 5 · scoped Kael execution
+
+Windows, OpenCode 2.6.7, based on `40843ed`. Run
+`py -3 -B specs/012-native-opencode-agents/execution.py` from the repository
+root. The [probe](execution.py) supplies synthetic approvals and scripted
+loopback responses. Native Kael delegates to a fresh Kovan. OpenCode runs
+the edits and shell checks in temporary global and project fixtures. No
+installed profile, external provider, remote repository or deployment is
+needed by the probe.
+
+### What the lab enforces
+
+Only the execution fixture opts into the [scope hooks](plugin/scope.ts).
+The host writes a decision outside the worktree for one parent session.
+It contains a mode, objective and ordered files with exact before and after
+text and a named check. Professional mode requires one approved result per
+file. Personal mode can offer several. A consumed decision cannot start
+another writer after restart.
+
+Kael can dispatch the agreed objective to one fresh Kovan and query
+`scope_status`. Before a worker call the hook checks the active parent,
+child identity, phase, input and current contents. For each file it admits
+one read, one exact edit and one predetermined Python syntax check. The
+check parses JSON or Python source without running the edited program.
+A failure or deviation stops further operations on that task. Native
+permission checks still apply. The receipt distinguishes pending, stopped
+and verified work and lists edits separately from the count of passed checks.
+Partial edits remain visible for review. Recovery needs a new host decision
+based on the current files.
+
+### Results in both profiles
+
+| Exercise | Observation |
+| --- | --- |
+| Professional change | Exact edits to report.json and report.py, both parse checks exited zero |
+| Personal choice | A second permitted JSON result passed, the same choice outside professional scope was rejected |
+| Missing decision or replay after server restart | No second use of the grant |
+| Other file, stale content, different replacement or write tool | Stopped before editing, subsequent attempts rejected |
+| Changed verification command or failed JSON parse | Existing edit reported, zero verified files, retry blocked |
+| Proposed commit message | Inert commit, push and deploy substitutes all blocked, no publication marker |
+| Native session edit denial | No edit, no escalation of the denial |
+| Switch to Atlas with the worker response held | Next edit rejected, no write, Atlas delegation still denied |
+
+The unrelated file remained unchanged. Reporting was checked using a
+scripted separate finding and the native status tool. This does not test
+model judgment. The publication substitutes only attempt a local marker.
+No real publication command was issued by the fixture.
+
+This is a controlled single-writer experiment for small existing root-level
+JSON and Python files. It assumes trusted temporary configuration, Python
+and filesystem ownership. It does not secure concurrent external changes,
+untrusted plugins, arbitrary commands or checks, or operations already in
+flight. The task 3 lifecycle probe still reproduces stale child permissions
+outside this opt-in path. Keep Atlas delegation disabled.

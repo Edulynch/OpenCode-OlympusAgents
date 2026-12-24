@@ -78,6 +78,46 @@ def dispatch(api, sink, parent, marker, child=None, *, hold=False, blocked=False
     return path
 
 
+def atlas_denials(api, sink, parent, old):
+    """Force tool attempts in a disposable profile without enabling Atlas delegation."""
+    require(api(parent)["agent"] == "atlas", "Expected Atlas")
+    query = "session?parentID=" + parent.split("/")[-1]
+    original = {row["id"] for row in api(query)}
+    old_messages = [m["id"] for m in api(old + "/message")]
+    require(old.split("/")[-1] in original, "Missing original Kovan")
+    # An explicit session override exposes the tool to the scripted provider.
+    # The independent native guard must still reject it before dispatch.
+    allow = {"action": "subagent", "resource": "*", "effect": "allow"}
+    api(parent, {"permissions": [*RULES, allow]}, "PATCH")
+    calls = [{"agent": role} for role in ("kovan", "veyra", "vera", "talos", "atlas")]
+    calls.append({"agent": "kovan", "sessionID": old.split("/")[-1]})
+    for index, target in enumerate(calls):
+        marker = f"denied_{index}"
+        args = {**target, "prompt": marker, "description": "Negative control"}
+        sink.root = [("subagent", args)]
+        before = idle_ids(api, parent)
+
+        api(parent + "/prompt", {"text": marker})
+        wait_for(lambda before=before: idle_ids(api, parent) - before, marker)
+        (state,) = [
+            s
+            for s in results(api, parent)
+            if s.get("input", {}).get("prompt") == marker
+        ]
+        require(
+            not sink.root
+            and state["status"] == "error"
+            and "Atlas can only inspect" in state["error"]["message"]
+            and not state.get("metadata", {}).get("sessionID"),
+            "Atlas dispatch was not blocked",
+        )
+    require({row["id"] for row in api(query)} == original, "Atlas created a child")
+    require(
+        [m["id"] for m in api(old + "/message")] == old_messages, "Atlas resumed Kovan"
+    )
+    print("Atlas blocked five new routes and an existing Kovan", flush=True)
+
+
 def exercise(exe, root, project, sink):
     env, work = native_fixture(root, sink, project)
     sink.seen = threading.Event()
@@ -158,6 +198,7 @@ def exercise(exe, root, project, sink):
             "Rewrote policy",
         )
         switch(api, parent, "atlas")
+        atlas_denials(api, sink, parent, old)
     print("Project" if project else "Global", "worker checks passed", flush=True)
 
 

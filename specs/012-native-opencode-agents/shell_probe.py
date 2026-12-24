@@ -38,8 +38,17 @@ def check(root, sink):
     env, work = native_fixture(root, sink)
     receipts = []
     exits = []
+    delivered = set()
 
     def observe(parent, messages):
+        role = "kael" if parent else "kovan"
+        instructions = (
+            rows[role]["instructions"]["selected"] if parent else rows[role]["system"]
+        )
+        if instructions and any(
+            m["role"] == "system" and instructions in m["content"] for m in messages
+        ):
+            delivered.add(role)
         last = messages[-1]
         text = last.get("content") or ""
         if parent and "Olympus Kovan shell report " in text:
@@ -62,13 +71,16 @@ def check(root, sink):
         )
     ]
     exe = executable()
-    with chdir(work), native.activate(exe, env) as (url, auth, _):
+    with chdir(work), native.activate(exe, env) as (url, auth, rows):
         api = client(url, auth)
         path = "session/" + api("session", {"title": "Exit codes"})["id"]
         api(path + "/agent", {"agent": "kael"})
         api(path + "/model", {"model": MODEL})
         api(path + "/prompt", {"text": "Run the sample"})
         wait_for(lambda: len(idle_ids(api, path)) >= 2, "parent")
+        require(
+            delivered == {"kael", "kovan"}, f"Missing role instructions: {delivered}"
+        )
         codes = [
             s["metadata"]["exit"] for s in results(api, child_path(api, path, "Test"))
         ]

@@ -687,3 +687,28 @@ checks passed again. Managed background shells remain covered. This
 experiment did not test persistent services, other operating systems or
 automatic containment. No live inference, installed profile change or
 Atlas delegation.
+
+## Process handoff and Atlas denial coverage
+
+Based on `276021f` with the #458 OpenCode role updates. The adapter now
+instructs Kovan to wait for required work, account for descendants and
+obtain explicit user authority through Kael for any intended continuing
+process. Kael must relay remaining work and uncertainty. The instructions
+preserve native permission gates and bounded managed background checks.
+
+- On Windows with OpenCode 2.6.7, `shell_probe.py` matched the effective
+  Kael and Kovan instructions against outgoing provider requests. Both
+  roles still received the native shell codes 0, 0 and 1.
+- After compaction, restart and switching back to Atlas, the extended
+  `worker_permissions.py` requested each of five new routes and one resume
+  of the pre-existing Kovan. A disposable session rule exposed the tool
+  for the negative controls. The guard rejected all twelve attempts across
+  global and project profiles. Child IDs and Kovan message IDs stayed
+  unchanged. This tests the disabled route only.
+- `native_launch.py` and all 18 `inflight.py` cases passed. The eight
+  `detached.py` cases reproduced the prior boundary, including six late
+  writes and two successful wait controls.
+
+The provider was scripted locally. This verifies delivery and native
+denials, not model compliance or automatic containment. No live inference,
+user installation changes or Atlas delegation.

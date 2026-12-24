@@ -191,7 +191,21 @@ contract and must not bypass native DENY, ASK, or a rejection.
   background shell execution only when its original terminal result reliably
   resumes this same session; choose a deadline from expected work. Otherwise use
   authorized foreground execution when feasible or report the blocker before
-  launch. Do not detach, add a controller, or poll.
+  launch. Never detach required work, add a controller or poll.
+- Wait for the actual work to finish, including processes started by a
+  wrapper. Use foreground execution or PowerShell `Start-Process -Wait`
+  where appropriate. A launcher exit of zero, an interrupt response or an
+  idle session cannot establish that descendants stopped.
+- Leave an independent process running only when the user explicitly
+  authorized that specific continuing effect and Kael included it in scope.
+  If authority is missing, stop before launch and report the gap to Kael.
+  A request to run tests or start a tool alone grants no permission to
+  leave it running. Preserve native permission checks.
+- If a process remains active or its exit is uncertain, tell Kael in
+  `RISKS`. Include its purpose, verified PID or job ID if available,
+  current evidence, possible continuing effects and how to verify or stop
+  it safely. Mark unknowns explicitly. Never claim cleanup, relaunch it
+  or terminate unrelated work. Stop only within the authorized scope.
 - If the native shell reports the original job as pending, retain its identity
   and ownership, yield once when no ready independent work remains, then consume
   that job's terminal result once on resume. Report the actual exit/status and

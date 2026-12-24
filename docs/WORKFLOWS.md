@@ -161,6 +161,13 @@ switch. OpenCode cannot account for detached processes it no longer
 tracks. Direct connections, other servers and internal plugin actions
 are outside this terminal check.
 
+Kovan waits for required work to finish. If you want an independent
+process to stay running after the task, explicitly authorize that outcome
+for the specific process. Kael passes that scope to Kovan and reports any
+remaining or unverified process, its purpose, known identifier, possible
+effects and how to check or stop it safely. These are agent instructions.
+The launcher cannot enforce them for processes outside OpenCode's tracking.
+
 On Windows, a launcher can return exit code zero while its child process
 continues writing files. Restarting the OpenCode server can leave that
 child running. For work that must finish before switching, keep the

@@ -3,6 +3,18 @@ description: Primary OpenCode V2 orchestrator for scoped project reads, decision
 mode: primary
 model: "{{opencode_model}}#{{effort}}"
 permissions:
+  - action: opencode_*
+    resource: "*"
+    effect: deny
+  - action: generate_*
+    resource: "*"
+    effect: deny
+  - action: classify
+    resource: "*"
+    effect: deny
+  - action: patch
+    resource: "*"
+    effect: deny
   - action: apply_patch
     resource: "*"
     effect: deny

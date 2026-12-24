@@ -3,6 +3,7 @@ description: Trusted-project implementer with shell and explicitly scoped source
 mode: subagent
 model: "{{opencode_model}}#{{effort}}"
 permissions:
+  # Inherit read and search policy so specific user denials remain effective.
   - action: apply_patch
     resource: "*"
     effect: deny
@@ -126,21 +127,6 @@ permissions:
     effect: deny
   # Keep these exact denials after the project namespace rules.
 {{managed_edit_denies}}
-  - action: read
-    resource: "*"
-    effect: allow
-  - action: glob
-    resource: "*"
-    effect: allow
-  - action: grep
-    resource: "*"
-    effect: allow
-  - action: list
-    resource: "*"
-    effect: allow
-  - action: lsp
-    resource: "*"
-    effect: allow
   - action: edit
     resource: ".codex/**"
     effect: deny

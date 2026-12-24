@@ -55,6 +55,38 @@ class WorkTests(unittest.TestCase):
             self.assertEqual(view["budget"], dict(requests=8, input=90000, output=4000))
             self.command(*args, "--budget", "8", "0", "4000", ok=False)
 
+    def test_scoped_route_uses_effect_not_a_specialist_name(self):
+        with patch.object(work_client, "run", side_effect=AssertionError):
+            for option, path, task, target in (
+                ("--file", EDIT["file"], "Corrige el total", "kovan"),
+                ("--new", "zero.py", "Cover zero quantity", "kovan"),
+                ("--context", EDIT["file"], "Explain Kovan's calculation", None),
+            ):
+                with self.subTest(option=option):
+                    view = self.command("work", "--target", str(self.project), option, path, "--task", task)
+                    info = view["capability"]
+                    self.assertEqual(view["delegation_policy"], "strict" if target else "advisory")
+                    self.assertEqual((info["role"], info["target_role"], info["dispatch"]),
+                                     ("kael", target, False))
+                    mode = "edit" if option == "--file" else option[2:]
+                    sources = changes.snapshot(self.project, [(mode, path)], renderer)
+                    session = work_session.Session(sources, task, renderer.EXPERIMENTAL_EFFORTS)
+                    client = Mock()
+                    client.rpc.side_effect = changes.WorkError("stop before turn")
+                    with self.assertRaises(changes.WorkError):
+                        session.start(client, self.project, "offline")
+                    request = client.rpc.call_args.kwargs
+                    guide = work_session.render(ROOT, renderer, session.writable)["AGENTS.md"]
+                    policy = renderer.read_text(ROOT / "olympus/harnesses/codex/code-authorship.md").strip()
+                    self.assertEqual(guide.count(policy), 1)
+                    route = work_session.assignment(target is not None)
+                    self.assertNotEqual(route, work_session.assignment(target is None))
+                    self.assertIn(route, guide)
+                    self.assertIn(route, request["developerInstructions"])
+                    self.assertNotIn(task, request["developerInstructions"])
+                    tools = request["dynamicTools"][0]["tools"]
+                    self.assertEqual(any(t["name"] == "propose" for t in tools), bool(target))
+
     def test_shared_budget_pairs_receipts_before_allowing_more_work(self):
         guard = work_budget.Budget([2, 100, 20], {})
         guard.prepare(self.area, {})
@@ -349,6 +381,51 @@ class WorkTests(unittest.TestCase):
                 client.check_subscription()
             self.assertIsNone(client.owner)
 
+    def test_initial_routing_requires_a_second_stable_subscription_snapshot(self):
+        account = dict(account=dict(type="chatgpt", planType="plus"), userId="user")
+        limits = dict(ordinaryUsageAllowed=True, accountId="A", rateLimits=dict(
+            primary=dict(usedPercent=4), credits=dict(hasCredits=False, unlimited=False, balance="0")))
+        ready = dict(method="account/updated", params=dict(authMode="chatgpt", reason="workspaceRoutingReady"))
+        routed = dict(account, workspaceRouting=dict(chatgptAccountId="A"))
+
+        def check_stream(first=ready, second=routed, quota=limits, extra=()):
+            client = work_client.Client(Mock(), time.monotonic() + 2)
+            for message in (dict(id=1, result=account), first, dict(id=2, result=limits),
+                            dict(id=3, result=second), *extra, dict(id=4, result=quota)):
+                client.messages.put(message)
+            client.messages.put(None)
+            return client
+
+        client = check_stream()
+        client.check_subscription()
+        self.assertEqual(client.owner, ("user", "A", "plus"))
+        self.assertEqual([json.loads(call.args[0])["method"] for call in client.process.stdin.write.call_args_list],
+                         ["account/read", "account/rateLimits/read"] * 2)
+        self.assertEqual(list(client.pending), [ready])
+        for changeset in (
+            dict(first=dict(ready, id=42)),
+            dict(first=dict(ready, params=dict(ready["params"], planType="pro"))),
+            dict(first=dict(ready, params=dict(ready["params"], reason="unknown"))),
+            dict(first=dict(ready, params=dict(ready["params"], authMode="apikey"))),
+            dict(second=dict(routed, userId="other")),
+            dict(second=dict(routed, account=dict(type="chatgpt", planType="pro"))),
+            dict(second=account, quota=dict(limits, accountId="B")),
+            dict(quota=dict(limits, ordinaryUsageAllowed=False)),
+            dict(quota=dict(limits, rateLimits=dict(limits["rateLimits"], planType="pro"))),
+            dict(quota=dict(limits, rateLimits=dict(limits["rateLimits"], credits=dict(hasCredits=True)))),
+            dict(quota=dict(limits, rateLimits=dict(limits["rateLimits"], primary=dict(usedPercent=95)))),
+            dict(extra=(ready,)),
+            dict(extra=(dict(method="account/login/completed", params={}),)),
+            dict(extra=(dict(method="account/rateLimits/updated",
+                             params=dict(rateLimits=dict(spendControlReached=True))),)),
+        ):
+            with self.subTest(changeset=changeset):
+                client = check_stream(**changeset)
+                with self.assertRaises(changes.WorkError):
+                    client.check_subscription()
+                self.assertIsNone(client.owner)
+                self.assertLessEqual(client.number, 4)
+
     def test_routing_change_during_admission_stops_an_otherwise_valid_check(self):
         client = work_client.Client(Mock(), time.monotonic() + 5)
         client.messages.put(dict(id=1, result=dict(account=dict(type="chatgpt"))))
@@ -509,6 +586,17 @@ class WorkTests(unittest.TestCase):
             session.client.send.assert_not_called()
             self.assertIsNone(session.patch)
 
+    def test_parent_suggestion_cannot_become_a_strict_proposal(self):
+        session, _ = self.session()
+        session.turn_requested = True
+        session.read("parent", {})
+        session.answers = {"child": "No proposal", "parent": "return price * count"}
+        session.finished = set(session.answers)
+        with self.assertRaises(changes.WorkError):
+            session.require_completion()
+        self.assertIsNone(session.patch)
+        self.assertIsNone(session.receipt)
+
     def test_export_requires_original_proposal_and_all_terminal_results(self):
         session, _ = self.session()
         session.turn_requested = True
@@ -634,6 +722,20 @@ class AdmissionTests(unittest.TestCase):
         self.assertTrue(self.report["receipts_complete"])
         self.assertEqual(self.report["usage"], {"input": 40, "output": 3, "requests": 1})
         self.assertNotIn("budget", self.report)
+
+    def test_late_routing_ready_cannot_grant_a_model_request(self):
+        self.pending()
+        client = work_client.Client(Mock(), time.monotonic() + 2)
+        client.owner = ("user", "A", "plus")
+        client.check_windows = Mock()
+        self.session.client = client
+        client.messages.put(dict(method="account/updated",
+                                 params=dict(authMode="chatgpt", reason="workspaceRoutingReady")))
+        with self.assertRaisesRegex(changes.WorkError, "routing changed"):
+            self.guard.authorize(self.session)
+        self.assertFalse((self.root / "permit").exists())
+        self.assertFalse(self.guard.admitted)
+        self.assertEqual(client.number, 1)
 
     def test_no_grant_for_wrong_turn_session_role_or_missing_native_event(self):
         owner = self.pending()

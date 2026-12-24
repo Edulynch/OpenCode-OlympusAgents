@@ -571,10 +571,24 @@ one short original result with references, evidence and blockers. No transcript 
             missing=markdown_section(rules, "## Missing-result reconciliation", lifecycle),
         )
     else:
+        native_options = {}
+        if native:
+            native_options["doctor"] = "olympus codex doctor " + ("--global " if global_scope else "") + "--json"
+            native_options["delegation_scope"] = (
+                "As Kael, delegate substantive development to `kovan` automatically.\n"
+                "Small, low-risk chat suggestions remain optional as described above."
+                if global_scope else
+                "As Kael, delegate authorized development work to the named `kovan` agent automatically.\n"
+                "This is a standing delegation instruction for implementation, fixes, reproduction and\n"
+                "focused tests."
+            )
+        policy = "adaptive-global.md" if global_scope else "code-authorship.md"
+        authorship = read_text(adapter / policy).strip()
+        if not authorship:
+            raise RenderError(f"empty Codex policy: {policy}")
         guide = instructions(
             "kael", "native-skill.md" if native else "primary.md", **common,
-            **({"doctor": "olympus codex doctor " + ("--global " if global_scope else "") + "--json"}
-               if native else {}),
+            code_authorship=authorship, **native_options,
             lifecycle="\n\n".join(markdown_section(rules, key, lifecycle) for key in sections),
             routing=markdown_section(routing, "# Canonical routing policy", source),
             dispatch=markdown_section(routing, "## Adaptive latency-first dispatch", source),

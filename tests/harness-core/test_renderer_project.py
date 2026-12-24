@@ -122,9 +122,11 @@ class CodexProjectTests(unittest.TestCase):
                 self.assertTrue(guide.read_bytes().startswith(original))
                 self.assertEqual(guide.stat().st_mode, mode)
                 self.assertEqual(guide.read_bytes().count(project.defaults.BEGIN), 1)
+                self.check_code_authorship(guide, adaptive=bool(flags))
                 self.assertNotIn(b"private-test", (root / project.STATE).read_bytes())
                 self.assertFalse((self.target / project.skill.GUIDE).exists())
                 doctor = self.local("doctor", *flags)
+                self.assertEqual(doctor.get("delegation_policy"), "adaptive" if flags else None)
                 self.assertEqual(doctor["entrypoint"], "default_kael")
                 self.assertEqual(doctor["primary"], "inherited")
                 self.assertEqual(doctor["evospec_direct"]["handoff"], "native_thread")
@@ -286,6 +288,22 @@ class CodexProjectTests(unittest.TestCase):
         self.local("install", "--global", "--default", ok=False)
         self.assertFalse((codex / "AGENTS.md").exists())
 
+    def check_code_authorship(self, guide, *, adaptive=False):
+        text = guide.read_text(encoding="utf-8")
+        for filename, expected in (("adaptive-global.md", adaptive), ("code-authorship.md", not adaptive)):
+            policy = (ROOT / "olympus/harnesses/codex" / filename).read_text(encoding="utf-8").strip()
+            self.assertTrue(policy)
+            self.assertEqual(text.count(policy), int(expected))
+
+    def test_global_profile_without_kovan_fails_diagnosis_without_repair(self):
+        (self.target / ".git").mkdir()
+        self.local("install", "--default", "--global", "--execute")
+        agent = self.home / ".codex/agents/kovan.toml"
+        agent.unlink()
+        before = snapshot(self.home)
+        self.local("doctor", "--global", ok=False)
+        self.assertEqual(snapshot(self.home), before)
+
     def test_native_skill_without_manual_host(self):
         self.local("install", "--kael-skill", "--execute", ok=False)
         self.assertEqual(snapshot(self.home), self.initial)
@@ -296,6 +314,7 @@ class CodexProjectTests(unittest.TestCase):
         self.assertEqual(set(preview["changes"]), {*project.SKILL_FILES, project.STATE})
         self.assertEqual(snapshot(self.home), before)
         self.local("install", "--kael-skill", "--execute")
+        self.check_code_authorship(self.target / ".agents/skills/kael/SKILL.md")
         state = self.local("doctor")
         self.assertTrue(state["matches_source"])
         self.assertEqual(state["pilot"], "blocked")

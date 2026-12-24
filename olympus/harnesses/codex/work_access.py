@@ -70,6 +70,7 @@ def subscription(client, model):
     _usage(snapshot, model, complete=True)
     identity = (account.get("userId"), _workspace(account, snapshot), owner.get("planType"))
     _check(all(value is None or isinstance(value, str) and value.strip() for value in identity))
+    _check(snapshot["rateLimits"].get("planType") in (None, owner.get("planType")))
     return identity
 
 

@@ -180,7 +180,21 @@ incompatible, la vista previa se detiene.
 
 ## 🧭 Elige cómo iniciar Kael
 
-🧪 **Requiere OlympusAgents v0.21.0 o posterior.** Compruébalo con `olympus version`.
+💬 **Adaptativo · Kael global.** Si pegas una función y pides una corrección sencilla de bajo
+riesgo, Kael puede sugerir un diff en el chat. Debe indicar que no lo ha verificado. Para cambios
+en varios archivos, trabajo sensible o tareas que requieran pruebas, la guía le pide delegar en
+Kovan. Si no puede hacerlo, debe explicar el bloqueo. El perfil global no aplica cambios.
+
+🔒 **Estricto · propuesta de Kovan.** [Pide un parche](#work) con `--file` o `--new`.
+Olympus solo exporta el parche si verifica que Kovan lo entregó para esa tarea. El resumen de
+Kael no sustituye al parche. Tú decides si lo aplicas. Usar solo `--context` permite consultas.
+
+🔎 Ejecuta `olympus codex doctor --global --json` y busca `"delegation_policy": "adaptive"`.
+Si tienes una versión anterior, [revisa la actualización](#update) antes de continuar.
+El perfil de proyecto y la skill explícita mantienen la delegación de código a Kovan.
+
+🧪 **La activación global requiere OlympusAgents v0.21.0 o posterior.** Usa `olympus version`.
+La v0.21.0 es anterior al modo adaptativo. Comprueba la política con `doctor` como se indica arriba.
 Cierra Codex y abre PowerShell en la raíz de un repositorio Git de confianza.
 Guarda una copia de tus instrucciones. Estas tres opciones funcionan sin crear `host.toml` a mano.
 
@@ -270,6 +284,8 @@ Consulta aparte `evospec_direct.installation`. El valor `files_match` indica que
 coincide con su manifiesto. `doctor` permite comparar [rutas y observaciones][snapshots].
 Sin evidencia verás `unknown`. Ambos comandos funcionan sin ejecutar EvoSpec, iniciar un modelo
 ni comprobar permisos en vivo.
+
+<a id="update"></a>
 
 ## 🔄 Actualiza o vuelve atrás
 

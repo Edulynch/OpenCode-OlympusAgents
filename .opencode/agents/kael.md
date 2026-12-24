@@ -4,6 +4,18 @@ description: "Kael — The Orchestrator. Primary OpenCode V2 orchestrator for sc
 mode: primary
 model: "openai/gpt-6.2-sol#high"
 permissions:
+  - action: opencode_*
+    resource: "*"
+    effect: deny
+  - action: generate_*
+    resource: "*"
+    effect: deny
+  - action: classify
+    resource: "*"
+    effect: deny
+  - action: patch
+    resource: "*"
+    effect: deny
   - action: apply_patch
     resource: "*"
     effect: deny
@@ -449,6 +461,12 @@ stable cross-release guarantee. Canonical direct-child identities:
 Preserve original session IDs and consume every required terminal result before
 final synthesis. Never claim work is active, terminal, or idle without current
 evidence.
+
+Pass explicit user authority for any process intended to outlive the task
+in the assignment. Otherwise require Kovan to wait for completion. Relay
+active or unverified processes to the user, including purpose, verified
+identifiers when available, remaining effects and safe follow-up. An idle
+OpenCode session or a switch to Atlas cannot prove process exit.
 
 ## Human Question Barrier
 

@@ -102,6 +102,101 @@ The stable role IDs are `kael`, `atlas`, `veyra`, `kovan`, `vera`, and `talos`.
 The exact captions shown by OpenCode's native agent selector have not been
 verified; use the stable IDs rather than treating selector text as a contract.
 
+### OpenCode permission checks
+
+Kael, Atlas, Kovan, Vera and Veyra inherit file read permissions from
+OpenCode. A specific read denial in your profile still applies. Talos
+works from supplied evidence and denies file reads. Atlas cannot launch
+children. A standard OpenCode launch leaves existing workers' permissions
+intact when you switch to Atlas. Finish active workers before changing
+authority, including commands already running in the background.
+
+Kovan has explicit edit and shell permissions for trusted projects.
+OpenCode 2.6.7 applies the last matching rule. A global file edit denial
+can be overridden by Kovan's agent rules. Apply restrictions to the
+session before dispatch and verify effective permissions. File tool
+restrictions alone do not limit what a shell command can access.
+
+### Start Kael on Build and Atlas on Plan
+
+With the current Olympus CLI and agents installed, open a trusted project
+and use OpenCode 2.6.7. This opt-in path was verified on Windows.
+
+```powershell
+olympus opencode native --check
+olympus opencode native
+```
+
+The first command starts and verifies a private local server, then exits
+without submitting a prompt. The second repeats the checks and opens the
+OpenCode terminal on the verified server. Select Kael for coordination
+and Atlas for analysis. Kael keeps Build's native model instructions and
+the installed Olympus rules. Atlas receives Plan's entry and exit notices,
+keeps plans in chat and cannot delegate or write plan files. The original
+Build and Plan agents keep their own settings.
+
+The native launcher checks each Olympus worker against its current parent
+when evaluating permissions, before tool calls and on resume. The parent
+must still be Kael and both sessions must have identical session rules in
+the same order. If the rules differ, leave the worker stopped. Review the
+current scope in Kael and start a new child if authorized. Worker forks
+cannot substitute for a fresh child. These checks also apply to sessions
+created before launch and after a server restart.
+
+The native terminal checks the session and its children before switching
+to Atlas. Active turns, running shells (including background shells) and
+pending permissions block the switch. The launcher leaves the current
+agent selected and never decides an approval or cancels work for you.
+Once Atlas is active, the worker checks block further tool calls.
+
+The selector can preview Atlas before you submit. If the terminal shows
+`Failed to prepare session` with status `409`, resolve pending requests,
+wait for work to finish and retry the draft. After an interruption, wait
+for actual exit and check side effects. Status `503` means the launcher
+could not verify work state. Check the local server before retrying.
+
+The check runs on the launcher's authenticated loopback connection for
+one project. An active shell with no identifiable owner also blocks the
+switch. OpenCode cannot account for detached processes it no longer
+tracks. Direct connections, other servers and internal plugin actions
+are outside this terminal check.
+
+Kovan waits for required work to finish. If you want an independent
+process to stay running after the task, explicitly authorize that outcome
+for the specific process. Kael passes that scope to Kovan and reports any
+remaining or unverified process, its purpose, known identifier, possible
+effects and how to check or stop it safely. These are agent instructions.
+The launcher cannot enforce them for processes outside OpenCode's tracking.
+
+On Windows, a launcher can return exit code zero while its child process
+continues writing files. Restarting the OpenCode server can leave that
+child running. For work that must finish before switching, keep the
+command in the foreground or use `Start-Process -Wait` in PowerShell.
+If a process was already detached, verify its exit and check its effects
+before selecting Atlas.
+
+When Kael delegates to Kovan, direct foreground shell calls include the
+exit code observed by OpenCode. Kael also receives a separate summary in
+completion order with the last 64 calls and the number omitted. A zero
+code still requires checking the requested result. Missing or conflicting
+codes are unknown. Background launches are pending and Code Mode is outside
+this report. The launcher keeps up to 128 active child records and 128
+recent reports in memory. Restarting the server clears them.
+
+Both commands load the current directory's OpenCode configuration and
+plugins. Use a fresh launch for each project and restart after changing
+configuration. The launcher uses normal OpenCode accounts and session
+storage. Its temporary instructions and authenticated loopback server
+last for the process. Exit the terminal normally to stop the server.
+Running `opencode` directly uses the existing rendered agents.
+
+If verification fails, the terminal stays closed. Check the exact OpenCode
+version, the installed agent resources and local overrides. An existing
+`OPENCODE_CONFIG_CONTENT` is never replaced. Use a separate terminal
+without an inline override only if the same required restrictions are
+already present in the profile. The launcher does not install the lab's
+test-only controls or change the user's global settings.
+
 ## Task results and handoffs
 
 For operational updates, use localized human-facing **Status** followed by a

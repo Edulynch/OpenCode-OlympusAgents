@@ -1,17 +1,19 @@
 """Capability evidence from disposable profiles and local protocol fixtures."""
 
-from contextlib import redirect_stdout
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from http.client import HTTPConnection
+from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.parse import urlsplit
 
 from olympus import cli
 from olympus.harnesses.codex import work_client, work_session
 from olympus.harnesses.codex.changes import WorkError
-from olympus.harnesses.opencode import inventory
+from olympus.harnesses.opencode import inventory, native_session, transition
 
 
 def agent(role):
@@ -170,6 +172,115 @@ class CapabilityReportTests(unittest.TestCase):
         atlas["permissions"] = [dict(action="shell", resource="*", effect="ask")]
         result = self.inspect([atlas], "--role", "atlas", "--effect", "shell")
         self.assertEqual((result["readiness"], result["code"]), ("BLOCKED", "role_denied"))
+
+
+class NativePrimaryTests(unittest.TestCase):
+    def test_atlas_checks_only_related_work_and_unattributed_shells(self):
+        state = {
+            "session/active": {"ses_other": {}},
+            "permission/request": [],
+            "shell": [],
+            "session/ses_child": {"id": "ses_child", "parentID": "ses_root"},
+            "session/ses_nested": {"id": "ses_nested", "parentID": "ses_child"},
+            "session/ses_other": {"id": "ses_other"},
+        }
+
+        def check():
+            return transition.blocker(state.__getitem__, "ses_root")
+
+        self.assertIsNone(check())
+        state["session/active"]["ses_nested"] = {}
+        self.assertTrue(check())
+        state["session/active"].clear()
+        state["permission/request"].append({"sessionID": "ses_child"})
+        self.assertTrue(check())
+        state["permission/request"].clear()
+        shell = {"status": "running", "metadata": {}}
+        state["shell"].append(shell)
+        self.assertTrue(check())
+        shell["metadata"]["sessionID"] = "ses_other"
+        self.assertIsNone(check())
+        shell["metadata"]["sessionID"] = "ses_child"
+        self.assertTrue(check())
+        shell["status"] = "exited"
+        self.assertIsNone(check())
+
+    def test_atlas_rejects_unverifiable_state(self):
+        state = {
+            "session/active": {"ses_child": {}},
+            "permission/request": [],
+            "shell": [],
+            "session/ses_child": {"id": "ses_child", "parentID": "ses_child"},
+        }
+        with self.assertRaises(transition.Unverified):
+            transition.blocker(state.__getitem__, "ses_root")
+        state["session/active"] = []
+        with self.assertRaises(transition.Unverified):
+            transition.blocker(state.__getitem__, "ses_root")
+
+    def test_guard_rejects_wrong_credentials_and_unavailable_state(self):
+        client = {
+            "OPENCODE_SERVER_USERNAME": "fixture",
+            "OPENCODE_SERVER_PASSWORD": "local",
+        }
+        backend = {**client, "OPENCODE_SERVER_PASSWORD": "private"}
+        with transition.guarded("http://127.0.0.1:1", backend, client) as url:
+
+            def attempt(password):
+                connection = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=3)
+                try:
+                    connection.request(
+                        "POST",
+                        "/api/session/ses_root/agent",
+                        json.dumps({"agent": "atlas"}),
+                        {"Authorization": transition.authorization(password)},
+                    )
+                    with connection.getresponse() as response:
+                        return response.status
+                finally:
+                    connection.close()
+
+            with patch.object(
+                transition, "HTTPConnection", side_effect=OSError
+            ) as upstream:
+                self.assertEqual(attempt(backend), 401)
+                upstream.assert_not_called()
+                self.assertEqual(attempt(client), 503)
+                self.assertEqual(upstream.call_count, 1)
+
+    def test_native_check_is_explicit(self):
+        with patch.object(native_session, "run", return_value=0) as launch:
+            self.assertEqual(cli.main(["opencode", "native", "--check"]), 0)
+            launch.assert_called_once_with(True)
+
+    def test_inline_config_preserved(self):
+        with patch("subprocess.Popen", side_effect=AssertionError("unexpected process")):
+            with self.assertRaisesRegex(ValueError, "inline"):
+                with native_session.activate("unused", {"OPENCODE_CONFIG_CONTENT": "{}"}):
+                    self.fail("Conflicting configuration started")
+
+    def test_activation_is_bound_to_original_policy_and_transitions(self):
+        agents = {"plan": {"instructions": {"selected": "enter", "unselected": "exit"}}, "build": {}}
+        for role in ("kael", "atlas"):
+            agents[role] = dict(mode="all" if role == "atlas" else "primary",
+                                system="# " + role.title() + " fixture",
+                                permissions=[dict(action="*", resource="*", effect="deny")])
+        rows = json.loads(json.dumps(agents))
+        for role in ("kael", "atlas"):
+            row = rows[role]
+            row["name"] = role.title()
+            row["instructions"] = {"selected": "enter " + row.pop("system"), "unselected": "exit"}
+        native_session.verify(agents, rows)
+        rows["atlas"]["instructions"]["unselected"] = "other"
+        with self.assertRaisesRegex(ValueError, "Plan transitions"):
+            native_session.verify(agents, rows)
+        rows["atlas"]["instructions"]["unselected"] = "exit"
+        rows["build"]["permissions"] = []
+        with self.assertRaisesRegex(ValueError, "permissions"):
+            native_session.verify(agents, rows)
+        agents["atlas"]["permissions"].append(dict(action="subagent", resource="kovan", effect="allow"))
+        with self.assertRaisesRegex(ValueError, "subagent"):
+            native_session.prompts(agents)
 
 
 class DispatchTests(unittest.TestCase):

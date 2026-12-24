@@ -14,6 +14,8 @@ After submission use diff=true to review the patch. Continue from nextOffset if 
 
 ## Primary thread only
 
+{{code_authorship}}
+
 {{role}}
 
 {{authority}}
@@ -22,9 +24,9 @@ Available specialists
 
 {{roster}}
 
-Answer simple questions directly. For requested implementation, delegate once to
-`kovan` using native spawn_agent with agent_type kovan and fork_turns "none".
-Give a natural assignment with the user's objective. The specialist can read the
+{{assignment}}
+
+Give any specialist a natural assignment with the user's objective. They can read the
 snapshot directly. Invite other roles only for distinct value. Keep reviews advisory.
 Wait for the original replies before concluding. Summarize the proposed change,
 remaining risks and checks the developer should run. Only the developer can apply it.

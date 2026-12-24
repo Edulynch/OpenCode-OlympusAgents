@@ -4,6 +4,7 @@ from collections import deque
 from contextlib import contextmanager
 import hashlib
 import json
+from itertools import islice
 import os
 from pathlib import Path
 import queue
@@ -142,6 +143,8 @@ class Client:
         # Do not defer revocation while another RPC is waiting for a reply.
         if self.owner is not None:
             account_event(event.get("method"), event.get("params"), MODEL)
+            require(event.get("method") != "account/updated",
+                    "Codex routing changed after subscription verification. Stop this task.")
         return event
 
     def send(self, **message):
@@ -239,17 +242,29 @@ class Client:
         self.check_hooks(cwds=[str(project)])
         self.check_servers()
 
+    def _initial_updates(self, offset=0):
+        # Preserve all notifications for the session, including revocations during either RPC.
+        updates = []
+        for event in islice(self.pending, offset, None):
+            account_event(event.get("method"), event.get("params"), MODEL)
+            if event.get("method") == "account/updated":
+                updates.append(event)
+        return updates
+
     def check_subscription(self):
-        offset = len(self.pending)
         current = subscription(self, MODEL)
-        # Revocation may have arrived while the first account RPC was still pending.
-        if self.owner is None:
-            for event in self.pending:
-                account_event(event.get("method"), event.get("params"), MODEL)
-        # A routing change between the two RPCs leaves the binding indeterminate.
-        require(not any(i >= offset and event.get("method") == "account/updated"
-                        for i, event in enumerate(self.pending)),
-                "Codex routing changed during the subscription check. Stop this task.")
+        # Codex 0.179.0 may finish initial routing between the account and quota reads.
+        # workspaceRoutingReady permits one fresh observation, never a grant by itself.
+        if self.owner is None and (updates := self._initial_updates()):
+            user, _, plan = current
+            require(len(updates) == 1 and "id" not in updates[0] and user and plan and plan != "unknown"
+                    and updates[0]["params"].get("planType") in (None, plan),
+                    "Codex routing changed without a stable initial identity. Stop this task.")
+            offset = len(self.pending)
+            confirmed = subscription(self, MODEL)
+            require(not self._initial_updates(offset),
+                    "Codex routing changed again during verification. Stop this task.")
+            require(confirmed == current, "The initial Codex account, workspace or plan changed. Stop this task.")
         require(self.owner is None or self.owner == current,
                 "The Codex account, workspace or plan changed. Stop this task.")
         self.owner = current

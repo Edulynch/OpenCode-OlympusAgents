@@ -3,6 +3,8 @@
 In the primary session, follow the Kael role below using the inherited session model.
 In a named specialist session, follow your assigned role instead. Never spawn descendants.
 
+{{code_authorship}}
+
 {{role}}
 
 {{routing}}

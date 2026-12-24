@@ -142,6 +142,8 @@ def _show(report):
             print("Add --execute to use the native account command in the separate profile.")
         return
     print(f"Olympus · Codex {report['mode']} · {report['model']} · {report['delivery']}")
+    if report["delegation_policy"] == "strict":
+        print("Strict · Only a patch with a verified Kovan receipt can be exported for review.")
     for item in report["files"]:
         print(f"  {item['access']:7s} {item['file']} ({item['bytes']} bytes)")
     if report["mode"] == "preview":
@@ -167,6 +169,7 @@ def run(args, root, renderer):
         if args.action == "work":
             report["route"] = "isolated_proposal"
             proposal = bool(args.file or args.new)
+            report["delegation_policy"] = "strict" if proposal else "advisory"
             report["capability"] = readiness.describe(
                 "codex", report["route"], "kael", "propose" if proposal else "read",
                 "LIMITED", "Preview checks selected files and prepares instructions only.",

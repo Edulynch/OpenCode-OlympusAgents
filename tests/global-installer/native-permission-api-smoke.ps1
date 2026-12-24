@@ -857,6 +857,12 @@ Write-Output '__CASE___DONE'
                 $fixtureConfig.plugins = @(@{ package=$oaDeadlinePlugin; options=$pluginOptions })
             }
         }
+        if ($NativeToolRead) {
+            $fixtureConfig.permissions = @(
+                @{ action='read'; resource='private.txt'; effect='deny' }
+                @{ action='webfetch'; resource='*'; effect='deny' }
+            )
+        }
         $env:OPENCODE_CONFIG_CONTENT = ($fixtureConfig | ConvertTo-Json -Depth 15 -Compress)
     }
 
@@ -984,6 +990,36 @@ Write-Output '__CASE___DONE'
     }
     $sessionId = [string]$sessionObject.id
     if (-not $sessionId) { Fail 'Session creation returned a blank ID.' }
+
+    if ($NativeToolRead) {
+        foreach ($role in @('atlas','kael','kovan','vera','veyra')) {
+            if (@($registeredAgentIds | Where-Object { $_ -ceq $role }).Count -ne 1) {
+                Fail "Expected one installed $role agent."
+            }
+            $checks = @(
+                @{ action='read'; resource='private.txt'; expected='deny' }
+                @{ action='read'; resource='ordinary.txt'; expected='allow' }
+                @{ action='webfetch'; resource='*'; expected='deny' }
+            )
+            if ($role -in @('kael','atlas')) {
+                foreach ($action in @('opencode_worktree_create','opencode_session_create','patch','shell','execute','edit')) {
+                    $checks += @{ action=$action; resource='ordinary.txt'; expected='deny' }
+                }
+            }
+            if ($role -eq 'atlas') {
+                $checks += @{ action='subagent'; resource='kovan'; expected='deny' }
+            }
+            foreach ($check in $checks) {
+                $outcome = PermissionOutcome (Post-Json $client "$base/api/session/$sessionId/permission" @{
+                    agent=$role; action=$check.action; resources=@($check.resource); save=@($check.resource)
+                }) "$role $($check.action)"
+                if ($outcome.effect -cne $check.expected) {
+                    Fail "$role $($check.action) $($check.resource) expected $($check.expected), got $($outcome.effect)."
+                }
+            }
+        }
+        Write-Output 'NATIVE_INSTALLED_READ_POLICY: PASS'
+    }
 
     $allowedPattern = $allowedRoot.Replace('\', '/').TrimEnd('/') + '/*'
     $forbiddenPattern = $forbiddenRoot.Replace('\', '/').TrimEnd('/') + '/*'

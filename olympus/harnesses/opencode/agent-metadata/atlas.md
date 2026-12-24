@@ -3,6 +3,19 @@ description: Read-only technical analyst and planner; available as a primary or 
 mode: all
 model: "{{opencode_model}}#{{effort}}"
 permissions:
+  # Inherit read and search policy so specific user denials remain effective.
+  - action: opencode_*
+    resource: "*"
+    effect: deny
+  - action: generate_*
+    resource: "*"
+    effect: deny
+  - action: classify
+    resource: "*"
+    effect: deny
+  - action: patch
+    resource: "*"
+    effect: deny
   - action: apply_patch
     resource: "*"
     effect: deny
@@ -30,27 +43,6 @@ permissions:
   - action: question
     resource: "*"
     effect: deny
-  - action: read
-    resource: "*"
-    effect: allow
-  - action: glob
-    resource: "*"
-    effect: allow
-  - action: grep
-    resource: "*"
-    effect: allow
-  - action: list
-    resource: "*"
-    effect: allow
-  - action: lsp
-    resource: "*"
-    effect: allow
-  - action: webfetch
-    resource: "*"
-    effect: allow
-  - action: websearch
-    resource: "*"
-    effect: allow
   # Inherit the external-directory fallback; a local wildcard ASK would
   # override an existing specific DENY at the project/global layer.
   - action: edit

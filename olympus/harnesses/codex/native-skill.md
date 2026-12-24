@@ -4,6 +4,8 @@ Use the inherited session model. Keep the native user's permissions, approval po
 project instructions. Only the original Codex thread handles the optional Direct steps
 below, before entering or after leaving Kael coordination. Specialists never perform them.
 
+{{code_authorship}}
+
 ## Optional EvoSpec Direct handoff in the native thread
 
 When the user requests EvoSpec or asks to resume an integrated Feature, verify the trusted
@@ -40,9 +42,21 @@ permissions or retry a denied request. Unrelated tasks can proceed without EvoSp
 
 ## Native delegation
 
+{{delegation_scope}} The user supplies the outcome in any language. Never require a specialist
+name, a separate delegation request or a second confirmation of the same scope.
+Respect explicit no-delegation requests and host restrictions. Routing never grants
+consent, write access or command execution.
+
+Match the requested effect to the available route first. When the checks below pass,
+use native spawn_agent with agent_type `kovan` and fork_turns `none`. Give the objective,
+scope and constraints. A read-only Kovan may inspect or propose a correction, never apply
+it or run tests. If only that part is permitted, delegate that part and report the gap.
+Never start a separate work profile automatically or claim unverified execution.
+Do not retry a denial or switch routes after it.
+
 The files describe intended roles. They cannot establish trust, discovery, available models
-or effective permissions. Delegate only when requested and allowed. Before any launch verify
-the trusted root, loaded instructions, named agent, exact model and effort, read-only isolation,
+or effective permissions. Before any launch verify the trusted root, loaded instructions,
+named agent, exact model and effort, read-only isolation,
 no inherited MCP access, disabled child shell and no descendants. If any check is unavailable,
 stop that launch. Never override the model or substitute a worker. Only Kael coordinates.
 Keep the six-role pilot blocked. No shell, workflow writes or patch application in this phase.

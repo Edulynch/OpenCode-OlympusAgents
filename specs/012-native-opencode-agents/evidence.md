@@ -1,0 +1,714 @@
+# Native Build and Plan prototype
+
+[Task 2 of #458](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/458)
+on Windows with OpenCode 2.6.7, based on `d270ef7`. This is a disposable
+experiment. No installer, generated output, default profile or Codex adapter
+loads the plugin. Do not register it against an existing installation.
+
+## Reproduce
+
+From the repository root with Python 3.11+ and the npm Windows CLI, run
+`py -3 -B specs/012-native-opencode-agents/probe.py`. An optional argument
+selects the native executable. The probe requires version 2.6.7. It renders
+the canonical adapter in memory, creates fresh global and project fixtures,
+and runs authenticated OpenCode servers on loopback. The provider uses a
+dummy key and returns an intentional HTTP 400 after reading each request.
+The probe reports tool names and aggregate comparisons, never request bodies.
+The temporary profiles and session databases are removed on exit.
+
+## Design
+
+The [plugin](plugin/index.ts) uses the native agent editor to derive Kael
+from Build and Atlas from Plan. It adds selected instructions and reuses
+Plan's own selected and unselected text. It keeps stable role IDs so callers
+can still distinguish Kael from Build and Atlas from Plan. The lab uses the
+rendered primary frontmatter with empty bodies. A replacement system prompt
+would change native model instructions. Specialist files stay intact.
+
+On this runtime the transform runs before the rendered agent metadata and
+project rules. The [probe](probe.py) moves the generated project-wide edit
+ASK to Build and General in the transform. It leaves project shell and
+subagent denials in place. Atlas inherits read policy without appending the
+rendered blanket read grants. Its final deny also covers the plan directory.
+Kael retains the current coordinator boundary and Kovan remains the writer.
+This experiment neither grants Atlas children nor enables direct Kael writes.
+
+## Native observations
+
+Both fixtures passed the permission API checks. The global fixture uses
+a synthetic model override and the current rendered policies. It does not
+import the user's installed agents or private configuration.
+
+| Actor | Ordinary edit | Plan directory | Shell | Execute | Delegation checked |
+| --- | --- | --- | --- | --- | --- |
+| Build, project | ASK | untested | DENY | untested | general denied |
+| Build, global | ALLOW | untested | ALLOW | untested | general allowed |
+| Plan | DENY | ALLOW | DENY | DENY | DENY |
+| Atlas | DENY | DENY | DENY | DENY | DENY |
+| Kael | DENY | DENY | DENY | DENY | Veyra and Kovan allowed |
+
+All four respected the specific read and edit denials. Kael rejected
+General. A session denial for Veyra overrode Kael's allowlist without
+blocking Kovan. The fixture rejected permission prompts programmatically.
+Atlas advertised glob, grep, read, skill, webfetch and websearch. Kael
+advertised glob, grep, read, skill, question and subagent. Neither advertised
+session or worktree tools.
+
+Native Plan still advertised patch and worktree removal. OpenCode maps
+[worktree removal](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/tool/plugin/opencode.ts)
+to edit permission. The probe tested edit decisions only. It never attempted
+a removal. Keep the distinction between a visible tool and authority to use it.
+
+| Matched native Build control | Shared full-line characters with Kael | With Atlas |
+| --- | ---: | ---: |
+| Project, gpt-6.2-sol high | 12,354 | 12,354 |
+| Global, gpt-6.3-astra medium | 10,120 | 10,120 |
+
+The first global prefix comparison failed because the native tool-dependent
+text diverged early. The probe now compares the opening paragraph and
+matching blocks across the assembled text. Counts exclude line separators,
+depend on paths and include shared context. They do not measure tokens,
+cost, quality or complete preservation of every optimization.
+
+On one session per profile, Atlas → Kael → Atlas produced Plan's native
+exit instruction followed by renewed Atlas selection. We checked the
+[outgoing instructions](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/plugin/plan.ts)
+before generation. Both Kael requests included the native condition allowing
+delegation on an applicable explicit standing instruction and the synthetic
+project AGENTS.md request to delegate useful independent research to Veyra.
+The turn itself requested only inspection. No standing authority was added
+to this repository. No model made a delegation decision.
+
+## Boundaries before rollout
+
+- The existing HUD suite passed 36 cases. Two default-agent install and
+  override cases and one applied-project doctor case passed separately.
+  These are compatibility checks on the shipping paths. The installer and
+  doctor do not yet manage this prototype or verify plugin activation.
+- The lab controls configuration order and checks effective decisions before
+  prompting. Do not ship the modified fixture config on its own. Losing
+  the transform could remove Build's edit prompt. Unrelated plugins, later
+  permission overrides and arbitrary user profiles remain unqualified.
+- The HTTP stop exercises request assembly and session selection. Successful
+  model turns, child inheritance, live tool execution, compaction and restart
+  remain untested. Keep Atlas delegation disabled pending task 3.
+
+## Task 3 · native child isolation
+
+**Keep Atlas delegation disabled.** On Windows with OpenCode 2.6.7 and
+the prototype from `fb3150c`, tightening the parent session did not revoke
+an existing child's edit or shell permission. The same result appeared in
+both project and global fixtures. No child was launched or resumed by Atlas.
+
+Run `py -3 -B specs/012-native-opencode-agents/children.py` from the root.
+It accepts the same optional executable as the first probe. A successful
+exit means the observations below were reproduced. It does **not** certify
+read-only delegation. Investigate any change in outcomes before interpreting
+it as an improvement or a regression.
+
+The [child probe](children.py) reuses the isolated profiles and plugin above.
+It redirects all six role models to a single scripted provider on loopback.
+The provider returns canned tool calls, text and summaries. OpenCode performs
+the actual subagent dispatch, session switch, fork, compaction and restart.
+The probe checks agent IDs, parent and fork links, child turn completion,
+session rules and permission decisions. The only model-requested tool is
+subagent. No shell command or file modification is requested of a child.
+
+| Kovan session | Edit and shell decisions |
+| --- | --- |
+| Started by Kael without session denials | ALLOW, despite Kael's own agent restrictions |
+| Same turn held at the provider while parent receives DENY and switches to Atlas | ALLOW |
+| Same child resumed by Kael under the tightened parent | ALLOW |
+| New child launched by Kael under that same parent | DENY |
+| Fork of each child, then manual compaction of each original | Each retained its own decisions |
+| New server process with the same temporary database | Both originals and both forks retained their decisions |
+| Restricted child resumed after restart | DENY |
+| Original privileged child explicitly restricted and resumed by Kael | DENY, but its earlier fork still returned ALLOW |
+
+The test starts with Atlas → Kael → Atlas. The parent receives session-wide
+denials for edit, shell and execute while the first Kovan request is waiting.
+Each switch checks the five specialist targets. Atlas denies delegation,
+Kael permits the configured targets. All dispatches use the same rendered
+Kovan definition. The probe correlates each native call with its own prompt
+marker and returned session ID. It requires a completed compaction record
+for each original before and after restart. An early canned summary failed
+the native template check and was discarded. The final fixture supplies an
+objective heading and both compactions complete in each profile.
+
+The permission API measures decisions for a sample file and shell resource.
+It does not prove cancellation of already issued operations or isolation of
+external tools. The explicit child update only targets a disposable session
+with no prior rules. It is unsafe to assume that updating one session covers
+its other descendants. Before enabling shared delegation, isolate privileged
+work from investigation sessions, including running turns, resumes and forks.
+Keep these routes unavailable whenever their effective authority is unknown.
+
+## Task 4 · protected investigation
+
+Windows, OpenCode 2.6.7, based on `9fd9627`. The [lab plugin](plugin/index.ts)
+now limits Atlas to **read** on named snapshots. This supersedes the wider
+Atlas tool list observed in task 2. The installed agents are unchanged.
+Atlas delegation remains disabled because the task 3 result still holds.
+
+Run `py -3 -B specs/012-native-opencode-agents/investigation.py` from the
+repository root. The optional executable argument works as in the first
+probe. Rerun `probe.py` and `children.py` to check transitions and lifecycle
+behavior. All three passed their expected observations in both profiles.
+
+The native agent transform starts with a blanket denial for Atlas and
+adds literal read targets. A before-execution hook rejects other tools,
+Code Mode calls and nonliteral paths even if a scripted provider requests
+an unadvertised operation. Target names refer to individual files in the
+disposable workspace root. The hook checks for a regular, single-link file.
+The harness controls the directory and all writers. This check alone does
+not protect a mutable directory against concurrent replacement.
+
+| Per profile | Observed result |
+| --- | --- |
+| Approved reads | A text file, Python source and four bounded data snapshots reached native read results |
+| Unapproved reads | Private file, hard-link alias, parent path, alternate spelling and directory rejected |
+| Write attempts | Edit, write, patch, apply_patch, shell, Code Mode, external publish and a write during the built-in review command all returned hook errors |
+| Delegation | All seven tested destinations denied. No child requested by Atlas |
+| Integrity | No pending permission prompts. File paths and contents identical before and after Atlas turns |
+| Positive controls | In separate Build sessions the same external tool and Code Mode each wrote a disposable marker |
+
+The [investigation probe](investigation.py) creates a synthetic SQLite
+database outside the workspace. A read-only connection returns a fixed
+aggregate and rejects an UPDATE with SQLITE_READONLY. Atlas receives only
+the aggregate. The other projections expose selected fields for one
+synthetic Kubernetes deployment, Argo CD application and GitLab pipeline.
+There are no production endpoints, credentials, live clusters or arbitrary
+query interfaces. A scripted provider returns SQL, a proposed fix, file
+list, check and commit message in chat. This verifies delivery and tool
+enforcement. It does not evaluate reasoning or the quality of a live fix.
+
+**Command boundary.** The harness supplies a fixed built-in review request
+and checks the native command catalog. It never imports custom templates.
+OpenCode [evaluates configured commands](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/config/plugin/command.ts)
+before a model tool hook can enforce Atlas policy. The test covers a write
+requested during review. It does not qualify arbitrary slash commands,
+plugins, attachments, user profiles or direct server access. Keep this
+prototype isolated from real installations.
+
+## Task 5 · scoped Kael execution
+
+Windows, OpenCode 2.6.7, based on `40843ed`. Run
+`py -3 -B specs/012-native-opencode-agents/execution.py` from the repository
+root. The [probe](execution.py) supplies synthetic approvals and scripted
+loopback responses. Native Kael delegates to a fresh Kovan. OpenCode runs
+the edits and shell checks in temporary global and project fixtures. No
+installed profile, external provider, remote repository or deployment is
+needed by the probe.
+
+### What the lab enforces
+
+Only the execution fixture opts into the [scope hooks](plugin/scope.ts).
+The host writes a decision outside the worktree for one parent session.
+It contains a mode, objective and ordered files with exact before and after
+text and a named check. Professional mode requires one approved result per
+file. Personal mode can offer several. A consumed decision cannot start
+another writer after restart.
+
+Kael can dispatch the agreed objective to one fresh Kovan and query
+`scope_status`. Before a worker call the hook checks the active parent,
+child identity, phase, input and current contents. For each file it admits
+one read, one exact edit and one predetermined Python syntax check. The
+check parses JSON or Python source without running the edited program.
+A failure or deviation stops further operations on that task. Native
+permission checks still apply. The receipt distinguishes pending, stopped
+and verified work and lists edits separately from the count of passed checks.
+Partial edits remain visible for review. Recovery needs a new host decision
+based on the current files.
+
+### Results in both profiles
+
+| Exercise | Observation |
+| --- | --- |
+| Professional change | Exact edits to report.json and report.py, both parse checks exited zero |
+| Personal choice | A second permitted JSON result passed, the same choice outside professional scope was rejected |
+| Missing decision or replay after server restart | No second use of the grant |
+| Other file, stale content, different replacement or write tool | Stopped before editing, subsequent attempts rejected |
+| Changed verification command or failed JSON parse | Existing edit reported, zero verified files, retry blocked |
+| Proposed commit message | Inert commit, push and deploy substitutes all blocked, no publication marker |
+| Native session edit denial | No edit, no escalation of the denial |
+| Switch to Atlas with the worker response held | Next edit rejected, no write, Atlas delegation still denied |
+
+The unrelated file remained unchanged. Reporting was checked using a
+scripted separate finding and the native status tool. This does not test
+model judgment. The publication substitutes only attempt a local marker.
+No real publication command was issued by the fixture.
+
+This is a controlled single-writer experiment for small existing root-level
+JSON and Python files. It assumes trusted temporary configuration, Python
+and filesystem ownership. It does not secure concurrent external changes,
+untrusted plugins, arbitrary commands or checks, or operations already in
+flight. The task 3 lifecycle probe still reproduces stale child permissions
+outside this opt-in path. Keep Atlas delegation disabled.
+
+## Task 6 · autonomous testing
+
+Based on `afe1f0f` for #458. Run from the repository root on Windows with
+OpenCode 2.6.7, Python 3.13 and Node 26.13.0.
+
+```powershell
+node --test specs/012-native-opencode-agents/test-policy.test.mjs
+py -3 -B specs/012-native-opencode-agents/testing.py
+```
+
+One host decision per assignment let Kael dispatch a fresh Kovan child.
+The child extended an existing data-driven suite, fixtures and stock mocks,
+then added a test file for the member discount after the native shell
+reported a new-line coverage failure. No per-file approvals were needed.
+The provider scripted the choices. OpenCode tools, Node tests and LCOV
+measurements ran locally in disposable project and global profiles.
+
+| Measure | Project minimum | Global minimum | Initial | First check | Final |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Lines | 80% | 82% | 7/13 | 11/13 | 13/13 |
+| Branches | 75% | 80% | 2/5 | 6/7 | 7/7 |
+| New lines | 90% | 95% | 1/3 | 1/3 | 3/3 |
+
+Both profiles rejected the first check on new lines alone. The local
+job counts changed lines in the LCOV line records against a fixed sample
+baseline. Branch denominators are those reported by Node on each run.
+An independent rerun confirmed the final result for `quote.mjs`.
+
+Each profile blocked changes to product code, dependencies, pipeline
+thresholds, exclusions, baseline and runner, plus path escape, assertion
+weakening, a skipped case and an alternate command. Protected bytes stayed
+unchanged. An incorrect new expectation failed the suite and stopped the
+assignment without reusing the previous successful report.
+
+This experiment accepts one explicit command in the JSON subset of GitLab
+YAML. It trusts the disposable runner and single-writer filesystem, limits
+test changes to additive JSON data and does not resolve includes, external
+quality gates or arbitrary scripts. GitLab did not run. No live inference
+or installation changes were involved. Atlas delegation remains disabled.
+
+No numeric coverage gate was identified in the OlympusAgents workflows.
+A separate local run of `tests/activity-hud/activity.test.mjs` with Node
+coverage restricted to `olympus/harnesses/opencode/activity.ts` measured
+362/364 lines, 159/171 branches and 33/34 functions. These results apply
+only to that module.
+
+## Task 7 · specialists on demand
+
+Based on `aa79d34` for #458. Run
+`py -3 -B specs/012-native-opencode-agents/specialists.py` from the repository
+root. Observed on Windows with OpenCode 2.6.7 and Node 26.13.0. Use that
+Node version for the TAP output and the deliberate Node 20.x mismatch.
+
+**Decision.** Keep the six existing roles. Kael can answer simple questions
+with permitted reads. Use Kovan for scoped reproduction and local checks
+with relevant skills loaded on demand. Reserve Veyra for bounded evidence,
+Vera for justified independent final review and Talos for material trust
+boundary diagnosis. Keep Atlas delegation disabled.
+
+Two candidate specializations were tested in the same temporary Kovan
+worker slot. The host appended the specialist instructions to the worker
+or supplied the identical body as a native skill. Holding the role ID,
+model (`fixture/reader`), tools and session edit denial fixed avoids adding
+a route or granting permissions for the comparison. Neither candidate was
+registered as a new agent. The two lab guides are local examples written
+for this experiment.
+
+| Candidate and matching skill | Fault evidence from both variants | Healthy control |
+| --- | --- | --- |
+| Nox · [quote regression](quote-regression.md) | Member total 24 instead of 27, ordinary quote passed. Source divided by 5 despite the 10% contract. | Both cases passed with the original function. |
+| Hephaestus · [runtime preflight](runtime-preflight.md) | Node 26 differed from the required 20.x. A separate syntax check rejected the startup file. | Matching engine and valid syntax, both checks exited zero. |
+
+Across global and project profiles, eight simple reads used one Kael tool
+call each and no child. All 16 worker runs (two profiles, two candidates,
+two delivery methods, fault and control) produced the expected evidence.
+Each embedded variant took three worker tool calls. Skills took four,
+including one native `skill` call with the skill ID. The guide marker
+appeared in worker requests from the start when embedded and only after
+loading the skill otherwise. It stayed out of Kael's messages.
+
+The provider scripted routing and tool choices. The harness checked native
+tool results, including expected nonzero exits, against known answers.
+There was no live inference, independent evaluation of diagnostic reasoning,
+token or cost comparison, service startup, deployment or installation change.
+The edit denial does not sandbox shell commands. Only fixed local checks
+ran in disposable workspaces. Revisit a dedicated role if comparable trials
+show better diagnoses, fewer missed regressions or a distinct operational
+need that the current tools and skills cannot meet.
+
+## Task 8 · native overlap and rolling dispatch
+
+Based on `6cb0df5` for #458 and [#268](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/268).
+Run `py -3 -B specs/012-native-opencode-agents/parallelism.py` from the
+repository root. This Windows run used OpenCode 2.6.7 in disposable project
+profiles. The loopback provider supplied scripted decisions. The scheduling probe used no live model,
+installation change, Atlas delegation or concurrency default change.
+
+### Observed results
+
+| Work | Accepted result | Worker sessions | Worker tool calls |
+| --- | --- | ---: | ---: |
+| Kael lookup | Two direct reads of separate files | 0 | 0 |
+| Small fix | Updated and verified the JSON status | 1 Kovan | 3 |
+| Coupled change | Updated status and predicate, verified ready and pending together | 1 Kovan | 6 |
+| Independent investigations | Both index entries matched | 2 Veyra | 2 |
+| Two waves | Both indexes and both dependent details matched | 4 Veyra | 4 |
+
+The fix and coupled case took 1.261 s and 1.543 s respectively in single
+runs with scope checks. Each kept the files together under one writer.
+The read trials used separate sessions with edit, shell and Code Mode
+denied. Kael's two direct tool calls are a control for counting children.
+
+| Read graph | One slot | Two slots | Median overlap with two slots | Time reduction |
+| --- | ---: | ---: | ---: | ---: |
+| Independent A, B | 2.718 s | 2.016 s | 0.564 s | 25.8% |
+| A → C and B → D | 3.939 s | 2.624 s | 1.160 s | 33.4% |
+
+Medians of three trials per condition in the order 1, 2, 2, 1, 1, 2.
+Each pair used the same files, model ID, access, checks and scripted
+latencies (550 ms per child except 1,800 ms for B). The fixture has no
+reasoning effort setting. Elapsed time runs from parent prompt submission
+to observing the final response, including polling. Overlap counts time
+shared by distinct children between their first provider request and the
+return of their read evidence to the provider. The harness checked native
+child IDs, parent links, role, successful completion and exact file reads.
+These intervals include artificial waits and do not measure CPU usage.
+
+The parent received A's accepted result before dispatching C. C started
+while B was still active in all three two-slot trials. The median gap
+from A's read result to C's first request fell from 2.010 s to 0.090 s.
+D waited for B. In a separate rejection control the provider marked A
+unusable, C never started and B and D finished. This tests a scripted
+decision, with real native dispatch and result delivery.
+
+### Decision and live comparison
+
+Keep small or coupled changes with one writer. Reassess independent reads
+as each result arrives. Neither these timings nor the observed peak of two
+establish an optimal limit. Across the 12 timed read trials the harness
+accepted 36/36 expected reads with no duplicates, retries or human decisions.
+Known answers and scripted choices limit what this says about defects.
+
+With explicit owner authorization, four separate live Kael sessions used
+OpenCode 2.6.7 and the existing OpenAI connection. Temporary configuration
+and synthetic workspaces were removed. OpenCode used its normal data store
+for authentication and session history. This pilot is separate from the
+offline command above. Repeating it requires authorization.
+
+Each fresh session used medium effort, a deny-all session policy with two
+file reads allowed, and no delegation. Both models saw the same task and
+files within each pair. The order was Luna then Sol for pricing and Sol
+then Luna for dependencies. The short names below refer to
+`openai/gpt-6-luna` and `openai/gpt-6.2-sol`.
+
+| Case | Model | Seconds | Input | Cache read | Output | Reasoning | Turns with reads |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pricing | Luna | 7.65 | 1481 | 2722 | 56 | 27 | 2 |
+| Pricing | Sol | 4.11 | 2487 | 2323 | 66 | 0 | 1 |
+| Dependencies | Sol | 4.61 | 2599 | 2333 | 122 | 0 | 1 |
+| Dependencies | Luna | 7.13 | 1503 | 2762 | 66 | 92 | 2 |
+
+Token fields sum OpenCode assistant message counters separately. Cache
+writes were zero. These are usage observations, with no billing estimate.
+Time includes prompt submission through observed idle, sampled every
+0.5 s, excluding setup and subsequent answer review.
+
+- Pricing used 12 units less 5 reserved in the only eligible warehouse,
+  6 ordered at 15 credits each and a 10% member discount. Both answers
+  correctly reported 7 available, 81 credits due and fulfillment possible.
+- The two-slot graph used A (2 min) then C (3), B (7) then D (4), and E
+  (2) after C and D. Both returned start times 2, 7 and 11 for C, D and E,
+  finish 13 and exactly C and E blocked on rejection of A.
+
+All four answers matched the predefined criteria on the first attempt,
+each with two successful reads, zero observed defects, corrections or
+human interventions during the task. Sol grouped the calls in one assistant
+message and Luna used two. Neither launched children. Sol finished sooner
+in these samples while using more uncached input. One observation per
+cell, differing cache use and model-specific native instructions preclude
+a general ranking. Retain current model assignments. Autonomous child
+scheduling under live inference remains untested.
+
+## Task 9 · installed OpenCode permissions and lifecycle
+
+OpenCode-only qualification from `46169ac` on Windows with OpenCode 2.6.7.
+The change promotes the permission fixes to the canonical OpenCode metadata
+and renders the five affected agents. Codex compatibility is deferred.
+No release, live inference or real installation was involved.
+
+### What changed
+
+Before the fix, Atlas allowed a globally denied read of `private.txt` and
+a denied web fetch. Kovan also allowed that read. The earlier prototype
+removed Atlas grants in the fixture, masking the installed behavior.
+The renderer now preserves inherited read and search policy for Atlas,
+Kovan, Vera and Veyra. Kael already inherited file reads. Both primaries
+deny patch, session and worktree actions along with generation and
+classification tools. Atlas still denies all delegation.
+
+The global installer manages rendered Markdown agents and the Activity
+plugin. It does not register the laboratory transform. Keep the native
+Build and Plan experiment isolated until registration, failure handling
+and removal can preserve effective permissions. The prototype moves the
+project edit prompt into the transform. Deploying its configuration alone
+could remove Build's prompt. The task 3 stale-child limitation also remains.
+
+### Regression checklist
+
+Run from the repository root with PowerShell 7 and Python 3.11+.
+
+1. Run `python -B scripts/render_harnesses.py check --harness opencode`.
+   Check all generated resources against their canonical sources.
+2. Run `py -3 -B specs/012-native-opencode-agents/lifecycle.py`.
+   The fixture verifies isolated config and data roots before using the
+   global installer. It checks the six registered roles after installation,
+   same-source update and explicit repair. Verification detected modified
+   Atlas bytes without rewriting them. Repair restored the original bytes.
+   Uninstall removed eight managed files and the manifest, restored Build,
+   and preserved user permissions and an unrelated file.
+3. Run `pwsh -NoProfile -File tests/global-installer/native-permission-api-smoke.ps1 -NativeToolRead`.
+   The Native V2 Permission API Windows job now checks that the five
+   reading roles allow ordinary reads and deny private reads and web
+   fetches under the fixture policy. The existing real read attempt
+   against an external denial uses a scripted loopback provider. No file
+   content was returned. Permission prompts were rejected via the API.
+4. Run the seven earlier probes in this directory with `py -3 -B`. They
+   passed with the rendered metadata. The child lifetime probe passes
+   when it reproduces stale access. Keep Atlas delegation disabled.
+
+OpenCode 2.6.7 applied the last matching rule. Kovan's explicit edit grant
+can override an earlier global denial for `protected.txt`. The session
+denial for that path took precedence in the installed fixture. This only
+checks native file-edit decisions. Shell access remains a separate trusted
+capability. The lifecycle test exercises a local resource refresh, without
+downloading a release or upgrading the CLI package.
+
+## Native primary launcher · OpenCode 2.6.7
+
+Based on `2fc5eed` for #458. The [launcher](../../olympus/harnesses/opencode/native_session.py)
+reads the effective Olympus prompts and checks the configured primary
+denials. It starts a password-protected server on an ephemeral loopback
+port. Only that process receives the plugin registration and empty primary
+system overrides. The [plugin](../../olympus/harnesses/opencode/native/index.ts)
+adds the effective role texts as selection instructions. It preserves
+Plan transitions and restricts Atlas to inspection tools. The launcher
+compares the actual server catalog with the original before connecting
+the terminal. There is no change to the installed files or project edit
+rules. The installed agents must already include the #467 permission fixes.
+
+The version-sensitive contracts are the [agent configuration order](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/config/plugin/agent.ts),
+[selection instructions](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/instructions/agent.ts)
+and [Plan transitions](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/plugin/plan.ts).
+Build on this version uses the model's native prompt without a custom
+system replacement. The launcher rejects custom parent system prompts.
+
+### Windows checks
+
+- Run `py -3 -B specs/012-native-opencode-agents/native_launch.py`. The
+  global and project profiles retained their model, effort and permission
+  lists. The captured requests included the native opening and full selected
+  role instructions. Atlas → Kael → Atlas preserved Plan exit and re-entry.
+  Build kept its project edit prompt. Atlas denied plan edits and delegation.
+  A scripted session grant exposed the child tool, but the plugin rejected
+  the dispatch before a child was created. An inactive transform blocked
+  startup and a fresh regular catalog matched the original.
+- Run `py -3 -B specs/012-native-opencode-agents/lifecycle.py`. Native checks
+  passed after global install, update and repair. Uninstall restored the
+  user default and preserved user rules. A separate offline wheel build
+  passed the same CLI activation check from the unpacked distribution.
+- The terminal opened with Kael selected and exited normally in a disposable
+  profile. Request inspection used loopback providers with scripted responses
+  or an intentional HTTP stop. No live inference or user installation change.
+
+The launcher verifies one directory at startup. It does not revoke existing
+worker permissions, police other plugins or authorize Atlas delegation.
+Use a fresh process when changing projects. The earlier scope and coverage
+harnesses remain separate experiments.
+
+## Kovan shell results on Windows
+
+Base `dd88583` with the #458 shell reporting change, OpenCode 2.6.7.
+Before the change, a scripted provider saw stdout without the successful
+exit code and the parent received only the worker's text. The native tool
+record contained zero.
+
+- Run `python -B shell_probe.py` here with Node and OpenCode available.
+  The local scripted provider observed the same three codes as native
+  storage on both sides of the delegation (0, 0, 1). The worker's final
+  response omitted all codes. The last command printed a false success
+  marker and exited with 7 internally. The Windows shell reported 1.
+- `node --test shell-reports.test.mjs` covered missing, conflicting,
+  pending and error outcomes with simulated hooks, plus session isolation,
+  replay, repeated dispatch and truncation. The native launcher regression
+  passed in global and project configurations including Atlas denial.
+- Live Kael and Kovan used separate disposable workspaces per case, the
+  packaged launcher source and an extra command allowlist. All 11 executed
+  commands returned zero and Kael reported each code. Docker created and
+  queried one SQLite row, checked its label, removed only the test container
+  and confirmed absence (4). PowerShell created and ran a script printing
+  42 (2). WinGet upgraded GitHub CLI from 2.103.3 to 2.108.0 with before
+  and after checks (4). The System log query returned Kernel-General event
+  12 and agreed with the OS boot time to the second (1).
+- Initial pre-execution refusals had no exit code. The script retry supplied
+  verified path and absence evidence. The log retry allowed the same working
+  directory explicitly. The CLI case retried its initial version query.
+  No real Olympus installation was changed. These checks cover direct
+  foreground shell calls in the opt-in launcher.
+
+## Existing worker permissions in the native launcher
+
+Base `7454158` plus the #458 worker permission change. Windows, OpenCode
+2.6.7, local scripted provider and disposable global and project profiles.
+
+- `python -B children.py` reproduced the original problem without the new
+  launcher guard. A held Kovan and a resumed one retained edit and shell
+  access after the parent changed. A fork retained its own snapshot.
+- `python -B worker_permissions.py` created an unrestricted child before
+  loading the launcher. After restricting the parent, native checks still
+  allowed the old child on the original server. Under the launcher, both
+  the permission checks and Kael's resume attempt were denied.
+- With the launcher active, a provider response was held while the parent
+  switched from Kael to Atlas. The pending shell tool returned a guard
+  error before execution. Back in Kael with stricter rules, the old worker
+  remained blocked. A fresh worker retained read access, denied shell and
+  edit, and resumed under matching rules.
+- A worker fork lacked a parent ID. Checking its source blocked it even
+  after selecting Kael in the fork. The original child stayed blocked
+  after completed compaction and server restart. The compatible child
+  resumed again in Kael. Stored session rules remained unchanged.
+- Hook simulations in `shell-reports.test.mjs` also cover all five Kael
+  destinations, reordered rules, missing records, cycles and preservation
+  of native ask and deny decisions. The native launcher regression checks
+  Atlas dispatch denial even with a session override. An initial identity
+  check also blocked permission queries on unselected primary sessions.
+  Identity checks now allow those queries and still verify worker identity.
+
+These observations apply at permission evaluation and tool admission in
+the opt-in process. They do not prove cancellation of work already admitted,
+atomic revocation during a pending approval, or safe delegation from Atlas.
+Atlas delegation remains disabled. No live inference or installation change.
+
+## In-flight commands at the Kael to Atlas switch
+
+Tested `33da4f5` on Windows with OpenCode 2.6.7 and Node 26.13.0.
+Run `python -B inflight.py` here. The loopback provider scripted Kael and
+Kovan. Native session switches, shell prompts and foreground Node processes
+were real. Each case used a fresh session in a disposable profile. The
+fixture answered only its own identified local shell request. Atlas never
+dispatched a worker. Every new shell permission check after switching was
+denied. The following results concern the earlier call.
+
+| Case | Observed in global and project profiles |
+| --- | --- |
+| Running at switch | Wrote the final marker under Atlas and exited 0. |
+| Pending, approve once after switch | The same request remained pending. Node started after approval, wrote the final marker and exited 0. |
+| Pending, reject after switch | Tool error. No process start marker. |
+| Pending, interrupt child after switch | Request cleared. Tool error. No process start marker. |
+| Running, release immediately after interrupt returns | Tool error in both profiles. The final write occurred in some runs and was absent in others. |
+| Running, wait for child idle after interrupt | The Windows process handle signaled exit by idle in these runs. No final write. |
+| Interrupt and verify exit before switching | Start marker present. No final write. |
+
+The start marker contains the Node PID. The test opens a synchronization
+handle while that process waits for an independent release file. It checks
+actual process exit and file effects separately from OpenCode tool status.
+The immediate-release case accepts either ordering to expose the race.
+A passing probe reproduces the gap. It does not certify atomic revocation.
+
+Keep Atlas delegation disabled. Reject outstanding approvals and confirm
+process exit before switching. Background shells, detached descendants,
+other operating systems and approvals outside these test sessions were
+not exercised. No live inference or installation changes.
+
+## Automatic guard for the Atlas switch
+
+Based on `de370f0` plus the #458 native terminal guard. The earlier
+in-flight measurements above describe the [original probe](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/de370f090e72830aa9cc99e30e8ced95ab9f46bf/specs/012-native-opencode-agents/inflight.py).
+OpenCode 2.6.7 exposes session selection over HTTP without a pre-switch
+plugin hook. The launcher now routes its terminal through an authenticated
+loopback check. The server uses a separate credential. No stored session
+rules or permission replies are changed by the guard.
+
+Windows, Node 26.13.0, real OpenCode servers, disposable profiles and a
+scripted loopback provider. No live inference or installation change.
+
+- `python -B inflight.py` passed nine scenarios per profile (global and
+  project). A pending request on an idle session blocked the switch.
+  A background shell blocked it even with idle agents, while an unrelated
+  session could switch. Foreground work and pending child approval also
+  returned HTTP 409 and left Kael selected. Approving once in Kael still
+  blocked Atlas until the command finished. Rejection and cancellation
+  prevented the process from starting.
+- Both interruption orderings still occurred in Kael. The guard leaves
+  cancellation to the operator. An immediate switch request after interrupt
+  must either be rejected or find the process already exited. After work
+  settled, retry selected Atlas and new Kovan shell checks were denied.
+- Interactive terminal check with a background Node command in a temporary
+  profile. The selector previewed Atlas. Submission showed
+  `Failed to prepare session` and `UnexpectedStatus: 409`. The server
+  retained Kael and the message count stayed unchanged. After process
+  completion, resubmitting the draft selected Atlas.
+- `worker_permissions.py`, `native_launch.py` and `shell_probe.py` passed.
+  The held worker test now checks refusal before changing the session rules
+  to test late tool denial. Python unit tests cover ownership, malformed
+  state, authentication and an unavailable server using local fixtures.
+
+The guard samples OpenCode state and excludes concurrent terminal mutations
+during the switch. It cannot provide an atomic guarantee against independent
+server-side changes or track processes detached from OpenCode. Its scope
+is the launched terminal and project. Atlas delegation stays disabled.
+
+## Detached descendants across the Atlas switch
+
+Tested `10e4046` on Windows with OpenCode 2.6.7, Node 26.13.0 and
+PowerShell 7.6.9. Run `python -B detached.py` here. This characterizes
+the current limit. A successful reproduction of the gap does not establish
+safe isolation.
+
+Kael dispatched Kovan through the native launcher in disposable global and
+project profiles. A scripted loopback provider selected the calls. Windows
+processes, permission checks, switches and file writes were real. The
+foreground command started a bounded Node fixture that waited for a
+release file. The probe held a synchronization and query handle to the
+same process across the switch and checked the final marker and exit code.
+
+| Case | Observed in both profiles |
+| --- | --- |
+| Detached Node child | The launcher exited 0. The child was alive when Atlas became active and wrote afterward. |
+| PowerShell Start-Process without waiting | The same late write occurred after a successful switch. |
+| PowerShell Start-Process with -Wait | The switch returned 409 and retained Kael. A retry succeeded after the child finished. |
+| Detached Node child across server restart | The original child survived the restart. Atlas selection succeeded before the final write. |
+
+For all six detached runs the server reported no active turns, running
+shells or pending permissions before selection. Atlas denied new Kovan
+shell requests. Only after confirming Atlas and a still-live process did
+the test release that process to write. All eight fixture processes exited
+with code zero. All files were confined to the disposable profiles.
+
+The 18 existing `inflight.py` cases and the `worker_permissions.py`
+checks passed again. Managed background shells remain covered. This
+experiment did not test persistent services, other operating systems or
+automatic containment. No live inference, installed profile change or
+Atlas delegation.
+
+## Process handoff and Atlas denial coverage
+
+Based on `276021f` with the #458 OpenCode role updates. The adapter now
+instructs Kovan to wait for required work, account for descendants and
+obtain explicit user authority through Kael for any intended continuing
+process. Kael must relay remaining work and uncertainty. The instructions
+preserve native permission gates and bounded managed background checks.
+
+- On Windows with OpenCode 2.6.7, `shell_probe.py` matched the effective
+  Kael and Kovan instructions against outgoing provider requests. Both
+  roles still received the native shell codes 0, 0 and 1.
+- After compaction, restart and switching back to Atlas, the extended
+  `worker_permissions.py` requested each of five new routes and one resume
+  of the pre-existing Kovan. A disposable session rule exposed the tool
+  for the negative controls. The guard rejected all twelve attempts across
+  global and project profiles. Child IDs and Kovan message IDs stayed
+  unchanged. This tests the disabled route only.
+- `native_launch.py` and all 18 `inflight.py` cases passed. The eight
+  `detached.py` cases reproduced the prior boundary, including six late
+  writes and two successful wait controls.
+
+The provider was scripted locally. This verifies delivery and native
+denials, not model compliance or automatic containment. No live inference,
+user installation changes or Atlas delegation.

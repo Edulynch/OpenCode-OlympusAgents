@@ -522,3 +522,33 @@ The launcher verifies one directory at startup. It does not revoke existing
 worker permissions, police other plugins or authorize Atlas delegation.
 Use a fresh process when changing projects. The earlier scope and coverage
 harnesses remain separate experiments.
+
+## Kovan shell results on Windows
+
+Base `dd88583` with the #458 shell reporting change, OpenCode 2.6.7.
+Before the change, a scripted provider saw stdout without the successful
+exit code and the parent received only the worker's text. The native tool
+record contained zero.
+
+- Run `python -B shell_probe.py` here with Node and OpenCode available.
+  The local scripted provider observed the same three codes as native
+  storage on both sides of the delegation (0, 0, 1). The worker's final
+  response omitted all codes. The last command printed a false success
+  marker and exited with 7 internally. The Windows shell reported 1.
+- `node --test shell-reports.test.mjs` covered missing, conflicting,
+  pending and error outcomes with simulated hooks, plus session isolation,
+  replay, repeated dispatch and truncation. The native launcher regression
+  passed in global and project configurations including Atlas denial.
+- Live Kael and Kovan used separate disposable workspaces per case, the
+  packaged launcher source and an extra command allowlist. All 11 executed
+  commands returned zero and Kael reported each code. Docker created and
+  queried one SQLite row, checked its label, removed only the test container
+  and confirmed absence (4). PowerShell created and ran a script printing
+  42 (2). WinGet upgraded GitHub CLI from 2.103.3 to 2.108.0 with before
+  and after checks (4). The System log query returned Kernel-General event
+  12 and agreed with the OS boot time to the second (1).
+- Initial pre-execution refusals had no exit code. The script retry supplied
+  verified path and absence evidence. The log retry allowed the same working
+  directory explicitly. The CLI case retried its initial version query.
+  No real Olympus installation was changed. These checks cover direct
+  foreground shell calls in the opt-in launcher.

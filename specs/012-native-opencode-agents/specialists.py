@@ -44,6 +44,8 @@ class Replay(Script):
         root = "subagent" in tools
         queue = state.root if root else state.worker
         # Keep only checks on the wire data, never prompts or tool output.
+        if observer := getattr(state, "observe", None):
+            observer(root, data["messages"])
         messages = str(data["messages"])
         state.trace.append((root, data["model"], tools, state.marker in messages))
         if not queue:

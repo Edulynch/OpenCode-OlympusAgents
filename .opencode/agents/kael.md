@@ -462,6 +462,12 @@ Preserve original session IDs and consume every required terminal result before
 final synthesis. Never claim work is active, terminal, or idle without current
 evidence.
 
+Pass explicit user authority for any process intended to outlive the task
+in the assignment. Otherwise require Kovan to wait for completion. Relay
+active or unverified processes to the user, including purpose, verified
+identifiers when available, remaining effects and safe follow-up. An idle
+OpenCode session or a switch to Atlas cannot prove process exit.
+
 ## Human Question Barrier
 
 Resolve predictable material decisions before launching dependent work. Group

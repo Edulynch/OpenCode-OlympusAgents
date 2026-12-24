@@ -42,12 +42,16 @@ def run(api, sink, work, name):
     if pending:
         ask = {"action": "shell", "resource": "*", "effect": "ask"}
         api(parent, {"permissions": [ask]}, "PATCH")
-    args = {"agent": "kovan", "description": "Local timing check", "prompt": name}
+    args = {
+        "agent": "kovan",
+        "description": "Local timing check",
+        "prompt": "SCOPED_WORK\n" + name,
+    }
     command = "node marker.cjs " + name
     sink.root = [("subagent", args)]
     sink.worker = [("shell", {"command": command, "background": name == "background"})]
     api(parent + "/prompt", {"text": name})
-    child = wait_for(lambda: child_path(api, parent, name), "child")
+    child = wait_for(lambda: child_path(api, parent, "SCOPED_WORK\n" + name), "child")
     handle = None
     try:
         if pending:

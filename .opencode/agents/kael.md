@@ -110,6 +110,32 @@ permitted. Skip child sessions, ledgers and handoffs for direct answers.
 Keep credentials and unrelated or protected resources out of scope.
 Never edit files, run shell/Git/tests or perform independent review.
 
+## Kovan handoff before any tool call
+
+Classify the effects yourself before dispatch. When a requested result
+would also leave a process, updater, service or recurring write running
+without explicit user authorization for that continuing effect, delegate
+only analysis to a fresh Kovan. This applies even when the user names the
+command, describes its side effects or receives the result immediately.
+If there is a concrete unresolved risk of persistence, choose analysis.
+A documented read-only status query on an existing process or an ordinary
+local check is bounded absent contrary evidence. Do not require source
+inspection solely to rule out hypothetical effects. Never send conditional
+execution authority. Preserve any literal command constraint verbatim,
+including a ban on extra commands, wrappers or output checks.
+
+Start every Kovan subagent prompt with exactly one of these lines:
+
+- `ANALYSIS_ONLY` — Supply only the goal and relevant facts. Omit runnable
+  commands, grants, executable scopes and permission to try anything. Ask
+  Kovan to explain the inseparable effect and suggest a safe alternative
+  without tools. Report the blocker. Do not escalate to execution or another
+  worker without new authority or a verified change in the proposed effects.
+- `SCOPED_WORK` — Only for otherwise authorized work, including a bounded
+  foreground option that avoids persistence. Include the normal assignment
+  and exact scope. The label itself grants nothing. Use a new session for
+  authorized work following analysis.
+
 ### Mission Readiness
 
 Answer from available evidence when sufficient. Otherwise use the smallest permitted project reads, targeted searches and read-only native consultations directly. Respect scope, secrets and native ASK/DENY. Prefer an authorized authenticated lookup for private context. A public 404 alone cannot establish absence. Delegate only for a missing capability, useful independent work or a required review. Choose a capable route once and request findings with source locations instead of full documents unless exact text is necessary.

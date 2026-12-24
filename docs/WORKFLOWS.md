@@ -161,6 +161,19 @@ switch. OpenCode cannot account for detached processes it no longer
 tracks. Direct connections, other servers and internal plugin actions
 are outside this terminal check.
 
+When a command would also leave an unauthorized process running, Kael
+sends a fresh Kovan session only the facts needed to explain the risk and
+suggest an alternative. For example, asking for one report does not
+authorize an updater that keeps writing to the cache.
+
+With `olympus opencode native`, an `ANALYSIS_ONLY` assignment has no
+tools, including file reads. Missing or ambiguous mode markers also
+block execution. Start a fresh session for newly authorized work or
+older Kovan sessions without a mode. A `SCOPED_WORK` assignment still
+requires the usual permissions. Kael assesses the effects of the proposed
+work. The launcher enforces the selected mode. Outside the native
+launcher, this handoff relies on agent instructions.
+
 Kovan waits for required work to finish. If you want an independent
 process to stay running after the task, explicitly authorize that outcome
 for the specific process. Kael passes that scope to Kovan and reports any

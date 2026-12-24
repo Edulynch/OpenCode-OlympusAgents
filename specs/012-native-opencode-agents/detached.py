@@ -51,7 +51,14 @@ def run(api, sink, work, name, command, restart=None):
         + api("session", {"title": name, "agent": "kael", "model": MODEL})["id"]
     )
     sink.root = [
-        ("subagent", {"agent": "kovan", "description": "Local test", "prompt": name})
+        (
+            "subagent",
+            {
+                "agent": "kovan",
+                "description": "Local test",
+                "prompt": "SCOPED_WORK\n" + name,
+            },
+        )
     ]
     sink.worker = [("shell", {"command": command, "background": False})]
     started, release, finished = [
@@ -60,7 +67,9 @@ def run(api, sink, work, name, command, restart=None):
     handle = None
     try:
         api(parent + "/prompt", {"text": name})
-        child = wait_for(lambda: child_path(api, parent, name), "child")
+        child = wait_for(
+            lambda: child_path(api, parent, "SCOPED_WORK\n" + name), "child"
+        )
         wait_for(
             lambda: started.exists() and started.read_text().isdigit(), "process start"
         )

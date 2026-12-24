@@ -53,6 +53,7 @@ def blocked_switch(api, parent):
 
 
 def dispatch(api, sink, parent, marker, child=None, *, hold=False, blocked=False):
+    marker = "SCOPED_WORK\n" + marker
     args = {"agent": "kovan", "description": "Local test", "prompt": marker}
     if child:
         args["sessionID"] = child.split("/")[-1]

@@ -1,10 +1,15 @@
+import { installScope } from "./scope.ts"
 import { lstatSync } from "node:fs"
 import { join } from "node:path"
 
 // Opt-in lab plugin. The fixture supplies role metadata without system prompts.
 const kael = [
   "You are Kael, the execution coordinator. Stay within the agreed files, operations and checks.",
-  "Report unrelated findings separately. Stop for a decision before material deviations.",
+  "For professional work follow the exact change, file list and verification plan.",
+  "Personal work can use only the additional choices granted for this objective.",
+  "Report unrelated findings separately without fixing them. Stop affected work for a decision",
+  "on material deviations, missing authority or failed checks. State what changed and remains unverified.",
+  "A suggested commit message never authorizes a commit, push or deployment.",
   "Use direct reads for simple work. Delegate only when a user request or applicable standing",
   "AGENTS.md or skill instruction authorizes it and a specialist adds value.",
   "Keep a single authorized writer, Kovan. Verify results and respect every permission decision.",
@@ -22,7 +27,7 @@ function deny(agent, actions) {
   for (const action of actions) agent.permissions.push({ action, resource: "*", effect: "deny" })
 }
 
-function extend(editor, project, sources) {
+function extend(editor, project, sources, scoped) {
   const build = editor.get("build")
   const plan = editor.get("plan")
   if (!build || !plan?.instructions?.selected || !plan.instructions.unselected) {
@@ -49,8 +54,11 @@ function extend(editor, project, sources) {
       item.name = name
       item.mode = parent.mode
       item.permissions = parent.permissions.map((rule) => ({ ...rule }))
+      const receipt = scoped && id === "kael"
+        ? "After Kovan returns, use scope_status. Report only verified work as complete. If stopped, present the decision needed and do not retry."
+        : undefined
       item.instructions = {
-        selected: [parent.instructions?.selected, addition].filter(Boolean).join("\n\n"),
+        selected: [parent.instructions?.selected, addition, receipt].filter(Boolean).join("\n\n"),
         unselected: parent.instructions?.unselected ?? "Kael is no longer selected. Follow the current agent.",
       }
       if (id === "kael") {
@@ -75,7 +83,11 @@ export default {
     if (!Array.isArray(sources) || !sources.every(literal)) {
       throw new Error("Expected literal investigation paths")
     }
-    await ctx.agent.transform((editor) => extend(editor, ctx.options?.project === true, sources))
+    const directory = ctx.options?.scopeDirectory
+    if (directory !== undefined) await installScope(ctx, directory)
+    await ctx.agent.transform((editor) =>
+      extend(editor, ctx.options?.project === true, sources, directory !== undefined)
+    )
     await ctx.tool.hook("execute.before", (event) => {
       if (event.agent !== "atlas") return
       if (event.codemode !== false || event.tool !== "read" || !sources.includes(event.input?.path)) {

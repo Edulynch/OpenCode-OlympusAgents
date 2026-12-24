@@ -333,3 +333,63 @@ The edit denial does not sandbox shell commands. Only fixed local checks
 ran in disposable workspaces. Revisit a dedicated role if comparable trials
 show better diagnoses, fewer missed regressions or a distinct operational
 need that the current tools and skills cannot meet.
+
+## Task 8 · native overlap and rolling dispatch
+
+Based on `6cb0df5` for #458 and [#268](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/268).
+Run `py -3 -B specs/012-native-opencode-agents/parallelism.py` from the
+repository root. This Windows run used OpenCode 2.6.7 in disposable project
+profiles. The loopback provider supplied scripted decisions. No live model,
+installation change, Atlas delegation or concurrency default change.
+
+### Observed results
+
+| Work | Accepted result | Worker sessions | Worker tool calls |
+| --- | --- | ---: | ---: |
+| Kael lookup | Two direct reads of separate files | 0 | 0 |
+| Small fix | Updated and verified the JSON status | 1 Kovan | 3 |
+| Coupled change | Updated status and predicate, verified ready and pending together | 1 Kovan | 6 |
+| Independent investigations | Both index entries matched | 2 Veyra | 2 |
+| Two waves | Both indexes and both dependent details matched | 4 Veyra | 4 |
+
+The fix and coupled case took 1.261 s and 1.543 s respectively in single
+runs with scope checks. Each kept the files together under one writer.
+The read trials used separate sessions with edit, shell and Code Mode
+denied. Kael's two direct tool calls are a control for counting children.
+
+| Read graph | One slot | Two slots | Median overlap with two slots | Time reduction |
+| --- | ---: | ---: | ---: | ---: |
+| Independent A, B | 2.718 s | 2.016 s | 0.564 s | 25.8% |
+| A → C and B → D | 3.939 s | 2.624 s | 1.160 s | 33.4% |
+
+Medians of three trials per condition in the order 1, 2, 2, 1, 1, 2.
+Each pair used the same files, model ID, access, checks and scripted
+latencies (550 ms per child except 1,800 ms for B). The fixture has no
+reasoning effort setting. Elapsed time runs from parent prompt submission
+to observing the final response, including polling. Overlap counts time
+shared by distinct children between their first provider request and the
+return of their read evidence to the provider. The harness checked native
+child IDs, parent links, role, successful completion and exact file reads.
+These intervals include artificial waits and do not measure CPU usage.
+
+The parent received A's accepted result before dispatching C. C started
+while B was still active in all three two-slot trials. The median gap
+from A's read result to C's first request fell from 2.010 s to 0.090 s.
+D waited for B. In a separate rejection control the provider marked A
+unusable, C never started and B and D finished. This tests a scripted
+decision, with real native dispatch and result delivery.
+
+### Decision and remaining comparison
+
+Keep small or coupled changes with one writer. Reassess independent reads
+as each result arrives. Neither these timings nor the observed peak of two
+establish an optimal limit. Across the 12 timed read trials the harness
+accepted 36/36 expected reads with no duplicates, retries or human decisions.
+Known answers and scripted choices limit what this says about defects.
+
+The live model comparison remains open. With owner authorization, repeat
+the same inputs and checks at matched effort and access, change only the
+model, and record accepted results, defects, interventions, rework, reported
+input and output tokens, and time through verification per run. Count
+failed attempts and preserve missing usage as unknown. The offline provider
+cannot measure model judgment, token cost or autonomous scheduling quality.

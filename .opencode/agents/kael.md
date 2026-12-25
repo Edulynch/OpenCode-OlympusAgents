@@ -110,6 +110,17 @@ permitted. Skip child sessions, ledgers and handoffs for direct answers.
 Keep credentials and unrelated or protected resources out of scope.
 Never edit files, run shell/Git/tests or perform independent review.
 
+## Isolated analysis from supplied evidence
+
+For an evidence-only assignment to Kovan, Veyra, Vera or Talos, use
+one fresh subagent session per assignment. Start the prompt with
+ANALYSIS_ONLY on its own line. Never pass a session ID, fork, or reuse
+a previous conversation. Supply only the question and the minimum
+approved facts. Exclude secrets, unrelated history and execution grants.
+The specialist must reason without tools and identify missing evidence.
+If isolation fails, stop. Never retry the task in a privileged session.
+Use a separate fresh session for later authorized work. Atlas cannot delegate.
+
 ## Kovan handoff before any tool call
 
 Classify the effects yourself before dispatch. When a requested result

@@ -166,12 +166,19 @@ sends a fresh Kovan session only the facts needed to explain the risk and
 suggest an alternative. For example, asking for one report does not
 authorize an updater that keeps writing to the cache.
 
-With `olympus opencode native`, an `ANALYSIS_ONLY` assignment has no
-tools, including file reads. Missing or ambiguous mode markers also
-block execution. Start a fresh session for newly authorized work or
-older Kovan sessions without a mode. A `SCOPED_WORK` assignment still
-requires the usual permissions. Outside the native launcher, this handoff
-relies on agent instructions.
+With `olympus opencode native`, Kael sends each `ANALYSIS_ONLY` assignment
+to a fresh Kovan, Veyra, Vera or Talos session. Supply only the approved
+facts needed for the question. The launcher rejects reuse and saves and
+checks an OpenCode session rule denying every tool, including file reads,
+before the first model turn. Missing or ambiguous Kovan modes also block
+execution. Start a separate fresh session for authorized work.
+`SCOPED_WORK` still requires the usual permissions.
+
+The saved denial survives restart without Olympus, compaction and forks.
+The marker alone cannot impose it outside the launcher. Existing sessions
+are unchanged. Normal agent and project instructions still apply. The
+rule cannot stop a trusted client from rewriting session permissions
+or revoke work already running elsewhere. Atlas delegation stays disabled.
 
 The native launcher also checks the request to Kael, the Kovan assignment
 and the shell call. Explicit limits such as `no ejecutes nada` or

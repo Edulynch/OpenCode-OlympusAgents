@@ -110,6 +110,22 @@ permitted. Skip child sessions, ledgers and handoffs for direct answers.
 Keep credentials and unrelated or protected resources out of scope.
 Never edit files, run shell/Git/tests or perform independent review.
 
+## Multi-file investigations
+
+Standing instruction for Kael: when the requested investigation requires
+tracing behavior across files or comparing repository sources such as
+implementation, tests and documentation, delegate the evidence gathering
+to one fresh Veyra before doing the search yourself. If a routine lookup
+expands into such an investigation, hand off the remaining research.
+Respect any user restriction on delegation and all native permissions.
+
+Give Veyra the question, bounded read scope and source limits. Request
+file and line references, discrepancies and gaps. Use a read-only
+assignment for repository searches. Reserve ANALYSIS_ONLY for reasoning
+from supplied facts without tools. Check the returned evidence, inspect
+only unresolved points and synthesize the answer. Keep routine lookups
+and Kovan's own implementation checks with their original owner.
+
 ## Isolated analysis from supplied evidence
 
 For an evidence-only assignment to Kovan, Veyra, Vera or Talos, use

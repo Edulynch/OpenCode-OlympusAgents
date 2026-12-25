@@ -174,6 +174,22 @@ test("analysis mode cannot gain tools from a follow-up or copied metadata", asyn
   }), /Worker authority/)
 })
 
+test("an exclusive command is distinct from a complete execution prohibition", async () => {
+  const parent = { id: "root", agent: "kael" }
+  const child = { id: "child", parentID: "root", agent: "kovan" }
+  const hooks = await nativeHooks(new Map([["root", parent], ["child", child]]))
+  for (const [limit, mode] of [
+    ["Do not run anything else.", child.id], ["No ejecutes nada más.", child.id],
+    ["Do not run anything.", "analysis"], ["No ejecutes nada.", "analysis"],
+  ]) {
+    child.metadata = {}
+    await hooks.prompt({ sessionID: child.id, prompt: {
+      text: "You are a subagent spawned by another session.\nSCOPED_WORK\n" + limit,
+    } })
+    assert.equal(child.metadata.olympusScopedKovan, mode)
+  }
+})
+
 test("persistent shell approval binds to one command and current authority", async () => {
   const parent = { id: "root", agent: "kael" }
   const child = { id: "child", parentID: "root", agent: "kovan", metadata: { olympusScopedKovan: "child" } }
@@ -192,7 +208,16 @@ test("persistent shell approval binds to one command and current authority", asy
     const count = requests.length
     await before({ ...call, input: { command } })
     assert.equal(requests.length, count + 1)
-    assert.deepEqual(requests.at(-1).resources, [command])
+    const request = requests.at(-1)
+    assert.equal(request.action, "shell")
+    assert.equal(request.source, undefined)
+    assert.deepEqual(request.resources, [command, request.metadata.risk, "Directorio: " + directory])
+    assert.match(request.metadata.risk, /Kovan · Riesgo: .*procesos/)
+    assert.equal(request.metadata.callID, call.id)
+    assert.equal(request.metadata.messageID, call.messageID)
+    const evaluation = { ...request, effect: "allow" }
+    await hooks.evaluate(evaluation)
+    assert.equal(evaluation.effect, "ask")
     assert.equal(requests.at(-1).save, undefined)
   }
   await hooks.prompt({ sessionID: "child", prompt: { text: "SCOPED_WORK\nPERSISTENT_EFFECT\nUpdate" } })
@@ -201,7 +226,7 @@ test("persistent shell approval binds to one command and current authority", asy
   onAsk = () => { parent.agent = "atlas" }
   await assert.rejects(before({ ...call, input }), /Worker authority/)
   parent.agent = "kael"
-  const deny = { ...call, action: "olympus_persistent_shell", effect: "deny" }
+  const deny = { ...requests[0], effect: "deny" }
   await hooks.evaluate(deny)
   assert.equal(deny.effect, "deny")
 })

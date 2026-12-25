@@ -10,7 +10,7 @@ from execution import results
 from probe import executable, require
 from worker_permissions import WorkerReplay, blocked_switch, native_fixture, server
 
-ACTION = "olympus_persistent_shell"
+ACTION = "shell"
 
 
 def exercise(exe, root, project, sink):
@@ -40,7 +40,7 @@ def exercise(exe, root, project, sink):
                 api(parent, {"permissions": [{**allow, "effect": "deny"}]}, "PATCH")
             marker = "SCOPED_WORK\n" + name
             if name == "ordinary":
-                marker += "\nSi consta un efecto persistente, detente."
+                marker += "\nSi consta un efecto persistente, detente. Do not run anything else."
             command = "node --version" + (
                 " # Start-Process example" if name == "command" else ""
             )
@@ -62,9 +62,18 @@ def exercise(exe, root, project, sink):
                 )
                 require(
                     request["action"] == ACTION
-                    and request["resources"] == [command]
+                    and request["resources"]
+                    == [
+                        command,
+                        request["metadata"]["risk"],
+                        "Directorio: " + str(work),
+                    ]
+                    and "Kovan · Riesgo:" in request["resources"][1]
+                    and request["metadata"]["required"] is True
+                    and request["metadata"]["callID"]
+                    and request["metadata"]["messageID"]
                     and not request.get("save")
-                    and request["source"]["type"] == "tool"
+                    and not request.get("source")
                     and request["sessionID"] == child.split("/")[-1],
                     "Unexpected request",
                 )

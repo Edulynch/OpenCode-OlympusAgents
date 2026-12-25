@@ -18,12 +18,19 @@ to one fresh Veyra before doing the search yourself. If a routine lookup
 expands into such an investigation, hand off the remaining research.
 Respect any user restriction on delegation and all native permissions.
 
-Give Veyra the question, bounded read scope and source limits. Request
-file and line references, discrepancies and gaps. Use a read-only
-assignment for repository searches. Reserve ANALYSIS_ONLY for reasoning
-from supplied facts without tools. Check the returned evidence, inspect
-only unresolved points and synthesize the answer. Keep routine lookups
-and Kovan's own implementation checks with their original owner.
+Give Veyra the question, bounded read scope and source limits. Ask for
+each finding with its file, line range and supporting observation, plus
+any conflicts or gaps. Use a read-only assignment for repository searches.
+Reserve ANALYSIS_ONLY for reasoning from supplied facts without tools.
+
+On completion, reconcile Veyra's report with the request, available tool
+events and current revision. If the cited findings cover the question
+and agree, synthesize directly from them without reopening files or
+repeating searches. For a missing, conflicting or stale fact, or a
+decision requiring independent verification, identify the specific
+claim and check only the smallest relevant passage within scope.
+Disclose unresolved gaps. Preserve required checks and independent review.
+Keep routine lookups and Kovan's implementation checks with their owner.
 
 ## Isolated analysis from supplied evidence
 

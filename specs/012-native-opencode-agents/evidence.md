@@ -836,3 +836,13 @@ The launcher uses a standalone shell request so the terminal renders all
 three resources. The original tool and message IDs remain in metadata.
 The marker forces an ask even for an allowed shell. Ordinary shell rules
 remain separate. No claim is made about other clients or terminal sizes.
+
+**Interactive decisions on `37a0cc3`.** The user responded in the two
+OpenCode terminals. No API reply was sent by the live test harness.
+The rejection session recorded one aborted tool call with a user
+decline, no command output and no exit code. Kael reported that the
+command never started and did not retry. The approval session recorded
+one completed invocation of the exact same command. Node printed
+`v26.13.0` and PowerShell exited 0. A separate Node exit code was
+unavailable. Both permission queues cleared. Kael reported the version
+and distinguished the shell result from the unobserved Node exit code.

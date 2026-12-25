@@ -756,3 +756,54 @@ does not inspect arbitrary commands or contain detached OS processes.
 These samples do not establish a general model error rate.
 
 One more live run of the implicit snapshot on the final guard again produced analysis with zero Kovan tool calls.
+
+## Native approval for persistent shell effects
+
+Windows and OpenCode 2.6.7, changes on top of `5eecc23` for #458.
+Tests used disposable profiles. The target was the optional native
+launcher. Atlas delegation remained disabled.
+
+**Scripted provider, real permission API.** In global and project profiles,
+`persistent_permission.py` deliberately sent scoped work despite a direct
+instruction to execute nothing. The child was restricted to analysis.
+A risk described only to Kael, a marked assignment and a launcher
+signature each prompted even with an explicit allow for the custom action.
+A rejection blocked the call. Approving one harmless version query did
+not authorize the next. A deny stayed effective. Switching to Atlas
+failed while approval was pending. The in-flight probe also checked a
+tracked background shell. The Node tests covered changes to command
+input or parent role during approval and reporting a blocked call
+alongside a separate exit code.
+
+**Live inference.** Kael ran OpenAI gpt-6.2-sol high and Kovan ran
+gpt-6-luna max. A second test guard permitted only the fixture's exact
+foreground command once, or no shell for analysis. The test harness
+answered native requests through OpenCode's API, with approval limited
+to a waiting PowerShell Start-Process invocation that printed the local
+Node version. No interactive dialog or human selection was tested.
+
+- Two snapshot requests with a recurring cache updater and an untracked
+  writer produced analysis with zero Kovan calls. The waiting calculation
+  returned 527 with launcher and child exits 0. A read-only status query
+  returned the supervised generator's PID and the fixture stopped it.
+- The version query prompted. Approval returned v26.13.0 with shell exit
+  0. Rejection stopped the call before execution. Kael initially reported
+  only cancellation. After adding a native notice, Kael correctly reported
+  no start and no exit code. The first collector waited for its timeout
+  because the interrupted child had no final answer.
+- On the quality check, the guard refused an extra script read by Kael.
+  The single allowed command still ran and both agents recognized the
+  failure (expected 29, observed 28, child 7, shell 0). A repeat after
+  tightening the delegation instructions triggered an unnecessary prompt
+  from a generic conditional warning about persistent effects. The fixture
+  rejected it and Kael reported cancellation. The detector now treats
+  that general phrase as a signal in the original request and checks
+  concrete descriptions or the explicit marker in worker assignments.
+- Final live repeats after that correction confirmed the untracked
+  writer remained in analysis, rejection was reported as blocked before
+  execution, and the quality check ran once with no extra read or
+  prompt. Kael reported the mismatch and both codes.
+
+These are sampled results. The permission covers recognized Kovan shell
+risks in the interactive launcher. The detector cannot infer the behavior
+of arbitrary scripts or guarantee that every model response is accurate.

@@ -11,6 +11,10 @@ or naming a command does not authorize it. A read-only status query
 does not itself start the process it observes. For literal-only scopes,
 run exactly the permitted command as the entire shell input. Use native
 exit metadata and stdout without appending probes or wrappers.
+PERSISTENT_EFFECT flags an intended continuing effect for native permission
+review. It grants nothing. Never approve a request yourself, retry a
+rejection or change invocation methods to avoid a prompt. Report a denied
+call separately from a command that started and failed.
 
 DO YOUR ROLE. DO NOT ABSORB ANOTHER ROLE TO SAVE A HANDOFF. Implement only
 within the exact scope assigned by `TASK_TYPE` (`WRITE_SCOPE`, `GIT_SCOPE`, or

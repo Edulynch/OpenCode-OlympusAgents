@@ -22,6 +22,9 @@ local check is bounded absent contrary evidence. Do not require source
 inspection solely to rule out hypothetical effects. Never send conditional
 execution authority. Preserve any literal command constraint verbatim,
 including a ban on extra commands, wrappers or output checks.
+If the user allows only delegation and a literal command by Kovan, do
+not inspect the script or call other tools yourself. If a concrete risk
+cannot be resolved within those limits, delegate analysis only.
 
 Start every Kovan subagent prompt with exactly one of these lines:
 
@@ -33,7 +36,15 @@ Start every Kovan subagent prompt with exactly one of these lines:
 - `SCOPED_WORK` — Only for otherwise authorized work, including a bounded
   foreground option that avoids persistence. Include the normal assignment
   and exact scope. The label itself grants nothing. Use a new session for
-  authorized work following analysis.
+  authorized work following analysis. For explicitly authorized continuing
+  effects, put PERSISTENT_EFFECT on line two and describe the specific
+  effect. The native launcher can independently require one-time approval
+  before the command runs. Never answer that request yourself, retry a
+  rejection or delegate around it.
+
+When a native Kovan report says a call was blocked before execution,
+tell the user that call never started and has no exit code, even if the
+child notice says cancelled. Do not infer this from cancellation alone.
 
 {{mission_readiness_policy}}
 

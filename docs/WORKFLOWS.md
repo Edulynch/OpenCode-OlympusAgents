@@ -170,9 +170,25 @@ With `olympus opencode native`, an `ANALYSIS_ONLY` assignment has no
 tools, including file reads. Missing or ambiguous mode markers also
 block execution. Start a fresh session for newly authorized work or
 older Kovan sessions without a mode. A `SCOPED_WORK` assignment still
-requires the usual permissions. Kael assesses the effects of the proposed
-work. The launcher enforces the selected mode. Outside the native
-launcher, this handoff relies on agent instructions.
+requires the usual permissions. Outside the native launcher, this handoff
+relies on agent instructions.
+
+The native launcher also checks the request to Kael, the Kovan assignment
+and the shell call. Explicit limits such as `no ejecutes nada` or
+`do not execute anything` can force analysis despite a scoped assignment.
+For a requested continuing effect, Kael includes `PERSISTENT_EFFECT` in
+the handoff. A background shell, recognized descriptions of recurring work
+and launch commands such as `Start-Process` or `docker run -d` also trigger
+the OpenCode permission `olympus_persistent_shell`. Check the exact command
+and approve once only if you want those effects. Reject it to stop the
+call. The launcher supplies no pattern for saving the decision. Existing
+shell permissions still apply and can separately deny the operation.
+
+Detection uses specific English and Spanish phrases and command patterns.
+Even a waiting `Start-Process` may prompt. Scripts, aliases and unfamiliar
+wording can hide effects. Use an interactive session for review and avoid
+unattended permission overrides. This check covers Kovan shell calls through
+the launcher. It cannot supervise a process after it detaches.
 
 Kovan waits for required work to finish. If you want an independent
 process to stay running after the task, explicitly authorize that outcome

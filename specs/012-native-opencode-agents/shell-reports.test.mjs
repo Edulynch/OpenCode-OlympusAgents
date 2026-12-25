@@ -11,7 +11,7 @@ after(() => rmSync(directory, { recursive: true }))
 const prompts = join(directory, "prompts.json")
 writeFileSync(prompts, "{}")
 
-async function nativeHooks(records) {
+async function nativeHooks(records, approve) {
   const hooks = {}
   const hook = (name, fn) => {
     const previous = hooks[name]
@@ -19,7 +19,7 @@ async function nativeHooks(records) {
   }
   await plugin.setup({
     options: { prompts },
-    tool: { hook }, permission: { hook }, agent: { transform() {} },
+    location: { directory }, tool: { hook }, permission: { hook, assert: approve }, agent: { transform() {} },
     session: { hook, get: async ({ sessionID }) => records.get(sessionID),
       update: async ({ sessionID, metadata }) => { records.get(sessionID).metadata = metadata } },
   })
@@ -150,7 +150,7 @@ test("analysis mode cannot gain tools from a follow-up or copied metadata", asyn
   const hooks = await nativeHooks(new Map([["root", parent], ["child", child]]))
   const prompt = text => hooks.prompt({ sessionID: child.id,
     prompt: { text: "You are a subagent spawned by another session.\n" + text } })
-  const call = { sessionID: child.id, agent: child.agent, tool: "shell" }
+  const call = { sessionID: child.id, agent: child.agent, tool: "shell", input: { command: "node --version" } }
   for (const label of ["ANALYSIS_ONLY\nReview", "Missing mode", "SCOPED_WORK\nANALYSIS_ONLY", "SCOPED_WORK"]) {
     child.metadata = { unrelated: "preserved" }
     await prompt(label)
@@ -172,4 +172,56 @@ test("analysis mode cannot gain tools from a follow-up or copied metadata", asyn
   await assert.rejects(hooks["execute.before"]({ sessionID: "root", agent: "kael",
     tool: "subagent", input: { sessionID: "child", agent: "kovan", prompt: "ANALYSIS_ONLY\nReview" }
   }), /Worker authority/)
+})
+
+test("persistent shell approval binds to one command and current authority", async () => {
+  const parent = { id: "root", agent: "kael" }
+  const child = { id: "child", parentID: "root", agent: "kovan", metadata: { olympusScopedKovan: "child" } }
+  const requests = []
+  let onAsk
+  const hooks = await nativeHooks(new Map([["root", parent], ["child", child]]), async request => {
+    requests.push(request)
+    onAsk?.()
+  })
+  const before = hooks["execute.before"]
+  const call = { sessionID: child.id, agent: child.agent, tool: "shell", messageID: "m", id: "c" }
+  const input = { command: "node --version" }
+  await before({ ...call, input })
+  assert.equal(requests.length, 0)
+  for (const command of ["Start-Process node", "docker run -d demo", "nohup worker", "schtasks /create"]) {
+    const count = requests.length
+    await before({ ...call, input: { command } })
+    assert.equal(requests.length, count + 1)
+    assert.deepEqual(requests.at(-1).resources, [command])
+    assert.equal(requests.at(-1).save, undefined)
+  }
+  await hooks.prompt({ sessionID: "child", prompt: { text: "SCOPED_WORK\nPERSISTENT_EFFECT\nUpdate" } })
+  onAsk = () => { input.command = "git status" }
+  await assert.rejects(before({ ...call, input }), /Worker authority/)
+  onAsk = () => { parent.agent = "atlas" }
+  await assert.rejects(before({ ...call, input }), /Worker authority/)
+  parent.agent = "kael"
+  const deny = { ...call, action: "olympus_persistent_shell", effect: "deny" }
+  await hooks.evaluate(deny)
+  assert.equal(deny.effect, "deny")
+})
+
+test("a denied native request reports no start without losing other shell results", async () => {
+  const records = new Map([
+    ["root", { id: "root", agent: "kael" }],
+    ["child", { id: "child", parentID: "root", agent: "kovan", metadata: { olympusScopedKovan: "child" } }],
+  ])
+  const hooks = await nativeHooks(records, async () => { throw new Error("rejected") })
+  hooks["execute.after"]({ agent: "kael", sessionID: "root", tool: "subagent", input: { agent: "kovan" },
+    status: "completed", result: { metadata: { sessionID: "child" } } })
+  const call = { agent: "kovan", sessionID: "child", tool: "shell", codemode: false }
+  hooks["execute.after"]({ ...call, status: "completed", result: { output: { exitCode: 7 } } })
+  await assert.rejects(hooks["execute.before"]({ ...call, input: { command: "Start-Process private" } }), /rejected/)
+  const message = { role: "user", id: "n", content: [],
+    metadata: { source: "subagent", agent: "kovan", childID: "child" } }
+  await hooks.context({ sessionID: "root", agent: "kael", messages: [message] })
+  const text = message.content[0].text
+  assert.match(text, /blocked before execution.*: 1/)
+  assert.doesNotMatch(text, /private/)
+  assert.equal(JSON.parse(text.split("Olympus Kovan shell report ")[1]).calls[0].exit, 7)
 })

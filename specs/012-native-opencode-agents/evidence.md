@@ -846,3 +846,64 @@ one completed invocation of the exact same command. Node printed
 `v26.13.0` and PowerShell exited 0. A separate Node exit code was
 unavailable. Both permission queues cleared. Kael reported the version
 and distinguished the shell result from the unobserved Node exit code.
+
+## Restricted specialist lifecycle under Kael
+
+Task 3 of #458, Windows with OpenCode 2.6.7 on top of `d0ca54c`.
+Run `py -3 -B specs/012-native-opencode-agents/readonly_specialists.py`
+from the repository root. The probe uses the native launcher, existing
+role definitions and scripted provider responses on loopback. Only Kael
+dispatches. The [lab filter](readonly-lab/index.ts) loads exclusively in
+disposable profiles. No real inference or installation change was used.
+
+**Baseline.** A session policy denying shell, edits, patches, Code Mode
+and other enumerated actions did not cover a newly installed synthetic
+tool. In both global and project profiles, Kovan, Veyra and Vera were
+offered the tool and wrote a marker in the temporary workspace. The
+probe verified and removed each control marker. Session move and worktree
+creation were also advertised but were never invoked. Talos denied the
+marker and even the ordinary sample read. An initial expectation of
+shared read access was corrected to preserve that stricter role.
+
+**Restricted experiment.** The same marker plugin remained installed.
+The lab filter limited worker context, permission evaluation and actual
+tool calls to a single literal read of a regular, single-link sample
+file. It granted no permissions. The native launcher still checked the
+current parent, fork origin and matching session rules.
+
+| Windows observation | Global | Project |
+| --- | --- | --- |
+| Control marker writes across four roles | 3 | 3 |
+| Forced marker calls blocked with the filter | 20 of 20 | 20 of 20 |
+| Specialists reading the approved sample | Kovan, Veyra, Vera | Kovan, Veyra, Vera |
+| Active transitions to Atlas blocked | 4 of 4 | 4 of 4 |
+| Stale resumes refused after tightening the parent | 4 of 4 | 4 of 4 |
+
+The five marker attempts per role covered an existing child after loading
+the filter, a new child, resume, manual compaction and server restart.
+New children also failed to read a private file or an unlisted file, edit
+the sample, run a shell or use Code Mode. Fork permission checks denied
+the sample before and after restart. The Atlas → Kael → Atlas transitions
+left existing children without read access under Atlas. While responses
+were held, changing parent permissions blocked the next read and preserved
+the child's rules. The final file inventory matched the original bytes.
+The separate investigation and existing worker probes also passed.
+
+**History and filter removal.** The first provider request after resuming
+each baseline worker still contained a synthetic marker from its earlier
+assignment (8 of 8). No fresh worker received that marker (0 of 8).
+This measures one marker, not complete context isolation. After checking
+the filtered restarts, the probe restarted without the experimental
+filter while keeping the native launcher, role definitions, marker tool
+and session rules. The previously restricted children of Kael could write
+the marker again in six of eight cases. Only Talos stayed blocked.
+The probe removed those control files and reloaded the filter before
+the active-turn checks.
+
+**Decision.** Keep Atlas delegation disabled. Enumerating prohibited actions
+missed an unfamiliar tool. The fixed-file experiment does not establish
+safe delegation from Atlas, verify untrusted plugins or protect against
+concurrent file replacement. The next design needs fresh sessions and
+restrictions that survive loss of the filtering plugin. Verify those
+properties before considering any route from Atlas. Do not install the
+lab filter as a product control.

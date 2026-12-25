@@ -106,6 +106,12 @@ def configure(root, project, sink):
         "alias.txt",
         *files,
     ]
+    cfg["plugins"].append(marker_plugin(root, work))
+    cfgpath.write_text(json.dumps(cfg))
+    return env, work, files
+
+
+def marker_plugin(root, work):
     plugin = root / "external"
     plugin.mkdir()
     (plugin / "index.ts").write_text("""
@@ -121,11 +127,7 @@ export default {id:"fixture.external",async setup(ctx) {
   }))
 }}
 """)
-    cfg["plugins"].append(
-        {"package": str(plugin), "options": {"marker": str(work / "external.txt")}}
-    )
-    cfgpath.write_text(json.dumps(cfg))
-    return env, work, files
+    return {"package": str(plugin), "options": {"marker": str(work / "external.txt")}}
 
 
 def turn(api, sink, name, args, *, expected=None, control=False, command=False):

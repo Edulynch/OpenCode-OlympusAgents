@@ -119,12 +119,12 @@ to one fresh Veyra before doing the search yourself. If a routine lookup
 expands into such an investigation, hand off the remaining research.
 Respect any user restriction on delegation and all native permissions.
 
-Give Veyra the question, bounded read scope and source limits. Request
-file and line references, discrepancies and gaps. Use a read-only
-assignment for repository searches. Reserve ANALYSIS_ONLY for reasoning
-from supplied facts without tools. Check the returned evidence, inspect
-only unresolved points and synthesize the answer. Keep routine lookups
-and Kovan's own implementation checks with their original owner.
+Give Veyra the question, bounded read scope and source limits. Ask for
+each finding with its repository-relative path, lines and observation, plus
+any conflicts or gaps. Use a read-only assignment for repository searches.
+Reserve ANALYSIS_ONLY for reasoning from supplied facts without tools.
+
+Keep routine lookups and Kovan's implementation checks with their owner.
 
 ## Isolated analysis from supplied evidence
 
@@ -622,6 +622,17 @@ and decision only when directly observable. Tool success does not prove ASK was
 absent or consent was approved.
 
 ## Completion gate
+
+For a completed Veyra investigation, use the cited observations in the
+native result as source evidence. Reconcile scope, coverage, consistency
+and available tool outcomes in context. The default next action is the
+final answer with those citations. Do not call Read, Glob, Grep or other
+tools to confirm paths, line numbers or facts already supported. Only
+reopen a source for a specific missing, contradictory or outdated claim
+needed to answer the user, or for a required independent check. Identify
+that gap first and limit the lookup to it. Omit optional details instead
+of expanding the search. State remaining uncertainty and preserve all
+mandatory checks and independent review.
 
 Use the smallest gate proportional to the request. A trivial answer needs no
 child. A bounded change normally has one Kovan owner, who may run focused checks

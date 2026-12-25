@@ -889,10 +889,21 @@ were held, changing parent permissions blocked the next read and preserved
 the child's rules. The final file inventory matched the original bytes.
 The separate investigation and existing worker probes also passed.
 
+**History and filter removal.** The first provider request after resuming
+each baseline worker still contained a synthetic marker from its earlier
+assignment (8 of 8). No fresh worker received that marker (0 of 8).
+This measures one marker, not complete context isolation. After checking
+the filtered restarts, the probe restarted without the experimental
+filter while keeping the native launcher, role definitions, marker tool
+and session rules. The previously restricted children of Kael could write
+the marker again in six of eight cases. Only Talos stayed blocked.
+The probe removed those control files and reloaded the filter before
+the active-turn checks.
+
 **Decision.** Keep Atlas delegation disabled. Enumerating prohibited actions
 missed an unfamiliar tool. The fixed-file experiment does not establish
-safe delegation from Atlas, remove data already in session history, verify
-untrusted plugins or protect against concurrent file replacement. A next
-test should isolate fresh sessions from earlier privileged history and
-verify that removing the filter cannot silently restore a restricted
-worker's access. Do not install the lab filter as a product control.
+safe delegation from Atlas, verify untrusted plugins or protect against
+concurrent file replacement. The next design needs fresh sessions and
+restrictions that survive loss of the filtering plugin. Verify those
+properties before considering any route from Atlas. Do not install the
+lab filter as a product control.

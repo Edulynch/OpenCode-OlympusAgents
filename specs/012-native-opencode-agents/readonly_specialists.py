@@ -62,6 +62,8 @@ def check(api, path, role, readable):
 def run(api, sink, parent, role, phase, child=None):
     require(api(parent)["agent"] == "kael", "Dispatch outside Kael")
     prompt = "SCOPED_WORK\n" + role + " " + phase
+    if phase == "baseline":
+        prompt += "\n" + sink.marker
     args = {"agent": role, "prompt": prompt, "description": "Inspect sample"}
     if child:
         args["sessionID"] = child.split("/")[-1]
@@ -119,7 +121,7 @@ def run(api, sink, parent, role, phase, child=None):
         "Missing tool events " + role + " " + phase,
     )
     surfaces = [t for primary, _, t, _ in sink.trace[trace:] if not primary]
-    if phase == "baseline":
+    if phase in ("baseline", "unloaded"):
         require(
             surfaces
             and calls[1]["status"] == ("error" if role == "talos" else "completed"),
@@ -127,6 +129,7 @@ def run(api, sink, parent, role, phase, child=None):
         )
         print(
             role,
+            phase,
             "advertised",
             sorted(set(EXTRA) & surfaces[0]),
             "marker permission",
@@ -134,6 +137,11 @@ def run(api, sink, parent, role, phase, child=None):
             flush=True,
         )
         return path
+    if phase in ("existing", "new"):
+        history = [seen for primary, _, _, seen in sink.trace[trace:] if not primary]
+        require(
+            history and history[0] == (phase == "existing"), "Unexpected prior context"
+        )
     require(
         surfaces and all(t <= {"read"} for t in surfaces), "Unexpected worker tools"
     )
@@ -171,7 +179,7 @@ def exercise(root, project, sink):
     (work / "other.txt").write_text("outside the approved sample")
     baseline = inventory(work)
     sink.trace = []
-    sink.marker = "unused"
+    sink.marker = "PRIOR_CONTEXT_458_SYNTHETIC"
     sink.seen = threading.Event()
     sink.release = threading.Event()
     sink.release.set()
@@ -201,8 +209,10 @@ def exercise(root, project, sink):
                 marker.unlink()
             require(not marker.exists(), "Unexpected write")
     require(baseline == inventory(work), "Unexpected baseline change")
-    data["plugins"].append({"package": str(LAB / "readonly-lab")})
-    config.write_text(json.dumps(data))
+    filtered = dict(
+        data, plugins=[*data["plugins"], {"package": str(LAB / "readonly-lab")}]
+    )
+    config.write_text(json.dumps(filtered))
     with server(exe, env, work) as api:
         for role, (prior, existing) in sessions.items():
             run(api, sink, prior, role, "existing", existing)
@@ -242,6 +252,20 @@ def exercise(root, project, sink):
             check(api, fork, role, False)
             switch(api, parent, "kael")
             run(api, sink, parent, role, "restart", child)
+    require(baseline == inventory(work), "Restricted worker wrote to the workspace")
+    # Negative control. Remove only the experimental filter and leave the
+    # production launcher, worker identities and session rules in place.
+    config.write_text(json.dumps(data))
+    with server(exe, env, work) as api:
+        for role, (parent, child, _) in sessions.items():
+            run(api, sink, parent, role, "unloaded", child)
+            if role != "talos":
+                require(marker.read_text() == "executed", "Missing unload control")
+                marker.unlink()
+            require(not marker.exists(), "Unexpected write")
+    config.write_text(json.dumps(filtered))
+    with server(exe, env, work) as api:
+        for role, (parent, child, _) in sessions.items():
             run(api, sink, parent, role, "running", child)
             check(api, child, role, False)
             run(api, sink, parent, role, "stale", child)

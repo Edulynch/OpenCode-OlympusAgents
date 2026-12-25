@@ -57,9 +57,9 @@ def run(api, sink, work, name):
         if pending or name == "background":
             (request,) = wait_for(lambda: api(child + "/permission"), "shell prompt")
             require(
-                request["action"]
-                == ("shell" if pending else "olympus_persistent_shell")
-                and request["resources"] == [command]
+                request["action"] == "shell"
+                and request["resources"][0] == command
+                and (pending or "segundo plano" in request["resources"][1])
                 and request["sessionID"] == child.split("/")[-1]
                 and not started.exists(),
                 "Unexpected permission request",

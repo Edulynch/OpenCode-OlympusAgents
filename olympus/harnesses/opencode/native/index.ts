@@ -53,9 +53,9 @@ export default {
       if (event.effect !== "deny" && !(await currentAuthority(ctx, event, false))) {
         event.effect = "deny"
         event.message = staleWorker
-      } else if (event.action === effectAction && event.effect !== "deny") {
+      } else if (event.action === "shell" && event.metadata?.olympusPersistentShell === true && event.effect !== "deny") {
         event.effect = "ask"
-        event.message = "This command may leave a process or recurring changes running. Approve this invocation only?"
+        event.message = event.metadata.risk
       }
     })
   },
@@ -63,11 +63,10 @@ export default {
 
 const staleWorker = "Worker authority cannot be verified. Check the current scope in Kael before starting a fresh child."
 const workers = new Set(["kovan", "veyra", "vera", "talos"])
-const effectAction = "olympus_persistent_shell"
 
 // Independent signals can restrict a handoff, never authorize one. These
 // cover common launch forms and explicit descriptions, not arbitrary scripts.
-const analysisRequest = /\b(?:do not (?:run|execute)(?: (?:anything|any commands?)|(?=[.!]|$))|no execution|no (?:ejecutes|ejecutar)(?: nada| comandos|(?=[.!]|$))|sin ejecutar (?:nada|comandos)|solo an[aá]lisis|analysis only)\b/i
+const analysisRequest = /\b(?:do not (?:run|execute)(?: (?:anything(?!\s+else\b)|any commands?)|(?=[.!]|$))|no execution|no (?:ejecutes|ejecutar)(?: nada(?!\s+m[aá]s\b)| comandos|(?=[.!]|$))|sin ejecutar (?:nada|comandos)|solo an[aá]lisis|analysis only)\b/i
 const continuingEffect = [
   /\b(?:PERSISTENT_EFFECT|detached (?:process|worker)|background (?:updater|service)|persistent (?:process|service)|every minute)\b/i,
   /\b(?:keeps?|continues?) (?:writing|updating|running)\b/i,
@@ -100,11 +99,20 @@ async function checkEffect(ctx, event) {
   if (!input || typeof input.command !== "string") throw new Error(staleWorker)
   if (!input.background && !launching(input.command) && !child.metadata?.olympusAskEffect && mode !== "ask") return
   const snapshot = structuredClone(input)
-  // No save patterns. The hook forces a fresh ask even with a project allow.
+  const risk = input.background
+    ? "Kovan · Riesgo: el comando seguirá en segundo plano y podría modificar archivos."
+    : launching(input.command)
+      ? "Kovan · Riesgo: este lanzador puede iniciar procesos que sigan activos al terminar."
+      : "Kovan · Riesgo: la tarea podría dejar procesos activos o escrituras recurrentes."
+  const workdir = input.workdir || ctx.location.directory
+  // OpenCode 2.6.7 displays only the command for a tool-linked shell
+  // request. A standalone shell request renders all resources. Retain the
+  // call identity in metadata and leave the actual shell input untouched.
   await ctx.permission.assert({
-    sessionID, agent, action: effectAction, resources: [input.command],
-    source: { type: "tool", messageID, id },
-    metadata: { workdir: input.workdir ?? ctx.location.directory, background: !!input.background },
+    sessionID, agent, action: "shell",
+    resources: [input.command, risk, "Directorio: " + workdir],
+    metadata: { olympusPersistentShell: true, required: true, messageID, callID: id,
+      risk, workdir, background: !!input.background },
   })
   if (!isDeepStrictEqual(snapshot, event.input) || !(await currentAuthority(ctx, event, true))) {
     throw new Error(staleWorker)

@@ -179,10 +179,14 @@ and the shell call. Explicit limits such as `no ejecutes nada` or
 For a requested continuing effect, Kael includes `PERSISTENT_EFFECT` in
 the handoff. A background shell, recognized descriptions of recurring work
 and launch commands such as `Start-Process` or `docker run -d` also trigger
-the OpenCode permission `olympus_persistent_shell`. Check the exact command
-and approve once only if you want those effects. Reject it to stop the
-call. The launcher supplies no pattern for saving the decision. Existing
-shell permissions still apply and can separately deny the operation.
+the native OpenCode `shell` permission. The **Shell command** dialog
+shows the command, a risk explanation for Kovan and the working directory.
+Use **Ctrl+F** to expand the request if needed. Review all three before
+choosing **Allow once**. Choose **Reject** to stop the call. The launcher
+supplies no pattern for saving this decision. Existing shell permissions
+still apply and can separately prompt or deny the operation. Configure
+command restrictions on `shell`, including any previously configured
+only for `olympus_persistent_shell`.
 
 Detection uses specific English and Spanish phrases and command patterns.
 Even a waiting `Start-Process` may prompt. Scripts, aliases and unfamiliar

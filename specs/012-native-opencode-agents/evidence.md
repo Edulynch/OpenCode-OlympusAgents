@@ -807,3 +807,42 @@ Node version. No interactive dialog or human selection was tested.
 These are sampled results. The permission covers recognized Kovan shell
 risks in the interactive launcher. The detector cannot infer the behavior
 of arbitrary scripts or guarantee that every model response is accurate.
+
+## Shell dialog for persistent effects
+
+Windows, OpenCode 2.6.7, changes on top of `06a2478` for #458.
+
+**Visual observation with real models.** The earlier custom action
+showed only its name even in the expanded dialog. In two separate
+disposable workspaces, Kael (OpenAI gpt-6.2-sol high) delegated the
+same foreground Node version query to Kovan (gpt-6-luna max). Both
+sessions issued a required shell request for the exact command with
+no save patterns. A read-only rendering of the live OpenCode terminal
+showed the full PowerShell invocation, Kovan, the risk of processes
+remaining active, the working directory and both Allow once and Reject
+in the compact view. The observer sent no input. Displaying the choices
+alone does not prove either decision.
+
+**Scripted turns with native permissions.** Both global and project
+profiles passed the approval, rejection, repeated request, explicit deny,
+analysis and ordinary command cases in `persistent_permission.py`.
+The permission was pending before execution and blocked switching to
+Atlas. The background case in `inflight.py` showed the background risk.
+The Node tests also distinguished an instruction to execute nothing
+from one to execute nothing else. The latter previously suppressed an
+authorized command during the visual trial. Atlas delegation stayed off.
+
+The launcher uses a standalone shell request so the terminal renders all
+three resources. The original tool and message IDs remain in metadata.
+The marker forces an ask even for an allowed shell. Ordinary shell rules
+remain separate. No claim is made about other clients or terminal sizes.
+
+**Interactive decisions on `37a0cc3`.** The user responded in the two
+OpenCode terminals. No API reply was sent by the live test harness.
+The rejection session recorded one aborted tool call with a user
+decline, no command output and no exit code. Kael reported that the
+command never started and did not retry. The approval session recorded
+one completed invocation of the exact same command. Node printed
+`v26.13.0` and PowerShell exited 0. A separate Node exit code was
+unavailable. Both permission queues cleared. Kael reported the version
+and distinguished the shell result from the unobserved Node exit code.

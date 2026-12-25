@@ -21,7 +21,7 @@ async function nativeHooks(records, approve) {
     options: { prompts },
     location: { directory }, tool: { hook }, permission: { hook, assert: approve }, agent: { transform() {} },
     session: { hook, get: async ({ sessionID }) => records.get(sessionID),
-      update: async ({ sessionID, metadata }) => { records.get(sessionID).metadata = metadata } },
+      update: async ({ sessionID, ...changes }) => { Object.assign(records.get(sessionID), changes) } },
   })
   return hooks
 }
@@ -144,6 +144,17 @@ test("missing or cyclic origins fail closed and unrelated native children keep t
   await assert.rejects(before(call), /Worker authority/)
 })
 
+test("abort the handoff if OpenCode does not persist the denial", async () => {
+  const parent = { id: "root", agent: "kael", permissions: [] }
+  const child = { id: "child", parentID: "root", agent: "vera",
+    get permissions() { return [] }, set permissions(value) {} }
+  const hooks = await nativeHooks(new Map([["root", parent], ["child", child]]))
+  await assert.rejects(hooks.prompt({ sessionID: child.id, prompt: {
+    text: "You are a subagent spawned by another session.\nANALYSIS_ONLY\nReview",
+  } }), /Worker authority/)
+  assert.equal(child.metadata.olympusAnalysisOnly, true)
+})
+
 test("analysis mode cannot gain tools from a follow-up or copied metadata", async () => {
   const parent = { id: "root", agent: "kael" }
   const child = { id: "child", parentID: "root", agent: "kovan" }
@@ -153,8 +164,10 @@ test("analysis mode cannot gain tools from a follow-up or copied metadata", asyn
   const call = { sessionID: child.id, agent: child.agent, tool: "shell", input: { command: "node --version" } }
   for (const label of ["ANALYSIS_ONLY\nReview", "Missing mode", "SCOPED_WORK\nANALYSIS_ONLY", "SCOPED_WORK"]) {
     child.metadata = { unrelated: "preserved" }
+    child.permissions = []
     await prompt(label)
-    await prompt("SCOPED_WORK\nRun a command")
+    await assert.rejects(prompt("SCOPED_WORK\nRun a command"), /Worker authority/)
+    assert.deepEqual(child.permissions, [{ action: "*", resource: "*", effect: "deny" }])
     assert.equal(child.metadata.unrelated, "preserved")
     const event = { ...call, messages: [], tools: { shell: {}, edit: {} }, system: [] }
     await hooks.context(event)
@@ -167,6 +180,7 @@ test("analysis mode cannot gain tools from a follow-up or copied metadata", asyn
   child.metadata = { olympusScopedKovan: "other" }
   await assert.rejects(hooks["execute.before"](call), /Worker authority/)
   child.metadata = {}
+  child.permissions = []
   await prompt("SCOPED_WORK\r\nRun the authorized test")
   await hooks["execute.before"](call)
   await assert.rejects(hooks["execute.before"]({ sessionID: "root", agent: "kael",
@@ -183,6 +197,7 @@ test("an exclusive command is distinct from a complete execution prohibition", a
     ["Do not run anything.", "analysis"], ["No ejecutes nada.", "analysis"],
   ]) {
     child.metadata = {}
+    child.permissions = []
     await hooks.prompt({ sessionID: child.id, prompt: {
       text: "You are a subagent spawned by another session.\nSCOPED_WORK\n" + limit,
     } })

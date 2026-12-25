@@ -907,3 +907,34 @@ concurrent file replacement. The next design needs fresh sessions and
 restrictions that survive loss of the filtering plugin. Verify those
 properties before considering any route from Atlas. Do not install the
 lab filter as a product control.
+
+## Isolated evidence sessions
+
+Task 3 of #458, Windows and OpenCode 2.6.7, changes based on `016f643`.
+Run `python -B isolated_analysis.py` here with a local scripted provider.
+
+- **3.1.** Kael dispatched to Kovan, Veyra, Vera and Talos in both global
+  and project fixtures. All eight fresh workers received the synthetic
+  fact without the previous conversation marker. Both directions of
+  reuse failed. Parent and prior session permissions were unchanged.
+- **3.2.** The existing launcher saved and verified a native wildcard
+  denial before the first analysis turn. No tools reached the model.
+  The mocked missing-write case in `shell-reports.test.mjs` checks that
+  a metadata update alone cannot authorize the handoff.
+- **3.3.** After a plugin-free restart, native permission checks denied
+  access across compaction and forks. A second restart loaded only the
+  existing synthetic marker tool. All 112 forced calls failed across
+  the eight originals and eight forks switched to Build. The workspace
+  was unchanged. A separate unrestricted control ran the marker tool.
+- **3.4.** Five authorized live requests used separate sessions created
+  directly with the native denial and no plugins. Kovan distinguished
+  child exit 7 from parent exit 0, Veyra resolved conflicting revisions,
+  and Vera caught a missing equality case (GPT-6 Luna, max). Talos
+  identified an unauthorized approval in synthetic data. Kael summarized
+  the four reports and their limits (both GPT-6.2 Sol, high). No tool
+  calls occurred. This sample tested reasoning separately from scripted
+  routing. It did not test autonomous live dispatch or invoke Atlas.
+- **3.5.** Accept fresh evidence-only analysis under Kael. Leave Atlas
+  delegation unavailable. Session permissions do not revoke prior work,
+  remove ambient instructions or protect against permission rewrites.
+  No installed profile was changed.

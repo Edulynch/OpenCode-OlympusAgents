@@ -7,7 +7,7 @@ export default {
   id: "olympus.native-primaries",
   async setup(ctx) {
     const blocked = await installShellReports(ctx)
-    await installKovanMode(ctx)
+    await installWorkerModes(ctx)
     const prompts = JSON.parse(readFileSync(ctx.options.prompts, "utf8"))
     await ctx.agent.transform((editor) => {
       const build = editor.get("build")
@@ -125,11 +125,27 @@ function scoped(prompt) {
 }
 
 function canUseTools(session) {
+  if (session.metadata?.olympusAnalysisOnly) return false
   const mode = session.metadata?.olympusScopedKovan
   return session.agent === "kovan" ? !!session.id && mode === session.id : mode === undefined
 }
 
-async function installKovanMode(ctx) {
+const analysisOnly = text => typeof text === "string" && /^\s*ANALYSIS_ONLY\b/i.test(text)
+
+async function isolate(ctx, child) {
+  // Store the restriction in OpenCode before the first model turn. A later
+  // server with no Olympus hooks must also reject tools, including new ones.
+  const sessionID = child.id
+  const permissions = [{ action: "*", resource: "*", effect: "deny" }]
+  const metadata = { ...child.metadata, olympusAnalysisOnly: true }
+  if (child.agent === "kovan") metadata.olympusScopedKovan = "analysis"
+  await ctx.session.update({ sessionID, permissions, metadata })
+  const saved = await ctx.session.get({ sessionID })
+  if (saved.id !== sessionID || !saved.metadata?.olympusAnalysisOnly ||
+      !isDeepStrictEqual(saved.permissions, permissions)) throw new Error(staleWorker)
+}
+
+async function installWorkerModes(ctx) {
   // The native subagent tool inserts this prefix only on a new child.
   const opening = "You are a subagent spawned by another session.\n"
   await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
@@ -141,23 +157,27 @@ async function installKovanMode(ctx) {
       }
       return
     }
+    if (!workers.has(child.agent) || !child.parentID) return
+    if (child.metadata?.olympusAnalysisOnly) throw new Error(staleWorker)
     if (child.agent === "kovan" && child.metadata?.olympusScopedKovan === sessionID && limit) {
+      if (limit === "analysis") throw new Error(staleWorker)
       await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusAskEffect: true,
-        olympusScopedKovan: limit === "analysis" ? "analysis" : sessionID } })
+        olympusScopedKovan: sessionID } })
       return
     }
     if (!prompt.text?.startsWith(opening)) return
-    if (child.agent !== "kovan" || !child.parentID || child.fork || child.time?.busy ||
-        child.metadata?.olympusScopedKovan !== undefined) return
+    const task = prompt.text.slice(opening.length)
+    if (child.agent !== "kovan" && !analysisOnly(task)) return
+    if (child.fork || child.time?.busy || child.metadata?.olympusScopedKovan !== undefined) throw new Error(staleWorker)
     const parent = await ctx.session.get({ sessionID: child.parentID })
-    if (!compatible(parent, child, "kovan")) return
+    if (!compatible(parent, child, child.agent)) throw new Error(staleWorker)
     const limits = [limit, parent.metadata?.olympusEffect]
-    const mode = !limits.includes("analysis") && scoped(prompt.text.slice(opening.length)) ? sessionID : "analysis"
-    await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusScopedKovan: mode,
+    if (analysisOnly(task) || limits.includes("analysis") || !scoped(task)) return isolate(ctx, child)
+    await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusScopedKovan: sessionID,
       olympusAskEffect: limits.includes("ask") } })
   })
   await ctx.session.hook("context", async event => {
-    if (event.agent !== "kovan") return
+    if (!workers.has(event.agent)) return
     const child = await ctx.session.get({ sessionID: event.sessionID })
     if (!canUseTools(child)) {
       event.tools = {}
@@ -191,6 +211,7 @@ async function currentAuthority(ctx, event, executing) {
       return false
     }
     if (executing && action === "subagent" && event.input?.sessionID) {
+      if (analysisOnly(event.input.prompt)) return false
       const child = await get(event.input.sessionID)
       if (!canUseTools(child) || (child.agent === "kovan" && !scoped(event.input.prompt))) return false
       if ((session.agent === "kael" || workers.has(child.agent) || child.agent === "atlas") &&

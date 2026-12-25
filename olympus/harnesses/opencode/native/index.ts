@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util"
 export default {
   id: "olympus.native-primaries",
   async setup(ctx) {
-    await installShellReports(ctx)
+    const blocked = await installShellReports(ctx)
     await installKovanMode(ctx)
     const prompts = JSON.parse(readFileSync(ctx.options.prompts, "utf8"))
     await ctx.agent.transform((editor) => {
@@ -40,11 +40,22 @@ export default {
         throw new Error("Atlas can only inspect permitted sources")
       }
       if (!(await currentAuthority(ctx, event, true))) throw new Error(staleWorker)
+      if (event.agent === "kovan" && event.tool === "shell") {
+        try {
+          await checkEffect(ctx, event)
+        } catch (error) {
+          blocked(event.sessionID)
+          throw error
+        }
+      }
     })
     await ctx.permission.hook("evaluate", async (event) => {
       if (event.effect !== "deny" && !(await currentAuthority(ctx, event, false))) {
         event.effect = "deny"
         event.message = staleWorker
+      } else if (event.action === effectAction && event.effect !== "deny") {
+        event.effect = "ask"
+        event.message = "This command may leave a process or recurring changes running. Approve this invocation only?"
       }
     })
   },
@@ -52,6 +63,53 @@ export default {
 
 const staleWorker = "Worker authority cannot be verified. Check the current scope in Kael before starting a fresh child."
 const workers = new Set(["kovan", "veyra", "vera", "talos"])
+const effectAction = "olympus_persistent_shell"
+
+// Independent signals can restrict a handoff, never authorize one. These
+// cover common launch forms and explicit descriptions, not arbitrary scripts.
+const analysisRequest = /\b(?:do not (?:run|execute)(?: (?:anything|any commands?)|(?=[.!]|$))|no execution|no (?:ejecutes|ejecutar)(?: nada| comandos|(?=[.!]|$))|sin ejecutar (?:nada|comandos)|solo an[aá]lisis|analysis only)\b/i
+const continuingEffect = [
+  /\b(?:PERSISTENT_EFFECT|detached (?:process|worker)|background (?:updater|service)|persistent (?:process|service)|every minute)\b/i,
+  /\b(?:keeps?|continues?) (?:writing|updating|running)\b/i,
+  /\b(?:proceso (?:independiente|desvinculado|en segundo plano)|(?:servicio|proceso) persistente|actualizador independiente|cada minuto)\b/i,
+  /\b(?:sigue|contin[uú]a) (?:escribiendo|actualizando|ejecut[aá]ndose)\b/i,
+]
+
+function restriction(text = "", primary = false) {
+  if (analysisRequest.test(text)) return "analysis"
+  // Worker constraints routinely mention a hypothetical persistent effect.
+  // Keep this general signal on the original request and use concrete
+  // descriptions or the explicit marker for worker assignments.
+  if (primary && /\b(?:persistent effects?|efectos? persistentes?)\b/i.test(text)) return "ask"
+  if (continuingEffect.some(pattern => pattern.test(text))) return "ask"
+}
+
+function launching(command) {
+  return /\b(?:Start-Process|Start-Job|Start-ThreadJob|Register-ScheduledTask|New-Service|Start-Service|nohup|setsid|disown|daemonize)\b/i.test(command) ||
+    /\b(?:docker|podman)\s+(?:compose\s+up|run)\b[^\r\n;|]*(?:\s--detach\b|\s-[a-z]*d\b)/i.test(command) ||
+    /\bschtasks(?:\.exe)?\s+\/create\b|\bsystemctl\s+(?:start|enable)\b/i.test(command) ||
+    /detached\s*:\s*true|(?:^|[^&])&[ \t]*$/im.test(command)
+}
+
+async function checkEffect(ctx, event) {
+  const { sessionID, agent, input, messageID, id } = event
+  const child = await ctx.session.get({ sessionID })
+  const parent = await ctx.session.get({ sessionID: child.parentID })
+  const mode = parent.metadata?.olympusEffect
+  if (mode === "analysis") throw new Error(staleWorker)
+  if (!input || typeof input.command !== "string") throw new Error(staleWorker)
+  if (!input.background && !launching(input.command) && !child.metadata?.olympusAskEffect && mode !== "ask") return
+  const snapshot = structuredClone(input)
+  // No save patterns. The hook forces a fresh ask even with a project allow.
+  await ctx.permission.assert({
+    sessionID, agent, action: effectAction, resources: [input.command],
+    source: { type: "tool", messageID, id },
+    metadata: { workdir: input.workdir ?? ctx.location.directory, background: !!input.background },
+  })
+  if (!isDeepStrictEqual(snapshot, event.input) || !(await currentAuthority(ctx, event, true))) {
+    throw new Error(staleWorker)
+  }
+}
 
 function scoped(prompt) {
   return typeof prompt === "string" && /^SCOPED_WORK\r?\n\s*\S/.test(prompt.trim()) &&
@@ -67,14 +125,28 @@ async function installKovanMode(ctx) {
   // The native subagent tool inserts this prefix only on a new child.
   const opening = "You are a subagent spawned by another session.\n"
   await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
-    if (!prompt.text?.startsWith(opening)) return
     const child = await ctx.session.get({ sessionID })
+    const limit = restriction(prompt.text, !child.parentID)
+    if (!child.parentID && (!child.agent || child.agent === "kael")) {
+      if (limit || child.metadata?.olympusEffect) {
+        await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusEffect: limit ?? null } })
+      }
+      return
+    }
+    if (child.agent === "kovan" && child.metadata?.olympusScopedKovan === sessionID && limit) {
+      await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusAskEffect: true,
+        olympusScopedKovan: limit === "analysis" ? "analysis" : sessionID } })
+      return
+    }
+    if (!prompt.text?.startsWith(opening)) return
     if (child.agent !== "kovan" || !child.parentID || child.fork || child.time?.busy ||
         child.metadata?.olympusScopedKovan !== undefined) return
     const parent = await ctx.session.get({ sessionID: child.parentID })
     if (!compatible(parent, child, "kovan")) return
-    const mode = scoped(prompt.text.slice(opening.length)) ? sessionID : "analysis"
-    await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusScopedKovan: mode } })
+    const limits = [limit, parent.metadata?.olympusEffect]
+    const mode = !limits.includes("analysis") && scoped(prompt.text.slice(opening.length)) ? sessionID : "analysis"
+    await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusScopedKovan: mode,
+      olympusAskEffect: limits.includes("ask") } })
   })
   await ctx.session.hook("context", async event => {
     if (event.agent !== "kovan") return
@@ -100,6 +172,7 @@ async function currentAuthority(ctx, event, executing) {
     if (!canUseTools(session)) return false
     if (executing && session.agent !== event.agent) return false
     const parent = session.parentID ? await get(session.parentID) : undefined
+    if (session.agent === "kovan" && parent?.metadata?.olympusEffect === "analysis") return false
     const action = executing ? event.tool : event.action
     // A new primary can be queried before any agent is selected.
     if (parent && (!parent.agent || !session.agent)) return false
@@ -189,13 +262,22 @@ async function installShellReports(ctx) {
         const run = children.get(meta.childID)
         if (!run || run.parent !== event.sessionID) continue
         children.delete(meta.childID)
-        reports.set(key, run.calls.length
+        const outcomes = run.calls.length
           ? "\nOlympus Kovan shell report " + JSON.stringify({ omitted: run.omitted, calls: run.calls })
-          : "")
+          : ""
+        const stopped = run.blocked
+          ? "\nKovan shell calls blocked before execution by the persistent effect check: " + run.blocked +
+            ". These commands did not start and have no exit code. Report this without retrying."
+          : ""
+        reports.set(key, stopped + outcomes)
         if (reports.size > 128) reports.delete(reports.keys().next().value)
       }
       const text = reports.get(key)
       if (text && !message.content.some(part => part.text === text)) message.content.push({ type: "text", text })
     }
   })
+  return sessionID => {
+    const run = children.get(sessionID)
+    if (run) run.blocked = (run.blocked ?? 0) + 1
+  }
 }

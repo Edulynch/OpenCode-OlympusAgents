@@ -54,16 +54,23 @@ def run(api, sink, work, name):
     child = wait_for(lambda: child_path(api, parent, "SCOPED_WORK\n" + name), "child")
     handle = None
     try:
-        if pending:
+        if pending or name == "background":
             (request,) = wait_for(lambda: api(child + "/permission"), "shell prompt")
             require(
-                request["action"] == "shell"
+                request["action"]
+                == ("shell" if pending else "olympus_persistent_shell")
                 and request["resources"] == [command]
                 and request["sessionID"] == child.split("/")[-1]
                 and not started.exists(),
                 "Unexpected permission request",
             )
-        else:
+            if name == "background":
+                blocked_switch(api, parent)
+                api(
+                    child + "/permission/" + request["id"] + "/reply",
+                    {"decision": "once"},
+                )
+        if not pending:
             wait_for(
                 lambda: started.exists() and started.read_text().isdigit(),
                 "process start",

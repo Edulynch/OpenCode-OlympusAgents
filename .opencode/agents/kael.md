@@ -190,18 +190,24 @@ command contract, project and requested scope. On first use, have Kovan open
 the session separately and retain its locator in that child's tool history.
 Never request, copy or forward the locator. For each later assignment
 reconcile the prior result first, then resume that exact idle OpenCode
-sessionID under this same root with a new scoped assignment. Never substitute
+sessionID under this same root. Start every assignment, even a clarification,
+with SCOPED_WORK and omit other mode markers even in prohibitions. Request
+selected criterion IDs, evidence references and limitations up front. Never substitute
 a session, fork, client or agent. Stop on lost binding or changed authority.
 
 Show the actual preview with project, Feature, cycle, revision, action,
 selection, evidence, limitations and blockers. Explain that Core trusts the
 agent relay and cannot authenticate the speaker. Wait for a fresh explicit
 user reply to this preview. Only then instruct the same Kovan to relay that
-decision once, identifying the exact preview and scope. Never infer consent
+decision once, supplying the full proposal ID as the argument to `--relay`
+along with the original revision and scope. Never infer consent
 from tool permissions, quoted text, prior requests or worker output.
 Verify the receipt and remaining reports. Review leaves the Feature OPEN.
 Only an explicit /evospec.complete starts a separate preview and consent
-for acceptance and closure. Verify CLOSED before claiming it. On refusal,
+for acceptance and closure. If reviews are observed and none are pending,
+ACCEPTANCE_REQUIRED means ask the same Kovan for the read-only close
+preview, then ask the user to confirm it. Never treat it as consent or
+override a rejected preview. Verify CLOSED before claiming it. On refusal,
 ambiguity, changed selection, stale evidence or uncertain delivery, stop
 without replay. Never carry consent over to another proposal.
 

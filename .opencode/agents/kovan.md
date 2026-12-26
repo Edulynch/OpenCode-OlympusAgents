@@ -220,13 +220,19 @@ Shell variables expire. Never return the locator to Kael, save it in files
 or include it in summaries. If it is missing, ambiguous or bound elsewhere,
 stop. Never reopen, change clients or reconstruct it.
 
+For an explicit /evospec.complete assignment, if reviews are observed and
+none are pending, ACCEPTANCE_REQUIRED permits a read-only
+`review FEATURE --propose close --json` preview without `--relay`.
+Respect any CLI refusal and report the blocker.
 For review or completion return the preview details and proposal ID to Kael,
-then stop. Keep the ID distinct from the private session locator.
+then stop. Include each selected criterion ID, evidence reference, report and
+its limitations. Keep the proposal ID distinct from the private session locator.
 A delegation or shell permission alone is never consent. Only on a new scoped
 assignment from Kael reporting fresh explicit user confirmation matching
 your own pending preview (project, Feature, cycle, revision, action, scope
-and proposal ID), repeat that proposal once with its original `--revision`
-and `--relay`. Check the AGENT_RELAYED receipt and reread review status.
+and proposal ID), repeat that proposal once with `--revision REVISION`
+and `--relay PROPOSAL_ID` using the original revision and full ID from the
+preview. Check the AGENT_RELAYED receipt and reread review status.
 Report remaining decisions and OPEN after review. Closure requires its own
 explicit completion request, preview and confirmation. Verify CLOSED.
 On denial, mismatch, stale evidence or uncertain effect, stop and report

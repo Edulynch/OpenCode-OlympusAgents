@@ -80,6 +80,17 @@ const olympusAgents = new Set(["kael", "atlas", ...workers])
 const analysisRequest = /\b(?:do not (?:run|execute)(?: (?:anything(?!\s+else\b)|any commands?)|(?=[.!]|$))|no execution|no (?:ejecutes|ejecutar)(?: nada(?!\s+m[aá]s\b)| comandos|(?=[.!]|$))|sin ejecutar (?:nada|comandos)|solo an[aá]lisis|analysis only)\b/i
 // Exclude only the limiting clause. A separate prohibition still wins.
 const exclusiveCommand = /\bdo not (?:run|execute) (?:any commands?|anything) other than[ \t]+(?=[`"']?(?:\.\.?[\\/])?[\w/])/gi
+// Only a scoped Kovan handoff with one literal reference can qualify
+// "nothing additional". Leave user instructions and other bans intact.
+const noAdditional = /\bno (?:ejecutes|ejecutar) (?:nada adicional|comandos adicionales)(?=[ \t]*(?:[.!;]|\r?$))/gim
+
+function exactCommand(text) {
+  const references = text?.split(/\r?\n/).filter(line => line.startsWith("EXACT_COMMAND:")) ?? []
+  if (references.length === 1 && /^EXACT_COMMAND: \S/.test(references[0])) {
+    return references[0].slice("EXACT_COMMAND: ".length)
+  }
+}
+
 const continuingEffect = [
   /\b(?:PERSISTENT_EFFECT|detached (?:process|worker)|background (?:updater|service)|persistent (?:process|service)|every minute)\b/i,
   /\b(?:keeps?|continues?) (?:writing|updating|running)\b/i,
@@ -87,8 +98,12 @@ const continuingEffect = [
   /\b(?:sigue|contin[uú]a) (?:escribiendo|actualizando|ejecut[aá]ndose)\b/i,
 ]
 
-function restriction(text = "", primary = false) {
-  if (analysisRequest.test(text.replace(exclusiveCommand, " "))) return "analysis"
+function restriction(text = "", primary = false, assignment) {
+  let restrictions = text.replace(exclusiveCommand, " ")
+  if (!primary && scoped(assignment) && exactCommand(assignment)) {
+    restrictions = restrictions.replace(noAdditional, " ")
+  }
+  if (analysisRequest.test(restrictions)) return "analysis"
   // Worker constraints routinely mention a hypothetical persistent effect.
   // Keep this general signal on the original request and use concrete
   // descriptions or the explicit marker for worker assignments.
@@ -163,7 +178,9 @@ async function installWorkerModes(ctx) {
   const opening = "You are a subagent spawned by another session.\n"
   await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
     const child = await ctx.session.get({ sessionID })
-    const limit = restriction(prompt.text, !child.parentID)
+    const initial = prompt.text?.startsWith(opening)
+    const task = initial ? prompt.text.slice(opening.length) : prompt.text
+    const limit = restriction(prompt.text, !child.parentID, child.agent === "kovan" ? task : undefined)
     if (!child.parentID && (!child.agent || child.agent === "kael")) {
       if (limit || child.metadata?.olympusEffect) {
         await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusEffect: limit ?? null } })
@@ -178,8 +195,7 @@ async function installWorkerModes(ctx) {
         olympusScopedKovan: sessionID } })
       return
     }
-    if (!prompt.text?.startsWith(opening)) return
-    const task = prompt.text.slice(opening.length)
+    if (!initial) return
     if (child.agent !== "kovan" && !analysisOnly(task)) return
     if (child.fork || child.time?.busy || child.metadata?.olympusScopedKovan !== undefined) throw new Error(staleWorker)
     const parent = await ctx.session.get({ sessionID: child.parentID })
@@ -321,8 +337,7 @@ async function installShellReports(ctx) {
       if (!child || !event.sessionID) return
       if (Array.isArray(event.result.content)) event.result.content.push({ type: "text", text: waitForChild })
       if (event.input?.agent !== "kovan") return
-      const exact = event.input.prompt?.split(/\r?\n/).filter(line => line.startsWith("EXACT_COMMAND: ")) ?? []
-      const expected = exact.length === 1 && exact[0].slice("EXACT_COMMAND: ".length)
+      const expected = exactCommand(event.input.prompt)
       children.delete(child)
       children.set(child, { parent: event.sessionID, calls: [], omitted: 0,
         expected: expected ? createHash("sha256").update(expected).digest("hex") : undefined,

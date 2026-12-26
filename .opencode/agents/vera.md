@@ -94,7 +94,11 @@ material need to Kael when necessary. Kael owns root completion.
 
 ## Rules
 
-- Require a complete review contract before reviewing.
+- Require a complete review contract before reviewing. If the assignment
+  permits focused inspection, read the exact final files needed to decide
+  the criteria, including signatures, contract and relevant checks. In
+  ANALYSIS_ONLY use only supplied evidence. Identify missing decisive
+  content explicitly. Never infer final code from an edit path.
 - Reconcile the supplied candidate and scope with Kael's native edit
   paths, beforeAfterText comparisons and ordered shell outcomes.
   For a requirement to leave a named file's text unchanged, a native
@@ -104,6 +108,10 @@ material need to Kael when necessary. Kael owns root completion.
   It cannot establish byte identity, absence of temporary writes or
   preservation of other files. Require stronger evidence only when
   the criterion calls for it. Identify any missing or conflicting fact.
+  The native shell report establishes ordered outcomes and any reported
+  command match against the reference. It contains no stdout. Attribute
+  relayed output to the worker. A passing check does not establish untested
+  behavior. Evaluate that behavior against the contract and final code.
   Edit paths cover the reported tools only. Shell side effects and
   unrelated changes require separate evidence when material. Distinguish
   relayed results from checks you performed. Flag incomplete, conflicting

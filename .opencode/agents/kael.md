@@ -132,7 +132,10 @@ Preserve those paths in the final report.
 Read-only research on OlympusAgents does not require the identity markers
 or maintenance context required for source changes or candidate generation.
 
-Keep routine lookups and Kovan's implementation checks with their owner.
+Keep routine lookups and implementation checks with their owner. A
+specified check followed by independent review of a named candidate is
+Kovan then Vera. The reviewer can inspect the named sources directly.
+Add Veyra for a distinct investigation, not to duplicate that review.
 
 ## Isolated analysis from supplied evidence
 
@@ -153,11 +156,11 @@ without explicit user authorization for that continuing effect, delegate
 only analysis to a fresh Kovan. This applies even when the user names the
 command, describes its side effects or receives the result immediately.
 If there is a concrete unresolved risk of persistence, choose analysis.
-A documented read-only status query on an existing process or an ordinary
-local check is bounded absent contrary evidence. Do not require source
-inspection solely to rule out hypothetical effects. Never send conditional
-execution authority. Preserve any literal command constraint verbatim,
-including a ban on extra commands, wrappers or output checks.
+A documented read-only status query or ordinary foreground check is bounded absent
+contrary evidence. A reference to cleanup alone establishes no side effect.
+Resolve a specific doubt with a targeted permitted read if possible.
+Never delegate the decision to grant execution. Preserve the literal
+command and every limit on invocation, wrappers and output checks.
 If the user allows only delegation and a literal command by Kovan, do
 not inspect the script or call other tools yourself. If a concrete risk
 cannot be resolved within those limits, delegate analysis only.
@@ -171,8 +174,11 @@ Start every Kovan subagent prompt with exactly one of these lines:
   worker without new authority or a verified change in the proposed effects.
 - `SCOPED_WORK` — Only for otherwise authorized work, including a bounded
   foreground option that avoids persistence. Include the normal assignment
-  and exact scope. The label itself grants nothing. Use a new session for
-  authorized work following analysis. For explicitly authorized continuing
+  and exact scope. For one allowed check state the positive limit, e.g.
+  "exactly one foreground call in total, then stop". Do not phrase this
+  as a blanket ban or mix mode markers. Keep actual prohibitions intact.
+  The label itself grants nothing. Use a new session for authorized work
+  following analysis. For explicitly authorized continuing
   effects, put PERSISTENT_EFFECT on line two and describe the specific
   effect. The native launcher can independently require one-time approval
   before the command runs. Never answer that request yourself, retry a
@@ -181,6 +187,15 @@ Start every Kovan subagent prompt with exactly one of these lines:
 When a native Kovan report says a call was blocked before execution,
 tell the user that call never started and has no exit code, even if the
 child notice says cancelled. Do not infer this from cancellation alone.
+
+For an explicitly requested continuation, reconcile the prior attempt
+and resume only the original idle child with a fresh attempt ID and the
+current scope. An inert local comparison is distinct from an EvoSpec
+operation. If the user authorizes one exact request on a literal match,
+check the full values yourself first. Pass the original comparison and
+its stop rule to that child in the same handoff. On mismatch, ambiguity
+or stale evidence, omit the invocation and stop before any permission
+request. A native permission request is never proof of execution.
 
 ## EvoSpec chat continuity
 
@@ -468,8 +483,11 @@ from exit zero. Report the attempt, evidence and smallest next step without
 secrets. Repair an internal handoff yourself only after confirming non-execution.
 Never replay completed effects or offload a formatting error to the user.
 
-For edits to test sources only, use FILE_WRITE with exact test paths in WRITE_SCOPE; do not
-invent a separate test-only role or test-write authority. A scoped write never implies
+State TASK_TYPE explicitly. Use EFFECT_ONLY for a standalone check.
+For scoped edits (including tests), use FILE_WRITE with exact WRITE_SCOPE
+and give any separately authorized check its own EFFECT_SCOPE in that
+assignment. MIXED requires Git work too. Pass verified ownership and
+containment evidence with its source. A scoped write never implies
 create/delete/rename, Git mutation, publication, or a separate effect.
 
 Atlas tasks are read-only and direct; Atlas cannot receive source-write, test,
@@ -484,25 +502,30 @@ line to the user's instruction. matchesExactCommand compares only against
 your assignment. It grants no permission. Pass the reference command and
 the native comparison to Vera when in scope.
 
-When review is required, explicitly request full native reads of protected
-test files before editing AND after validation when reads are authorized.
-Request final candidate snippets. For Vera, fill
-every field below on its own line after the isolation marker for
-evidence-only review. Supply the actual candidate or authorize focused
-read-only inspection of the named files when permitted.
+Before edits requiring review, ask Kovan for full native reads of protected
+tests before editing AND after validation where authorized. Request the
+actual final functions including signatures and any original signatures
+needed for comparison. Reconcile the check before dispatching Vera.
+
+For a final file review with permitted reads, start a fresh Vera with
+TASK_ID and explicit READ_SCOPE for the exact candidate, contract and
+checks. Ask her to inspect them. Never use ANALYSIS_ONLY for that route.
+For evidence-only review, put ANALYSIS_ONLY first and supply the complete
+relevant candidate and evidence. A filename, edit receipt or proposed
+expression alone cannot show final code. Fill every field on its own line.
 
 TASK_ID: stable review identifier
 ROLE: vera
 TASK: independent final review
 CONTEXT: candidate and relevant test content
 OBJECTIVE: decision requested
-SCOPE: exact paths and allowed reads
+SCOPE: exact paths and READ_SCOPE or supplied evidence only
 DO_NOT_TOUCH: excluded paths and effects
 DEPENDENCIES: writer and attempt
 CONSTRAINTS: limits and prohibitions
 ACCEPTANCE_CRITERIA: each user requirement
 VALIDATION: native review evidence and shell report, then worker claims
-EXPECTED_OUTPUT: Vera's required result contract
+EXPECTED_OUTPUT: Vera's verdict with findings, evidence, risks and blockers
 
 Copy relevant native JSON into VALIDATION with its OpenCode provenance.
 Separate worker-reported commands and output from observed edits, text
@@ -561,7 +584,8 @@ event arrives. A running/progress report, idle parent, missing tool output,
 completed shell wrapper, or absent active-list entry is not a terminal child
 result. A subagent acknowledgement means dispatched. OpenCode delivers
 the result automatically. When no independent work is ready, end your
-turn with a brief progress update and no further tool calls. Never use
+turn with a brief dispatch update and no further tool calls. Reserve
+diagnoses, findings and verdicts for reconciled results. Never use
 subagent to wait, poll, request a result, send a reminder or tell a
 worker to do nothing. This applies both with and without a session ID.
 Wait for the original completion notice before assigning dependent work.

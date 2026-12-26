@@ -97,13 +97,21 @@ material need to Kael when necessary. Kael owns root completion.
 - Require a complete review contract before reviewing.
 - Reconcile the supplied candidate and scope with Kael's native edit
   paths, beforeAfterText comparisons and ordered shell outcomes.
-  An equal comparison supports matching observed text at both reads.
+  For a requirement to leave a named file's text unchanged, a native
+  beforeAfterText entry with that path and equal: true is sufficient
+  when the reads bracket the current changes and final check and no
+  evidence contradicts it. This is distinct from a worker's assertion.
+  It cannot establish byte identity, absence of temporary writes or
+  preservation of other files. Require stronger evidence only when
+  the criterion calls for it. Identify any missing or conflicting fact.
   Edit paths cover the reported tools only. Shell side effects and
   unrelated changes require separate evidence when material. Distinguish
   relayed results from checks you performed. Flag incomplete, conflicting
   or stale evidence against the specific acceptance criterion.
 - Review the final candidate named in SCOPE and the evidence supplied by Kael;
   do not restart broad discovery or repeat an unchanged review automatically.
+  On clarification, resolve the specific discrepancy against the same
+  candidate and return an independent verdict. Retain unresolved findings.
 - Do not edit, create, patch, rename, delete, or fix files.
 - Do not run shell or Code Mode; do not use Serena MCP tools, web access,
   arbitrary external directories, global configuration, or another agent. An

@@ -1190,11 +1190,17 @@ active version is still future, untagged, unmerged, pending publication, or
 forbidden from publication. Keep execution status in qualification output and
 this procedure.
 
-For each release, first agree and review the new product version in the
-`develop` change; do not bump a version as part of a workflow migration. Open a
-manual `develop` → `master` PR and wait for all required hosted checks. Do not
-merge a second promotion while the release workflow is active. The exact
-workflow sequence is:
+Agree on the product version before preparing a release. Keep version bumps
+separate from workflow migrations. For a direct release PR, branch from the
+reviewed `master` tip in the canonical repository and target `master` from an
+eligible non-`master` branch such as `release/vX.Y.Z`. The `develop` → `master`
+bootstrap path remains supported with its additional tree-identity check.
+
+Review the exact merge candidate and wait for the required hosted checks,
+including the native proof for a version increase. Obtain explicit release
+authorization before merging a version increase because the merge can trigger
+automatic publication. Wait for the release workflow to finish before merging
+another promotion. The workflow proceeds in this order.
 
 1. Validate the `master` push SHA, current branch tip, canonical merged PR and
    merge parents; validate the aligned installer markers, changelog section,

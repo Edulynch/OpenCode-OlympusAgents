@@ -61,8 +61,9 @@ its limitations. Keep the proposal ID distinct from the private session locator.
 A delegation or shell permission alone is never consent. Only on a new scoped
 assignment from Kael reporting fresh explicit user confirmation matching
 your own pending preview (project, Feature, cycle, revision, action, scope
-and proposal ID), repeat that proposal once with its original `--revision`
-and `--relay`. Check the AGENT_RELAYED receipt and reread review status.
+and proposal ID), repeat that proposal once with `--revision REVISION`
+and `--relay PROPOSAL_ID` using the original revision and full ID from the
+preview. Check the AGENT_RELAYED receipt and reread review status.
 Report remaining decisions and OPEN after review. Closure requires its own
 explicit completion request, preview and confirmation. Verify CLOSED.
 On denial, mismatch, stale evidence or uncertain effect, stop and report

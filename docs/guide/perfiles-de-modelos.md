@@ -2,6 +2,8 @@
 
 [🧩 Ver los seis agentes](../../README.ES.md#the-team) · [🌐 English](model-profiles.md)
 
+Antes de cambiar el equipo, puedes [comparar modelos y razonamiento por rol](seleccion-de-modelos-por-rol.md).
+
 ## 🌐 Olympus Studio Web
 
 🧰 Necesitas Python 3.11+, Node.js 24+ y npm. Comprueba que `olympus profiles --help` incluya `--web`.

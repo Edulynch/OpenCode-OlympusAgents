@@ -401,9 +401,14 @@ function App() {
   function field(role: Role, key: keyof Pair) {
     const pair = draft![role]
     const isModel = key === 'model'
+    const premium = !saved && selection.startsWith('Premium')
+    const efforts = ['low', 'medium', 'high', 'xhigh', 'max']
+    const variants = catalog?.models[pair.model]
     const options = isModel
-      ? Object.keys(catalog?.models ?? {}).sort()
-      : (catalog?.models[pair.model] ?? [])
+      ? (premium ? [] : Object.keys(catalog?.models ?? {}).sort())
+      : premium
+        ? (variants ?? (catalog?.live ? [] : efforts)).filter((id) => efforts.includes(id))
+        : (variants ?? [])
     const values = Array.from(new Set([pair[key], ...options]))
     const label = agents[role][0] + ' ' + (isModel ? t.model : t.effort).toLowerCase()
     const change = (value: string) => {
@@ -423,7 +428,7 @@ function App() {
           aria-label={label}
           value={pair[key]}
           title={pair[key]}
-          disabled={!catalog}
+          disabled={!catalog || (premium && isModel)}
           onChange={(event) => change(event.target.value)}
         >
           {values.map((id) => (
@@ -468,7 +473,7 @@ function App() {
             </>
           )}
           <h3>{t.templates}</h3>
-          {['Token Efficient', 'Balanced'].map(nav)}
+          {Object.keys(state.templates).map(nav)}
           <h3>{t.profiles}</h3>
           {Object.keys(state.saved).map(nav)}
           {!Object.keys(state.saved).length && (

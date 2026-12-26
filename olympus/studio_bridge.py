@@ -99,7 +99,7 @@ def dispatch(source, request):
     if op == "apply":
         profiles.apply(source, request["team"], request["previous"])
     preferences = user_config.read_config(source)
-    return {"templates": profiles.templates(source), "saved": library.saved,
+    return {"templates": profiles.templates(source, library.saved), "saved": library.saved,
             "current": profiles.current(source), "revision": revision(library),
             "extensions": preferences.get("extensions", []), "limit": user_config.max_children(source),
             "installed": installed}

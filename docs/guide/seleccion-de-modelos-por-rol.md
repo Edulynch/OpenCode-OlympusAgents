@@ -33,6 +33,26 @@ Mantén planes y resultados fuera del proyecto evaluado y de Git.
   a un solo rol. La [comparación anterior](../../specs/006-model-comparison/evidence.md)
   ilustra el problema.
 
+## Cuarto perfil de comparación
+
+Lite, Plus y Pro son objetivos de selección para el mismo trabajo. Premium
+fija la última versión de Astra verificada para la entrega y solo permite
+variar el razonamiento. Los cuatro deben superar las mismas pruebas y límites
+de autoridad, sin cambiar de perfil según la dificultad. Premium no presupone
+una calidad superior. Al aparecer una versión nueva, comprueba su identificador,
+sus variantes y los seis roles antes de actualizar la [plantilla](../../olympus/profiles.py).
+
+Para preparar 18 intentos con los esfuerzos iniciales de [Premium en Studio](perfiles-de-modelos.md#premium-en-studio),
+sin leer las preferencias personales ni enviar solicitudes, ejecuta
+
+```sh
+python -B tests/prompt-book/role_benchmark.py --premium --full > premium.jsonl
+```
+
+Usa `--premium` por separado de las configuraciones explícitas. Para ajustar
+un rol, compara variantes del mismo identificador con `--role` y los pares
+explícitos. Excluye Fast y Persistent también en la validación operativa.
+
 ## Qué mide cada rol
 
 El [banco v1](../../tests/prompt-book/roles-v1.json) contiene 18 casos en

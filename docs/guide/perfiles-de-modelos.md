@@ -78,6 +78,19 @@ Studio guarda los perfiles en `profiles.json` junto a tus preferencias globales.
 Al aplicar un perfil se fijan los modelos y variantes. Los ajustes de cada proyecto tienen prioridad.
 Studio consulta las versiones en GitHub y los modelos en OpenCode sin enviar mensajes a los modelos.
 
+## Premium en Studio
+
+Abre `olympus profiles --web` y selecciona **Premium**. Esta plantilla usa
+GPT-6.3 Astra en los seis roles. Solo cambia el razonamiento por agente.
+Kael y Vera usan High, Atlas y Talos XHigh, Kovan Medium y Veyra Low.
+Puedes ajustar esos esfuerzos y usar **Revisar y aplicar**. Una copia
+guardada es un perfil personal editable.
+
+La versión se fija en cada entrega para evitar cambios inesperados al
+actualizar el catálogo. Verifica el acceso antes de aplicar. Si ya guardaste
+un perfil llamado Premium, la plantilla aparece con un sufijo de Olympus.
+La plantilla es experimental y no modifica el equipo predeterminado.
+
 <a id="terminal"></a>
 
 ## ⌨️ Terminal

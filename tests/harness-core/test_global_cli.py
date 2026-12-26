@@ -299,6 +299,16 @@ class GlobalPreferenceResetChecks:
         builtins = profiles.templates(source)
         original = profiles.current(source)
         self.assertEqual(original, builtins[profiles.EFFICIENT])
+        premium = builtins[profiles.PREMIUM]
+        self.assertEqual(set(premium), set(original))
+        self.assertEqual({pair["model"] for pair in premium.values()}, {"openai/gpt-6.3-astra"})
+        self.assertEqual({role: pair["effort"] for role, pair in premium.items()}, {
+            "kael": "high", "atlas": "xhigh", "kovan": "medium",
+            "veyra": "low", "vera": "high", "talos": "xhigh",
+        })
+        self.assertTrue(profiles.apply(source, premium, original))
+        self.assertEqual(profiles.current(source), premium)
+        self.assertTrue(profiles.apply(source, original, premium))
         balanced = builtins[profiles.BALANCED]
         self.assertTrue(profiles.apply(source, balanced, original))
         self.assertEqual(profiles.current(source), balanced)

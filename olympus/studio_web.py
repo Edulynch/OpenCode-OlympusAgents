@@ -71,11 +71,11 @@ class Sandbox:
         if action == "validate":
             return profiles.validate(source, request["team"])
         library = profiles.Library(source)
-        templates = profiles.templates(source)
         if self.current is None:
-            self.current = templates[profiles.EFFICIENT]
+            self.current = profiles.templates(source)[profiles.EFFICIENT]
         if action != "load":
             bridge.edit_library(library, request)
+        templates = profiles.templates(source, library.saved)
         if action == "apply":
             if self.current != request["previous"]:
                 raise ValueError("El equipo cambió. Recarga los perfiles.")

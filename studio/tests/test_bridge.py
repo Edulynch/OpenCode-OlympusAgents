@@ -1,4 +1,5 @@
 """Offline profile library and web operation checks."""
+import json
 import os
 import sys
 import tempfile
@@ -53,13 +54,27 @@ class StudioOperations(unittest.TestCase):
             lib.save("Stale", team)
         with self.assertRaises(ValueError):
             self.call("delete", revision=first["revision"], name="Revisión")
-        for name in (" revisión ", "revisión", "Balanced", "Token Efficient", "__proto__", "x\ny"):
+        for name in (" revisión ", "revisión", "Balanced", "Token Efficient", "premium", "__proto__", "x\ny"):
             with self.assertRaises(ValueError):
                 self.call("save", revision=saved["revision"], team=team, name=name)
         renamed = self.call("save", revision=saved["revision"], name="Trabajo", team=team, replace="Revisión")
         self.assertEqual({"Trabajo": team}, renamed["saved"])
         self.assertEqual({}, self.call("delete", revision=renamed["revision"], name="Trabajo")["saved"])
         self.assertFalse(user_config.config_path().exists())
+
+    def test_existing_custom_premium_is_preserved(self):
+        team = self.call("load")["current"]
+        path = self.folder / "profiles.json"
+        path.write_text(json.dumps({"schema_version": 1, "profiles": {"Premium": team}}))
+        before = path.read_bytes()
+        data = self.call("load")
+        self.assertEqual(data["saved"]["Premium"], team)
+        self.assertNotIn("Premium", data["templates"])
+        self.assertIn(profiles.templates(ROOT)["Premium"], data["templates"].values())
+        self.assertEqual(before, path.read_bytes())
+        renamed = self.call("save", revision=data["revision"], name="Personal", replace="Premium", team=team)
+        self.assertIn("Premium", renamed["templates"])
+        self.assertEqual({"Personal": team}, renamed["saved"])
 
     def test_invalid_pairs_stale_preview_and_malformed_storage_fail_closed(self):
         data = self.call("load")

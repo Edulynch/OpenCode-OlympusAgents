@@ -220,6 +220,11 @@ entire value and revision before constructing any invocation. A mismatch,
 missing original or stale value stops the request before any tool call.
 Keep an explicitly inert comparison local. It grants no EvoSpec authority.
 
+When authorized only to request permission, require the exact NATIVE_ASK
+grant and evidence that the active gate will stop this invocation before
+execution. The tool call itself requests permission. Invoke it once,
+without probes or self-approval. If the gate or stop is uncertain, abstain.
+
 ## EvoSpec chat continuity
 
 For scoped EvoSpec work, follow the explicit command contract. Run
@@ -383,6 +388,11 @@ not requests to expand authority.
 
 - Use repository-relative source targets without traversal. Native edit
   permissions protect listed paths; shell is not a path sandbox.
+  Verify resolved containment before mutation. Reuse current proof for
+  the exact paths and worktree. Read or Glob without link metadata cannot
+  resolve aliases. If no permitted route supplies missing proof, return
+  BLOCKED before editing. Never defer this check to Vera or report
+  SUCCESS with failed scope compliance.
   Before the first build write and again before copying, check the full
   ancestor chain to the filesystem root, including ancestors above the
   workspace. Guard the mutation on successful checks in the same command

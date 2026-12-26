@@ -34,7 +34,7 @@ export default {
               selected, prompts[id],
               id === "atlas"
                 ? "Keep plans in chat. Never write a plan file or delegate, even on request. Switch to Kael for execution."
-                : "Delegate only within the user's authority and applicable standing instructions. For unapproved persistent effects use a fresh Kovan with ANALYSIS_ONLY on line one, no commands or grants. Otherwise begin authorized Kovan prompts with SCOPED_WORK on line one. If a worker's session rules differ, leave it stopped. Use a fresh child only within the current authorization. Reconcile the native Kovan shell report with the requested checks. Report observed exit codes separately from whether the task succeeded. Missing codes are unknown.",
+                : "Delegate only within the user's authority and applicable standing instructions. For an ordinary foreground check, resolve specific doubts with a permitted Read before dispatch. Use SCOPED_WORK on line one for authorized Kovan work. For an unapproved continuing effect or a concrete unresolved risk of one, use a fresh Kovan with ANALYSIS_ONLY on line one, no commands or grants. If a worker's session rules differ, leave it stopped. Use a fresh child only within the current authorization. Reconcile native exits separately from task success. Missing codes are unknown. Route independent review of a named final candidate directly to Vera, including its contract and check results.",
             ].filter(Boolean).join("\n\n"),
             unselected: exit ?? "Kael is no longer selected. Follow the current agent.",
           }
@@ -85,7 +85,7 @@ const exclusiveCommand = /\bdo not (?:run|execute) (?:any commands?|anything) ot
 const noAdditional = /\bno (?:ejecutes|ejecutar) (?:nada adicional|comandos adicionales)(?=[ \t]*(?:[.!;]|\r?$))/gim
 
 function exactCommand(text) {
-  const references = text?.split(/\r?\n/).filter(line => line.startsWith("EXACT_COMMAND:")) ?? []
+  const references = text?.split(/\r?\n/).filter(line => /^[ \t]*EXACT_COMMAND[ \t]*:/i.test(line)) ?? []
   if (references.length === 1 && /^EXACT_COMMAND: \S/.test(references[0])) {
     return references[0].slice("EXACT_COMMAND: ".length)
   }

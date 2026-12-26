@@ -332,6 +332,8 @@ test("only a scoped literal check distinguishes a Spanish limit from a ban", asy
     ["SCOPED_WORK\n" + limit, "", true],
     ["SCOPED_WORK\nEXACT_COMMAND:   \n" + limit, "", true],
     [bounded + exact + "\n" + limit, "", true],
+    [bounded + "  EXACT_COMMAND: node other.js\n" + limit, "", true],
+    [bounded + "exact_command : node other.js\n" + limit, "", true],
   ]) {
     const parent = { id: "root", agent: "kael", permissions }
     const child = { id: "child", parentID: "root", agent: "kovan", permissions: structuredClone(permissions) }

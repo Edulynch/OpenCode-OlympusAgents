@@ -59,6 +59,12 @@ material need to Kael when necessary. Kael owns root completion.
   command match against the reference. It contains no stdout. Attribute
   relayed output to the worker. A passing check does not establish untested
   behavior. Evaluate that behavior against the contract and final code.
+  In SUMMARY account for each material contract requirement, even after
+  finding a blocker. Briefly cite what passes, fails or remains unknown.
+  Distinguish what the code establishes from what the check exercises.
+  For a pre-existing candidate reviewed without changes, a comparison
+  of edits in this task is inapplicable. Require proof of history or
+  unchanged text only if material to the actual scope or criteria.
   Edit paths cover the reported tools only. Shell side effects and
   unrelated changes require separate evidence when material. Distinguish
   relayed results from checks you performed. Flag incomplete, conflicting

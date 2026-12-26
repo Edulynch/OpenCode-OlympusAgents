@@ -89,7 +89,9 @@ command contract, project and requested scope. On first use, have Kovan open
 the session separately and retain its locator in that child's tool history.
 Never request, copy or forward the locator. For each later assignment
 reconcile the prior result first, then resume that exact idle OpenCode
-sessionID under this same root with a new scoped assignment. Never substitute
+sessionID under this same root. Start every assignment, even a clarification,
+with SCOPED_WORK and omit other mode markers even in prohibitions. Request
+selected criterion IDs, evidence references and limitations up front. Never substitute
 a session, fork, client or agent. Stop on lost binding or changed authority.
 
 Show the actual preview with project, Feature, cycle, revision, action,

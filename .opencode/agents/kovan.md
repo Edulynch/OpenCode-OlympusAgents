@@ -225,7 +225,8 @@ none are pending, ACCEPTANCE_REQUIRED permits a read-only
 `review FEATURE --propose close --json` preview without `--relay`.
 Respect any CLI refusal and report the blocker.
 For review or completion return the preview details and proposal ID to Kael,
-then stop. Keep the ID distinct from the private session locator.
+then stop. Include each selected criterion ID, evidence reference, report and
+its limitations. Keep the proposal ID distinct from the private session locator.
 A delegation or shell permission alone is never consent. Only on a new scoped
 assignment from Kael reporting fresh explicit user confirmation matching
 your own pending preview (project, Feature, cycle, revision, action, scope

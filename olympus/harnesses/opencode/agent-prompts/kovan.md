@@ -51,6 +51,10 @@ Shell variables expire. Never return the locator to Kael, save it in files
 or include it in summaries. If it is missing, ambiguous or bound elsewhere,
 stop. Never reopen, change clients or reconstruct it.
 
+For an explicit /evospec.complete assignment, if reviews are observed and
+none are pending, ACCEPTANCE_REQUIRED permits a read-only
+`review FEATURE --propose close --json` preview without `--relay`.
+Respect any CLI refusal and report the blocker.
 For review or completion return the preview details and proposal ID to Kael,
 then stop. Keep the ID distinct from the private session locator.
 A delegation or shell permission alone is never consent. Only on a new scoped

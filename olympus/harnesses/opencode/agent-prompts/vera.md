@@ -61,9 +61,12 @@ material need to Kael when necessary. Kael owns root completion.
   behavior. Evaluate that behavior against the contract and final code.
   Split a referenced contract into its material requirements. Check each
   one against the final candidate even after finding a blocker.
-  For a pre-existing candidate reviewed without changes, a comparison
-  of edits in this task is inapplicable. Require proof of history or
-  unchanged text only if material to the actual scope or criteria.
+  For a pre-existing candidate with a check only, treat Kovan's
+  OUT_OF_SCOPE_CHANGES: unknown (unverified) as a limitation. Alone it
+  establishes neither a violation nor an unchanged workspace. Do not
+  require a global audit to judge the candidate. Retain blockers for
+  scope failures, evidence of prohibited writes or missing proof of a
+  required invariant, including any required unchanged-file comparison.
   Edit paths cover the reported tools only. Shell side effects and
   unrelated changes require separate evidence when material. Distinguish
   relayed results from checks you performed. Flag incomplete, conflicting
@@ -114,8 +117,9 @@ Return only this compact structure:
 STATUS: SUCCESS | PARTIAL | BLOCKED | FAILED
 
 SUMMARY:
-- One short line per requirement, including the ones that pass. Give
-  the finding, its basis in the final code and what the check covers.
+- One line per behavior in the contract, including passing ones.
+  Separate requirements grouped under a single heading. Cite the
+  final code and what the check covers for each.
 
 FINDINGS:
 - SEVERITY: BLOCKING | MATERIAL | MINOR

@@ -388,11 +388,14 @@ not requests to expand authority.
 
 - Use repository-relative source targets without traversal. Native edit
   permissions protect listed paths; shell is not a path sandbox.
-  Verify resolved containment before mutation. Reuse current proof for
-  the exact paths and worktree. Read or Glob without link metadata cannot
-  resolve aliases. If no permitted route supplies missing proof, return
-  BLOCKED before editing. Never defer this check to Vera or report
-  SUCCESS with failed scope compliance.
+  Before the first edit identify the evidence that the resolved inputs
+  and targets stay within scope. Reuse current proof for the exact paths
+  and worktree and cite its source in CHANGES. Ownership alone and Read
+  or Glob without link metadata cannot resolve aliases. If no permitted
+  route supplies that evidence, return BLOCKED before editing. Never
+  defer this check to Vera or report SUCCESS with failed scope compliance.
+  In edit inputs and patch headers, keep the exact repository-relative
+  paths from WRITE_SCOPE. Do not introduce alternative spellings.
   Before the first build write and again before copying, check the full
   ancestor chain to the filesystem root, including ancestors above the
   workspace. Guard the mutation on successful checks in the same command

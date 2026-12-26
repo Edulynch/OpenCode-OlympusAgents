@@ -83,7 +83,10 @@ const exclusiveCommand = /\bdo not (?:run|execute) (?:any commands?|anything) ot
 // Only a scoped Kovan handoff with one literal reference can qualify
 // "nothing additional". Leave user instructions and other bans intact.
 const noAdditional = /\bno (?:ejecutes|ejecutar) (?:nada adicional|comandos adicionales)(?=[ \t]*(?:[.!;]|\r?$))/gim
-const exceptRead = /\bno (?:ejecutes|ejecutar) nada (?:adem[aá]s de|excepto|salvo) la lectura autorizada(?=[ \t]*(?:[.!;]|\r?$))/im
+// Unambiguous shell-only bans can coexist with a single native Read.
+// A blanket prohibition or an independent veto still isolates the worker.
+const exceptRead = /\b(?:no (?:ejecutes|ejecutar)|sin ejecutar) (?:comandos|nada (?:m[aá]s|(?:adem[aá]s de|excepto|salvo) la lectura autorizada))(?=[ \t]*(?:[,.!;]|\r?$))/im
+const readVeto = /\b(?:no (?:leer|leas|read|tools)|no (?:usar|uses|utilices|utilizar) (?:Read|herramientas)|sin (?:lectura|herramientas)|do not (?:read|use (?:Read|tools)))\b/i
 
 // A narrow exception never grants a tool. Keep its literal constraint
 // for the current assignment without persisting the path or command.
@@ -92,13 +95,17 @@ function stepLimit(task) {
   if (!scoped(task)) return null
   const command = exactCommand(task)
   if (command && task.search(noAdditional) !== -1) return { command: referenceKey(command) }
-  if (!exceptRead.test(task) || !/\b(?:solo|only) Read\b/i.test(task) ||
-      /\bEXACT_COMMAND\b/i.test(task) || task.match(/\bREAD_SCOPE:/gi)?.length !== 1) return null
-  // Accept one quoted literal or one unadorned path on its own line.
-  // Match the actual Read input exactly, without resolving or storing paths.
-  const field = /\bREAD_SCOPE:[ \t]+(?:\x60([^\x60\r\n]+)\x60(?=[ \t]*(?:[.!;]|[uú]nicamente\b|\r?$))|([^\s\x60]+)[ \t]*\r?$)/m.exec(task)
-  const file = field?.[1] ?? field?.[2]
-  if (!file || file !== file.trim() || /[:*?]|^[\\/]|[\\/]$|(?:^|[\\/])\.\.?$|(?:^|[\\/])\.\.[\\/]/.test(file)) return null
+  if (!exceptRead.test(task) || readVeto.test(task) || !/\b(?:solo (?:la herramienta )?|only )Read\b/i.test(task) ||
+      /\bEXACT_COMMAND\b/i.test(task)) return null
+  // Accept one literal assignment. A following sentence can restate
+  // the tool limit, but cannot supply additional paths.
+  const fields = task.split(/\bREAD_SCOPE[ \t]*[:=][ \t]*/i)
+  if (fields.length !== 2) return null
+  const line = fields[1].split(/\r?\n/, 1)[0].trim()
+  const value = line.split(/[.;][ \t]+(?=(?:solo|only)\b)/i, 1)[0]
+  const quoted = /^(?:solo[ \t]+)?\x60([^\x60]+)\x60(?:[ \t]+(?:[uú]nicamente|mediante Read))?\.?$/i.exec(value)
+  const file = quoted?.[1] ?? (/^[^\s\x60,;]+$/.test(value) ? value : "")
+  if (!file || file !== file.trim() || /[:*?]|^[\\/]|[\\/.]$|(?:^|[\\/])\.\.[\\/]/.test(file)) return null
   return { read: referenceKey(file) }
 }
 

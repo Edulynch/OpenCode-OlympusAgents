@@ -353,8 +353,24 @@ test("a scoped read exception cannot unlock another tool or clear a veto", async
   const opening = "You are a subagent spawned by another session.\n"
   const assignment = "SCOPED_WORK\nREAD_SCOPE: preview.txt\nSolo Read sobre este archivo.\n"
   const exception = "No ejecutar nada además de la lectura autorizada."
+  const inline = "SCOPED_WORK\nREAD_SCOPE=preview.txt. Solo la herramienta Read sobre este archivo.\n"
+  const qualified = "Leer el archivo, sin ejecutar nada más."
   const permissions = [{ action: "edit", resource: "*", effect: "deny" }]
   for (const [task, user, allowed] of [
+    [inline + qualified, "", true],
+    [inline + "No ejecutar comandos, no editar.", "", true],
+    [inline + "No ejecutar comandos. No leer.", "", false],
+    [inline + "No ejecutar comandos. Sin herramientas.", "", false],
+    [inline + "No ejecutar comandos. No usar Read.", "", false],
+    [inline + "No ejecutar comandos.", "No ejecutar comandos.", false],
+    [inline.replace("preview.txt", "Solo `preview.txt` mediante Read") + "No ejecutar comandos.", "", true],
+    [inline + "Sin ejecutar nada.", "", false],
+    [inline + qualified + " Sin ejecutar nada.", "", false],
+    [inline + qualified, "Sin ejecutar nada.", false],
+    [inline + qualified + "\nREAD_SCOPE: other.txt", "", false],
+    [inline + qualified + "\nEXACT_COMMAND: node --version", "", false],
+    [inline.replace("preview.txt", "a.txt,b.txt") + qualified, "", false],
+    [inline.replace("Solo la herramienta Read", "Read") + qualified, "", false],
     [assignment + exception, "", true],
     [assignment + exception, "No ejecutar nada.", false],
     [assignment + exception + " No ejecutar nada.", "", false],

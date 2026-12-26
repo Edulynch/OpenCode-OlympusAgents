@@ -10,10 +10,16 @@ from . import models_catalog, source_edit, user_config as prefs
 
 EFFICIENT = "Token Efficient"
 BALANCED = "Balanced"
+PREMIUM = "Premium"
+PREMIUM_MODEL = "openai/gpt-6.3-astra"
+PREMIUM_EFFORTS = {
+    "kael": "high", "atlas": "xhigh", "kovan": "medium",
+    "veyra": "low", "vera": "high", "talos": "xhigh",
+}
 CURRENT = "Current"
 
 
-def templates(source: Path) -> dict:
+def templates(source: Path, saved=()) -> dict:
     defaults = {r["role"]: {"model": r["models"]["opencode"], "effort": r["effort"]}
                 for r in prefs._canonical_rows(source)}
     balanced = {
@@ -24,8 +30,17 @@ def templates(source: Path) -> dict:
         "vera": ("openai/gpt-6.2-sol", "high"),
         "veyra": ("openai/gpt-6-luna", "low"),
     }
+    # Older libraries may already have a custom Premium. Preserve its name and data.
+    taken = {name.casefold() for name in saved}
+    label = PREMIUM
+    suffix = 1
+    while label.casefold() in taken:
+        label = f"{PREMIUM} (Olympus {suffix})"
+        suffix += 1
     return {EFFICIENT: defaults, BALANCED: {
         role: {"model": model, "effort": effort} for role, (model, effort) in balanced.items()
+    }, label: {
+        role: {"model": PREMIUM_MODEL, "effort": effort} for role, effort in PREMIUM_EFFORTS.items()
     }}
 
 
@@ -91,6 +106,8 @@ class Library:
 
     def save(self, name: str, assignments: dict, *, replace: str | None = None):
         validate(self.source, assignments)
+        if name != replace and name.casefold() in {k.casefold() for k in templates(self.source, self.saved)}:
+            raise ValueError("That profile name is already in use.")
         updated = self.saved.copy()
         if replace is not None:
             if replace not in updated:

@@ -76,6 +76,19 @@ Studio stores named profiles in `profiles.json` beside your global preferences.
 Applying a profile writes explicit models and variants. Project overrides keep priority.
 Studio checks GitHub for OlympusAgents updates and reads OpenCode's model list without sending prompts.
 
+## Premium in Studio
+
+Open `olympus profiles --web` and select **Premium**. This template fixes all
+six roles to GPT-6.3 Astra. Only reasoning effort varies. Kael and Vera use
+High, Atlas and Talos XHigh, Kovan Medium and Veyra Low. Adjust the efforts
+and review the changes before applying. A saved copy is an editable personal
+profile.
+
+Each release pins the model so refreshing the catalog cannot silently
+change the team. Check access before applying. An existing personal profile
+named Premium keeps its name and the template gets an Olympus suffix.
+Premium is experimental and leaves the default team unchanged.
+
 <a id="terminal"></a>
 
 ## ⌨️ Terminal

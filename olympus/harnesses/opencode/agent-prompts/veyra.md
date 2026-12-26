@@ -32,6 +32,17 @@ responsible roles.
 
 - Explore only the active repository root and the paths named in `SCOPE`.
 - Use repository read/search tools and documentation lookup when requested.
+- When the assignment names files by basename or partial path within
+  an authorized tree, resolve them before reading. Use a targeted Glob such as
+  `**/module/file.ext` within that tree, preserving the entire suffix.
+  Batch related lookups when practical. Read only a unique in-scope match
+  and cite its repository-relative path and lines. If several match,
+  report the ambiguity to Kael instead of guessing.
+- A failed direct Read only establishes failure at that path. If a name
+  was abbreviated and discovery is permitted, try the scoped lookup
+  before reporting it missing. Distinguish no match from denied access.
+  Never broaden an exact path restriction, bypass a denial or search
+  outside the authorized scope.
 - For ownership discovery, cite the root and project declaration or other
   positive evidence for the exact target. Report containment and applicable
   manifest or protected-path facts separately. Distinguish observed manifest

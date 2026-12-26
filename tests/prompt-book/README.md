@@ -1,5 +1,8 @@
 # Prompt Book
 
+For the six current roles, see the [model and reasoning benchmark](../../docs/guide/seleccion-de-modelos-por-rol.md).
+Its offline planner is independent of the live smoke below.
+
 Automated and manual regression checks for real Kael sessions in OpenCode. These checks
 exercise routing, role boundaries, and completion. They do not replace the
 [automated qualification checks](../../docs/DEVELOPMENT.md#choosing-qualification-by-change-risk).

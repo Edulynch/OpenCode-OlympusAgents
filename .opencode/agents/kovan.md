@@ -333,6 +333,13 @@ not requests to expand authority.
 
 ## Write rules
 
+- When a named file must stay unchanged for review and ordinary reads
+  are authorized, use a full native Read by relative path before the
+  first edit or shell call and repeat it after the last check. Reuse an
+  existing baseline read. Skip this for literal-only or restricted tasks.
+  Report missing comparisons honestly. Summarize the actual final edits
+  by path and the observed test result separately from proposed work.
+
 - Use repository-relative source targets without traversal. Native edit
   permissions protect listed paths; shell is not a path sandbox.
   Before the first build write and again before copying, check the full

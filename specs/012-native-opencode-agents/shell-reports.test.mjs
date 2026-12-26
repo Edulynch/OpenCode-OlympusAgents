@@ -27,11 +27,11 @@ async function nativeHooks(records, approve) {
   return hooks
 }
 
-async function fixture() {
+async function fixture(prompt) {
   const hooks = await nativeHooks(new Map())
   const after = hooks["execute.after"]
   function dispatch() {
-    after({ agent: "kael", tool: "subagent", sessionID: "root", input: { agent: "kovan" },
+    after({ agent: "kael", tool: "subagent", sessionID: "root", input: { agent: "kovan", prompt },
       status: "completed", result: { metadata: { sessionID: "child" } } })
   }
   function shell(code, extra = {}) {
@@ -47,8 +47,73 @@ async function fixture() {
     return message.content.map(part => part.text)
   }
   dispatch()
-  return { dispatch, shell, notice, deliver }
+  function worker(tool, input, result, extra = {}) {
+    after({ agent: "kovan", sessionID: "child", codemode: false, status: "completed", tool, input, result, ...extra })
+  }
+  return { dispatch, shell, notice, deliver, worker }
 }
+
+test("review evidence binds observed edits, text comparisons and shell order to one attempt", async () => {
+  const { worker, shell, dispatch, notice, deliver } = await fixture()
+  const read = (path, content) => worker("read", { path }, {
+    output: { type: "text", offset: 1, content }, metadata: { truncated: false },
+  })
+  read("check.py", "private baseline")
+  read("changed.txt", "original")
+  worker("patch", {}, { metadata: { files: [
+    { file: "one.py", patch: "secret diff" }, { file: "two.py" },
+  ] } })
+  shell(0)
+  read("check.py", "private baseline")
+  read("changed.txt", "different")
+  const msg = notice("first")
+  assert.deepEqual(deliver(msg, { sessionID: "other" }), [])
+  const [receipt] = deliver(msg)
+  assert.match(receipt, /VALIDATION, EXPECTED_OUTPUT.*native data/)
+  assert.match(receipt, /"path":"one.py","afterShellCalls":0/)
+  assert.match(receipt, /"path":"two.py"/)
+  assert.match(receipt, /"path":"check.py","equal":true/)
+  assert.match(receipt, /"path":"changed.txt","equal":false/)
+  assert.match(receipt, /"exit":0/)
+  assert.doesNotMatch(receipt, /secret|private|different|original/)
+  assert.deepEqual(deliver(msg), [receipt])
+  dispatch()
+  shell(7)
+  read("check.py", "private baseline")
+  assert.doesNotMatch(deliver(notice("second"))[0], /check.py|one.py|two.py/)
+})
+
+test("partial reads, untrusted paths and later edits cannot certify unchanged text", async () => {
+  const { worker, shell, notice, deliver } = await fixture()
+  const result = { output: { type: "text", offset: 1, content: "private" }, metadata: { truncated: false } }
+  for (const path of ["a", "b", "c", "d"]) worker("read", { path }, result)
+  shell(0)
+  worker("read", { path: "a" }, result)
+  worker("edit", {}, { metadata: { files: [{ file: "late" }, { file: "../outside" }, { file: "C:\\outside" }] } })
+  worker("read", { path: "b", limit: 1 }, result)
+  worker("read", { path: "c" }, { ...result, metadata: { truncated: true } })
+  worker("read", { path: "d" }, result, { status: "error" })
+  const [receipt] = deliver(notice("review"))
+  assert.match(receipt, /"path":"late","afterShellCalls":1/)
+  assert.match(receipt, /"incompleteEditMetadata":true/)
+  assert.match(receipt, /"beforeAfterText":\[\]/)
+  assert.doesNotMatch(receipt, /outside|private/)
+})
+
+test("command comparison is literal, scoped and independent of execution status", async () => {
+  const line = "EXACT_COMMAND: private check"
+  const { shell, deliver, notice } = await fixture("SCOPED_WORK\r\n" + line)
+  for (const input of [{ command: "private check " }, { command: "private check", workdir: "elsewhere" },
+    { command: "private check", background: true }]) shell(0, { input })
+  const [text] = deliver(notice("n"))
+  assert.doesNotMatch(text, /private|elsewhere/)
+  const { calls } = JSON.parse(text.split("Olympus Kovan shell report ")[1])
+  assert.deepEqual(calls.map(c => c.matchesExactCommand), [false, true, true])
+  assert.deepEqual(calls.map(c => c.foregroundDefaultDirectory), [true, false, false])
+  const ambiguous = await fixture(line + "\n" + line)
+  ambiguous.shell(0, { input: { command: "private check" } })
+  assert.doesNotMatch(ambiguous.deliver(notice("other"))[0], /matchesExactCommand/)
+})
 
 test("missing, conflicting and pending results cannot produce zero", async () => {
   const { shell, deliver, notice } = await fixture()

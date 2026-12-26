@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 
 // Loaded only by the native launcher. OpenCode applies installed agent metadata
@@ -257,6 +258,49 @@ function outcome(event) {
   return code
 }
 
+// Use only native results. Never open a path, copy patch text or retain
+// file contents. Matching reads cover observed text, not the whole checkout.
+function recordReviewEvidence(run, event) {
+  const { tool, result, input, status } = event
+  const relative = path => typeof path === "string" && path.length <= 256 &&
+    !/[:\x00-\x1f]/.test(path) && !path.split(/[\\/]/).some(p => !p || p === ".." || p === ".")
+  if (tool === "read" && event.codemode === false) {
+    const path = input?.path
+    const output = result?.output
+    if (!relative(path)) return
+    run.matches.delete(path)
+    if (status !== "completed" || output?.type !== "text" || output.offset !== 1 ||
+        input.limit != null || result.metadata?.truncated !== false || typeof output.content !== "string") return
+    const digest = createHash("sha256").update(output.content).digest("hex")
+    if (!run.started) {
+      if (run.baseline.size < 32 && !run.baseline.has(path)) run.baseline.set(path, digest)
+    } else if (run.baseline.has(path)) {
+      run.matches.set(path, run.baseline.get(path) === digest)
+    }
+    return
+  }
+  if (event.codemode === false && ["glob", "grep", "list", "lsp"].includes(tool)) return
+  run.started = true
+  run.matches.clear()
+  if (event.codemode !== false || !["edit", "patch", "write", "apply_patch", "shell"].includes(tool)) {
+    run.incomplete = true
+    return
+  }
+  if (tool === "shell") return
+  const files = result?.metadata?.files
+  if (status !== "completed" || !Array.isArray(files) || !files.length || result.metadata.truncated) {
+    run.incomplete = true
+    return
+  }
+  for (const file of files) {
+    if (!relative(file?.file) || run.edits.length >= 32) {
+      run.incomplete = true
+      continue
+    }
+    run.edits.push({ path: file.file, afterShellCalls: run.omitted + run.calls.length })
+  }
+}
+
 async function installShellReports(ctx) {
   const children = new Map()
   const reports = new Map()
@@ -266,22 +310,38 @@ async function installShellReports(ctx) {
       if (!child || !event.sessionID) return
       if (Array.isArray(event.result.content)) event.result.content.push({ type: "text", text: waitForChild })
       if (event.input?.agent !== "kovan") return
+      const exact = event.input.prompt?.split(/\r?\n/).filter(line => line.startsWith("EXACT_COMMAND: ")) ?? []
+      const expected = exact.length === 1 && exact[0].slice("EXACT_COMMAND: ".length)
       children.delete(child)
-      children.set(child, { parent: event.sessionID, calls: [], omitted: 0 })
+      children.set(child, { parent: event.sessionID, calls: [], omitted: 0,
+        expected: expected ? createHash("sha256").update(expected).digest("hex") : undefined,
+        edits: [], baseline: new Map(), matches: new Map() })
       if (children.size > 128) children.delete(children.keys().next().value)
       return
     }
-    if (event.agent !== "kovan" || event.tool !== "shell" || event.codemode !== false) return
-    const exit = outcome(event)
+    if (event.agent !== "kovan") return
     const run = children.get(event.sessionID)
+    if (run) recordReviewEvidence(run, event)
+    if (event.tool !== "shell" || event.codemode !== false) return
+    const exit = outcome(event)
     if (run) {
       if (run.calls.length === 64) {
         run.calls.shift()
         run.omitted++
       }
-      run.calls.push({ step: run.omitted + run.calls.length + 1, exit })
+      const call = { step: run.omitted + run.calls.length + 1, exit }
+      if (run.expected && typeof event.input?.command === "string") {
+        call.matchesExactCommand = createHash("sha256").update(event.input.command).digest("hex") === run.expected
+        call.foregroundDefaultDirectory = Number.isSafeInteger(exit) &&
+          event.input.background !== true && event.input.workdir == null
+      }
+      run.calls.push(call)
     }
     if (event.status === "completed" && Array.isArray(event.result?.content)) {
+      if (run?.baseline.size && run.edits.length) {
+        event.result.content.push({ type: "text", text:
+          "If authorized, repeat the full native Read for any file required to stay unchanged after the final check." })
+      }
       event.result.content.push({ type: "text", text: "Olympus shell exit: " + exit })
     }
   })
@@ -307,7 +367,15 @@ async function installShellReports(ctx) {
           ? "\nKovan shell calls blocked before execution by the persistent effect check: " + run.blocked +
             ". These commands did not start and have no exit code. Report this without retrying."
           : ""
-        reports.set(key, stopped + outcomes)
+        const review = run.edits.length || run.incomplete || run.matches.size
+          ? "\nIf reviewing with Vera, fill every review field (TASK_ID, ROLE, TASK, CONTEXT, OBJECTIVE, " +
+            "SCOPE, DO_NOT_TOUCH, DEPENDENCIES, CONSTRAINTS, ACCEPTANCE_CRITERIA, VALIDATION, EXPECTED_OUTPUT). " +
+            "Copy the relevant OpenCode results below into VALIDATION as native data, separate from worker claims." +
+            "\nOlympus Kovan native review evidence " + JSON.stringify({
+            edits: run.edits, incompleteEditMetadata: !!run.incomplete,
+            beforeAfterText: Array.from(run.matches, ([path, equal]) => ({ path, equal })),
+          }) : ""
+        reports.set(key, stopped + review + outcomes)
         if (reports.size > 128) reports.delete(reports.keys().next().value)
       }
       const text = reports.get(key)

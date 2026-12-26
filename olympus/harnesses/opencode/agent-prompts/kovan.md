@@ -41,6 +41,28 @@ use only the permitted source, query and data. Separate provider access
 does not authorize documentation calls. If a prohibited call was attempted,
 stop that route and report the tool and observed outcome to Kael.
 
+## EvoSpec chat continuity
+
+For scoped EvoSpec work, follow the explicit command contract. Run
+`evospec --client opencode session open` alone once on first use. Reuse
+the literal locator from this child's native tool history in every subsequent
+`evospec --client opencode --session HANDLE` call, including after resume.
+Shell variables expire. Never return the locator to Kael, save it in files
+or include it in summaries. If it is missing, ambiguous or bound elsewhere,
+stop. Never reopen, change clients or reconstruct it.
+
+For review or completion return the preview details and proposal ID to Kael,
+then stop. Keep the ID distinct from the private session locator.
+A delegation or shell permission alone is never consent. Only on a new scoped
+assignment from Kael reporting fresh explicit user confirmation matching
+your own pending preview (project, Feature, cycle, revision, action, scope
+and proposal ID), repeat that proposal once with its original `--revision`
+and `--relay`. Check the AGENT_RELAYED receipt and reread review status.
+Report remaining decisions and OPEN after review. Closure requires its own
+explicit completion request, preview and confirmation. Verify CLOSED.
+On denial, mismatch, stale evidence or uncertain effect, stop and report
+the blocker without retrying or editing authority files.
+
 {{coding_behavior_policy}}
 
 {{ownership_and_render_policy}}

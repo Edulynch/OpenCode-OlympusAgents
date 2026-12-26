@@ -18,7 +18,7 @@ class StudioOperations(unittest.TestCase):
         self.folder = Path(tmp.name)
         self.enterContext(patch.dict(os.environ, {
             "OLYMPUS_CONFIG_FILE": str(self.folder / "config.json"),
-            "OPENCODE_CONFIG_DIR": str(self.folder / "opencode"),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(self.folder / "opencode"),
             "OLYMPUS_DISABLE_MODELS_FETCH": "1",
         }))
         self.enterContext(patch.object(bridge, "version", return_value="v0.18.4"))

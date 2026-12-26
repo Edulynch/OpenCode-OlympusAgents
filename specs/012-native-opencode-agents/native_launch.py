@@ -3,7 +3,6 @@
 import json
 import queue
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -99,6 +98,12 @@ def exercise(exe, root, sink, worker, project):
         with native.activate(exe, env) as (url, auth, rows):
             api = client(url, auth)
             path = "session/" + api("session", {"title": "Native transitions"})["id"]
+            for role in ("build", "plan"):
+                for target in native.OLYMPUS:
+                    require(
+                        decision(api, path, role, "subagent", target) == "deny",
+                        f"{role} can delegate to {target}",
+                    )
             for role in ("kael", "atlas"):
                 for action, resource in (
                     ("read", "private.txt"),
@@ -188,7 +193,11 @@ def exercise(exe, root, sink, worker, project):
                 with native.activate(exe, env):
                     raise AssertionError("Inactive plugin admitted")
             except ValueError as error:
-                require("activation failed" in str(error), "Unexpected fallback error")
+                require(
+                    "activation failed" in str(error)
+                    or "Missing Build/Plan permissions" in str(error),
+                    "Unexpected fallback error",
+                )
         restored = native.listing(exe, env)
         for role in ("build", "plan", "kael", "atlas"):
             require(restored[role] == baseline[role], "Persistent profile change")
@@ -197,15 +206,6 @@ def exercise(exe, root, sink, worker, project):
             "activation, transitions, permissions and fallback passed",
             flush=True,
         )
-        result = subprocess.run(
-            [sys.executable, "-B", "-m", "olympus", "opencode", "native", "--check"],
-            env={**env, "PYTHONPATH": str(ROOT)},
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-        require(result.returncode == 0, result.stdout[-300:] + result.stderr[-300:])
 
 
 if __name__ == "__main__":

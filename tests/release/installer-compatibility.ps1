@@ -44,7 +44,7 @@ function Get-ManifestEvidence([string]$Path, [string]$Kind, [string]$ExpectedPat
 }
 function Get-Python311 {
     foreach ($name in @('python3.11','python3','python')) {
-        $command = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue
+        $command = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $command) { continue }
         try {
             & $command.Source -B -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' 2>$null
@@ -94,7 +94,7 @@ function New-TagArchive([string]$Container, [string]$ArchivePath) {
 try {
     $isolatedEnvironment = Enter-OlympusInstallerTestEnvironment $run
     $testEnvironment = @{
-        OPENCODE_CONFIG_DIR = $env:OPENCODE_CONFIG_DIR
+        OLYMPUS_OPENCODE_CONFIG_DIR = $env:OLYMPUS_OPENCODE_CONFIG_DIR
         OLYMPUS_CLI_ROOT = $env:OLYMPUS_CLI_ROOT
         OLYMPUS_CLI_PATH_STORE = $env:OLYMPUS_CLI_PATH_STORE
         OLYMPUS_CONFIG_FILE = $env:OLYMPUS_CONFIG_FILE
@@ -315,7 +315,7 @@ if __name__ == "__main__":
         $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = Join-Path $target 'opencode'
         [IO.Directory]::CreateDirectory($env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT) | Out-Null
         $env:OLYMPUS_CONFIG_FILE = Join-Path $target 'user-config.json'
-        Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue
+        $env:OLYMPUS_OPENCODE_CONFIG_DIR = $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT
         $env:OLYMPUS_RENDER_TEST_MUTATION = $mutation
         $globalBefore = Get-TreeSnapshot $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT
         $cliBefore = Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT
@@ -347,7 +347,7 @@ if __name__ == "__main__":
     $failureConfig = Join-Path $run 'render-failure-user-config.json'
     $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $failureGlobalRoot
     $env:OLYMPUS_CONFIG_FILE = $failureConfig
-    Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue
+    $env:OLYMPUS_OPENCODE_CONFIG_DIR = $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT
     $failureGlobalBefore = Get-TreeSnapshot $failureGlobalRoot
     $failureCliBefore = Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT
     $renderFailureOutput = (& $pwsh -NoProfile -File $installer -Version $script:CandidateVersion `
@@ -372,7 +372,7 @@ if __name__ == "__main__":
         [IO.Directory]::CreateDirectory($archiveGlobalRoot) | Out-Null
         $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $archiveGlobalRoot
         $env:OLYMPUS_CONFIG_FILE = $archiveConfig
-        Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue
+        $env:OLYMPUS_OPENCODE_CONFIG_DIR = $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT
 
         $resourceOnlyCliBeforeInstall = Get-TreeSnapshot $env:OLYMPUS_CLI_ROOT
         $archiveInstall = (& $hostEntry.Path -NoProfile -File $installer -Version $script:CandidateVersion `
@@ -460,7 +460,7 @@ if __name__ == "__main__":
             $publicDry -match 'GLOBAL_INSTALL_DRY_RUN: opencode' -and
             $publicDry -notmatch 'OLYMPUS_SOURCE_RENDER' -and
             $sourceAfterDryRun -ceq $sourceGeneratedSnapshot -and
-            -not (Test-Path (Join-Path $env:OPENCODE_CONFIG_DIR 'olympus/orchestrator-install.json')))
+            -not (Test-Path (Join-Path $env:OLYMPUS_OPENCODE_CONFIG_DIR 'olympus/orchestrator-install.json')))
         # The public entrypoint hands off to PS7; retained internal engines are PS7-only.
         $engineHost = $pwsh
         $target = Join-Path $run $hostEntry.Id
@@ -537,7 +537,7 @@ $env:PATH = $EmptyPath
         $output = (& $hostEntry.Path -NoProfile -File $missingFixture -Installer $installer -SourceRoot $missingSource -Target $missingTarget -EmptyPath $run 2>&1 | Out-String)
         $code = $LASTEXITCODE
         Check ('P4_PWSH_MISSING_' + $hostEntry.Id) ($code -ne 0 -and
-            $output -match 'OLYMPUS_REQUIRES_POWERSHELL_7:\s*PowerShell\s+7 \(pwsh\) is\s*required' -and
+            $output -match 'OLYMPUS_REQUIRES_POWERSHELL_7:\s*PowerShell\s+7\s+\(pwsh\)\s+is\s+required' -and
             $output -notmatch 'SOURCE_INVALID|BOOTSTRAP_FAILED|VariableIsUndefined' -and
             -not (Test-Path -LiteralPath $missingTarget))
     }

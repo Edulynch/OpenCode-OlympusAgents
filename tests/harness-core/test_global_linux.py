@@ -56,7 +56,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         self.root = self.sandbox / "opencode"
         self.preferences = self.sandbox / "preferences" / "config.json"
         self.env = mock.patch.dict(os.environ, {
-            "OPENCODE_CONFIG_DIR": str(self.root),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(self.root),
             "OLYMPUS_CONFIG_FILE": str(self.preferences),
             "OLYMPUS_DISABLE_MODELS_FETCH": "1",
             "OLYMPUS_CONFIG_HOME": "",

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Run `olympus` to open a dedicated OpenCode 2.6.7 profile on Windows. `opencode` keeps the ordinary client. Both retain Build and Plan. Use `olympus --check` to verify the dedicated profile without submitting a prompt.
+- [Migrate an existing global installation](docs/INSTALLATION.md#isolated-opencode-profile) with an explicit preview and execution. The two profiles keep separate OpenCode credentials and histories.
+- Build and Plan cannot start or resume Olympus specialists in the dedicated profile. Atlas remains read-only with delegation disabled.
+- Enabling an extension preserves canonical line endings even in mixed Windows checkouts.
+
 ## v0.22.0
 
 ### Highlights

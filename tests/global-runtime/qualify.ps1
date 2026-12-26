@@ -129,6 +129,7 @@ function Set-IsolatedEnvironment(
     $StartInfo.Environment.Clear()
     foreach ($key in $preserved.Keys) { $StartInfo.Environment[$key] = [string]$preserved[$key] }
     foreach ($key in $paths.Keys) { $StartInfo.Environment[$key] = [string]$paths[$key] }
+    $StartInfo.Environment['OLYMPUS_OPENCODE_CONFIG_DIR'] = if ($ConfigRoot) { $ConfigRoot } else { Join-Path $xdgConfig 'opencode' }
     if ($ConfigRoot) { $StartInfo.Environment['OPENCODE_CONFIG_DIR'] = [IO.Path]::GetFullPath($ConfigRoot) }
     return [pscustomobject]@{
         home=[IO.Path]::GetFullPath($isolatedHome)

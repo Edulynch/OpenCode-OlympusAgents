@@ -25,48 +25,29 @@ function Check([string]$id, [bool]$ok) {
 try {
     $identities = Text 'olympus/core/identities.toml'
     $models = Text 'olympus/core/models.toml'
-    $renderer = Text 'scripts/render_harnesses.py'
     $kaelMetadata = Text 'olympus/harnesses/opencode/agent-metadata/kael.md'
     $atlasMetadata = Text 'olympus/harnesses/opencode/agent-metadata/atlas.md'
-    $argusSourcePaths = @(
-        'olympus/roles/argus.md',
-        'olympus/harnesses/opencode/agent-metadata/argus.md',
-        'olympus/harnesses/opencode/agent-prompts/argus.md'
-    )
-    $argusSourcePresent = @($argusSourcePaths | Where-Object {
-        Test-Path -LiteralPath (Join-Path $source $_) -PathType Leaf
-    })
-    $rendererUsesCanonicalRoster = $renderer.Contains('def role_ids(') -and
-        $renderer.Contains('model_roles = set(models.get("roles", {}))') -and
-        $renderer.Contains('metadata_roles != roles or prompt_roles != roles') -and
-        $renderer.Contains('for role in sorted(roles):')
-
-    Check 'AR_RETIRED_ROLE_HAS_NO_CANONICAL_ALIAS' (
-        $identities -notmatch '(?m)^\[roles\.argus\]\s*$' -and
-        $models -notmatch '(?m)^\[roles\.argus\]\s*$' -and
-        $argusSourcePresent.Count -eq 0 -and
-        $rendererUsesCanonicalRoster
-    )
-
-    $expectedKaelChildren = @('veyra','kovan','nox','vera','helios','talos','thales')
-    $kaelChildren = @(Read-SubagentAllows $kaelMetadata)
-    Check 'AR_RETIRED_ROLE_AND_ATLAS_NOT_KAEL_CHILDREN' (
+    $current = @('atlas','kael','kovan','talos','vera','veyra')
+    foreach ($document in @($identities,$models)) {
+        $roles = @([regex]::Matches($document, '(?m)^\[roles\.([a-z0-9_-]+)\]\s*$') |
+            ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+        Check 'AR_CURRENT_CANONICAL_ROSTER' (($roles -join ',') -ceq ($current -join ','))
+    }
+    foreach ($folder in @('olympus/roles','olympus/harnesses/opencode/agent-metadata',
+                          'olympus/harnesses/opencode/agent-prompts','.opencode/agents')) {
+        $roles = @(Get-ChildItem -LiteralPath (Join-Path $source $folder) -File -Filter '*.md' |
+            ForEach-Object { $_.BaseName } | Sort-Object)
+        Check 'AR_RETIRED_ROLE_HAS_NO_CANONICAL_ALIAS' (($roles -join ',') -ceq ($current -join ','))
+    }
+    $kaelChildren = @(Read-SubagentAllows $kaelMetadata | Sort-Object)
+    Check 'AR_KAEL_CURRENT_CHILDREN_ONLY' (
         (Has-DefaultSubagentDeny $kaelMetadata) -and
-        $kaelChildren.Count -eq $expectedKaelChildren.Count -and
-        @($expectedKaelChildren | Where-Object { $_ -notin $kaelChildren }).Count -eq 0 -and
-        @($kaelChildren | Where-Object { $_ -notin $expectedKaelChildren }).Count -eq 0 -and
-        @('argus','orin','atlas' | Where-Object { $_ -in $kaelChildren }).Count -eq 0
+        ($kaelChildren -join ',') -ceq 'atlas,kovan,talos,vera,veyra'
     )
-
-    $expectedAtlasChildren = @('veyra','helios','talos','thales')
-    $atlasChildren = @(Read-SubagentAllows $atlasMetadata)
-    Check 'AR_ATLAS_REMAINS_SEPARATE_WITH_BOUNDED_DELEGATION' (
-        $atlasMetadata -match '(?m)^mode:\s*primary\s*$' -and
+    Check 'AR_ATLAS_NEVER_DELEGATES' (
+        $atlasMetadata -match '(?m)^mode:\s*all\s*$' -and
         (Has-DefaultSubagentDeny $atlasMetadata) -and
-        $atlasChildren.Count -eq $expectedAtlasChildren.Count -and
-        @($expectedAtlasChildren | Where-Object { $_ -notin $atlasChildren }).Count -eq 0 -and
-        @($atlasChildren | Where-Object { $_ -notin $expectedAtlasChildren }).Count -eq 0 -and
-        @('argus','orin','kael','atlas' | Where-Object { $_ -in $atlasChildren }).Count -eq 0
+        @(Read-SubagentAllows $atlasMetadata).Count -eq 0
     )
 
     if ($QualificationSlice -eq 'Runtime') {

@@ -33,7 +33,7 @@ function Install([string]$root, [string]$target) {
         $env:PATH = $oldPath
     }
 }
-$expected = @{ kael='gpt-6.2-sol#high'; atlas='gpt-6.2-sol#high'; talos='gpt-6.2-sol#high'; helios='gpt-6.2-sol#high'; thales='gpt-6.2-sol#xhigh'; veyra='gpt-6-luna#max'; kovan='gpt-6-luna#max'; nox='gpt-6-luna#max'; vera='gpt-6-luna#max' }
+$expected = @{ kael='gpt-6.2-sol#high'; atlas='gpt-6.2-sol#high'; talos='gpt-6.2-sol#high'; veyra='gpt-6-luna#max'; kovan='gpt-6-luna#max'; vera='gpt-6-luna#max' }
 try {
     [IO.Directory]::CreateDirectory($run) | Out-Null
     if ($QualificationSlice -ne 'Runtime') {
@@ -58,6 +58,7 @@ try {
     $effective = @($agents | Where-Object id -eq 'talos')
     Check F_FRESH ($freshResult.Code -eq 0 -and @($effective | Where-Object { $_.model.id -eq 'gpt-6.2-sol' -and $_.model.variant -eq 'high' -and $_.mode -eq 'subagent' }).Count -eq 1 -and @($agents | Where-Object id -eq 'sorin').Count -eq 0)
     Check F_EFFECTIVE_DENY ($effective.Count -eq 1 -and @('shell','edit','subagent','read','glob','grep','list','lsp' | Where-Object { $action = $_; @($effective[0].permissions | Where-Object { $_.action -eq $action -and $_.resource -eq '*' -and $_.effect -eq 'deny' }).Count -lt 1 -or @($effective[0].permissions | Where-Object { $_.action -eq $action -and $_.resource -eq '*' -and $_.effect -eq 'allow' }).Count -gt 0 }).Count -eq 0)
+    Check F_RETIRED_ABSENT (@($agents | Where-Object id -in @('helios','thales','nox','argus','orin')).Count -eq 0)
     Check F_ROSTER (@($expected.Keys | Where-Object { $id = $_; $want = $expected[$id].Split('#'); @($agents | Where-Object { $_.id -eq $id -and $_.model.id -eq $want[0] -and $_.model.variant -eq $want[1] }).Count -ne 1 }).Count -eq 0)
     }
     if ($QualificationSlice -eq 'Offline' -and $script:OfflineContractFailures.Count -gt 0) {

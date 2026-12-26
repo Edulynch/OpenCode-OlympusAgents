@@ -38,6 +38,112 @@ This command contract applies from v0.17.0, not to historical package versions s
 
 For a pre-uv installation, keep the existing working launcher and resources until the new CLI is verified. The Windows side-by-side guidance below is not a claim of qualified historical Windows migration.
 
+## Isolated OpenCode profile
+
+These instructions apply to the current source. The published v0.22.0 CLI
+still uses its [original installation layout](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.22.0/docs/INSTALLATION.md).
+Check `olympus install --help` for `--migrate-from` before following this section.
+The native terminal requires OpenCode 2.6.7 and was verified on Windows.
+
+Run `opencode` for your ordinary client. Run `olympus` in a trusted project for
+Kael on Build and Atlas on Plan. Build and Plan are available in both.
+The Olympus command starts the existing OpenCode executable with private
+settings for that process. It does not replace the executable, change your
+shell profile or install a second copy of OpenCode. See the
+[native workflow](WORKFLOWS.md#start-kael-on-build-and-atlas-on-plan).
+
+| State | Ordinary OpenCode defaults | Olympus defaults |
+| --- | --- | --- |
+| User configuration | `~/.config/opencode` | `~/.config/olympus/opencode` |
+| Sessions and stored provider credentials | `~/.local/share/opencode/opencode.db` | `~/.local/share/olympus/opencode/opencode.db` |
+| State | `~/.local/state/opencode` | `~/.local/state/olympus/opencode` |
+| Cache | `~/.cache/opencode` | `~/.cache/olympus/opencode` |
+
+Absolute XDG configuration, data, state and cache roots replace the corresponding
+base directories. The installer ignores `OPENCODE_CONFIG_DIR`. For a custom
+Olympus configuration root, use an absolute `OLYMPUS_OPENCODE_CONFIG_DIR`
+consistently for installation, checks, launch and removal. Keep it separate
+from the ordinary root. The launcher pins its own `OPENCODE_DB` and refuses
+conflicting file or inline overrides.
+
+Use `/connect` inside Olympus to sign in separately. The launcher never copies
+sessions, OAuth tokens or `auth.json`. A session can be resumed in the profile
+that created it. Both clients still see the same project, its plugins, environment
+API keys and any external services configured for both. Profile separation
+does not sandbox programs running under your account.
+
+### Moving a previous installation
+
+Close active clients first. A fresh `olympus install` writes only to the
+Olympus profile. If an older version managed your ordinary directory, use
+its exact absolute path to retire those resources. Adjust the example for a
+custom configuration directory. Set up any profile-specific integrations
+before the first install if they need a user-owned config file.
+
+```powershell
+$previous = Join-Path $HOME '.config/opencode'
+olympus install --migrate-from $previous --dry-run
+olympus install --migrate-from $previous --execute
+olympus doctor --scope global
+olympus --check
+```
+
+On Linux, pass the corresponding absolute directory, for example
+`"$HOME/.config/opencode"`. Review the preview before executing. The two
+directories must be disjoint. Migration checks the old ownership manifest
+and files, installs and verifies the new inventory, then uses normal
+receipt-based removal on the previous directory. A previous user default
+is restored only while Olympus still owns the selection. Model and effort
+preferences and enabled extensions continue to use the existing Olympus
+settings file. Third-party plugins and arbitrary OpenCode settings stay
+where they were installed.
+
+If either verification fails, inspect both directories before retrying.
+Cleanup can fail after the new profile has been installed. The command
+reports that state separately and never forces a repair. Use `olympus
+uninstall --dry-run` to preview removal from the isolated profile.
+Uninstall leaves the CLI, provider credentials and history in place.
+
+### Using EvoSpec and Engram in both profiles
+
+Project-local EvoSpec commands remain discoverable by both clients. Configure
+Engram's OpenCode plugin and MCP server in each profile you want to use.
+The Olympus extension controls agent permissions only. Engram has its own
+memory store, which can be shared independently of OpenCode sessions.
+
+For a new profile with Engram, create your own `opencode.json` in the **new**
+configuration directory before installing Olympus. Preserve a safe
+`external_directory` fallback. This minimal example leaves room for the
+Engram setup tool to add the server.
+
+```json
+{
+  "permissions": [
+    { "action": "external_directory", "resource": "*", "effect": "ask" }
+  ],
+  "mcp": { "servers": {} }
+}
+```
+
+For the default paths, run the following in PowerShell. Engram 3.7.0 uses
+`XDG_CONFIG_HOME` to find the target. The example restores that variable before
+you install or migrate Olympus. Do not overwrite a managed `opencode.jsonc`
+or place two configuration files in the same directory.
+
+```powershell
+$saved = $env:XDG_CONFIG_HOME
+try {
+    $base = if ($saved) { $saved } else { Join-Path $HOME '.config' }
+    $env:XDG_CONFIG_HOME = Join-Path $base 'olympus'
+    engram setup opencode
+} finally {
+    $env:XDG_CONFIG_HOME = $saved
+}
+```
+
+After installing or migrating, use `olympus config enable-extension engram`
+if you want the bundled Kael restrictions. Verify with `olympus doctor --scope global`.
+
 <a id="public-powershell-entrypoints"></a>
 
 ## Public PowerShell entrypoints (alternative bootstrap)
@@ -366,13 +472,14 @@ below do not inherit that rule.
 
 | Command | Scope and target | Effect |
 |---|---|---|
+| `olympus` / `olympus --check` | Current trusted project and isolated Olympus profile | Open the native terminal or verify the local server and exit without sending a prompt. |
 | `olympus version` (`--version`) | The CLI source selected by the package, or by `--source` if supplied | Prints the local CLI version offline. Does not verify the OpenCode installation. |
 | `olympus update` | CLI source, no installation target | Read-only check for a newer immutable stable release; prints a copyable pinned uv command if newer. An unavailable check returns nonzero. |
-| `olympus install` | Fixed global OpenCode; no scope/harness/target/version selectors | Installs or refreshes the selected local source resources, without release acquisition or replacing the CLI. `--dry-run` previews; `--force` repairs only manifest-owned resources and cannot be combined with preview. No downgrade. |
+| `olympus install` | Fixed global OpenCode; no scope/harness/target/version selectors | Installs or refreshes the selected local source resources, without release acquisition or replacing the CLI. `--dry-run` previews; `--force` repairs only manifest-owned resources and cannot be combined with preview. No downgrade. For an existing installation see [profile migration](#moving-a-previous-installation). |
 | `olympus uninstall` | Fixed global OpenCode | `--dry-run` previews; otherwise removes unchanged manifest-owned resources and reverses the still-owned default field. It does not remove the CLI package; use `uv tool uninstall olympusagents` separately. |
 | `olympus <role> set-model <id>` / `set-effort <value>` | Current role IDs: `kael`, `atlas`, `veyra`, `kovan`, `vera`, and `talos`; auto-detects or accepts scope/target | Writes the user override immediately and updates a managed installed OpenCode agent when applicable. Global setters require a safely resolved root and honor the shared lock and pending-recovery controls above. This is not a canonical source edit and has no dry-run flag. |
 | `olympus config set-max-parallel N` | Global user configuration; `N` is an integer from 1 to 20 | Updates the prompt-level concurrency ceiling; default is 10. It does not control the native scheduler, combine separate root sessions into one quota, cancel active children, or update existing project installations implicitly. |
-| `olympus config enable-extension ID` / `disable-extension ID` | Global OpenCode preferences; currently bundled ID: `engram` | Adds or removes one declarative permission contribution. Updates the managed global agent and manifest receipt together when installed. Extensions are opt-in and global-only; project installations do not inherit them. |
+| `olympus config enable-extension ID` / `disable-extension ID` | Global OpenCode preferences for `engram` or `evospec` | Adds or removes one declarative permission contribution. Updates the managed global agent and manifest receipt together when installed. Extensions are opt-in and global-only; project installations do not inherit them. |
 | `olympus config reset --scope global` | Global OpenCode preferences | Removes all model and effort overrides, the explicit orchestration preference, and enabled extensions, restoring Core inheritance. |
 | `olympus config reset --models --scope global` | Global OpenCode preferences | Removes all model and effort overrides, including inactive historical entries. Preserves orchestration and extension preferences. |
 | `olympus <role> reset-model --scope global` / `reset-effort --scope global` | One current role's global OpenCode preferences | Removes the selected field and validates the resulting model and effort together. An incompatible pair blocks the reset. |

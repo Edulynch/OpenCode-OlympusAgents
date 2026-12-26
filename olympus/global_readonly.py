@@ -27,7 +27,6 @@ _GLOBAL_APPLY_SCRATCH = ".olympus-cli-config-apply"
 _DEFAULT_AGENT_RECEIPT = "default_agent_receipt"
 _HASH = re.compile(r"[0-9a-fA-F]{64}\Z")
 _POWERSHELL_VERSION = re.compile(r"(?m)^PowerShell ([0-9]+)\.")
-_CONFIG_PATH = re.compile(r"(?m)^\s*config\s{2,}(?P<path>.+?)\s*$")
 _REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 _GLOBAL_REINSTALL_GUIDANCE = (
     "Uninstall it with the Olympus version that created this installation, then install the current version; "
@@ -237,26 +236,12 @@ def _verify_linux_directory(path: Path, expected_identity: tuple[int, int]) -> N
 
 
 def _opencode_root() -> Path:
-    override = os.environ.get("OPENCODE_CONFIG_DIR")
+    """Only Olympus can select its install root. Never write to an ambient OpenCode override."""
+    override = os.environ.get("OLYMPUS_OPENCODE_CONFIG_DIR")
     if override:
         return _root(Path(override))
-    executable = shutil.which("opencode")
-    if not executable:
-        raise GlobalFault("global_path_unavailable", "OpenCode CLI is required to resolve its global config directory.")
-    environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    try:
-        with tempfile.TemporaryDirectory(prefix="olympus-global-path-") as directory:
-            found = subprocess.run(
-                [executable, "debug", "paths"], cwd=directory, env=environment,
-                capture_output=True, text=True, encoding="utf-8", errors="replace",
-                check=False, timeout=10, shell=False,
-            )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise GlobalFault("global_path_unavailable", f"OpenCode path discovery was unavailable: {error}") from error
-    paths = [match.group("path").strip() for match in _CONFIG_PATH.finditer(found.stdout or "")]
-    if found.returncode or len(paths) != 1:
-        raise GlobalFault("global_path_unavailable", "OpenCode did not report exactly one global config path.")
-    return _root(Path(paths[0]))
+    home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return _root(home / "olympus" / "opencode")
 
 
 def resolve_roots(selected: tuple[str, ...]) -> dict[str, Path]:
@@ -599,6 +584,25 @@ def _manifest(root: Path, harness: str, expected: dict[str, bytes] | None, *,
     return data, entries, {"sha256": hashlib.sha256(raw).hexdigest(), "path": _MANIFEST}, raw
 
 
+def verified_profile(root: Path) -> bytes:
+    """Return the exact committed receipt after verifying its owned inventory."""
+    from . import config_apply_transaction
+
+    if config_apply_transaction.pending(root) or _read(root, _OPENCODE_GUARD_INTENT) is not None:
+        raise GlobalFault("global_apply_recovery_pending",
+                          f"Pending Olympus operation at {root}. Inspect it before starting or migrating.")
+    manifest, entries, _, raw = _manifest(root, "opencode", None)
+    if manifest is None:
+        raise GlobalFault("global_install_absent", f"No Olympus profile at {root}. Run olympus install first.")
+    if manifest[_DEFAULT_AGENT_RECEIPT]["state"] != "committed":
+        raise GlobalFault("global_default_agent_recovery_pending",
+                          f"Incomplete Olympus installation at {root}. Run olympus doctor --scope global.")
+    _verified_files(root, entries)
+    if "opencode.jsonc" not in entries:
+        _unowned_opencode_guard(root)
+    return raw
+
+
 def _verified_files(root: Path, entries: dict[str, str]) -> dict[str, bytes]:
     current: dict[str, bytes] = {}
     for path, digest in sorted(entries.items()):
@@ -857,7 +861,7 @@ def _native_verify(source: Path, root: Path, version: str,
         env = os.environ.copy()
         env["USERPROFILE"] = profile
         env["PYTHONDONTWRITEBYTECODE"] = "1"
-        env["OPENCODE_CONFIG_DIR"] = str(root)
+        env["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(root)
         try:
             probe = subprocess.run(
                 [executable, "-Version"], env=env, cwd=source, capture_output=True,

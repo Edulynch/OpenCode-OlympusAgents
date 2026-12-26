@@ -335,6 +335,8 @@ def _global_preference_outputs(source: Path, config: dict) -> dict[str, bytes]:
     expected = global_readonly._expected(
         source, load_renderer(source), ("opencode",), max_children=children,
     )["opencode"]
+    # Match the native installer even when individual checkout files use CRLF.
+    global_readonly._canonicalize_expected(expected)
     _apply_config_to_expected(source, expected, config)
     return expected
 

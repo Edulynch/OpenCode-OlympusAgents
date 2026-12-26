@@ -124,21 +124,22 @@ restrictions alone do not limit what a shell command can access.
 
 ### Start Kael on Build and Atlas on Plan
 
-With the current Olympus CLI and agents installed, open a trusted project
-and use OpenCode 2.6.7. This opt-in path was verified on Windows.
+The current source uses two launch commands for one OpenCode 2.6.7 installation.
+This workflow was tested on Windows. [Install the isolated profile or migrate an existing installation](INSTALLATION.md#isolated-opencode-profile)
+first. Open a trusted project and choose the command for your task.
 
-```powershell
-olympus opencode native --check
-olympus opencode native
-```
+| Command | What opens |
+| --- | --- |
+| `opencode` | Your original OpenCode client with its own settings, sign-in and history. |
+| `olympus --check` | A private local server that verifies the Olympus profile, prints its configuration and database paths, then exits without submitting a prompt. |
+| `olympus` | The OpenCode terminal on the verified server with a separate sign-in and history. |
 
-The first command starts and verifies a private local server, then exits
-without submitting a prompt. The second repeats the checks and opens the
-OpenCode terminal on the verified server. Select Kael for coordination
-and Atlas for analysis. Kael keeps Build's native model instructions and
-the installed Olympus rules. Atlas receives Plan's entry and exit notices,
-keeps plans in chat and cannot delegate or write plan files. The original
-Build and Plan agents keep their own settings.
+Build and Plan stay available in both profiles. Inside Olympus, they keep their
+native instructions and native subagent permissions. They cannot dispatch or
+resume Olympus specialists, even through a session grant. Select Kael to coordinate
+work with specialists. Kael inherits Build's native instructions and the installed
+Olympus rules. Atlas inherits Plan's entry and exit instructions, keeps plans in
+chat and cannot delegate or write plan files.
 
 The native launcher checks each Olympus worker against its current parent
 when evaluating permissions, before tool calls and on resume. The parent
@@ -171,7 +172,7 @@ sends a fresh Kovan session only the facts needed to explain the risk and
 suggest an alternative. For example, asking for one report does not
 authorize an updater that keeps writing to the cache.
 
-With `olympus opencode native`, Kael sends each `ANALYSIS_ONLY` assignment
+With `olympus`, Kael sends each `ANALYSIS_ONLY` assignment
 to a fresh Kovan, Veyra, Vera or Talos session. Supply only the approved
 facts needed for the question. The launcher rejects reuse and saves and
 checks an OpenCode session rule denying every tool, including file reads,
@@ -254,19 +255,17 @@ Matching reads cannot rule out intermediate changes, side effects elsewhere
 or changes by other processes. Vera may still require a separate comparison
 when acceptance depends on the state of the entire workspace.
 
-Both commands load the current directory's OpenCode configuration and
-plugins. Use a fresh launch for each project and restart after changing
-configuration. The launcher uses normal OpenCode accounts and session
-storage. Its temporary instructions and authenticated loopback server
-last for the process. Exit the terminal normally to stop the server.
-Running `opencode` directly uses the existing rendered agents.
+Both profiles load the project's own configuration, commands and plugins.
+A project that installs agents locally can still expose those agents to either
+client. Use a trusted checkout and restart after changing configuration.
+The temporary native instructions and authenticated loopback server last for
+the Olympus process. Exit the terminal normally to stop the server.
 
 If verification fails, the terminal stays closed. Check the exact OpenCode
-version, the installed agent resources and local overrides. An existing
-`OPENCODE_CONFIG_CONTENT` is never replaced. Use a separate terminal
-without an inline override only if the same required restrictions are
-already present in the profile. The launcher does not install the lab's
-test-only controls or change the user's global settings.
+version, run `olympus doctor --scope global` and review local overrides.
+The launcher rejects an existing `OPENCODE_CONFIG` or `OPENCODE_CONFIG_CONTENT`.
+Use a separate terminal without these overrides only after checking that the
+Olympus profile includes the restrictions you need.
 
 ## Task results and handoffs
 

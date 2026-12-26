@@ -21,7 +21,7 @@ class WebTests(unittest.TestCase):
         self.settings = self.home / "outside" / "config.json"
         self.enterContext(patch.dict(os.environ, {
             "OLYMPUS_CONFIG_FILE": str(self.settings),
-            "OPENCODE_CONFIG_DIR": str(self.home / "outside" / "opencode"),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(self.home / "outside" / "opencode"),
             "OLYMPUS_DISABLE_MODELS_FETCH": "1",
         }))
         (self.home / "assets").mkdir()

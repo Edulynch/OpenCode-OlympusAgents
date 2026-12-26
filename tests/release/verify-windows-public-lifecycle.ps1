@@ -342,7 +342,7 @@ $userPathRestoreFailure = $null
 $originalEnvironment = @{}
 $environmentNames = @(
     'PATH','TEMP','TMP','TMPDIR','USERPROFILE','HOME','APPDATA','LOCALAPPDATA',
-    'OPENCODE_CONFIG_DIR','OPENCODE_DATA_DIR','OPENCODE_CACHE_DIR','OPENCODE_STATE_DIR',
+    'OLYMPUS_OPENCODE_CONFIG_DIR','OPENCODE_CONFIG_DIR','OPENCODE_DATA_DIR','OPENCODE_CACHE_DIR','OPENCODE_STATE_DIR',
     'OLYMPUS_CONFIG_HOME','OLYMPUS_CONFIG_FILE','OLYMPUS_CLI_ROOT','OLYMPUS_CLI_PATH_STORE',
     'OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT','OLYMPUS_VERIFYONLY_PROBE',
     'OLYMPUS_VERIFYONLY_CALL_LOG','CODEX_HOME',
@@ -480,6 +480,7 @@ try {
         USERPROFILE=$profileRoot; HOME=$profileRoot
         APPDATA=(Join-Path $fixtureRoot 'appdata'); LOCALAPPDATA=$localAppData
         OPENCODE_CONFIG_DIR=$configRoot
+        OLYMPUS_OPENCODE_CONFIG_DIR=$configRoot
         OPENCODE_DATA_DIR=(Join-Path $fixtureRoot 'opencode-data')
         OPENCODE_CACHE_DIR=(Join-Path $fixtureRoot 'opencode-cache')
         OPENCODE_STATE_DIR=(Join-Path $fixtureRoot 'opencode-state')

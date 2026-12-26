@@ -4,7 +4,7 @@ function Enter-OlympusInstallerTestEnvironment([string]$Root) {
     $previous = @{}
     $directories = @{
         USERPROFILE='profile'; HOME='profile'; APPDATA='appdata'; LOCALAPPDATA='localappdata'
-        XDG_CONFIG_HOME='xdg'; OPENCODE_CONFIG_DIR='opencode-global'; CODEX_HOME='codex'
+        XDG_CONFIG_HOME='xdg'; OPENCODE_CONFIG_DIR='ordinary'; OLYMPUS_OPENCODE_CONFIG_DIR='opencode-global'; CODEX_HOME='codex'
         TEMP='temp'; TMP='temp'; TMPDIR='temp'; OLYMPUS_CLI_ROOT='cli'
     }
     foreach ($name in $directories.Keys) {

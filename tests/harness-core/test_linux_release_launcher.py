@@ -943,7 +943,7 @@ class LinuxReleaseLauncher(unittest.TestCase):
                         mock.patch.object(Path, "home", return_value=home),
                         mock.patch.dict(os.environ, {
                             "XDG_DATA_HOME": str(home / "data"),
-                            "OPENCODE_CONFIG_DIR": str(home / "config"),
+                            "OLYMPUS_OPENCODE_CONFIG_DIR": str(home / "config"),
                             "UV_TOOL_DIR": str(uv_tool_dir),
                             "UV_TOOL_BIN_DIR": str(uv_tool_bin_dir),
                             "UV_CACHE_DIR": str(uv_cache_dir),
@@ -1009,7 +1009,7 @@ class LinuxReleaseLauncher(unittest.TestCase):
                 mock.patch.object(Path, "home", return_value=home),
                 mock.patch.dict(os.environ, {
                     "XDG_DATA_HOME": str(home / "data"),
-                    "OPENCODE_CONFIG_DIR": str(home / "config"),
+                    "OLYMPUS_OPENCODE_CONFIG_DIR": str(home / "config"),
                 }),
                 mock.patch.object(LAUNCHER, "__file__", str(launcher_path)),
                 mock.patch.object(LAUNCHER, "_change_plan") as change_plan,

@@ -16,6 +16,13 @@ export default {
       if (!build || !plan?.instructions?.selected || !plan.instructions.unselected) {
         throw new Error("Native Build and Plan instructions unavailable")
       }
+      for (const id of ["build", "plan"]) {
+        editor.update(id, (item) => {
+          for (const resource of olympusAgents) {
+            item.permissions.push({ action: "subagent", resource, effect: "deny" })
+          }
+        })
+      }
       for (const [id, name, parent] of [["kael", "Kael", build], ["atlas", "Atlas", plan]]) {
         const native = parent.instructions
         const selected = typeof native === "string" ? native : native?.selected
@@ -66,6 +73,7 @@ const staleWorker = "Worker authority cannot be verified. Do not retry or replac
 const waitForChild = "OpenCode delivers the result automatically. Do not poll, resume or replace this task. If no independent work is ready, end your turn now."
 class PendingWorker extends Error {}
 const workers = new Set(["kovan", "veyra", "vera", "talos"])
+const olympusAgents = new Set(["kael", "atlas", ...workers])
 
 // Independent signals can restrict a handoff, never authorize one. These
 // cover common launch forms and explicit descriptions, not arbitrary scripts.
@@ -207,6 +215,9 @@ async function currentAuthority(ctx, event, executing) {
     const parent = session.parentID ? await get(session.parentID) : undefined
     if (session.agent === "kovan" && parent?.metadata?.olympusEffect === "analysis") return false
     const action = executing ? event.tool : event.action
+    // Session grants cannot route Build or Plan to Olympus, even by a saved child ID.
+    if (executing && action === "subagent" && (session.agent === "build" || session.agent === "plan") &&
+        olympusAgents.has(event.input?.agent)) return false
     // A new primary can be queried before any agent is selected.
     if (parent && (!parent.agent || !session.agent)) return false
     if (parent && (workers.has(session.agent) || session.agent === "atlas" ||

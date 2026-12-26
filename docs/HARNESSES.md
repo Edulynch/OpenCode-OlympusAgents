@@ -885,6 +885,9 @@ See the official
 OpenCode's official config docs confirm global agents under
 `~/.config/opencode/agents/`, `OPENCODE_CONFIG_DIR` as a custom config directory,
 and later project-local config/`.opencode` sources taking precedence.
+The [current Olympus profile](INSTALLATION.md#isolated-opencode-profile) selects
+its own configuration directory for the child process. An ordinary `opencode`
+launch retains the original user configuration.
 
 The published Markdown capability matrix applies only to OpenCode.
 V2.0.26 qualification established agent registration and configuration-level

@@ -868,7 +868,7 @@ try {
         appData = $env:APPDATA
         localAppData = $env:LOCALAPPDATA
         xdgConfig = $env:XDG_CONFIG_HOME
-        openCodeGlobal = $env:OPENCODE_CONFIG_DIR
+        openCodeGlobal = $env:OLYMPUS_OPENCODE_CONFIG_DIR
         codex = $env:CODEX_HOME
         environmentCli = $env:OLYMPUS_CLI_ROOT
         olympusUserConfig = $badVersionUserConfigRoot

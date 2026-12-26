@@ -312,6 +312,54 @@ test("an exclusive command is distinct from a complete execution prohibition", a
   }
 })
 
+test("only a scoped literal check distinguishes a Spanish limit from a ban", async () => {
+  const opening = "You are a subagent spawned by another session.\n"
+  const exact = "EXACT_COMMAND: node --version"
+  const bounded = "SCOPED_WORK\n" + exact + "\n"
+  const limit = "No ejecutar comandos adicionales."
+  const permissions = [{ action: "edit", resource: "*", effect: "deny" }]
+  for (const [task, user, isolated] of [
+    [bounded + "No ejecutar nada adicional.", "", false],
+    [bounded + "No ejecutes comandos adicionales; reporta el resultado.", "", false],
+    [bounded.replaceAll("\n", "\r\n") + limit, "", false],
+    [bounded + limit, "No ejecutar nada.", true],
+    [bounded + limit, limit, true],
+    [bounded + limit + " No ejecutar nada.", "", true],
+    [bounded + "No ejecutar comandos. " + limit, "", true],
+    [bounded + "No ejecutar nada adicional ni el control.", "", true],
+    [bounded + "ANALYSIS_ONLY\n" + limit, "", true],
+    ["ANALYSIS_ONLY\n" + exact + "\n" + limit, "", true],
+    ["SCOPED_WORK\n" + limit, "", true],
+    ["SCOPED_WORK\nEXACT_COMMAND:   \n" + limit, "", true],
+    [bounded + exact + "\n" + limit, "", true],
+  ]) {
+    const parent = { id: "root", agent: "kael", permissions }
+    const child = { id: "child", parentID: "root", agent: "kovan", permissions: structuredClone(permissions) }
+    const hooks = await nativeHooks(new Map([["root", parent], ["child", child]]))
+    await hooks.prompt({ sessionID: parent.id, prompt: { text: user } })
+    await hooks.prompt({ sessionID: child.id, prompt: { text: opening + task } })
+    assert.equal(child.metadata.olympusScopedKovan, isolated ? "analysis" : child.id, task)
+    assert.deepEqual(child.permissions, isolated ? [{ action: "*", resource: "*", effect: "deny" }] : permissions)
+    const denied = { sessionID: child.id, agent: child.agent, action: "edit", effect: "deny" }
+    await hooks.evaluate(denied)
+    assert.equal(denied.effect, "deny")
+    await assert.rejects(hooks.prompt({ sessionID: child.id, prompt: { text: bounded + "No ejecutar comandos." } }))
+  }
+})
+
+test("a scoped command limit keeps native approval for a continuing effect", async () => {
+  const parent = { id: "root", agent: "kael" }
+  const child = { id: "child", parentID: "root", agent: "kovan" }
+  const requests = []
+  const hooks = await nativeHooks(new Map([["root", parent], ["child", child]]), async request => requests.push(request))
+  const command = "node monitor.js"
+  const task = "SCOPED_WORK\nPERSISTENT_EFFECT\nEXACT_COMMAND: " + command + "\nNo ejecutar nada adicional."
+  await hooks.prompt({ sessionID: child.id, prompt: { text: "You are a subagent spawned by another session.\n" + task } })
+  await hooks["execute.before"]({ sessionID: child.id, agent: child.agent, tool: "shell", input: { command } })
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].resources[0], command)
+})
+
 test("persistent shell approval binds to one command and current authority", async () => {
   const parent = { id: "root", agent: "kael" }
   const child = { id: "child", parentID: "root", agent: "kovan", metadata: { olympusScopedKovan: "child" } }

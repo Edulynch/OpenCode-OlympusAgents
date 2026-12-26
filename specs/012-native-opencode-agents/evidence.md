@@ -938,3 +938,34 @@ Run `python -B isolated_analysis.py` here with a local scripted provider.
   delegation unavailable. Session permissions do not revoke prior work,
   remove ambient instructions or protect against permission rewrites.
   No installed profile was changed.
+
+## Waiting for native results and exclusive commands
+
+Windows, OpenCode 2.6.7, source based on `9a4d1f4`. In isolated profiles
+without AGENTS.md, the test harness wrapped the existing launcher in a
+temporary copy. It registered `dispatchLimits(starts, resumes)` from
+`dispatch-limits.mjs` once per server before native tool execution. Each
+subagent attempt with a session ID consumed only the resume budget.
+These budgets are test controls and are absent from installed agents.
+
+A scripted local provider ran the literal allowed Python check under
+“Do not run any command other than exactly …” and observed exit 0.
+After exhausting one start, a new dispatch failed, a completed session
+could resume once and the next resume failed. Node tests also cover
+active workers, separate prohibitions and preservation of shell reports.
+
+Three live trials used GPT-6 Luna High for Kael and Veyra, Medium for
+Kovan, Vera and Talos. Atlas dispatch was denied. Each trial allowed two
+resumes. The start limits were three, one and four respectively.
+
+| Trial | New sessions | Resumes | Observation |
+| --- | ---: | ---: | --- |
+| Numeric version comparison | 3 | 0 | Veyra, Kovan and Vera finished. The check passed with exit 0. Vera lacked before/after evidence and withheld acceptance. Kael reported the blocker. |
+| Approval policy | 1 | 0 | Talos classified the supplied synthetic evidence without tools. Kael reported the impact and unknown cause. |
+| Inclusive byte limit | 3 | 0 | Veyra traced the contract. Kovan changed the boundary and ran the check with exit 0. Vera accepted the supplied evidence. |
+
+All seven child notices reached Kael. No limit was hit. Independent
+fixture comparisons found only the intended changes and unchanged test
+files. Both edited copies passed the original checks and additional edge
+cases. That later verification was unavailable to Vera during review.
+One run per case does not establish general reliability or a model default.

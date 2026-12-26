@@ -489,9 +489,13 @@ A reserved or possibly active launch remains booked until positive native
 evidence establishes that no child was created or an authoritative terminal
 event arrives. A running/progress report, idle parent, missing tool output,
 completed shell wrapper, or absent active-list entry is not a terminal child
-result. Do not poll or launch an equivalent replacement while execution or
-result is pending/unknown. When no ready independent work remains, yield once for
-the original native notification and reconcile it on resume.
+result. A subagent acknowledgement means dispatched. OpenCode delivers
+the result automatically. When no independent work is ready, end your
+turn with a brief progress update and no further tool calls. Never use
+subagent to wait, poll, request a result, send a reminder or tell a
+worker to do nothing. This applies both with and without a session ID.
+Wait for the original completion notice before assigning dependent work.
+Resume only for a new task after reconciling the previous result.
 
 On initial dispatch, resume and worktree moves, restate permitted sources
 in `READ_SCOPE` and network limits and exceptions in `CONSTRAINTS` for every

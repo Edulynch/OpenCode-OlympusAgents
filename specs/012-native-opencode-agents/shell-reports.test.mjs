@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after } from "node:test"
 import plugin from "../../olympus/harnesses/opencode/native/index.ts"
+import { dispatchLimits } from "./dispatch-limits.mjs"
 
 const directory = mkdtempSync(join(tmpdir(), "native-reports-"))
 after(() => rmSync(directory, { recursive: true }))
@@ -188,12 +189,53 @@ test("analysis mode cannot gain tools from a follow-up or copied metadata", asyn
   }), /Worker authority/)
 })
 
+test("trial start and resume limits are independent and scoped to one run", () => {
+  const start = { tool: "subagent", input: {} }
+  const resume = { tool: "subagent", input: { sessionID: "child" } }
+  const guard = dispatchLimits(1, 1)
+  guard({ tool: "read" })
+  guard(resume)
+  assert.throws(() => guard(resume), /resumes/)
+  guard(start)
+  assert.throws(() => guard(start), /starts/)
+  const next = dispatchLimits(0, 1)
+  assert.throws(() => next(start), /starts/)
+  next(resume)
+  assert.throws(() => dispatchLimits(-1, 1), RangeError)
+})
+
+test("Kael gets a wait notice and cannot resume an active worker", async () => {
+  const parent = { id: "root", agent: "kael" }
+  const child = { id: "child", parentID: "root", agent: "veyra" }
+  const hooks = await nativeHooks(new Map([["root", parent], ["child", child]]))
+  const call = { sessionID: parent.id, agent: parent.agent, tool: "subagent", input: { agent: child.agent } }
+  const result = { metadata: { sessionID: child.id }, content: [{ type: "text", text: "Started" }] }
+  await hooks["execute.after"]({ ...call, result, status: "completed" })
+  assert.equal(result.content[0].text, "Started")
+  assert.match(result.content[1].text, /end your turn/)
+  const resume = { ...call, input: { ...call.input, sessionID: child.id, prompt: "Continue" } }
+  for (const time of [{ busy: 5 }, { busy: 5, idle: 3 }]) {
+    child.time = time
+    await assert.rejects(hooks["execute.before"](resume), /Do not poll/)
+    await hooks["execute.before"](call)
+  }
+  child.time = { busy: 5, idle: 6 }
+  await hooks["execute.before"](resume)
+})
+
 test("an exclusive command is distinct from a complete execution prohibition", async () => {
   const parent = { id: "root", agent: "kael" }
   const child = { id: "child", parentID: "root", agent: "kovan" }
   const hooks = await nativeHooks(new Map([["root", parent], ["child", child]]))
   for (const [limit, mode] of [
     ["Do not run anything else.", child.id], ["No ejecutes nada más.", child.id],
+    ["Do not run any command other than exactly `python -I -B check_case.py`.", child.id],
+    ["Do not execute any commands other than node --version.", child.id],
+    ["Do not run anything other than ./check.", child.id],
+    ["Do not run any command other than .", "analysis"],
+    ["Do not run any command other than", "analysis"],
+    ["Do not run any command other than node. Do not execute anything.", "analysis"],
+    ["Do not run any commands.", "analysis"],
     ["Do not run anything.", "analysis"], ["No ejecutes nada.", "analysis"],
   ]) {
     child.metadata = {}

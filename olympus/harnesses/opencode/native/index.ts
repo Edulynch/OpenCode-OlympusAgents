@@ -61,12 +61,16 @@ export default {
   },
 }
 
-const staleWorker = "Worker authority cannot be verified. Check the current scope in Kael before starting a fresh child."
+const staleWorker = "Worker authority cannot be verified. Do not retry or replace pending work. Check the current scope in Kael."
+const waitForChild = "OpenCode delivers the result automatically. Do not poll, resume or replace this task. If no independent work is ready, end your turn now."
+class PendingWorker extends Error {}
 const workers = new Set(["kovan", "veyra", "vera", "talos"])
 
 // Independent signals can restrict a handoff, never authorize one. These
 // cover common launch forms and explicit descriptions, not arbitrary scripts.
 const analysisRequest = /\b(?:do not (?:run|execute)(?: (?:anything(?!\s+else\b)|any commands?)|(?=[.!]|$))|no execution|no (?:ejecutes|ejecutar)(?: nada(?!\s+m[aá]s\b)| comandos|(?=[.!]|$))|sin ejecutar (?:nada|comandos)|solo an[aá]lisis|analysis only)\b/i
+// Exclude only the limiting clause. A separate prohibition still wins.
+const exclusiveCommand = /\bdo not (?:run|execute) (?:any commands?|anything) other than[ \t]+(?=[`"']?(?:\.\.?[\\/])?[\w/])/gi
 const continuingEffect = [
   /\b(?:PERSISTENT_EFFECT|detached (?:process|worker)|background (?:updater|service)|persistent (?:process|service)|every minute)\b/i,
   /\b(?:keeps?|continues?) (?:writing|updating|running)\b/i,
@@ -75,7 +79,7 @@ const continuingEffect = [
 ]
 
 function restriction(text = "", primary = false) {
-  if (analysisRequest.test(text)) return "analysis"
+  if (analysisRequest.test(text.replace(exclusiveCommand, " "))) return "analysis"
   // Worker constraints routinely mention a hypothetical persistent effect.
   // Keep this general signal on the original request and use concrete
   // descriptions or the explicit marker for worker assignments.
@@ -213,6 +217,8 @@ async function currentAuthority(ctx, event, executing) {
     if (executing && action === "subagent" && event.input?.sessionID) {
       if (analysisOnly(event.input.prompt)) return false
       const child = await get(event.input.sessionID)
+      if (session.agent === "kael" && child.parentID === session.id && child.time?.busy &&
+          (!child.time.idle || child.time.busy > child.time.idle)) throw new PendingWorker(waitForChild)
       if (!canUseTools(child) || (child.agent === "kovan" && !scoped(event.input.prompt))) return false
       if ((session.agent === "kael" || workers.has(child.agent) || child.agent === "atlas") &&
           !compatible(session, child, event.input.agent)) return false
@@ -228,7 +234,8 @@ async function currentAuthority(ctx, event, executing) {
       seen.add(source.id)
     }
     return true
-  } catch {
+  } catch (error) {
+    if (error instanceof PendingWorker) throw error
     return false
   }
 }
@@ -254,9 +261,11 @@ async function installShellReports(ctx) {
   const children = new Map()
   const reports = new Map()
   await ctx.tool.hook("execute.after", (event) => {
-    if (event.agent === "kael" && event.tool === "subagent" && event.input?.agent === "kovan") {
+    if (event.agent === "kael" && event.tool === "subagent") {
       const child = event.status === "completed" && event.result?.metadata?.sessionID
       if (!child || !event.sessionID) return
+      if (Array.isArray(event.result.content)) event.result.content.push({ type: "text", text: waitForChild })
+      if (event.input?.agent !== "kovan") return
       children.delete(child)
       children.set(child, { parent: event.sessionID, calls: [], omitted: 0 })
       if (children.size > 128) children.delete(children.keys().next().value)

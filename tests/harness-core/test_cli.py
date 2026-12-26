@@ -2123,6 +2123,11 @@ test ! -e "{sentinel}"
             self.assertNotEqual(0, self.call_main(*args, "--execute")[0])
             self.assertFalse(calls)
             pending.rmdir()
+            conflict = old / "opencode.json"
+            conflict.write_text("{}", encoding="utf-8")
+            self.assertNotEqual(0, self.call_main(*args, "--execute")[0])
+            self.assertFalse(calls)
+            conflict.unlink()
             before = self.snapshot()
             code, output, _ = self.call_main(*args, "--dry-run")
             self.assertEqual((0, "preview"), (code, json.loads(output)["result"]))

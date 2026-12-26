@@ -327,7 +327,7 @@ def apply_to_expected(source: Path, expected: dict[str, bytes]) -> tuple[str, ..
     return _apply_config_to_expected(source, expected, read_config(source))
 
 
-def _global_preference_outputs(source: Path, config: dict) -> dict[str, bytes]:
+def _global_preference_outputs(source: Path, config: dict, *, canonical: bool = True) -> dict[str, bytes]:
     from . import global_readonly
     from .cli import load_renderer
 
@@ -335,9 +335,9 @@ def _global_preference_outputs(source: Path, config: dict) -> dict[str, bytes]:
     expected = global_readonly._expected(
         source, load_renderer(source), ("opencode",), max_children=children,
     )["opencode"]
-    # Match the native installer even when individual checkout files use CRLF.
-    global_readonly._canonicalize_expected(expected)
     _apply_config_to_expected(source, expected, config)
+    if canonical:
+        global_readonly._canonicalize_expected(expected)
     return expected
 
 
@@ -1019,6 +1019,7 @@ def _prepare_installed_update(source: Path, role: str, model: str, effort: str,
     agent_roles = ("kael",) if max_children is not None else (role,)
     if max_children is not None:
         _apply_config_to_expected(source, expected, read_config(source, scope, target))
+        global_readonly._canonicalize_expected(expected)
     for agent_role in agent_roles:
         relative = f"agents/{agent_role}.md"
         owned_relative = f".opencode/{relative}" if scope == "project" else relative

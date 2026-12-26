@@ -1505,6 +1505,8 @@ print("DONE", flush=True)
         kael = self._agent("kael").read_bytes()
         self.assertNotEqual(before_agents["kael"], kael)
         self.assertIn(b"MAX_ACTIVE_CHILDREN = 3", kael)
+        self.assertIn(b"\r\n", before_agents["kael"])
+        self.assertNotIn(b"\r\n", kael)
         receipt = next(
             item for item in self._manifest()["managed_files"] if item["path"] == "agents/kael.md"
         )

@@ -2251,17 +2251,25 @@ def _settings_manifest_data(target: Path, source: Path, record: dict, old_raw: b
     return expected, old_entries, new_entries
 
 
-def _settings_rendered_agents(source: Path, record: dict, config: dict) -> dict[str, bytes]:
+def _settings_rendered_agents(source: Path, record: dict, config: dict, *, previous: bool = False) -> dict[str, bytes]:
     from . import user_config
 
     paths = _settings_agent_paths(record)
     if not paths:
         return {}
     try:
-        expected = user_config._global_preference_outputs(source, config)
+        expected = user_config._global_preference_outputs(source, config, canonical=False)
     except (OSError, ValueError, KeyError) as error:
         raise TransactionError(f"Cannot render agents for user-settings recovery: {error}", 4) from error
-    return {relative: expected[relative] for relative in paths}
+    # Keep source CRLF only when the corresponding journal hash authenticates
+    # those exact bytes. All other writes use the installer's LF representation.
+    digest = "old_sha256" if previous else "new_sha256"
+    hashes = {entry["path"]: entry[digest] for entry in record["files"]}
+    return {
+        path: expected[path] if _hash(expected[path]) == hashes[path]
+        else expected[path].replace(b"\r\n", b"\n")
+        for path in paths
+    }
 
 
 def _settings_preflight_max_children_binding(
@@ -2273,11 +2281,8 @@ def _settings_preflight_max_children_binding(
         source, record, preference_old, preference_new,
     )
     try:
-        expected_old = _settings_rendered_agents(source, record, old_config)
-        expected_new = (
-            expected_old if old_config == new_config else
-            _settings_rendered_agents(source, record, new_config)
-        )
+        expected_old = _settings_rendered_agents(source, record, old_config, previous=True)
+        expected_new = _settings_rendered_agents(source, record, new_config)
         _, old_entries, new_entries = _settings_manifest_data(
             target, source, record, manifest_old, manifest_new,
         )
@@ -2340,7 +2345,7 @@ def _settings_agent_binding(source: Path, record: dict, old_config: dict, new_co
     agent_paths = _settings_agent_paths(record)
     entries = {entry["path"]: entry for entry in record["files"]}
     if change["kind"] in ("max_children", "reset"):
-        expected_old = _settings_rendered_agents(source, record, old_config)
+        expected_old = _settings_rendered_agents(source, record, old_config, previous=True)
         expected_new = _settings_rendered_agents(source, record, new_config)
         for relative in agent_paths:
             old_agent, new_agent = old_agents.get(relative), new_agents.get(relative)

@@ -598,8 +598,8 @@ def verified_profile(root: Path) -> bytes:
         raise GlobalFault("global_default_agent_recovery_pending",
                           f"Incomplete Olympus installation at {root}. Run olympus doctor --scope global.")
     _verified_files(root, entries)
-    if "opencode.jsonc" not in entries:
-        _unowned_opencode_guard(root)
+    if _unowned_opencode_guard(root) == "missing":
+        raise GlobalFault("global_external_guard_unsafe", "The recorded OpenCode configuration is missing.")
     return raw
 
 

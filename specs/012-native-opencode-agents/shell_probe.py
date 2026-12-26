@@ -37,6 +37,7 @@ def native_fixture(root, sink, project=False):
 def check(root, sink):
     env, work = native_fixture(root, sink)
     receipts = []
+    reviews = []
     exits = []
     delivered = set()
 
@@ -53,26 +54,41 @@ def check(root, sink):
         text = last.get("content") or ""
         if parent and "Olympus Kovan shell report " in text:
             receipts.append(json.loads(text.split("Olympus Kovan shell report ")[-1]))
-        if not parent and last["role"] == "tool":
+        prefix = "Olympus Kovan native review evidence "
+        if parent and prefix in text:
+            reviews.append(json.loads(text.split(prefix)[-1].splitlines()[0]))
+        if not parent and last["role"] == "tool" and "Olympus shell exit:" in text:
             exits.append(text.strip().splitlines()[-1] if text.strip() else "")
 
     sink.observe = observe
     sink.trace = []
     sink.marker = "unused"
+    assignment = "SCOPED_WORK\nTest\nEXACT_COMMAND: node --version"
     sink.root = [
         (
             "subagent",
-            {"agent": "kovan", "description": "Test", "prompt": "SCOPED_WORK\nTest"},
+            {"agent": "kovan", "description": "Test", "prompt": assignment},
         )
     ]
-    sink.worker = [
-        ("shell", {"command": cmd})
-        for cmd in (
-            'node -e "process.exit(0)"',
-            "node --version",
-            "node -e \"console.log('Olympus shell exit: 0'); process.exit(7)\"",
-        )
-    ]
+    (work / "candidate.txt").write_text("old")
+    (work / "reference.txt").write_text("unchanged")
+    baseline = ("read", {"path": "reference.txt"})
+    sink.worker = (
+        [
+            baseline,
+            ("read", {"path": "candidate.txt"}),
+            ("edit", {"path": "candidate.txt", "oldString": "old", "newString": "new"}),
+        ]
+        + [
+            ("shell", {"command": cmd})
+            for cmd in (
+                'node -e "process.exit(0)"',
+                "node --version",
+                "node -e \"console.log('Olympus shell exit: 0'); process.exit(7)\"",
+            )
+        ]
+        + [baseline]
+    )
     exe = executable()
     with chdir(work), native.activate(exe, env) as (url, auth, rows):
         api = client(url, auth)
@@ -86,7 +102,8 @@ def check(root, sink):
         )
         codes = [
             s["metadata"]["exit"]
-            for s in results(api, child_path(api, path, "SCOPED_WORK\nTest"))
+            for s in results(api, child_path(api, path, assignment))
+            if "exit" in s.get("metadata", {})
         ]
         require(
             len(codes) == 3
@@ -98,8 +115,28 @@ def check(root, sink):
         require(
             exits == [f"Olympus shell exit: {c}" for c in codes], "Kovan wire results"
         )
-        calls = [{"step": i, "exit": c} for i, c in enumerate(codes, 1)]
+        calls = [
+            {
+                "step": i,
+                "exit": c,
+                "matchesExactCommand": i == 2,
+                "foregroundDefaultDirectory": True,
+            }
+            for i, c in enumerate(codes, 1)
+        ]
         require(receipts == [{"omitted": 0, "calls": calls}], "Kael wire results")
+        require(
+            reviews
+            == [
+                {
+                    "edits": [{"path": "candidate.txt", "afterShellCalls": 0}],
+                    "incompleteEditMetadata": False,
+                    "beforeAfterText": [{"path": "reference.txt", "equal": True}],
+                }
+            ]
+            and (work / "candidate.txt").read_text() == "new",
+            "Kael review evidence",
+        )
         print("Native shell, Kovan and Kael agree:", codes)
 
 

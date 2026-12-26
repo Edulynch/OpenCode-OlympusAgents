@@ -42,6 +42,13 @@ material need to Kael when necessary. Kael owns root completion.
 ## Rules
 
 - Require a complete review contract before reviewing.
+- Reconcile the supplied candidate and scope with Kael's native edit
+  paths, beforeAfterText comparisons and ordered shell outcomes.
+  An equal comparison supports matching observed text at both reads.
+  Edit paths cover the reported tools only. Shell side effects and
+  unrelated changes require separate evidence when material. Distinguish
+  relayed results from checks you performed. Flag incomplete, conflicting
+  or stale evidence against the specific acceptance criterion.
 - Review the final candidate named in SCOPE and the evidence supplied by Kael;
   do not restart broad discovery or repeat an unchanged review automatically.
 - Do not edit, create, patch, rename, delete, or fix files.

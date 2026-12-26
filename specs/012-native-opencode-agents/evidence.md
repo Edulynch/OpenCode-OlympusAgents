@@ -969,3 +969,34 @@ fixture comparisons found only the intended changes and unchanged test
 files. Both edited copies passed the original checks and additional edge
 cases. That later verification was unavailable to Vera during review.
 One run per case does not establish general reliability or a model default.
+
+### Native review handoff after #482
+
+The scripted OpenCode probe compares a reference read across an edit
+and three shell calls. Only the second call matches the assignment,
+even though the first two return zero. Node controls cover missing
+metadata, partial reads, later edits, retries and separate attempts.
+
+Three live repetitions used the same numeric comparison request as
+the previous trial in fresh Windows fixtures without AGENTS.md.
+Kael and Veyra used GPT-6 Luna High, Kovan and Vera used Luna Medium.
+Atlas delegation stayed disabled. The lab limited each trial to three
+new child sessions and two resumes.
+
+| Revision tested | Observation |
+| --- | --- |
+| Edit and read results | Kael received the comparison but sent an incomplete review contract. Vera blocked. The lab denied a fourth start. |
+| Complete contract | Vera received native JSON but lacked a second test read and a command comparison. She blocked despite the successful exit. |
+| Literal comparison and read reminder | Kael sent both reports. Vera read the three scoped files, issued ACCEPT and did not repeat the command. Kael reported completion. |
+
+In the last run, the assignment and observed shell input both used
+`python -I -B check_case.py`. OpenCode recorded one foreground call
+with no directory override and exit 0 after both edits. The test reads
+matched. Vera received the match flag without the literal and noted
+that the report alone did not identify the command. Kael had the
+assignment. The PASS text came from Kovan.
+
+Independent fixture comparisons found only the two requested paths
+changed. The original test and extra boundary and ordering checks
+passed on separate copies. These later checks were outside Vera's
+review. One accepted run does not establish a reliability rate.

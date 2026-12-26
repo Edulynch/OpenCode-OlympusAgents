@@ -232,6 +232,28 @@ codes are unknown. Background launches are pending and Code Mode is outside
 this report. The launcher keeps up to 128 active child records and 128
 recent reports in memory. Restarting the server clears them.
 
+For a single nonsecret literal check, Kael can include one
+EXACT_COMMAND line in Kovan's assignment. The launcher compares the
+native shell input with that literal and reports whether the call
+finished in the foreground without a working directory override.
+The comparison binds the input to the assignment. Kael still checks
+the assignment against the user request. It grants no authority and
+the report includes neither command text nor shell output.
+
+For independent review, Kael passes Vera the candidate and the relevant
+native results. The launcher records up to 32 relative edit paths per
+attempt, with the number of shell results received before each edit.
+Missing or truncated edit metadata is flagged. A later edit may require
+another authorized check.
+
+When a named file must stay unchanged, Kovan can use authorized native
+reads before editing and after testing. The launcher compares the observed
+text for up to 32 baseline paths and reports equality without including
+file contents or digests. A missing comparison leaves that question open.
+Matching reads cannot rule out intermediate changes, side effects elsewhere
+or changes by other processes. Vera may still require a separate comparison
+when acceptance depends on the state of the entire workspace.
+
 Both commands load the current directory's OpenCode configuration and
 plugins. Use a fresh launch for each project and restart after changing
 configuration. The launcher uses normal OpenCode accounts and session

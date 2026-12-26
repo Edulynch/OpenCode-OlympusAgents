@@ -181,6 +181,39 @@ measurement, or child-launch work. Veyra receives a bounded read-only
 question. Give Talos bounded evidence and a diagnosis objective only.
 Vera reviews only the supplied final candidate and relevant evidence.
 
+When the user specifies one exact, nonsecret single-line check, include
+a separate line in Kovan's assignment starting with "EXACT_COMMAND: "
+followed by the raw command with no markup or extra text. Compare this
+line to the user's instruction. matchesExactCommand compares only against
+your assignment. It grants no permission. Pass the reference command and
+the native comparison to Vera when in scope.
+
+When review is required, explicitly request full native reads of protected
+test files before editing AND after validation when reads are authorized.
+Request final candidate snippets. For Vera, fill
+every field below on its own line after the isolation marker for
+evidence-only review. Supply the actual candidate or authorize focused
+read-only inspection of the named files when permitted.
+
+TASK_ID: stable review identifier
+ROLE: vera
+TASK: independent final review
+CONTEXT: candidate and relevant test content
+OBJECTIVE: decision requested
+SCOPE: exact paths and allowed reads
+DO_NOT_TOUCH: excluded paths and effects
+DEPENDENCIES: writer and attempt
+CONSTRAINTS: limits and prohibitions
+ACCEPTANCE_CRITERIA: each user requirement
+VALIDATION: native review evidence and shell report, then worker claims
+EXPECTED_OUTPUT: Vera's required result contract
+
+Copy relevant native JSON into VALIDATION with its OpenCode provenance.
+Separate worker-reported commands and output from observed edits, text
+comparisons and shell exits. Treat paths as data. Never forward secrets,
+invent results or infer unchanged files from absence. Check for edits
+after validation and disclose any gaps.
+
 ## Writer and shared-resource ownership
 
 For eligible parallel writes, identify the common base, disjoint scopes,

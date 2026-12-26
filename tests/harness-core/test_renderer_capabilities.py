@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -250,8 +251,47 @@ class NativePrimaryTests(unittest.TestCase):
 
     def test_native_check_is_explicit(self):
         with patch.object(native_session, "run", return_value=0) as launch:
-            self.assertEqual(cli.main(["opencode", "native", "--check"]), 0)
+            self.assertEqual(cli.main([]), 0)
+            launch.assert_called_once_with(False)
+            launch.reset_mock()
+            self.assertEqual(cli.main(["--check"]), 0)
             launch.assert_called_once_with(True)
+
+    def test_isolated_storage_and_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            env = {key: str(base / key) for key in (
+                "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME",
+            )}
+            env.update(OPENCODE_CONFIG_DIR=str(base / "ordinary"), OPENCODE_DB=str(base / "plain.db"),
+                       OPENCODE_PASSWORD="ambient", OPENCODE_SERVER_PASSWORD="inherited")
+            with patch.dict(os.environ, env, clear=True), patch.object(
+                native_session.global_readonly, "verified_profile", return_value=b"receipt"
+            ):
+                child = native_session.profile_environment()
+                self.assertEqual(dict(os.environ), env)
+                for key in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
+                    self.assertEqual(Path(child[key]), Path(env[key]) / "olympus")
+                self.assertEqual(Path(child["OPENCODE_CONFIG_DIR"]), base / "XDG_CONFIG_HOME/olympus/opencode")
+                self.assertNotIn("OPENCODE_PASSWORD", child)
+                self.assertNotIn("OPENCODE_SERVER_PASSWORD", child)
+                db = Path(child["OPENCODE_DB"])
+                self.assertEqual(db, base / "XDG_DATA_HOME/olympus/opencode/opencode.db")
+                db.parent.mkdir(parents=True)
+                original = base / "plain.db"
+                original.write_bytes(b"keep")
+                for file in (db, db.with_name("auth.json"), db.with_suffix(".db-wal")):
+                    file.hardlink_to(original)
+                    with self.assertRaisesRegex(ValueError, "Unsafe Olympus"):
+                        native_session.profile_environment()
+                    file.unlink()
+                self.assertEqual(original.read_bytes(), b"keep")
+                for key in ("OPENCODE_CONFIG_DIR", "OPENCODE_DB"):
+                    with patch.dict(os.environ, {key: child[key]}), self.assertRaisesRegex(ValueError, "separate"):
+                        native_session.profile_environment()
+                for key in ("OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT"):
+                    with patch.dict(os.environ, {key: "conflict"}), self.assertRaises(ValueError):
+                        native_session.profile_environment()
 
     def test_inline_config_preserved(self):
         with patch("subprocess.Popen", side_effect=AssertionError("unexpected process")):
@@ -266,6 +306,11 @@ class NativePrimaryTests(unittest.TestCase):
                                 system="# " + role.title() + " fixture",
                                 permissions=[dict(action="*", resource="*", effect="deny")])
         rows = json.loads(json.dumps(agents))
+        for role in ("build", "plan"):
+            rows[role]["permissions"] = [
+                dict(action="subagent", resource=child, effect="deny")
+                for child in ("kael", "atlas", "kovan", "veyra", "vera", "talos")
+            ]
         for role in ("kael", "atlas"):
             row = rows[role]
             row["name"] = role.title()
@@ -275,6 +320,12 @@ class NativePrimaryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Plan transitions"):
             native_session.verify(agents, rows)
         rows["atlas"]["instructions"]["unselected"] = "exit"
+        rows["build"]["permissions"].append({"action": "subagent"})
+        with self.assertRaisesRegex(ValueError, "Invalid Build/Plan permissions"):
+            native_session.verify(agents, rows)
+        rows["build"]["permissions"][-1] = dict(action="subagent", resource="*", effect="allow")
+        with self.assertRaisesRegex(ValueError, "Conflicting Build/Plan permissions"):
+            native_session.verify(agents, rows)
         rows["build"]["permissions"] = []
         with self.assertRaisesRegex(ValueError, "permissions"):
             native_session.verify(agents, rows)

@@ -40,13 +40,12 @@ _LATEST_RELEASE_TIMEOUT = 3
 
 class RootParser(Parser):
     def format_usage(self) -> str:
-        return "usage: olympus [--source CHECKOUT] [--version [--json]] [--verbose] COMMAND [ARGS ...]\n"
+        return "usage: olympus [--check] | [--source CHECKOUT] [--version [--json]] [--verbose] COMMAND [ARGS ...]\n"
 
     def format_help(self) -> str:
         return (
             self.format_usage()
-            + "Olympus global CLI. Manage OpenCode or run olympus profiles for Studio.\n"
-            "\n"
+            + "Olympus global CLI. Run olympus in a trusted project to open the isolated OpenCode profile.\n"
             "Examples:\n"
             "  olympus version                Show the release version\n"
             "  olympus update                 Check for a newer release\n"
@@ -55,13 +54,14 @@ class RootParser(Parser):
             "\n"
             "More commands:\n"
             "  install, uninstall          Manage global OpenCode resources. See olympus codex --help.\n"
-            "  opencode assess, native     Inspect a listing or launch Kael and Atlas\n"
+            "  opencode assess             Inspect an OpenCode agent listing offline\n"
             "  agents, models, config      View or configure models and settings\n"
             "  status, completion, help    Read metadata, set up completion, or see help\n"
             "  olympus veyra set-effort high  Change an agent's reasoning effort\n"
             "  olympus config reset --scope global  Restore inherited preferences\n"
             "\n"
             "Options:\n"
+            "  --check            verify the native profile without a prompt or UI\n"
             "  --source CHECKOUT  use an absolute trusted source checkout (before command)\n"
             "  --version [--json] show local release version\n"
             "  --verbose          show technical response details\n"
@@ -90,13 +90,13 @@ def parser() -> Parser:
     )
     root.add_argument("--source", type=Path, metavar="CHECKOUT",
                       help="use an absolute trusted source checkout (before command)")
+    root.add_argument("--check", action="store_true", help="verify the isolated OpenCode profile")
     root.add_argument("--version", action="store_true", help="show the source release version")
     root.add_argument("--json", action="store_true", help="emit version data as JSON (with --version)")
     root.add_argument("--verbose", action="store_true", help="show technical response details")
     commands = root.add_subparsers(dest="command", parser_class=Parser)
-    opencode = commands.add_parser("opencode", allow_abbrev=False, help="Inspect or launch OpenCode")
-    _set_help(opencode, "Inspect an agent listing offline or launch native Olympus primaries.",
-              "olympus opencode native --check")
+    opencode = commands.add_parser("opencode", allow_abbrev=False, help="Inspect OpenCode")
+    _set_help(opencode, "Inspect an agent listing offline.", "olympus opencode assess --help")
     actions = opencode.add_subparsers(dest="action", required=True, parser_class=Parser)
     assess = actions.add_parser("assess", allow_abbrev=False, help="Inspect a listing from standard input")
     _set_help(assess, "Inspect a fresh OpenCode agent listing from standard input. Never starts a client.",
@@ -107,10 +107,6 @@ def parser() -> Parser:
                         default="discover")
     assess.add_argument("--to", choices=(*_ROLE_NAMES, "nox"), help="required for delegation")
     assess.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
-    native = actions.add_parser("native", allow_abbrev=False, help="Start a private OpenCode session")
-    _set_help(native, "Use Kael on Build and Atlas on Plan in the current trusted directory.",
-              "olympus opencode native --check")
-    native.add_argument("--check", action="store_true", help="verify activation and exit without opening the UI")
     codex = commands.add_parser("codex", allow_abbrev=False, help="Experimental Codex CLI")
     _set_help(codex, "Start native sessions with codex. Manage offline Kael instructions here, "
               "assess native scope offline, or use work for isolated patch proposals. Only work --run starts a turn.",
@@ -359,6 +355,8 @@ def parser() -> Parser:
     install_mode.add_argument("--dry-run", action="store_true", help="preview through the official installer")
     install_mode.add_argument("--execute", action="store_true", help="execute the official installer")
     install.add_argument("--force", action="store_true", help="repair only manifest-owned resources; never downgrade")
+    install.add_argument("--migrate-from", type=Path, metavar="DIRECTORY",
+                         help="install in the isolated profile and retire an owned installation at this absolute path")
     install.add_argument("--json", action="store_true", help="emit one JSON result with captured native output")
     _set_help(install, install.description, "olympus install --dry-run")
     uninstall = commands.add_parser(
@@ -1325,6 +1323,9 @@ def _emit_human_summary(response: dict) -> None:
                     "Global resources were removed, but CLI PATH cleanup failed.",
             }.get(data["effects"], data["effects"])
             print(f"Effects: {effects}")
+        if migration := data.get("migration"):
+            print(f"Previous installation: {migration['source']} ({migration['state']})")
+            print(f"Olympus profile: {migration['destination']}")
         if data.get("installation_state") and result != "preview":
             print(f"Installation: {data['installation_state']}")
         _emit_native_output_summary(data)
@@ -1613,6 +1614,12 @@ def _main(argv: list[str] | None = None) -> int:
     try:
         cli_parser = parser()
         args = cli_parser.parse_args(arguments)
+        if not arguments or args.check:
+            if arguments and arguments != ["--check"]:
+                raise CLIError("--check must be used on its own", 2)
+            from .harnesses.opencode import native_session
+            response["operation"] = "launch"
+            return native_session.run(args.check)
         verbose = args.verbose
         if args.version and args.command:
             raise CLIError("--version cannot be combined with a command", 2)
@@ -1636,11 +1643,6 @@ def _main(argv: list[str] | None = None) -> int:
             print(cli_parser.format_help(), end="")
             return 0
         if args.command == "opencode":
-            if args.action == "native":
-                if args.source is not None or args.json:
-                    raise CLIError("OpenCode native uses the current directory and interactive output.", 2)
-                from .harnesses.opencode import native_session
-                return native_session.run(args.check)
             from .harnesses.opencode import inventory
             if (args.effect == "delegate") != (args.to is not None):
                 raise CLIError("Use --to with --effect delegate only. Name the intended specialist.", 2)
@@ -1720,6 +1722,9 @@ def _main(argv: list[str] | None = None) -> int:
             models_catalog.enable_lazy_refresh()
         if args.command == "install" and args.force and args.dry_run:
             raise CLIError("--force cannot be combined with --dry-run", 2)
+        if args.command == "install" and args.migrate_from is not None:
+            if args.force or not (args.dry_run or args.execute):
+                raise CLIError("--migrate-from requires --dry-run or --execute and cannot be forced", 2)
         source = recovery_source_root(args.source) if operation == "config recover" else source_root(args.source)
         response["context"] = {"source": str(source), "kind": "canonical_source"}
         if operation != "config recover" and (source / ".olympus-cli-edit").exists():

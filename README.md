@@ -41,9 +41,11 @@ olympus install
 💡 `olympus update` shows the installation command when a newer release is available.
 The `olympus install` command is global and OpenCode-only. Kael is the default agent on first install.
 
-On Windows with OpenCode 2.6.7, run `olympus opencode native --check` to verify
-the [optional native launcher](docs/WORKFLOWS.md#start-kael-on-build-and-atlas-on-plan)
-without sending a prompt. Run `olympus opencode native` to start Kael on Build and Atlas on Plan.
+**Current source, Windows and OpenCode 2.6.7.** Run `opencode` for the ordinary client
+or `olympus` for Kael on Build and Atlas on Plan. Both profiles keep Build and Plan.
+Use `olympus --check` to verify the [native launcher](docs/WORKFLOWS.md#start-kael-on-build-and-atlas-on-plan)
+without sending a prompt. See [moving an existing installation](docs/INSTALLATION.md#isolated-opencode-profile)
+before switching. The published v0.22.0 example above still uses its [previous launcher](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.22.0/docs/WORKFLOWS.md#start-kael-on-build-and-atlas-on-plan).
 
 [📖 Before v0.17.0](docs/INSTALLATION.md#install-a-specific-version)
 
@@ -51,7 +53,7 @@ without sending a prompt. Run `olympus opencode native` to start Kael on Build a
 
 ## 🎯 Your First Task
 
-After [installing Olympus](#fast-install), open OpenCode in your project and tell Kael what you want to do:
+After [installing Olympus](#fast-install), open the Olympus profile in your project and tell Kael what you want to do:
 
 > 📱 **Build:** Create a Flutter habit tracker with local storage and a simple first screen.
 

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-import os
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from argparse import Namespace
 from pathlib import Path
 
 
@@ -82,7 +83,8 @@ def _timeout_output(value) -> str:
     return str(value)
 
 
-def _run_linux_launcher(source: Path, operation: str, *, dry_run: bool, force: bool = False) -> tuple[dict, int]:
+def _run_linux_launcher(source: Path, operation: str, *, dry_run: bool, force: bool = False,
+                        root: Path | None = None) -> tuple[dict, int]:
     from .cli import CLIError
 
     launcher = source / "scripts" / "launch-latest.py"
@@ -105,6 +107,8 @@ def _run_linux_launcher(source: Path, operation: str, *, dry_run: bool, force: b
         command.append("--force")
     environment = os.environ.copy()
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    if root is not None:
+        environment["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(root)
     try:
         completed = subprocess.run(
             command, cwd=source, env=environment, capture_output=True, text=True,
@@ -249,6 +253,61 @@ def _run_linux_launcher(source: Path, operation: str, *, dry_run: bool, force: b
 
 
 def run(source: Path, args, response: dict, *, emit, as_json: bool) -> int:
+    previous = getattr(args, "migrate_from", None)
+    if previous is None:
+        return _native(source, args, response, emit=emit, as_json=as_json)
+
+    from . import global_readonly as storage
+
+    old = storage._root(previous)
+    new = storage._opencode_root()
+    prior, destination = old.resolve(), new.resolve()
+    if prior.is_relative_to(destination) or destination.is_relative_to(prior):
+        return _finish(response, emit, as_json, 3, "blocked", "profile_overlap",
+                       "The previous and new OpenCode profiles must be separate directories.")
+
+    # Preview removal with the same engine that will enforce ownership and preserve user files.
+    snapshot = storage.verified_profile(old)
+    migration = {"source": str(old), "destination": str(new), "state": "retained"}
+
+    def phase(command, root):
+        captured = []
+        payload = {**response, "operation": command.command, "data": {}, "issues": []}
+        code = _native(source, command, payload, emit=lambda result, _: captured.append(result),
+                       as_json=True, root=root)
+        return code, captured[0]
+
+    cleanup = Namespace(command="uninstall", dry_run=True)
+    code, preview = phase(cleanup, old)
+    if code:
+        preview["operation"] = "install"
+        preview["data"]["migration"] = migration
+        emit(preview, as_json)
+        return code
+    code, result = phase(args, new)
+    result["data"]["migration"] = migration
+    if not code and args.dry_run:
+        migration.update(state="would remove managed resources", preview=preview["data"])
+    elif not code:
+        try:
+            storage.verified_profile(new)
+            if storage.verified_profile(old) != snapshot:
+                raise ValueError("The previous installation changed during migration.")
+        except (ValueError, OSError) as error:
+            return _finish(result, emit, as_json, 4, "unconfirmed", "migration_verify_failed",
+                           f"Inspect both profiles. The previous installation was retained. {error}")
+        cleanup.dry_run = False
+        code, removed = phase(cleanup, old)
+        migration.update(state="unconfirmed" if code else "removed", cleanup=removed["data"])
+        if code:
+            result["issues"].extend(removed["issues"])
+            return _finish(result, emit, as_json, 4, "unconfirmed", "migration_cleanup_failed",
+                           "The new profile is installed. Check the previous installation before retrying cleanup.")
+    emit(result, as_json)
+    return code
+
+
+def _native(source: Path, args, response: dict, *, emit, as_json: bool, root: Path | None = None) -> int:
     operation = args.command
     dry_run = args.dry_run
     mode = "dry-run" if dry_run else "execute"
@@ -280,7 +339,8 @@ def run(source: Path, args, response: dict, *, emit, as_json: bool) -> int:
 
     if linux:
         try:
-            routed, code = _run_linux_launcher(source, operation, dry_run=dry_run, force=getattr(args, "force", False))
+            routed, code = _run_linux_launcher(source, operation, dry_run=dry_run,
+                                               force=getattr(args, "force", False), root=root)
         except Exception as error:
             return _finish(response, emit, as_json, 3, "blocked", "linux_launcher_blocked", str(error))
         emit(routed, as_json)
@@ -317,6 +377,8 @@ def run(source: Path, args, response: dict, *, emit, as_json: bool) -> int:
     response["data"]["effects"] = "unconfirmed_until_native_result"
     environment = os.environ.copy()
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    if root is not None:
+        environment["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(root)
     try:
         completed = subprocess.run(
             command, capture_output=True, text=True, encoding="utf-8", errors="replace",

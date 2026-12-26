@@ -133,6 +133,7 @@ class CodexSession:
         if not self.sandbox:
             config = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
             for protected in (user_config.config_path().parent, config / "opencode",
+                              Path(os.getenv("OLYMPUS_OPENCODE_CONFIG_DIR") or config / "olympus" / "opencode"),
                               Path(os.getenv("OPENCODE_CONFIG_DIR") or config / "opencode")):
                 if renderer._paths_overlap(target.resolve(), protected.resolve()):
                     raise ValueError("Overlapping OpenCode configuration")

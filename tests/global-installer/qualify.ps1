@@ -40,7 +40,7 @@ $HistoricalGlobalPaths = @($CurrentGlobalPaths) + @('agents/helios.md', 'agents/
     @('commands/olympus.ultra.md', 'commands/olympus.performance.md', 'commands/olympus.performance-ultra.md')
 $run = Join-Path ([IO.Path]::GetFullPath([IO.Path]::GetTempPath())) ('opencode\olympus-global-installer-' + [guid]::NewGuid().ToString('N'))
 $originalPath = $env:PATH
-$originalOpenCodeRoot = $env:OPENCODE_CONFIG_DIR
+$originalOpenCodeRoot = $env:OLYMPUS_OPENCODE_CONFIG_DIR
 $originalFixtureOpenCodeRoot = $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT
 $originalOlympusConfigFile = $env:OLYMPUS_CONFIG_FILE
 $utf8 = [Text.UTF8Encoding]::new($false)
@@ -88,9 +88,9 @@ function Run-Installer([string]$Target, [string[]]$Arguments) {
         $engineArgs = @('-NoProfile', '-File', $globalInstaller, '-Harness', $harness,
             '-SourceVersion', $candidateVersion, '-ProjectTarget', $Target) + $remaining
     }
-    $previousOpenCodeRoot = $env:OPENCODE_CONFIG_DIR
+    $previousOpenCodeRoot = $env:OLYMPUS_OPENCODE_CONFIG_DIR
     if ($scope -eq 'global') {
-        $env:OPENCODE_CONFIG_DIR = [string]$env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT
+        $env:OLYMPUS_OPENCODE_CONFIG_DIR = [string]$env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT
     }
     $previousErrorActionPreference = $ErrorActionPreference
     $locationPushed = $false
@@ -108,8 +108,8 @@ function Run-Installer([string]$Target, [string[]]$Arguments) {
     } finally {
         if ($locationPushed) { Pop-Location }
         $ErrorActionPreference = $previousErrorActionPreference
-        if ($null -eq $previousOpenCodeRoot) { Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue }
-        else { $env:OPENCODE_CONFIG_DIR = $previousOpenCodeRoot }
+        if ($null -eq $previousOpenCodeRoot) { Remove-Item Env:OLYMPUS_OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue }
+        else { $env:OLYMPUS_OPENCODE_CONFIG_DIR = $previousOpenCodeRoot }
     }
     return [pscustomobject]@{ Text=$output; Code=$code }
 }
@@ -274,7 +274,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $mockBin 'opencode.cmd'), $mockCommand, [Text.Encoding]::ASCII)
     $env:PATH = $mockBin + [IO.Path]::PathSeparator + $env:PATH
     $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $openCodeRoot
-    Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue
+    Remove-Item Env:OLYMPUS_OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue
 
     $openUserConfig = Join-Path $openCodeRoot 'opencode.json'
     # A user-owned V2 config with an ASK fallback and a later narrow DENY is
@@ -919,11 +919,11 @@ try {
     [IO.File]::WriteAllText($rosterFaultScript, $rosterFaultText, $utf8)
     $rosterManifestPath = Join-Path $rosterInterruptedRoot 'olympus/orchestrator-install.json'
     $rosterManifestBeforeFailure = [IO.File]::ReadAllBytes($rosterManifestPath)
-    $priorOpenCodeRoot = $env:OPENCODE_CONFIG_DIR
+    $priorOpenCodeRoot = $env:OLYMPUS_OPENCODE_CONFIG_DIR
     $priorFailureSwitch = $env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE
     $priorErrorPreference = $ErrorActionPreference
     try {
-        $env:OPENCODE_CONFIG_DIR = $rosterInterruptedRoot
+        $env:OLYMPUS_OPENCODE_CONFIG_DIR = $rosterInterruptedRoot
         $env:OLYMPUS_CONFIG_FILE = $rosterInterruptedConfig
         $env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE = '1'
         $ErrorActionPreference = 'Continue'
@@ -932,8 +932,8 @@ try {
         $rosterFaultCode = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $priorErrorPreference
-        if ($null -eq $priorOpenCodeRoot) { Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue }
-        else { $env:OPENCODE_CONFIG_DIR = $priorOpenCodeRoot }
+        if ($null -eq $priorOpenCodeRoot) { Remove-Item Env:OLYMPUS_OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue }
+        else { $env:OLYMPUS_OPENCODE_CONFIG_DIR = $priorOpenCodeRoot }
         if ($null -eq $priorFailureSwitch) { Remove-Item Env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE -ErrorAction SilentlyContinue }
         else { $env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE = $priorFailureSwitch }
     }
@@ -1298,11 +1298,11 @@ try {
         "            if (`$env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE -ceq '1') { throw 'QUALIFICATION_INTERRUPTED_AFTER_MANAGED_WRITE' }"
     $faultWriterText = $faultWriterText.Replace($faultAnchor, $faultInjection)
     [IO.File]::WriteAllText($faultWriterPath, $faultWriterText, $utf8)
-    $previousOpenCodeRoot = $env:OPENCODE_CONFIG_DIR
+    $previousOpenCodeRoot = $env:OLYMPUS_OPENCODE_CONFIG_DIR
     $previousFaultSwitch = $env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE
     $previousPreference = $ErrorActionPreference
     try {
-        $env:OPENCODE_CONFIG_DIR = $openCodeRoot
+        $env:OLYMPUS_OPENCODE_CONFIG_DIR = $openCodeRoot
         $env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE = '1'
         $ErrorActionPreference = 'Continue'
         $faultOutput = (& pwsh -NoProfile -File $faultWriterPath -Harness opencode `
@@ -1310,8 +1310,8 @@ try {
         $faultCode = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $previousPreference
-        if ($null -eq $previousOpenCodeRoot) { Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue }
-        else { $env:OPENCODE_CONFIG_DIR = $previousOpenCodeRoot }
+        if ($null -eq $previousOpenCodeRoot) { Remove-Item Env:OLYMPUS_OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue }
+        else { $env:OLYMPUS_OPENCODE_CONFIG_DIR = $previousOpenCodeRoot }
         if ($null -eq $previousFaultSwitch) { Remove-Item Env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE -ErrorAction SilentlyContinue }
         else { $env:OLYMPUS_GLOBAL_FAIL_AFTER_MANAGED_WRITE = $previousFaultSwitch }
     }
@@ -1428,8 +1428,8 @@ try {
 } finally {
     if ($null -ne $isolatedEnvironment) { Exit-OlympusInstallerTestEnvironment $isolatedEnvironment }
     $env:PATH = $originalPath
-    if ($null -eq $originalOpenCodeRoot) { Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue }
-    else { $env:OPENCODE_CONFIG_DIR = $originalOpenCodeRoot }
+    if ($null -eq $originalOpenCodeRoot) { Remove-Item Env:OLYMPUS_OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue }
+    else { $env:OLYMPUS_OPENCODE_CONFIG_DIR = $originalOpenCodeRoot }
     if ($null -eq $originalFixtureOpenCodeRoot) { Remove-Item Env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT -ErrorAction SilentlyContinue }
     else { $env:OLYMPUS_GLOBAL_FIXTURE_OPENCODE_ROOT = $originalFixtureOpenCodeRoot }
     if ($null -eq $originalOlympusConfigFile) { Remove-Item Env:OLYMPUS_CONFIG_FILE -ErrorAction SilentlyContinue }

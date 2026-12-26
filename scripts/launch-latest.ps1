@@ -130,22 +130,13 @@ function Read-ProjectVersion([string]$Root) {
 }
 
 function Get-InstalledGlobalVersion {
-    $root = $null
-    if ($env:OPENCODE_CONFIG_DIR) { $root = [IO.Path]::GetFullPath($env:OPENCODE_CONFIG_DIR) }
-    else {
-        $commands = @(Get-Command opencode -CommandType Application -ErrorAction SilentlyContinue)
-        if ($commands.Count -eq 0) {
-            throw 'UPDATE_INSTALLATION_UNKNOWN: OpenCode configuration could not be resolved; set OPENCODE_CONFIG_DIR to the installed global root or run olympus doctor.'
-        }
-        $paths = @(& $commands[0].Source debug paths 2>$null | ForEach-Object {
-            if ($_ -match '^\s*config\s{2,}(.+?)\s*$') { $Matches[1].Trim() }
-        })
-        if ($LASTEXITCODE -ne 0 -or $paths.Count -ne 1 -or -not [IO.Path]::IsPathFullyQualified($paths[0])) {
-            throw 'UPDATE_INSTALLATION_UNKNOWN: OpenCode configuration could not be resolved; set OPENCODE_CONFIG_DIR to the installed global root or run olympus doctor.'
-        }
-        $root = $paths[0]
+    $root = $env:OLYMPUS_OPENCODE_CONFIG_DIR
+    if (-not $root) {
+        $profileRoot = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT -and $env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+        $config = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $profileRoot '.config' }
+        $root = Join-Path $config 'olympus/opencode'
     }
-    if (-not $root -or -not [IO.Path]::IsPathFullyQualified($root) -or
+    if (-not $root -or -not [IO.Path]::IsPathFullyQualified($root) -or $root -match '(^|[\/])\.\.([\/]|$)' -or
         [IO.Path]::GetFullPath($root) -eq [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($root))) {
         throw 'UPDATE_INSTALLATION_UNKNOWN: The global OpenCode configuration root is unavailable or unsafe; run olympus doctor before updating.'
     }

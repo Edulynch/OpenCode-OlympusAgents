@@ -21,7 +21,7 @@ $configRoot = Join-Path $run 'xdg-config/opencode'
 $appRoot = Join-Path $run 'app'
 $allowedRoot = Join-Path $run 'allowed'
 $forbiddenRoot = Join-Path $run 'forbidden'
-$envNames = @('OPENCODE_CONFIG_DIR', 'OPENCODE_CONFIG_CONTENT', 'OPENCODE_CONFIG',
+$envNames = @('OLYMPUS_OPENCODE_CONFIG_DIR', 'OPENCODE_CONFIG_DIR', 'OPENCODE_CONFIG_CONTENT', 'OPENCODE_CONFIG',
     'OPENCODE_SERVER_PASSWORD', 'OPENCODE_SERVER_USERNAME',
     'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME')
 $previous = @{}
@@ -889,9 +889,9 @@ Write-Output '__CASE___DONE'
     $installer = Join-Path $SourceRoot 'scripts/global-install.ps1'
     # The installer override pins the already-verified root only for the copy.
     # The server itself runs WITHOUT this override to exercise true global mode.
-    $env:OPENCODE_CONFIG_DIR = $configRoot
+    $env:OLYMPUS_OPENCODE_CONFIG_DIR = $configRoot
     $installText = (& pwsh -NoProfile -File $installer -Harness opencode -SourceVersion local -ProjectTarget $appRoot 2>&1 | Out-String)
-    Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue
+    Remove-Item Env:OLYMPUS_OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue
     if ($LASTEXITCODE -ne 0) { Fail "Isolated global installation failed: $installText" }
     $manifest = Get-Content -LiteralPath (Join-Path $configRoot 'olympus/orchestrator-install.json') -Raw | ConvertFrom-Json
     if (@($manifest.managed_files).Count -ne 9) { Fail 'Global-only manifest does not own 9 expected resources.' }

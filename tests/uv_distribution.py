@@ -207,7 +207,7 @@ class UvDistributionQualification(unittest.TestCase):
             "UV_TOOL_BIN_DIR": str(self.tool_bin),
             "UV_CACHE_DIR": str(self.uv_cache),
             "UV_PYTHON": str(self.python),
-            "OPENCODE_CONFIG_DIR": str(self.global_root),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(self.global_root),
             "OLYMPUS_CONFIG_FILE": str(self.preferences),
             "OLYMPUS_DISABLE_MODELS_FETCH": "1",
             "GIT_CONFIG_GLOBAL": str(self.git_config),

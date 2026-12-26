@@ -1,4 +1,4 @@
-"""One OpenCode process with additive Build and Plan instructions."""
+"""Start the Olympus OpenCode profile without modifying the user's ordinary client."""
 
 import io
 import json
@@ -7,6 +7,7 @@ import queue
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
@@ -14,16 +15,57 @@ from contextlib import contextmanager
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+from ... import global_readonly
 from .inventory import read_agents
 from .transition import guarded
 
 PLUGIN = Path(__file__).with_name("native")
 PARENTS = {"kael": "build", "atlas": "plan"}
+OLYMPUS = (*PARENTS, "kovan", "veyra", "vera", "talos")
 
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def profile_environment():
+    """Use separate configuration, sessions, OAuth storage, state and caches in child processes."""
+    env = os.environ.copy()
+    require(not env.get("OPENCODE_CONFIG") and not env.get("OPENCODE_CONFIG_CONTENT"),
+            "Unset OPENCODE_CONFIG and OPENCODE_CONFIG_CONTENT before starting Olympus.")
+    config = global_readonly._opencode_root()
+    ordinary = Path(env.get("OPENCODE_CONFIG_DIR") or
+                    Path(env.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode")
+    require(ordinary.resolve() != config.resolve(), "OpenCode and Olympus need separate configuration directories.")
+    global_readonly.verified_profile(config)
+    # OpenCode gives OPENCODE_PASSWORD priority over OPENCODE_SERVER_PASSWORD.
+    # Never use an inherited server credential for our two private endpoints.
+    env.pop("OPENCODE_PASSWORD", None)
+    env.pop("OPENCODE_SERVER_PASSWORD", None)
+    env["OPENCODE_CONFIG_DIR"] = str(config)
+    ordinary_data = Path(env.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "opencode"
+    for key, default in (("XDG_DATA_HOME", ".local/share"), ("XDG_STATE_HOME", ".local/state"),
+                         ("XDG_CACHE_HOME", ".cache")):
+        home = Path(env.get(key) or Path.home() / default) / "olympus"
+        global_readonly._root(home / "opencode")
+        env[key] = str(home)
+    # OpenCode V2 imports auth.json on first open. Isolate the data directory as well as the DB.
+    db = Path(env["XDG_DATA_HOME"]) / "opencode" / "opencode.db"
+    if env.get("OPENCODE_DB") and env["OPENCODE_DB"] != ":memory:":
+        ordinary_db = ordinary_data / env["OPENCODE_DB"]
+        require(ordinary_db.resolve() != db.resolve(), "OpenCode and Olympus need separate databases.")
+    for path in (db, db.with_name("auth.json"), db.with_suffix(".db-wal"),
+                 db.with_suffix(".db-shm"), db.with_suffix(".db-journal")):
+        try:
+            meta = path.lstat()
+        except FileNotFoundError:
+            continue
+        require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1
+                and not getattr(meta, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+                f"Unsafe Olympus storage file: {path}")
+    env["OPENCODE_DB"] = str(db)
+    return env
 
 
 def executable():
@@ -104,10 +146,31 @@ def prompts(agents):
     return result
 
 
+def verify_routing(original, current):
+    """Only the six named delegation denials may differ from the original agent."""
+    require(isinstance(current, list) and all(
+        isinstance(rule, dict) and all(isinstance(rule.get(key), str) for key in ("action", "resource", "effect"))
+        for rule in current
+    ), "Invalid Build/Plan permissions.")
+    remaining = list(current)
+    for role in OLYMPUS:
+        rule = {"action": "subagent", "resource": role, "effect": "deny"}
+        require(rule in remaining, f"Missing Build/Plan permissions for {role}.")
+        remaining.remove(rule)
+        for item in reversed(current):
+            if fnmatchcase("subagent", item["action"]) and fnmatchcase(role, item["resource"]):
+                require(item["effect"] == "deny", f"Conflicting Build/Plan permissions for {role}.")
+                break
+    require(remaining == original, "Unexpected Build/Plan permissions change.")
+
+
 def verify(before, after):
     require(before.keys() == after.keys(), "Agent roster changed.")
     for role in before:
         for field in ("permissions", "model", "mode"):
+            if role in PARENTS.values() and field == "permissions":
+                verify_routing(before[role].get(field, []), after[role].get(field, []))
+                continue
             require(
                 before[role].get(field) == after[role].get(field),
                 f"Unexpected {role} {field} change.",
@@ -234,11 +297,12 @@ def activate(exe, env):
 def run(check):
     exe = executable()
     try:
-        with activate(exe, os.environ) as (url, client, _):
+        with activate(exe, profile_environment()) as (url, client, agents):
+            require(all(role in agents for role in OLYMPUS), "Incomplete Olympus team.")
             if check:
-                print(
-                    "Verified Kael on Build and Atlas on Plan with unchanged permissions."
-                )
+                print("Verified Build, Plan, Kael and Atlas in the isolated Olympus profile.")
+                print(f"Config: {client['OPENCODE_CONFIG_DIR']}")
+                print(f"Database: {client['OPENCODE_DB']}")
                 return 0
             return subprocess.call([exe, "--server", url], env=client)
     except KeyboardInterrupt:

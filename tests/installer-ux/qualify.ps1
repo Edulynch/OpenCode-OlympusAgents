@@ -30,7 +30,7 @@ function New-Release {
 }
 
 function Set-UpdateFixture([string]$GlobalVersion) {
-    $globalManifest = Join-Path $env:OPENCODE_CONFIG_DIR 'olympus/orchestrator-install.json'
+    $globalManifest = Join-Path $env:OLYMPUS_OPENCODE_CONFIG_DIR 'olympus/orchestrator-install.json'
     [IO.Directory]::CreateDirectory((Split-Path -Parent $globalManifest)) | Out-Null
     $globalState = [ordered]@{
         schema_version = 1

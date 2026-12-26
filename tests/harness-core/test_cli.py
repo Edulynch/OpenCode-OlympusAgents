@@ -84,7 +84,7 @@ class SliceA(unittest.TestCase):
         self.env.pop("PYTHONPATH", None)
         for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME",
                     "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "CODEX_HOME",
-                    "OPENCODE_CONFIG_DIR", "TMP", "TEMP", "TMPDIR"):
+                    "OLYMPUS_OPENCODE_CONFIG_DIR", "TMP", "TEMP", "TMPDIR"):
             directory = self.sandbox / key.lower()
             directory.mkdir()
             (directory / "sentinel.txt").write_text("preserve", encoding="utf-8")
@@ -232,7 +232,7 @@ class SliceA(unittest.TestCase):
         """Prepare official global inventories under synthetic, isolated roots."""
         inventories = global_readonly._expected(self.source, self.renderer, ("opencode",),
                                                 include_default_agent=True, max_children=10)
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         entries = []
         for relative, raw in sorted(inventories["opencode"].items()):
             destination = root / relative
@@ -254,7 +254,7 @@ class SliceA(unittest.TestCase):
 
     def update_global_managed_bytes(self, harness, relative, raw):
         """An independently owned fixture may change a model without losing its hash evidence."""
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         (root / relative).write_bytes(raw)
         manifest_path = root / "olympus/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -263,7 +263,7 @@ class SliceA(unittest.TestCase):
         manifest_path.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
 
     def make_global_user_config_install(self):
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest_path = root / "olympus/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest["managed_files"] = [item for item in manifest["managed_files"]
@@ -770,7 +770,7 @@ test ! -e "{sentinel}"
         preference = Path(self.env["OLYMPUS_CONFIG_FILE"])
         preference.write_text(json.dumps({"schema_version": 1, "overrides": overrides}),
                               encoding="utf-8")
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         for role, override in overrides.items():
             relative = f"agents/{role}.md"
             raw = (root / relative).read_bytes()
@@ -1124,7 +1124,8 @@ test ! -e "{sentinel}"
         human = self.query("models", "list", "--bad")
         self.assertEqual(2, human.returncode)
         self.assertIn("--help", human.stderr)
-        self.assertEqual(2, self.query().returncode)
+        self.assertEqual(2, self.query("--check", "install").returncode)
+        self.assertEqual(2, self.query("opencode", "native").returncode)
 
     def test_slice_a_invalid_source(self):
         response = self.json_query("--source", str(self.sandbox / "missing"), "models", "list", code=2)
@@ -2097,12 +2098,63 @@ test ! -e "{sentinel}"
         self.assertTrue(cli_parser().parse_args(("install", "--dry-run")).dry_run)
         self.assertTrue(cli_parser().parse_args(("uninstall", "--execute")).execute)
 
+    def test_slice_c5_isolated_profile_migration(self):
+        old = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
+        manifest = self.create_global_managed_install()["opencode"]
+        new = self.sandbox / "new profile"
+        os.environ["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(new)
+        os.environ["OPENCODE_CONFIG_DIR"] = str(old)
+        args = ("install", "--migrate-from", str(old), "--json")
+        calls = []
+
+        def engine(source, command, response, *, emit, as_json, root):
+            calls.append((command.command, root, command.dry_run))
+            if command.command == "install" and not command.dry_run:
+                # Concurrent preference change after the new profile commits.
+                shutil.copytree(old, new)
+                manifest.write_bytes(manifest.read_bytes() + b" ")
+            response["result"] = "preview" if command.dry_run else "ok"
+            emit(response, as_json)
+            return 0
+
+        with mock.patch.object(install_routing, "_native", side_effect=engine):
+            pending = old / ".olympus-cli-config-apply"
+            pending.mkdir()
+            self.assertNotEqual(0, self.call_main(*args, "--execute")[0])
+            self.assertFalse(calls)
+            pending.rmdir()
+            conflict = old / "opencode.json"
+            conflict.write_text("{}", encoding="utf-8")
+            self.assertNotEqual(0, self.call_main(*args, "--execute")[0])
+            self.assertFalse(calls)
+            conflict.unlink()
+            before = self.snapshot()
+            code, output, _ = self.call_main(*args, "--dry-run")
+            self.assertEqual((0, "preview"), (code, json.loads(output)["result"]))
+            self.assertEqual(calls, [("uninstall", old, True), ("install", new, True)])
+            self.assertEqual(before, self.snapshot())
+            calls.clear()
+            code, output, _ = self.call_main(*args, "--execute")
+            self.assertEqual((4, "unconfirmed"), (code, json.loads(output)["result"]))
+            self.assertEqual(calls, [("uninstall", old, True), ("install", new, False)])
+            self.assertTrue(manifest.exists())
+            self.assertTrue((new / manifest.relative_to(old)).exists())
+            calls.clear()
+            (old / "agents/kael.md").write_text("personal edits", encoding="utf-8")
+            self.assertNotEqual(0, self.call_main(*args, "--execute")[0])
+            for overlap in (old, old.parent, old / "nested"):
+                os.environ["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(overlap)
+                self.assertEqual(3, self.call_main(*args, "--execute")[0])
+            self.assertFalse(calls)
+
     def test_slice_c5_invalid_requests_do_not_start_subprocesses(self):
         invalid = (
             ("install", "--scope", "project"),
             ("install", "--harness", "codex"),
             ("install", "--target", str(self.target)),
             ("install", "--version", "v1.2.3"),
+            ("install", "--migrate-from", str(self.target)),
+            ("install", "--migrate-from", str(self.target), "--force", "--execute"),
             ("uninstall", "--scope", "project", "--target", str(self.target)),
             ("uninstall", "--harness", "all"),
             ("update", "--scope", "project"),
@@ -2688,7 +2740,7 @@ test ! -e "{sentinel}"
         self.target = original_target
 
         roots = {
-            "opencode": Path(self.env["OPENCODE_CONFIG_DIR"]),
+            "opencode": Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"]),
             "codex": Path(self.env["CODEX_HOME"]),
         }
         self.create_global_managed_install()
@@ -2740,7 +2792,7 @@ test ! -e "{sentinel}"
         engine_environment = engine_kwargs["env"]
         for environment in (probe_environment, engine_environment):
             self.assertEqual("1", environment["PYTHONDONTWRITEBYTECODE"])
-            self.assertEqual(self.env["OPENCODE_CONFIG_DIR"], environment["OPENCODE_CONFIG_DIR"])
+            self.assertEqual(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"], environment["OLYMPUS_OPENCODE_CONFIG_DIR"])
             self.assertEqual(self.env["CODEX_HOME"], environment["CODEX_HOME"])
         self.assertNotEqual(self.env["USERPROFILE"], probe_environment["USERPROFILE"])
         self.assertEqual(self.env["USERPROFILE"], engine_environment["USERPROFILE"])
@@ -2764,7 +2816,7 @@ test ! -e "{sentinel}"
         self.assertEqual("not_performed", response["data"]["runtime_discovery"])
 
     def test_slice_c7_v010_global_status_doctor_and_apply_refuse_historical_inventory(self):
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         for owned_guard in (True, False):
             with self.subTest(owned_guard=owned_guard):
                 shutil.rmtree(root)
@@ -2794,7 +2846,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c7_global_current_user_config_is_preserved(self):
         manifest_path = self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest_path = self.make_global_user_config_install()
         user_config = (root / "opencode.json").read_bytes()
         preview = self.json_query("config", "apply", "--scope", "global", "--harness", "opencode", "--dry-run")
@@ -2805,7 +2857,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c7_global_inventory_without_receipted_config_is_refused(self):
         manifests = self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest = json.loads(manifests["opencode"].read_text(encoding="utf-8"))
         manifest["managed_files"] = [item for item in manifest["managed_files"]
                                      if item["path"] != "opencode.jsonc"]
@@ -2820,7 +2872,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c7_global_current_unsafe_user_config_blocks_preview(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         self.make_global_user_config_install()
         (root / "opencode.json").write_text(
             '{"default_agent":"kael","permissions":[{"action":"external_directory","resource":"*","effect":"allow"}]}',
@@ -2838,7 +2890,7 @@ test ! -e "{sentinel}"
         # V2 treats '**', '?*', '*/**', and '?:/**' as broad matches on paths.
         # A later ALLOW must not be certified as an ASK/DENY fallback.
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         self.make_global_user_config_install()
         user_config = root / "opencode.json"
         cases = ("**", "?*", "*/**", "***", "?:/**", "*:*")
@@ -2895,7 +2947,7 @@ test ! -e "{sentinel}"
     def test_slice_c7_global_current_safe_jsonc_is_preserved(self):
         # Comments, URLs in strings, and trailing commas are supported by V2.
         manifests = self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest = json.loads(manifests["opencode"].read_text(encoding="utf-8"))
         manifest["managed_files"] = [item for item in manifest["managed_files"]
                                      if item["path"] != "opencode.jsonc"]
@@ -2910,7 +2962,7 @@ test ! -e "{sentinel}"
     def test_slice_c7_global_pending_guard_recovery_blocks_preview(self):
         # An unfinished native install is not equivalent to a complete manifest.
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         intent = root / "olympus/opencode-guard-pending.json"
         intent.write_text('{"schema_version":1}', encoding="utf-8")
         response = self.json_query("config", "apply", "--scope", "global", "--harness", "opencode", "--dry-run", code=3)
@@ -2941,7 +2993,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c7_global_preview_explicit_unsupported_no_guess(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         relative = "agents/kael.md"
         raw = (root / relative).read_bytes()
         altered = raw.replace(b'model: "', b'model: bare-value # "', 1)
@@ -2968,7 +3020,7 @@ test ! -e "{sentinel}"
     def test_slice_c7_global_preview_manifest_drift_and_foreign_inventory_block(self):
         manifests = self.create_global_managed_install()
         # A trusted manifest cannot authorize arbitrary paths or outdated bytes.
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         managed = root / "agents/veyra.md"
         original = managed.read_bytes()
         managed.write_text("drift", encoding="utf-8")
@@ -2991,7 +3043,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c7_global_hardlinked_resource_fails_closed(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         os.link(root / "agents/kael.md", root / "linked-sentinel.txt")
         response = self.json_query("config", "apply", "--scope", "global", "--harness", "opencode", "--dry-run", code=3)
         self.assertEqual("unsafe_global_resource", response["issues"][0]["code"])
@@ -3003,11 +3055,11 @@ test ! -e "{sentinel}"
         recovery = self.query("config", "recover", "--scope", "global", "--harness", "opencode")
         self.assertEqual(3, recovery.returncode, recovery.stdout + recovery.stderr)
         self.assertEqual(before, self.snapshot())
-        self.assertFalse((Path(self.env["OPENCODE_CONFIG_DIR"]) / ".olympus-cli-edit.lock").exists())
+        self.assertFalse((Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"]) / ".olympus-cli-edit.lock").exists())
 
     def test_slice_c8_global_apply_noop_updates_and_preserves_unowned_bytes(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         before_noop = self.snapshot()
         noop = self.invoke_cli("config", "apply", "--scope", "global", "--harness", "opencode", "--execute", "--json")
         self.assertEqual(0, noop.returncode, noop.stdout + noop.stderr)
@@ -3036,7 +3088,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_transaction_rejects_receipted_config_rewrite(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest = root / "olympus/orchestrator-install.json"
         old = manifest.read_bytes()
         proposed = json.loads(old)
@@ -3069,7 +3121,7 @@ test ! -e "{sentinel}"
     def test_slice_c8_global_apply_rejects_drift_inventory_and_unsafe_guard(self):
         self.create_global_managed_install()
 
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         managed = root / "agents/kael.md"
         managed.write_bytes(managed.read_bytes() + b"foreign drift\n")
         before = self.snapshot()
@@ -3083,7 +3135,7 @@ test ! -e "{sentinel}"
         shutil.rmtree(root)
         root.mkdir()
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest_path = root / "olympus/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest["managed_files"].append({"path": "foreign.txt", "sha256": "0" * 64})
@@ -3099,7 +3151,7 @@ test ! -e "{sentinel}"
         root.mkdir()
         self.create_global_managed_install()
         self.make_global_user_config_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         (root / "opencode.jsonc").write_bytes(b"unowned competing config")
         before = self.snapshot()
         conflict = self.invoke_cli("config", "apply", "--scope", "global", "--harness", "opencode", "--execute", "--json")
@@ -3125,7 +3177,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_apply_preserves_safe_current_user_config_without_adoption(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         self.make_global_user_config_install()
         user_config = b'{"default_agent":"kael","permissions":[{"action":"external_directory","resource":"*","effect":"deny"}]}\n'
         (root / "opencode.json").write_bytes(user_config)
@@ -3143,7 +3195,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_apply_blocks_a_pending_journal_before_lock_or_writes(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         journal = root / ".olympus-cli-config-apply"
         journal.mkdir()
         (journal / "record.json").write_bytes(b"incomplete pending record")
@@ -3158,7 +3210,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_apply_revalidates_resolved_root_under_lock(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         alternate = self.sandbox / "alternate_opencode_root"
         shutil.copytree(root, alternate)
         original_agent = (root / "agents/veyra.md").read_bytes()
@@ -3183,7 +3235,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_recovery_can_resume_an_interrupted_rollback(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         managed = root / "agents/veyra.md"
         manifest = root / "olympus/orchestrator-install.json"
         old_agent, old_manifest = managed.read_bytes(), manifest.read_bytes()
@@ -3244,7 +3296,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_recovery_cleans_a_committed_journal(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         managed = root / "agents/veyra.md"
         config = (root / "opencode.jsonc").read_bytes()
         prompt = self.source / "olympus/harnesses/opencode/agent-prompts/veyra.md"
@@ -3285,7 +3337,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_apply_recovery_preserves_current_user_config(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest_path = self.make_global_user_config_install()
         old_manifest = manifest_path.read_bytes()
         user_config = (root / "opencode.json").read_bytes()
@@ -3334,7 +3386,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_recovery_preserves_changed_user_config_bytes(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest_path = self.make_global_user_config_install()
         original_manifest = manifest_path.read_bytes()
         managed = root / "agents/veyra.md"
@@ -3368,7 +3420,7 @@ test ! -e "{sentinel}"
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Cross-runtime target lock requires Windows PowerShell 7")
     def test_slice_c8_global_apply_and_installer_share_python_powershell_lock(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest = root / "olympus/orchestrator-install.json"
         manifest_before = manifest.read_bytes()
         lock = source_edit._acquire_lock(root, create=True)
@@ -3441,15 +3493,11 @@ test ! -e "{sentinel}"
                          global_readonly._native_failure_reason("no trustworthy marker", "opencode"))
 
     def test_slice_c7_global_path_discovery_and_unsafe_symlinks(self):
-        expected = self.sandbox / "discovered_config"
-        expected.mkdir()
-        output = f"cache    {self.sandbox / 'cache'}\nconfig    {expected}\ndata    {self.sandbox / 'data'}\n"
-        with mock.patch.dict(os.environ, self.env, clear=True), \
-             mock.patch("olympus.global_readonly.shutil.which", return_value="opencode"), \
-             mock.patch("olympus.global_readonly.subprocess.run", return_value=subprocess.CompletedProcess(
-                 args=["opencode", "debug", "paths"], returncode=0, stdout=output, stderr="")):
-            os.environ.pop("OPENCODE_CONFIG_DIR")
-            self.assertEqual(expected, global_readonly._opencode_root())
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            os.environ.pop("OLYMPUS_OPENCODE_CONFIG_DIR")
+            os.environ["OPENCODE_CONFIG_DIR"] = str(self.sandbox / "plain-opencode")
+            self.assertEqual(Path(self.env["XDG_CONFIG_HOME"]) / "olympus/opencode",
+                             global_readonly._opencode_root())
         link = self.sandbox / "linked_opencode_root"
         link_target = self.sandbox / "opencode_root"
         try:
@@ -3458,7 +3506,7 @@ test ! -e "{sentinel}"
             self.skipTest(f"Host cannot create dangling symlink safety fixture: {error}")
         self.assertTrue(link.is_symlink())
         self.assertFalse(link_target.exists())
-        self.env["OPENCODE_CONFIG_DIR"] = str(link)
+        self.env["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(link)
         before = self.snapshot()
         link_entry = link.relative_to(self.sandbox).as_posix()
         self.assertEqual(os.readlink(link), before[0][link_entry][2])

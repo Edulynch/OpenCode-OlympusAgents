@@ -146,28 +146,16 @@ function Get-FileHashText([string]$Path) {
 }
 
 function Get-OpenCodeRoot {
-    if ($env:OPENCODE_CONFIG_DIR) {
-        return [IO.Path]::GetFullPath($env:OPENCODE_CONFIG_DIR)
+    $root = $env:OLYMPUS_OPENCODE_CONFIG_DIR
+    if (-not $root) {
+        $profileRoot = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT -and $env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+        $config = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $profileRoot '.config' }
+        $root = Join-Path $config 'olympus/opencode'
     }
-    $opencodeCommands = @(Get-Command opencode -CommandType Application -ErrorAction SilentlyContinue)
-    if ($opencodeCommands.Count -eq 0) { Fail 'OPENCODE_UNAVAILABLE' 'OpenCode CLI is required to resolve its current global configuration directory.' }
-    $opencode = $opencodeCommands[0]
-    $oldLocation = (Get-Location).Path
-    try {
-        $probeLocation = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
-        Set-Location -LiteralPath $probeLocation
-        $lines = @(& $opencode.Source debug paths 2>&1)
-        $exitCode = $LASTEXITCODE
-    } finally { Set-Location -LiteralPath $oldLocation }
-    if ($exitCode -ne 0) { Fail 'OPENCODE_PATH_DISCOVERY_FAILED' 'opencode debug paths failed outside the project target.' }
-    $matches = @($lines | ForEach-Object {
-        $match = [regex]::Match([string]$_, '^\s*config\s{2,}(?<path>.+?)\s*$')
-        if ($match.Success) { $match.Groups['path'].Value.Trim() }
-    } | Where-Object { $_ })
-    if ($matches.Count -ne 1 -or -not [IO.Path]::IsPathFullyQualified($matches[0])) {
-        Fail 'OPENCODE_PATH_DISCOVERY_FAILED' 'Current OpenCode CLI did not provide exactly one absolute global config path.'
+    if (-not [IO.Path]::IsPathFullyQualified($root) -or $root -match '(^|[\\/])\.\.([\\/]|$)') {
+        Fail 'OPENCODE_PATH_DISCOVERY_FAILED' 'The Olympus OpenCode configuration directory must be absolute without parent traversals.'
     }
-    return [IO.Path]::GetFullPath($matches[0])
+    return [IO.Path]::GetFullPath($root)
 }
 
 function Add-GeneratedOutput([System.Collections.IDictionary]$Outputs, [string]$Relative, [string]$SourcePath) {

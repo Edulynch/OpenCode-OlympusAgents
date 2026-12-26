@@ -847,8 +847,8 @@ profiles.
 **FULL** runs the FAST checks once, with tag-transition stability covered only inside the nested release qualifier, then the offline global OpenCode API-query
 contract, the Windows global-installer fixture, the release qualifier with
 `-MockOpenCode`, installer compatibility, and dirty-worktree checks, followed by the Offline
-slices of Authority, Activity HUD, roster retirement, Atlas, Helios, Talos, Thales, Phase 4C,
-and Autonomy. Those nine slices execute their existing
+slices of Authority, Activity HUD, roster retirement, Atlas, Talos, Phase 4C,
+and Autonomy. These slices check the current six roles and reject retired agents. They run
 local installation, history, upgrade, drift, conflict, and native metadata checks;
 Activity also runs its local Node presentation tests. For bootstrap-driven
 offline fixtures only, they temporarily put the existing

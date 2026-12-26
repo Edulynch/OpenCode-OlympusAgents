@@ -79,9 +79,9 @@ def dispatch(api, sink, parent, marker, child=None, *, hold=False, blocked=False
     return path
 
 
-def atlas_denials(api, sink, parent, old):
-    """Force tool attempts in a disposable profile without enabling Atlas delegation."""
-    require(api(parent)["agent"] == "atlas", "Expected Atlas")
+def delegation_denials(api, sink, parent, old, role):
+    """Session overrides must not make Olympus specialists available to other primaries."""
+    require(api(parent)["agent"] == role, "Wrong primary")
     query = "session?parentID=" + parent.split("/")[-1]
     original = {row["id"] for row in api(query)}
     old_messages = [m["id"] for m in api(old + "/message")]
@@ -90,10 +90,10 @@ def atlas_denials(api, sink, parent, old):
     # The independent native guard must still reject it before dispatch.
     allow = {"action": "subagent", "resource": "*", "effect": "allow"}
     api(parent, {"permissions": [*RULES, allow]}, "PATCH")
-    calls = [{"agent": role} for role in ("kovan", "veyra", "vera", "talos", "atlas")]
+    calls = [{"agent": target} for target in ("kovan", "veyra", "vera", "talos", "atlas")]
     calls.append({"agent": "kovan", "sessionID": old.split("/")[-1]})
     for index, target in enumerate(calls):
-        marker = f"denied_{index}"
+        marker = f"denied_{role}_{index}"
         args = {**target, "prompt": marker, "description": "Negative control"}
         sink.root = [("subagent", args)]
         before = idle_ids(api, parent)
@@ -108,15 +108,15 @@ def atlas_denials(api, sink, parent, old):
         require(
             not sink.root
             and state["status"] == "error"
-            and "Atlas can only inspect" in state["error"]["message"]
+            and ("Atlas can only inspect" if role == "atlas" else "Worker authority") in state["error"]["message"]
             and not state.get("metadata", {}).get("sessionID"),
-            "Atlas dispatch was not blocked",
+            f"{role} dispatch was not blocked",
         )
-    require({row["id"] for row in api(query)} == original, "Atlas created a child")
+    require({row["id"] for row in api(query)} == original, f"{role} created a child")
     require(
-        [m["id"] for m in api(old + "/message")] == old_messages, "Atlas resumed Kovan"
+        [m["id"] for m in api(old + "/message")] == old_messages, f"{role} resumed Kovan"
     )
-    print("Atlas blocked five new routes and an existing Kovan", flush=True)
+    print(role, "blocked five new routes and an existing Kovan", flush=True)
 
 
 def exercise(exe, root, project, sink):
@@ -198,8 +198,9 @@ def exercise(exe, root, project, sink):
             api(parent)["permissions"] == RULES and not api(old).get("permissions"),
             "Rewrote policy",
         )
-        switch(api, parent, "atlas")
-        atlas_denials(api, sink, parent, old)
+        for primary in ("atlas", "build", "plan"):
+            api(parent + "/agent", {"agent": primary})
+            delegation_denials(api, sink, parent, old, primary)
     print("Project" if project else "Global", "worker checks passed", flush=True)
 
 

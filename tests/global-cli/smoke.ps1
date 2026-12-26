@@ -284,11 +284,11 @@ if ($Child) {
         '\Aolympus ' + [regex]::Escape($env:OLYMPUS_SMOKE_SOURCE_VERSION) + '\z'
     ))
     Assert 'VERSION_OFFLINE' (@([IO.File]::ReadAllLines($env:OLYMPUS_SMOKE_PYTHON_LATEST_LOG)).Count -eq 0)
-    $beforeUpdate = @(Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)
+    $beforeUpdate = @(Get-TreeSnapshot $env:OLYMPUS_OPENCODE_CONFIG_DIR)
     $expectedCommand = "uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents.git@$($env:OLYMPUS_SMOKE_RELEASE_VERSION)"
     [void](Invoke-Olympus 'update-check' @('update') ([regex]::Escape($expectedCommand)))
     Assert 'UPDATE_CHECK_READ_ONLY' (
-        @(Compare-Object $beforeUpdate (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0 -and
+        @(Compare-Object $beforeUpdate (Get-TreeSnapshot $env:OLYMPUS_OPENCODE_CONFIG_DIR)).Count -eq 0 -and
         (Get-UvToolVersion) -ceq $env:OLYMPUS_SMOKE_SOURCE_VERSION -and
         [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG).Length -eq 0
     )
@@ -411,7 +411,7 @@ print(json.dumps({
         }
         $canonicalResource = Join-Path $canonicalPackageRoot $relative
         $expectedResource = Join-Path $expectedPackageRoot $relative
-        $actualResource = Join-Path $env:OPENCODE_CONFIG_DIR $relative
+        $actualResource = Join-Path $env:OLYMPUS_OPENCODE_CONFIG_DIR $relative
         foreach ($path in @($archiveResource, $canonicalResource, $expectedResource, $actualResource)) {
             if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
                 throw "DOCTOR_SOURCE_RESOURCE_MISSING: $relative ($path)"
@@ -444,7 +444,7 @@ print(json.dumps({
             ReceiptActualMatch = ([string]$entry.sha256).ToLowerInvariant() -ceq $actualHash
         }
     }
-    Write-Output "DOCTOR_SOURCE_PROVENANCE: archive_sha256=$archiveInputSha256 archive_source=$uvArchiveSource package_python=$($packagePython.FullName) package_source=$($expectedPackageEvidence.source_root) package_version=$($expectedPackageEvidence.version) installed_root=$($env:OPENCODE_CONFIG_DIR) managed=$($sourceComparisons.Count)"
+    Write-Output "DOCTOR_SOURCE_PROVENANCE: archive_sha256=$archiveInputSha256 archive_source=$uvArchiveSource package_python=$($packagePython.FullName) package_source=$($expectedPackageEvidence.source_root) package_version=$($expectedPackageEvidence.version) installed_root=$($env:OLYMPUS_OPENCODE_CONFIG_DIR) managed=$($sourceComparisons.Count)"
     $firstSourceDifference = @($sourceComparisons | Where-Object {
         $_.ArchiveCanonicalDifference -or $_.ExpectedActualDifference -or -not $_.ReceiptActualMatch
     } | Select-Object -First 1)
@@ -459,7 +459,7 @@ print(json.dumps({
     ) ("archive_sha256=$archiveInputSha256; source=$($expectedPackageEvidence.source_root); managed=$($sourceComparisons.Count)")
     [void](Invoke-Olympus 'doctor' @('doctor') 'doctor: ok')
 
-    $globalBeforeNoOp = @(Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)
+    $globalBeforeNoOp = @(Get-TreeSnapshot $env:OLYMPUS_OPENCODE_CONFIG_DIR)
     [void](Invoke-Olympus 'same-version-update' @('update') ([regex]::Escape("Already up to date ($($env:OLYMPUS_SMOKE_RELEASE_VERSION)).")))
     try {
         $env:OLYMPUS_SMOKE_METADATA_FAIL = '1'
@@ -469,13 +469,13 @@ print(json.dumps({
         [Environment]::SetEnvironmentVariable('OLYMPUS_SMOKE_METADATA_FAIL', $null, 'Process')
     }
     Assert 'SAME_VERSION_AND_OFFLINE_CHECKS_PRESERVE_RESOURCES' (
-        @(Compare-Object $globalBeforeNoOp (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0 -and
+        @(Compare-Object $globalBeforeNoOp (Get-TreeSnapshot $env:OLYMPUS_OPENCODE_CONFIG_DIR)).Count -eq 0 -and
         (Get-UvToolVersion) -ceq $toolVersionAfterUpgrade -and
         [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG).Length -eq 0
     )
 
-    $globalAgent = Join-Path $env:OPENCODE_CONFIG_DIR 'agents/kael.md'
-    $missingGlobalAgent = Join-Path $env:OPENCODE_CONFIG_DIR 'agents/kovan.md'
+    $globalAgent = Join-Path $env:OLYMPUS_OPENCODE_CONFIG_DIR 'agents/kael.md'
+    $missingGlobalAgent = Join-Path $env:OLYMPUS_OPENCODE_CONFIG_DIR 'agents/kovan.md'
     $expectedGlobalKovan = [IO.File]::ReadAllText($missingGlobalAgent)
     [IO.File]::AppendAllText($globalAgent, "`n# fixture-only managed drift`n", $Utf8NoBom)
     [IO.File]::Delete($missingGlobalAgent)
@@ -485,14 +485,14 @@ print(json.dumps({
     [IO.File]::WriteAllText($env:OLYMPUS_SMOKE_GLOBAL_MANIFEST,
         ($manifest | ConvertTo-Json -Depth 20) + "`n", $Utf8NoBom)
 
-    $globalBeforeForceChecks = @(Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)
+    $globalBeforeForceChecks = @(Get-TreeSnapshot $env:OLYMPUS_OPENCODE_CONFIG_DIR)
     $nonForceGlobalRepair = Invoke-PowerShellResult @('-File',
         (Join-Path $env:OLYMPUS_SMOKE_SOURCE_ROOT 'scripts/global-install.ps1'),
         '-Harness','opencode','-SourceVersion',$env:OLYMPUS_SMOKE_RELEASE_VERSION,
         '-ProjectTarget',$env:OLYMPUS_SMOKE_OTHER_DIR,'-Update')
     Assert 'GLOBAL_NONFORCE_UPDATE_REFUSES_MANAGED_DRIFT' (
         $nonForceGlobalRepair.Code -ne 0 -and $nonForceGlobalRepair.Text -match 'GLOBAL_MANAGED_FILE_DRIFT' -and
-        @(Compare-Object $globalBeforeForceChecks (Get-TreeSnapshot $env:OPENCODE_CONFIG_DIR)).Count -eq 0
+        @(Compare-Object $globalBeforeForceChecks (Get-TreeSnapshot $env:OLYMPUS_OPENCODE_CONFIG_DIR)).Count -eq 0
     ) $nonForceGlobalRepair.Text
 
     [void](Invoke-Olympus 'manifest-owned-cli-force-repair' @('install', '--force') 'install: ok')
@@ -636,7 +636,7 @@ $run = Join-Path $fixtureParent ('run-' + [guid]::NewGuid().ToString('N'))
 $runCreated = $false
 $environmentNames = @(
     'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOME', 'TEMP', 'TMP', 'TMPDIR',
-    'OPENCODE_CONFIG_DIR', 'OLYMPUS_CONFIG_HOME',
+    'OLYMPUS_OPENCODE_CONFIG_DIR', 'OLYMPUS_CONFIG_HOME',
     'OLYMPUS_CONFIG_FILE', 'PYTHONDONTWRITEBYTECODE', 'OLYMPUS_DISABLE_MODELS_FETCH',
     'OLYMPUS_SMOKE_RELEASE_VERSION', 'OLYMPUS_SMOKE_RELEASE_INSTALLER',
     'OLYMPUS_SMOKE_RELEASE_ARCHIVE', 'OLYMPUS_SMOKE_SOURCE_ROOT', 'OLYMPUS_SMOKE_METADATA_FIXTURE', 'OLYMPUS_SMOKE_REQUEST_LOG',
@@ -754,7 +754,7 @@ try {
     $env:TEMP = $tempDirectory
     $env:TMP = $tempDirectory
     $env:TMPDIR = $tempDirectory
-    $env:OPENCODE_CONFIG_DIR = $opencodeRoot
+    $env:OLYMPUS_OPENCODE_CONFIG_DIR = $opencodeRoot
     $env:UV_TOOL_DIR = $uvToolDir
     $env:UV_TOOL_BIN_DIR = $uvToolBinDir
     $env:UV_CACHE_DIR = $uvCacheDir
@@ -1172,7 +1172,7 @@ finally:
     $start.Environment['TEMP'] = $tempDirectory
     $start.Environment['TMP'] = $tempDirectory
     $start.Environment['TMPDIR'] = $tempDirectory
-    $start.Environment['OPENCODE_CONFIG_DIR'] = $opencodeRoot
+    $start.Environment['OLYMPUS_OPENCODE_CONFIG_DIR'] = $opencodeRoot
     $start.Environment['PYTHONDONTWRITEBYTECODE'] = '1'
     $start.Environment['PYTHONPATH'] = $hookDirectory
     $start.Environment['OLYMPUS_PYTHON'] = [IO.Path]::GetFullPath($python)

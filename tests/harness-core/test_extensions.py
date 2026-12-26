@@ -45,6 +45,18 @@ class DeclarativeExtensions(unittest.TestCase):
             + "---\nPrompt body.\n"
         ).encode("utf-8")
 
+    def test_extension_refresh_preserves_unrelated_agents_with_mixed_checkout_newlines(self):
+        rendered = global_readonly._expected(ROOT, load_renderer(ROOT), ("opencode",), max_children=10)
+        agents = rendered["opencode"]
+        talos = agents["agents/talos.md"].replace(b"\r\n", b"\n")
+        agents["agents/talos.md"] = talos.replace(b"\n", b"\r\n")
+        with mock.patch.object(global_readonly, "_expected", return_value=rendered):
+            result = user_config._global_preference_outputs(
+                ROOT, {"schema_version": 1, "overrides": {}, "extensions": ["engram"]},
+            )
+        self.assertEqual(result["agents/talos.md"], talos)
+        self.assertIn(b"engram_mem_session_end", result["agents/kael.md"])
+
     def test_engram_definition_contains_only_its_exact_kael_denials(self):
         definition_path = ROOT / "olympus/harnesses/opencode/extensions/engram.toml"
         definition = tomllib.loads(definition_path.read_text(encoding="utf-8"))
@@ -80,7 +92,7 @@ class DeclarativeExtensions(unittest.TestCase):
         root.mkdir()
         preference = self.source / "Olympus/config.json"
         with mock.patch.dict(os.environ, {
-            "OPENCODE_CONFIG_DIR": str(root),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(root),
             "OLYMPUS_CONFIG_FILE": str(preference),
         }, clear=False):
             expected = global_readonly._expected(
@@ -105,7 +117,7 @@ class DeclarativeExtensions(unittest.TestCase):
         root = self.source / "profile"
         root.mkdir()
         with mock.patch.dict(os.environ, {
-            "OPENCODE_CONFIG_DIR": str(root),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(root),
             "OLYMPUS_CONFIG_FILE": str(self.source / "Olympus/config.json"),
         }):
             def build(scope=False, p=parent, c=child):

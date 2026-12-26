@@ -173,6 +173,7 @@ class UvSideBySideMigration(unittest.TestCase):
             "UV_CACHE_DIR": str(self.uv_cache),
             "UV_PYTHON": str(self.python),
             "OPENCODE_CONFIG_DIR": str(self.global_root),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(self.global_root),
             "OLYMPUS_CONFIG_FILE": str(self.preferences),
             "GIT_CONFIG_GLOBAL": str(self.git_config),
             "GIT_CONFIG_NOSYSTEM": "1",

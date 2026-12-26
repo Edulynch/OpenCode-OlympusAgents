@@ -437,7 +437,7 @@ class GlobalPreferenceResetChecks:
         root = self.sandbox / "absent-opencode"
         home = self.sandbox / "preference-only"
         settings = home / "config.json"
-        with mock.patch.dict(os.environ, {"OPENCODE_CONFIG_DIR": str(root), "OLYMPUS_CONFIG_FILE": "",
+        with mock.patch.dict(os.environ, {"OLYMPUS_OPENCODE_CONFIG_DIR": str(root), "OLYMPUS_CONFIG_FILE": "",
                                           "OLYMPUS_CONFIG_HOME": str(home)}):
             self.assertIn("No changes made", self._reset_cli(source, "config", "reset", "--scope", "global"))
             self.assertFalse(root.exists())
@@ -608,7 +608,7 @@ class GlobalCli(GlobalPreferenceResetChecks, unittest.TestCase):
                 directory.mkdir()
             self.env = os.environ.copy()
             self.env.update({
-                "OPENCODE_CONFIG_DIR": str(self.root), "APPDATA": str(self.appdata),
+                "OLYMPUS_OPENCODE_CONFIG_DIR": str(self.root), "APPDATA": str(self.appdata),
                 "LOCALAPPDATA": str(self.localappdata), "USERPROFILE": str(self.profile),
                 "OLYMPUS_DISABLE_MODELS_FETCH": "1",
                 "PYTHONDONTWRITEBYTECODE": "1", "OLYMPUS_TEST_ROOT": str(self.test_root),
@@ -1147,7 +1147,7 @@ print("DONE", flush=True)
     def test_custom_model_override_warns_and_persists_without_provider_probe(self):
         # Unknown-but-well-formed models are the user's choice, not an access check.
         env_patch = {"APPDATA": str(self.appdata), "LOCALAPPDATA": str(self.localappdata),
-                     "USERPROFILE": str(self.profile), "OPENCODE_CONFIG_DIR": str(self.root)}
+                     "USERPROFILE": str(self.profile), "OLYMPUS_OPENCODE_CONFIG_DIR": str(self.root)}
         warnings = io.StringIO()
         with mock.patch.dict(os.environ, env_patch), contextlib.redirect_stdout(io.StringIO()), \
                 contextlib.redirect_stderr(warnings):
@@ -1180,7 +1180,7 @@ print("DONE", flush=True)
         project = self._create_project()
         original_project_agent = (project / ".opencode/agents/vera.md").read_bytes()
         env_patch = {"APPDATA": str(self.appdata), "LOCALAPPDATA": str(self.localappdata),
-                     "USERPROFILE": str(self.profile), "OPENCODE_CONFIG_DIR": str(self.root),
+                     "USERPROFILE": str(self.profile), "OLYMPUS_OPENCODE_CONFIG_DIR": str(self.root),
                      "OLYMPUS_CONFIG_FILE": str(self.appdata / "Olympus/config.json")}
         with mock.patch.dict(os.environ, env_patch):
             self.assertEqual(0, main(["--source", str(ROOT), "vera", "set-model", "openai/gpt-6.1-sol", "--scope", "global"]))
@@ -1368,7 +1368,7 @@ print("DONE", flush=True)
         global_before = self._global_files()
         settings = self.appdata / "Olympus/config.json"
         env_patch = {"APPDATA": str(self.appdata), "LOCALAPPDATA": str(self.localappdata),
-                     "USERPROFILE": str(self.profile), "OPENCODE_CONFIG_DIR": str(self.root)}
+                     "USERPROFILE": str(self.profile), "OLYMPUS_OPENCODE_CONFIG_DIR": str(self.root)}
         output = io.StringIO()
         with mock.patch.dict(os.environ, env_patch), contextlib.redirect_stdout(output):
             code = main(["--source", str(ROOT), "vera", "set-model", "openai/gpt-6.1-sol"])
@@ -1505,6 +1505,8 @@ print("DONE", flush=True)
         kael = self._agent("kael").read_bytes()
         self.assertNotEqual(before_agents["kael"], kael)
         self.assertIn(b"MAX_ACTIVE_CHILDREN = 3", kael)
+        self.assertIn(b"\r\n", before_agents["kael"])
+        self.assertNotIn(b"\r\n", kael)
         receipt = next(
             item for item in self._manifest()["managed_files"] if item["path"] == "agents/kael.md"
         )
@@ -1524,7 +1526,7 @@ print("DONE", flush=True)
         absent_root = self.sandbox / "atomic-config-only" / "opencode"
         atomic_settings = self.sandbox / "atomic-user-config" / "Olympus/config.json"
         env = self.env.copy()
-        env.update({"OPENCODE_CONFIG_DIR": str(absent_root), "OLYMPUS_CONFIG_FILE": str(atomic_settings)})
+        env.update({"OLYMPUS_OPENCODE_CONFIG_DIR": str(absent_root), "OLYMPUS_CONFIG_FILE": str(atomic_settings)})
         with mock.patch.dict(os.environ, env, clear=True):
             user_config.set_override(ROOT, "vera", "effort", "high")
         self.assertEqual([".olympus-cli-edit.lock"], sorted(item.name for item in absent_root.iterdir()))
@@ -2065,7 +2067,7 @@ print("DONE", flush=True)
                 root = self.sandbox / ("legacy-owned" if owns_guard else "legacy-user-config")
                 root.mkdir()
                 env = self.env.copy()
-                env["OPENCODE_CONFIG_DIR"] = str(root)
+                env["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(root)
                 user_config_path = root / "opencode.json"
                 if not owns_guard:
                     user_config_path.write_bytes(original_user_config)
@@ -2115,7 +2117,7 @@ print("DONE", flush=True)
         root = self.sandbox / "command-collision"
         root.mkdir()
         env = self.env.copy()
-        env["OPENCODE_CONFIG_DIR"] = str(root)
+        env["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(root)
         command = root / "commands/olympus.ultra.md"
         command.parent.mkdir()
         command.write_bytes(b"user-owned command bytes\n")
@@ -2137,7 +2139,7 @@ print("DONE", flush=True)
             for path in project.rglob("*") if path.is_file()
         }
         env_patch = {"APPDATA": str(self.appdata), "LOCALAPPDATA": str(self.localappdata),
-                     "USERPROFILE": str(self.profile), "OPENCODE_CONFIG_DIR": str(self.root),
+                     "USERPROFILE": str(self.profile), "OLYMPUS_OPENCODE_CONFIG_DIR": str(self.root),
                      "OLYMPUS_CONFIG_FILE": str(self.appdata / "Olympus/config.json")}
         with mock.patch.dict(os.environ, env_patch), contextlib.redirect_stdout(io.StringIO()):
             kael = next(row for row in user_config.effective_roles(ROOT) if row["role"] == "kael")
@@ -2205,7 +2207,7 @@ print("DONE", flush=True)
         settings = self.sandbox / "parallel-appdata" / "Olympus" / "config.json"
         env = self.env.copy()
         env.update({
-            "OPENCODE_CONFIG_DIR": str(global_root),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(global_root),
             "OLYMPUS_CONFIG_FILE": str(settings),
             "OLYMPUS_PYTHON": sys.executable,
         })
@@ -2316,7 +2318,7 @@ print("DONE", flush=True)
                 settings.write_bytes(settings_bytes)
                 env = self.env.copy()
                 env.update({
-                    "OPENCODE_CONFIG_DIR": str(global_root),
+                    "OLYMPUS_OPENCODE_CONFIG_DIR": str(global_root),
                     "OLYMPUS_CONFIG_FILE": str(settings),
                     "OLYMPUS_PYTHON": sys.executable,
                 })
@@ -2387,7 +2389,7 @@ print("DONE", flush=True)
         settings = self.sandbox / "legacy-primary" / "Olympus/config.json"
         env = self.env.copy()
         env.update({
-            "OPENCODE_CONFIG_DIR": str(global_root),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(global_root),
             "OLYMPUS_CONFIG_FILE": str(settings),
             "OLYMPUS_PYTHON": sys.executable,
         })
@@ -2486,7 +2488,7 @@ print("DONE", flush=True)
         settings = self.sandbox / "upgrade-mismatch" / "Olympus/config.json"
         env = self.env.copy()
         env.update({
-            "OPENCODE_CONFIG_DIR": str(global_root),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(global_root),
             "OLYMPUS_CONFIG_FILE": str(settings),
             "OLYMPUS_PYTHON": sys.executable,
         })
@@ -2572,7 +2574,7 @@ print("DONE", flush=True)
         settings = self.sandbox / "upgrade-coherent" / "Olympus/config.json"
         env = self.env.copy()
         env.update({
-            "OPENCODE_CONFIG_DIR": str(global_root),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(global_root),
             "OLYMPUS_CONFIG_FILE": str(settings),
             "OLYMPUS_PYTHON": sys.executable,
         })
@@ -2726,7 +2728,7 @@ print("DONE", flush=True)
         make_junction(config_only_parent, config_only_target)
         config_only_env = self.env.copy()
         config_only_env.update({
-            "OPENCODE_CONFIG_DIR": str(config_only_root),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(config_only_root),
             "OLYMPUS_CONFIG_FILE": str(config_only_settings),
         })
         try:
@@ -2793,7 +2795,7 @@ print("DONE", flush=True)
         absent_root = self.sandbox / "config-only" / "opencode"
         settings = self.sandbox / "config-only-user" / "Olympus" / "config.json"
         env = self.env.copy()
-        env.update({"OPENCODE_CONFIG_DIR": str(absent_root), "OLYMPUS_CONFIG_FILE": str(settings)})
+        env.update({"OLYMPUS_OPENCODE_CONFIG_DIR": str(absent_root), "OLYMPUS_CONFIG_FILE": str(settings)})
         with mock.patch.dict(os.environ, env, clear=True):
             self.assertEqual(10, user_config.max_children(ROOT))
             for value in (1, 4, 8):
@@ -2850,7 +2852,7 @@ print("DONE", flush=True)
                 user_config.read_config(ROOT, "project", project_config.parent.parent)
 
         unsafe_env = env.copy()
-        unsafe_env["OPENCODE_CONFIG_DIR"] = str(Path(self.sandbox.anchor))
+        unsafe_env["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(Path(self.sandbox.anchor))
         with mock.patch.dict(os.environ, unsafe_env, clear=True):
             with self.assertRaises(user_config.UserConfigError):
                 user_config.set_max_children(ROOT, 3)
@@ -2868,7 +2870,7 @@ print("DONE", flush=True)
         )
         settings = self.sandbox / "user-config-eight" / "Olympus" / "config.json"
         env = self.env.copy()
-        env.update({"OPENCODE_CONFIG_DIR": str(root), "OLYMPUS_CONFIG_FILE": str(settings)})
+        env.update({"OLYMPUS_OPENCODE_CONFIG_DIR": str(root), "OLYMPUS_CONFIG_FILE": str(settings)})
         installed = self._engine(update=False, env=env)
         self.assertEqual(0, installed.returncode, installed.stdout + installed.stderr)
         original_config = (root / "opencode.json").read_bytes()
@@ -2893,7 +2895,7 @@ print("DONE", flush=True)
         root = self.sandbox / "new-global" / "nested" / "opencode"
         settings = self.sandbox / "new-override" / "Olympus" / "config.json"
         env = self.env.copy()
-        env.update({"OPENCODE_CONFIG_DIR": str(root), "OLYMPUS_CONFIG_FILE": str(settings)})
+        env.update({"OLYMPUS_OPENCODE_CONFIG_DIR": str(root), "OLYMPUS_CONFIG_FILE": str(settings)})
         with mock.patch.dict(os.environ, env, clear=True):
             path, applied = user_config.set_override(ROOT, "vera", "effort", "high")
 
@@ -2910,7 +2912,7 @@ print("DONE", flush=True)
         owner = self._start_preference_lock_owner(settings)
         other_root = self.sandbox / "second-opencode-root"
         env = self.env.copy()
-        env["OPENCODE_CONFIG_DIR"] = str(other_root)
+        env["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(other_root)
         try:
             with mock.patch.dict(os.environ, env, clear=True):
                 with self.assertRaisesRegex(
@@ -3035,7 +3037,7 @@ print("DONE", flush=True)
         pending = self.root / ".olympus-cli-config-apply/record.json"
         self.assertTrue(pending.is_file())
         project_env = env.copy()
-        project_env["OPENCODE_CONFIG_DIR"] = str(self.sandbox / "other-opencode-root")
+        project_env["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(self.sandbox / "other-opencode-root")
         with mock.patch.dict(os.environ, project_env, clear=True):
             with self.assertRaisesRegex(user_config.UserConfigError, "pending.*recovery"):
                 user_config.set_override(ROOT, "atlas", "effort", "high", "project", project)
@@ -3564,10 +3566,10 @@ else:
     def test_global_override_fails_closed_for_unresolved_or_unsafe_root(self):
         settings = self.sandbox / "unresolved-override" / "Olympus" / "config.json"
         env = self.env.copy()
-        env.pop("OPENCODE_CONFIG_DIR", None)
+        env.pop("OLYMPUS_OPENCODE_CONFIG_DIR", None)
         env["OLYMPUS_CONFIG_FILE"] = str(settings)
-        with mock.patch.dict(os.environ, env, clear=True), \
-                mock.patch("olympus.global_readonly.shutil.which", return_value=None):
+        env["XDG_CONFIG_HOME"] = "relative"
+        with mock.patch.dict(os.environ, env, clear=True):
             with self.assertRaisesRegex(user_config.UserConfigError, "Cannot safely resolve the global OpenCode root"):
                 user_config.set_override(ROOT, "vera", "effort", "high")
         self.assertFalse(settings.exists())
@@ -3577,7 +3579,7 @@ else:
         unsafe_root = blocker / "opencode"
         unsafe_settings = self.sandbox / "unsafe-override" / "Olympus" / "config.json"
         unsafe_env = self.env.copy()
-        unsafe_env.update({"OPENCODE_CONFIG_DIR": str(unsafe_root),
+        unsafe_env.update({"OLYMPUS_OPENCODE_CONFIG_DIR": str(unsafe_root),
                            "OLYMPUS_CONFIG_FILE": str(unsafe_settings)})
         with mock.patch.dict(os.environ, unsafe_env, clear=True):
             with self.assertRaisesRegex(user_config.UserConfigError, "Cannot safely resolve the global OpenCode root"):

@@ -105,7 +105,7 @@ class DefaultAgentLifecycle(unittest.TestCase):
             directory.mkdir(parents=True)
         self.env = os.environ.copy()
         self.env.update({
-            "OPENCODE_CONFIG_DIR": str(self.root),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(self.root),
             "CODEX_HOME": str(self.sandbox / "codex"),
             "OLYMPUS_CONFIG_FILE": str(self.user_file),
             "OLYMPUS_DISABLE_MODELS_FETCH": "1",
@@ -298,8 +298,8 @@ foreach ($node in $ast.EndBlock.Statements) {
         . ([scriptblock]::Create($node.Extent.Text))
     }
 }
-$root = Join-Path $env:OPENCODE_CONFIG_DIR $env:OLYMPUS_EDITOR_CASE
-$env:OPENCODE_CONFIG_DIR = $root
+$root = Join-Path $env:OLYMPUS_OPENCODE_CONFIG_DIR $env:OLYMPUS_EDITOR_CASE
+$env:OLYMPUS_OPENCODE_CONFIG_DIR = $root
 [IO.Directory]::CreateDirectory($root) | Out-Null
 $config = Join-Path $root 'opencode.jsonc'
 $before = '{"permissions":[{"action":"external_directory","resource":"*","effect":"ask"}]}'

@@ -270,6 +270,7 @@ subagent to wait, poll, request a result, send a reminder or tell a
 worker to do nothing. This applies both with and without a session ID.
 Wait for the original completion notice before assigning dependent work.
 Resume only for a new task after reconciling the previous result.
+A focused clarification of a completed Vera review is such a task.
 
 On initial dispatch, resume and worktree moves, restate permitted sources
 in `READ_SCOPE` and network limits and exceptions in `CONSTRAINTS` for every
@@ -407,6 +408,18 @@ criteria verified, and no unknown required execution. A review with a material
 or blocking finding prevents completion. Required validation that did not run is
 not a pass. A worker's `SUCCESS` or recommendation does not decide root
 completion.
+
+When independent review is required, require Vera's SUCCESS and ACCEPT
+for the final candidate. Never overrule a BLOCKED review, even if your
+own interpretation differs or tests passed. If a finding contradicts a
+specific native result, ask once for clarification using the original
+idle Vera sessionID after reconciling its result. Keep the same candidate,
+scope and permissions. Cite the disputed field and criterion neutrally,
+without requesting a particular verdict or repeating execution. Never
+resume ANALYSIS_ONLY or open a replacement session to bypass a blocker.
+If clarification is unavailable, denied or inconclusive, report the task
+as BLOCKED and separate completed work from unresolved review. Do not
+announce completion until Vera clears the blocker.
 
 For changes, classify the request, establish exact repository and ownership,
 choose bounded scopes, verify dependencies and writer/resource ownership, create

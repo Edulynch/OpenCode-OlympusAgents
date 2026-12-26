@@ -111,6 +111,11 @@ children. A standard OpenCode launch leaves existing workers' permissions
 intact when you switch to Atlas. Finish active workers before changing
 authority, including commands already running in the background.
 
+After dispatch, Kael can end its turn while the specialist works.
+OpenCode sends the result automatically. The native launcher rejects
+attempts to resume a child whose latest turn is still active. Wait for
+the completion notice before assigning further work to that session.
+
 Kovan has explicit edit and shell permissions for trusted projects.
 OpenCode 2.6.7 applies the last matching rule. A global file edit denial
 can be overridden by Kovan's agent rules. Apply restrictions to the
@@ -183,6 +188,10 @@ or revoke work already running elsewhere. Atlas delegation stays disabled.
 The native launcher also checks the request to Kael, the Kovan assignment
 and the shell call. Explicit limits such as `no ejecutes nada` or
 `do not execute anything` can force analysis despite a scoped assignment.
+An exclusive instruction such as `Do not run any command other than
+node --version` keeps the scoped assignment subject to native permissions.
+The wording grants no permission and does not enforce an allowlist.
+Use session rules to restrict the actual command.
 For a requested continuing effect, Kael includes `PERSISTENT_EFFECT` in
 the handoff. A background shell, recognized descriptions of recurring work
 and launch commands such as `Start-Process` or `docker run -d` also trigger

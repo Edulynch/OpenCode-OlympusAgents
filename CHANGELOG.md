@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## v0.22.0
+
+### Highlights
+
+- On Windows with OpenCode 2.6.7, use the [optional native launcher](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.22.0/docs/WORKFLOWS.md#start-kael-on-build-and-atlas-on-plan) to run Kael on Build and Atlas on Plan. Check the configuration without sending a prompt with `olympus opencode native --check`.
+- Kael routes multi-file investigations to Veyra, reuses findings and passes Kovan’s edit and test evidence to Vera. Independent investigations can overlap. The activity display tracks active and peak work.
+- The native launcher isolates evidence-only assignments in fresh sessions. For recognized persistent shell operations, the permission dialog shows the command, risk and working directory. Kovan reports observed exit codes to Kael.
+- In EvoSpec chat, Kael can resume the same Kovan for report review and Feature closure. Each action requires its own preview and explicit confirmation. Use [EvoSpec commands with the closure preview fix](https://github.com/Edulynch/OpenCode-EvoSpec/pull/283).
+
+### Capability limits
+
+- Atlas remains read-only and cannot delegate. The native terminal blocks a switch to Atlas while tracked work or approvals remain open. Processes detached from OpenCode can outlive that check.
+- The launcher is opt-in and requires OpenCode 2.6.7. Standard launches keep the installed agents. The model defaults are unchanged.
+
+## Installation
+
+For Fast Install and Fast Uninstall, see the [v0.22.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.22.0/docs/INSTALLATION.md). After upgrading the CLI, run `olympus install` to refresh global OpenCode resources.
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.22.0` and run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.22.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.21.0
 
 ### Highlights

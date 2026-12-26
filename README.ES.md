@@ -8,7 +8,7 @@
 
 🌐 **[English](README.md) · Español**
 
-[![Última versión](https://img.shields.io/github/v/release/Edulynch/OpenCode-OlympusAgents?style=flat-square)](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) [![Windows validado](https://img.shields.io/badge/Windows-validado-2563eb?style=flat-square)](docs/HARNESSES.md) [![Linux (WSL 2)](https://img.shields.io/badge/Linux-WSL%202-2563eb?style=flat-square)](docs/INSTALLATION.md#linux-sh-entrypoint) [![OpenCode v2.6.6](https://img.shields.io/badge/OpenCode-v2.6.6-2563eb?style=flat-square)](https://github.com/anomalyco/opencode/releases/tag/v2.6.6) [![Licencia MIT](https://img.shields.io/badge/Licencia-MIT-f59e0b?style=flat-square)](LICENSE)
+[![Última versión](https://img.shields.io/github/v/release/Edulynch/OpenCode-OlympusAgents?style=flat-square)](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest) [![Windows validado](https://img.shields.io/badge/Windows-validado-2563eb?style=flat-square)](docs/HARNESSES.md) [![Linux (WSL 2)](https://img.shields.io/badge/Linux-WSL%202-2563eb?style=flat-square)](docs/INSTALLATION.md#linux-sh-entrypoint) [![OpenCode v2.6.7](https://img.shields.io/badge/OpenCode-v2.6.7-2563eb?style=flat-square)](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) [![Licencia MIT](https://img.shields.io/badge/Licencia-MIT-f59e0b?style=flat-square)](LICENSE)
 
 **[⚡ Instala](#fast-install) · [🎯 Primera tarea](#your-first-task) · [🧩 Equipo](#the-team) ·
 [🌐 Studio Web](#studio-web) ·
@@ -29,10 +29,10 @@ ejecuta solo el primero y continúa en la sección de Codex.
 🔄 **¿Ya usas Olympus con OpenCode?** Instala la [última versión estable][latest] con los mismos dos comandos.
 Conservas tu perfil personalizado y las extensiones activadas.
 
-📌 Cambia `v0.21.0` por la versión publicada que prefieras (`vX.Y.Z`).
+📌 Cambia `v0.22.0` por la versión publicada que prefieras (`vX.Y.Z`).
 
 ```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.21.0
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.22.0
 olympus install
 ```
 
@@ -40,6 +40,10 @@ olympus install
 
 💡 `olympus update` muestra el comando de instalación si hay una versión nueva.
 `olympus install` configura OpenCode de forma global para tu usuario. Kael es el agente inicial.
+
+En Windows con OpenCode 2.6.7, ejecuta `olympus opencode native --check` para verificar
+el [lanzador nativo opcional](docs/WORKFLOWS.md#start-kael-on-build-and-atlas-on-plan)
+sin enviar una consulta. Usa `olympus opencode native` para iniciar Kael sobre Build y Atlas sobre Plan.
 
 [📖 Antes de v0.17.0](docs/INSTALLATION.md#install-a-specific-version)
 

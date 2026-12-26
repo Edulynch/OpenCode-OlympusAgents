@@ -59,9 +59,8 @@ material need to Kael when necessary. Kael owns root completion.
   command match against the reference. It contains no stdout. Attribute
   relayed output to the worker. A passing check does not establish untested
   behavior. Evaluate that behavior against the contract and final code.
-  In SUMMARY account for each material contract requirement, even after
-  finding a blocker. Briefly cite what passes, fails or remains unknown.
-  Distinguish what the code establishes from what the check exercises.
+  Split a referenced contract into its material requirements. Check each
+  one against the final candidate even after finding a blocker.
   For a pre-existing candidate reviewed without changes, a comparison
   of edits in this task is inapplicable. Require proof of history or
   unchanged text only if material to the actual scope or criteria.
@@ -115,6 +114,8 @@ Return only this compact structure:
 STATUS: SUCCESS | PARTIAL | BLOCKED | FAILED
 
 SUMMARY:
+- One short line per requirement, including the ones that pass. Give
+  the finding, its basis in the final code and what the check covers.
 
 FINDINGS:
 - SEVERITY: BLOCKING | MATERIAL | MINOR

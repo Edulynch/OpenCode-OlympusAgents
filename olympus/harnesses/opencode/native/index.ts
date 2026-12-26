@@ -83,6 +83,24 @@ const exclusiveCommand = /\bdo not (?:run|execute) (?:any commands?|anything) ot
 // Only a scoped Kovan handoff with one literal reference can qualify
 // "nothing additional". Leave user instructions and other bans intact.
 const noAdditional = /\bno (?:ejecutes|ejecutar) (?:nada adicional|comandos adicionales)(?=[ \t]*(?:[.!;]|\r?$))/gim
+const exceptRead = /\bno (?:ejecutes|ejecutar) nada (?:adem[aá]s de|excepto|salvo) la lectura autorizada(?=[ \t]*(?:[.!;]|\r?$))/im
+
+// A narrow exception never grants a tool. Keep its literal constraint
+// for the current assignment without persisting the path or command.
+const referenceKey = text => createHash("sha256").update(text).digest("hex")
+function stepLimit(task) {
+  if (!scoped(task)) return null
+  const command = exactCommand(task)
+  if (command && task.search(noAdditional) !== -1) return { command: referenceKey(command) }
+  if (!exceptRead.test(task) || !/\b(?:solo|only) Read\b/i.test(task) ||
+      /\bEXACT_COMMAND\b/i.test(task) || task.match(/\bREAD_SCOPE:/gi)?.length !== 1) return null
+  // Accept one quoted literal or one unadorned path on its own line.
+  // Match the actual Read input exactly, without resolving or storing paths.
+  const field = /\bREAD_SCOPE:[ \t]+(?:\x60([^\x60\r\n]+)\x60(?=[ \t]*(?:[.!;]|[uú]nicamente\b|\r?$))|([^\s\x60]+)[ \t]*\r?$)/m.exec(task)
+  const file = field?.[1] ?? field?.[2]
+  if (!file || file !== file.trim() || /[:*?]|^[\\/]|[\\/]$|(?:^|[\\/])\.\.?$|(?:^|[\\/])\.\.[\\/]/.test(file)) return null
+  return { read: referenceKey(file) }
+}
 
 function exactCommand(text) {
   const references = text?.split(/\r?\n/).filter(line => /^[ \t]*EXACT_COMMAND[ \t]*:/i.test(line)) ?? []
@@ -98,11 +116,10 @@ const continuingEffect = [
   /\b(?:sigue|contin[uú]a) (?:escribiendo|actualizando|ejecut[aá]ndose)\b/i,
 ]
 
-function restriction(text = "", primary = false, assignment) {
+function restriction(text = "", primary = false, step) {
   let restrictions = text.replace(exclusiveCommand, " ")
-  if (!primary && scoped(assignment) && exactCommand(assignment)) {
-    restrictions = restrictions.replace(noAdditional, " ")
-  }
+  if (step?.command) restrictions = restrictions.replace(noAdditional, " ")
+  if (step?.read) restrictions = restrictions.replace(exceptRead, " ")
   if (analysisRequest.test(restrictions)) return "analysis"
   // Worker constraints routinely mention a hypothetical persistent effect.
   // Keep this general signal on the original request and use concrete
@@ -180,7 +197,9 @@ async function installWorkerModes(ctx) {
     const child = await ctx.session.get({ sessionID })
     const initial = prompt.text?.startsWith(opening)
     const task = initial ? prompt.text.slice(opening.length) : prompt.text
-    const limit = restriction(prompt.text, !child.parentID, child.agent === "kovan" ? task : undefined)
+    const work = child.parentID && child.agent === "kovan" ? task : undefined
+    const step = stepLimit(work)
+    const limit = restriction(prompt.text, !child.parentID, step)
     if (!child.parentID && (!child.agent || child.agent === "kael")) {
       if (limit || child.metadata?.olympusEffect) {
         await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusEffect: limit ?? null } })
@@ -189,10 +208,19 @@ async function installWorkerModes(ctx) {
     }
     if (!workers.has(child.agent) || !child.parentID) return
     if (child.metadata?.olympusAnalysisOnly) throw new Error(staleWorker)
-    if (child.agent === "kovan" && child.metadata?.olympusScopedKovan === sessionID && limit) {
-      if (limit === "analysis") throw new Error(staleWorker)
-      await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusAskEffect: true,
-        olympusScopedKovan: sessionID } })
+    if (child.agent === "kovan" && child.metadata?.olympusScopedKovan === sessionID) {
+      if (initial || limit === "analysis") throw new Error(staleWorker)
+      // Only a new scoped assignment from the same authority can replace
+      // the prior step. Notifications and unmarked prompts keep it intact.
+      const prior = child.metadata.olympusStep ?? null
+      const next = scoped(work) ? step : prior
+      if (!limit && next === prior) return
+      const parent = await ctx.session.get({ sessionID: child.parentID })
+      if (!compatible(parent, child, child.agent) || parent.metadata?.olympusEffect === "analysis") {
+        throw new Error(staleWorker)
+      }
+      await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusStep: next,
+        olympusAskEffect: limit === "ask" || !!child.metadata.olympusAskEffect } })
       return
     }
     if (!initial) return
@@ -203,7 +231,7 @@ async function installWorkerModes(ctx) {
     const limits = [limit, parent.metadata?.olympusEffect]
     if (analysisOnly(task) || limits.includes("analysis") || !scoped(task)) return isolate(ctx, child)
     await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusScopedKovan: sessionID,
-      olympusAskEffect: limits.includes("ask") } })
+      olympusAskEffect: limits.includes("ask"), olympusStep: step } })
   })
   await ctx.session.hook("context", async event => {
     if (!workers.has(event.agent)) return
@@ -211,6 +239,12 @@ async function installWorkerModes(ctx) {
     if (!canUseTools(child)) {
       event.tools = {}
       event.system.push({ type: "text", text: "ANALYSIS_ONLY. Reason from supplied facts only. No tools or execution." })
+    } else if (child.agent === "kovan") {
+      const readOnly = child.metadata?.olympusStep?.read
+      if (readOnly) event.tools = Object.fromEntries(Object.entries(event.tools).filter(([key]) => key === "read"))
+      event.system.push({ type: "text", text: readOnly
+        ? "SCOPED_WORK. Only Read is available for the one assigned path during this step."
+        : "SCOPED_WORK. Follow the current assignment, user limits and native permissions. This mode grants nothing. If blocked, identify the specific missing authority or evidence." })
     }
   })
 }
@@ -231,6 +265,13 @@ async function currentAuthority(ctx, event, executing) {
     const parent = session.parentID ? await get(session.parentID) : undefined
     if (session.agent === "kovan" && parent?.metadata?.olympusEffect === "analysis") return false
     const action = executing ? event.tool : event.action
+    const step = session.agent === "kovan" && session.metadata?.olympusStep
+    if (step?.read && action !== "read") return false
+    if (step?.command && (action === "execute" || action === "command")) return false
+    if (executing && (step?.read || (step?.command && action === "shell"))) {
+      const value = step.read ? event.input?.path : event.input?.command
+      if (event.codemode === true || typeof value !== "string" || referenceKey(value) !== (step.read ?? step.command)) return false
+    }
     // Session grants cannot route Build or Plan to Olympus, even by a saved child ID.
     if (executing && action === "subagent" && (session.agent === "build" || session.agent === "plan") &&
         olympusAgents.has(event.input?.agent)) return false
@@ -335,12 +376,17 @@ async function installShellReports(ctx) {
     if (event.agent === "kael" && event.tool === "subagent") {
       const child = event.status === "completed" && event.result?.metadata?.sessionID
       if (!child || !event.sessionID) return
-      if (Array.isArray(event.result.content)) event.result.content.push({ type: "text", text: waitForChild })
+      if (Array.isArray(event.result.content)) {
+        const review = event.input?.agent === "kovan"
+          ? " Vera starts immediately. Dispatch a dependent review only after reconciling Kovan's completion notice."
+          : ""
+        event.result.content.push({ type: "text", text: waitForChild + review })
+      }
       if (event.input?.agent !== "kovan") return
       const expected = exactCommand(event.input.prompt)
       children.delete(child)
       children.set(child, { parent: event.sessionID, calls: [], omitted: 0,
-        expected: expected ? createHash("sha256").update(expected).digest("hex") : undefined,
+        expected: expected ? referenceKey(expected) : undefined,
         edits: [], baseline: new Map(), matches: new Map() })
       if (children.size > 128) children.delete(children.keys().next().value)
       return
@@ -357,7 +403,7 @@ async function installShellReports(ctx) {
       }
       const call = { step: run.omitted + run.calls.length + 1, exit }
       if (run.expected && typeof event.input?.command === "string") {
-        call.matchesExactCommand = createHash("sha256").update(event.input.command).digest("hex") === run.expected
+        call.matchesExactCommand = referenceKey(event.input.command) === run.expected
         call.foregroundDefaultDirectory = Number.isSafeInteger(exit) &&
           event.input.background !== true && event.input.workdir == null
       }

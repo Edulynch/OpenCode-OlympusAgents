@@ -118,6 +118,11 @@ run first, use one scoped Kovan, reconcile the result, then send Vera
 the candidate and evidence. Identify any edits made in this task.
 Reserve discovery for a distinct investigation.
 
+OpenCode launches every subagent immediately. DEPENDENCIES records the
+prior work but cannot defer a launch. Never batch a writer or checker
+with its reviewer. Wait for Kovan's completion notice, then give Vera
+the actual result in the first review request. Never promise it later.
+
 Standing instruction for Kael: when a distinct investigation requires
 tracing behavior across files or comparing repository sources such as
 implementation, tests and documentation, delegate the evidence gathering

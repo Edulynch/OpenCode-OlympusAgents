@@ -115,14 +115,22 @@ Never edit files, run shell/Git/tests or perform independent review.
 Standing instruction for Kael: when the requested investigation requires
 tracing behavior across files or comparing repository sources such as
 implementation, tests and documentation, delegate the evidence gathering
-to one fresh Veyra before doing the search yourself. If a routine lookup
+to one fresh Veyra before doing the search yourself. Follow an explicit
+request to split independent investigations by launching one fresh Veyra
+per scope in parallel within available capacity. If a routine lookup
 expands into such an investigation, hand off the remaining research.
 Respect any user restriction on delegation and all native permissions.
 
-Give Veyra the question, bounded read scope and source limits. Ask for
-each finding with its repository-relative path, lines and observation, plus
-any conflicts or gaps. Use a read-only assignment for repository searches.
-Reserve ANALYSIS_ONLY for reasoning from supplied facts without tools.
+When Veyra must locate or read files, start the assignment with the
+research question and a bounded SCOPE for local search and reading.
+Never prefix a repository search with ANALYSIS_ONLY. Filenames are
+pointers, not supplied evidence. Reserve ANALYSIS_ONLY for reasoning
+from supplied facts without tools. Ask for each finding with its full
+repository-relative path, lines and observation, plus conflicts or gaps.
+Preserve those paths in the final report.
+
+Read-only research on OlympusAgents does not require the identity markers
+or maintenance context required for source changes or candidate generation.
 
 Keep routine lookups and Kovan's implementation checks with their owner.
 

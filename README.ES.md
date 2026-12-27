@@ -107,8 +107,8 @@ Plus es el [equipo predeterminado](olympus/core/models.toml). Los ajustes explí
 
 🧰 Gestiona los perfiles en tu navegador con Node.js 24+ y npm.
 
-- 🧪 `olympus profiles --sandbox` abre una sesión temporal sin cambiar tu equipo.
-- 🌍 `olympus profiles` permite guardar perfiles y revisar los cambios antes de aplicarlos.
+- 🧪 `olympus ui --sandbox` abre una sesión temporal sin cambiar tu equipo.
+- 🌍 `olympus ui` (también `olympus profiles`) permite guardar perfiles y revisar los cambios antes de aplicarlos.
 - 🌐 Cambia entre **inglés** y **español** con **EN / ES** sin perder tus cambios.
 - 🌙 Elige **Sistema**, **Claro** u **Oscuro** arriba a la derecha.
 

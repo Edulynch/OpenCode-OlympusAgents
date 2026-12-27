@@ -312,19 +312,39 @@ class SliceA(unittest.TestCase):
         return ("config", "apply", "--scope", "project", "--target", str(target or self.target),
                 "--harness", harness, "--dry-run")
 
+    def test_slice_a_studio_shortcuts_and_help(self):
+        with mock.patch("olympus.studio_web.launch", return_value=0) as launch:
+            for name in ("ui", "studio", "profiles"):
+                self.assertEqual(0, cli_main([name, "--no-browser", "--sandbox"]))
+                launch.assert_called_once_with(mock.ANY, sandbox=True, browser=False)
+                launch.reset_mock()
+            self.assertEqual(0, cli_main(["ui"]))
+            launch.assert_called_once_with(mock.ANY, sandbox=False, browser=True)
+            launch.reset_mock()
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                for args in (["ui", "--execute"], ["ui", "plus"], ["--json", "ui"],
+                             ["--source", str(self.source), "ui"], ["help", "ui", "unknown"]):
+                    self.assertEqual(2, cli_main(args))
+            launch.assert_not_called()
+        for path in (("ui",), ("config", "apply"), ("atlas", "set-effort")):
+            topic = self.query("help", *path)
+            self.assertEqual(0, topic.returncode, topic.stderr)
+            self.assertEqual(self.query(*path, "--help").stdout, topic.stdout)
+        bad = self.query("uii")
+        self.assertEqual(2, bad.returncode)
+        self.assertFalse(bad.stdout)
+        self.assertEqual(1, len(bad.stderr.splitlines()))
+        self.assertIn("--help", bad.stderr)
+        self.assertNotIn("choose from", bad.stderr)
+        self.assertIn("ui", _completion_candidates(cli_parser(), [], "u"))
+
     def test_slice_a_help_version(self):
         help_result = self.query("--help")
         self.assertEqual(0, help_result.returncode)
-        for text in ("--source CHECKOUT", "olympus version", "olympus update", "olympus doctor --scope global",
-                     "olympus veyra set-effort high",
-                     "olympus config reset --scope global",
-                     "opencode assess", "agents, models", "config check, config apply, config recover",
-                     "models set-family", "agents set-model", "olympus <command> --help"):
+        for text in ("--source CHECKOUT", "olympus ui", "Studio", "olympus profiles",
+                     "olympus <command> --help", "--check", "--verbose", "--version"):
             self.assertIn(text, help_result.stdout)
         self.assertLessEqual(len(help_result.stdout.splitlines()), 25)
-        self.assertIn("install, uninstall", help_result.stdout)
-        self.assertIn("Manage global OpenCode resources", help_result.stdout)
-        self.assertIn("status, completion, help", help_result.stdout)
         short_help = self.query("-h")
         help_command = self.query("help")
         self.assertEqual(0, short_help.returncode)
@@ -346,6 +366,7 @@ class SliceA(unittest.TestCase):
         self.assertTrue(CURRENT_ROLE_IDS <= {path[0] for path in paths})
         for path in paths:
             with self.subTest(help_path=path):
+                self.assertRegex(help_result.stdout, rf"(?<![\w-]){re.escape(path[-1])}(?![\w-])")
                 result = self.query(*path, "--help")
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertIn("Example:", result.stdout)
@@ -5534,7 +5555,7 @@ raise SystemExit(main(sys.argv[1:]))
         help_result = self._run("--help")
         self.assertEqual(0, help_result.returncode, help_result.stderr)
         # The root map points to command help, where preview and write modes are explicit.
-        for command in ("models set-family", "agents set-model", "config recover",
+        for command in ("set-family", "set-model", "recover",
                         "olympus <command> --help"):
             self.assertIn(command, help_result.stdout)
         apply_help = self._run("config", "apply", "--help")

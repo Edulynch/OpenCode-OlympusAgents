@@ -40,36 +40,43 @@ _LATEST_RELEASE_TIMEOUT = 3
 
 class RootParser(Parser):
     def format_usage(self) -> str:
-        return "usage: olympus [--check] | [--source CHECKOUT] [--version [--json]] [--verbose] COMMAND [ARGS ...]\n"
+        return "usage: olympus [options] [command] [args]\n"
 
     def format_help(self) -> str:
-        return (
-            self.format_usage()
-            + "Olympus global CLI. Run olympus in a trusted project to open the isolated OpenCode profile.\n"
-            "Examples:\n"
-            "  olympus version                Show the release version\n"
-            "  olympus update                 Check releases. Add --execute to update CLI and resources\n"
-            "  olympus agents list            See your team's models and settings\n"
-            "  olympus doctor --scope global  Check your global installation\n"
-            "\n"
-            "More commands:\n"
-            "  install, uninstall          Manage global OpenCode resources. See olympus codex --help.\n"
-            "  opencode assess             Inspect an OpenCode agent listing offline\n"
-            "  agents, models, config      Manage settings. Use olympus profiles list for presets.\n"
-            "  status, completion, help    Read metadata, set up completion, or see help\n"
-            "  olympus veyra set-effort high  Change an agent's reasoning effort\n"
-            "  olympus config reset --scope global  Restore inherited preferences\n"
-            "\n"
-            "Options:\n"
-            "  --check            verify the native profile without a prompt or UI\n"
-            "  --source CHECKOUT  use an absolute trusted source checkout (before command)\n"
-            "  --version [--json] show local release version\n"
-            "  --verbose          show technical response details\n"
-            "  -h, --help         show help for this command\n"
-            "\n"
-            "Advanced: config check, config apply, config recover, models set-family, agents set-model, model refresh.\n"
-            "Run 'olympus <command> --help' for scope, mode, and an example.\n"
-        )
+        return "Olympus global CLI  |  " + self.format_usage() + """
+  olympus             Open the isolated OpenCode profile
+  olympus ui          Open Studio in your browser (alias: studio)
+  olympus profiles    list, restore, --saved NAME, lite, plus, pro, premium
+
+  agents              list, set-model
+  <role>              set-model, set-effort, reset-model, reset-effort
+                      kael, atlas, kovan, veyra, vera, talos
+  models              list, set-family
+  model refresh       Refresh the model catalog
+  config              list, check, apply, recover, reset, set-max-parallel,
+                      enable-extension, disable-extension
+
+  install, uninstall  Manage global OpenCode resources
+  version, update     Show version or check updates (update --execute to apply)
+  doctor, status      Diagnose installation or show metadata
+  opencode assess     Inspect an agent listing offline
+  completion          powershell, bash
+  codex               Experimental commands
+
+Options: --check (verify profile), --version [--json], --source CHECKOUT, --verbose
+Help: olympus help [command]  |  olympus <command> --help  |  -h
+"""
+
+
+def _command_help(root: Parser, path: list[str]) -> str:
+    current = root
+    for name in path:
+        commands = next((a.choices for a in current._actions
+                         if isinstance(a, argparse._SubParsersAction)), {})
+        if name not in commands:
+            current.error(f"unknown command {name!r}")
+        current = commands[name]
+    return current.format_help()
 
 
 def _set_help(parser: argparse.ArgumentParser, description: str, example: str) -> None:
@@ -136,6 +143,8 @@ def parser() -> Parser:
     codex.add_argument("--recipient", choices=_ROLE_NAMES, help="intended recipient for --read")
     codex.add_argument("--execute", action="store_true", help="apply setup changes or perform isolated login/logout")
     codex.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    ui = commands.add_parser("ui", aliases=["studio"], allow_abbrev=False, help="open Olympus Studio")
+    _set_help(ui, "Open Olympus Studio in your browser (Node.js 24+ and npm).", "olympus ui --sandbox")
     profiles = commands.add_parser(
         "profiles", help="choose a global OpenCode team or open Olympus Studio", allow_abbrev=False,
         description="List or preview model profiles for all six global OpenCode roles. "
@@ -150,8 +159,9 @@ def parser() -> Parser:
     profiles.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
                           help="print the list or named preset result as JSON")
     profiles.add_argument("--web", action="store_true", help="open Studio in your browser (default)")
-    profiles.add_argument("--sandbox", action="store_true", help="use disposable profiles without changing OpenCode")
-    profiles.add_argument("--no-browser", action="store_true", help="print the private web link instead of opening it")
+    for web in (ui, profiles):
+        web.add_argument("--sandbox", action="store_true", help="try temporary profiles without changing OpenCode")
+        web.add_argument("--no-browser", action="store_true", help="print the private link without opening it")
     profiles.add_argument("--codex-target", type=Path, help="absolute disposable Codex project")
     profiles.add_argument("--codex-host", type=Path, help="offline Codex host observations")
     profiles.add_argument("--codex-previous", type=Path, help="trusted previous checkout for Codex rollback")
@@ -162,7 +172,8 @@ def parser() -> Parser:
         "help", help="show the command map and examples", allow_abbrev=False,
         description="Show common commands and how to find detailed command help. No files are changed.",
     )
-    _set_help(help_command, help_command.description, "olympus --help")
+    help_command.add_argument("topic", nargs="*", metavar="COMMAND", help="command or subcommand path")
+    _set_help(help_command, help_command.description, "olympus help config apply")
     version = commands.add_parser(
         "version", help="print the source release version", allow_abbrev=False,
         description="Print the local release version without contacting GitHub.",
@@ -422,17 +433,19 @@ def parser() -> Parser:
     status.add_argument("--json", action="store_true")
     _set_help(status, status.description, "olympus status --scope global")
 
-    def add_verbose_options(current: argparse.ArgumentParser) -> None:
+    def configure_commands(current: argparse.ArgumentParser) -> None:
         for action in current._actions:
             if not isinstance(action, argparse._SubParsersAction):
                 continue
+            if current is not root:
+                action.metavar = "COMMAND"
             for child in action.choices.values():
                 if "--verbose" not in child._option_string_actions:
                     child.add_argument("--verbose", action="store_true", default=argparse.SUPPRESS,
                                        help="show technical response details")
-                add_verbose_options(child)
+                configure_commands(child)
 
-    add_verbose_options(root)
+    configure_commands(root)
     return root
 
 
@@ -1234,11 +1247,7 @@ def _emit_human_summary(response: dict) -> None:
             print("OpenCode model presets: " + ", ".join(data["profiles"]))
             print("Personal profiles: " + (", ".join(data["saved"]) or "—"))
             print("Global team: " + (data["active"] or "Custom") + (" (personal)" if data["active_saved"] else ""))
-            if data["saved"]:
-                print('Preview a personal team with olympus profiles --saved "NAME".')
-            if data["can_restore"]:
-                print("Preview the previous team with olympus profiles restore.")
-            print("Preview with 'olympus profiles <name>'. Open Studio with 'olympus profiles'.")
+            print("Studio: olympus ui    Profile options: olympus profiles --help")
             return
         name = data["profile"]
         state = "Preview" if data["preview_only"] else "Applied" if data["changed"] else "Already active"
@@ -1277,6 +1286,14 @@ def _emit_human_summary(response: dict) -> None:
             message += f" Target: {data['target']}"
         print(message)
         _emit_issues(response)
+        return
+    if operation == "arguments" and result == "failed" and response.get("issues"):
+        for issue in response["issues"]:
+            message = issue["message"]
+            if issue["code"] == "invalid_arguments":
+                message = re.sub(r" \(choose from .*?\)(?=\. See olympus --help\.$)", "", message)
+                message = message.replace("argument command: invalid choice:", "unknown command")
+            print(f"Error: {message}", file=sys.stderr)
         return
     print(f"{operation}: {result}")
     if operation == "model refresh" and result == "ok":
@@ -1746,7 +1763,7 @@ def _main(argv: list[str] | None = None) -> int:
         if args.command == "agents" and args.action == "set-model" and args.family is None and args.effort is None:
             raise CLIError("agents set-model requires --family and/or --effort", 2)
         if args.command == "help" and args.source is None:
-            print(cli_parser.format_help(), end="")
+            print(_command_help(cli_parser, args.topic), end="")
             return 0
         if args.command == "opencode":
             from .harnesses.opencode import inventory
@@ -1839,7 +1856,7 @@ def _main(argv: list[str] | None = None) -> int:
         if operation != "config recover" and (source / ".olympus-cli-edit").exists():
             response["context"]["source_edit"] = "unconfirmed; not repaired"
         if args.command == "help":
-            print(cli_parser.format_help(), end="")
+            print(_command_help(cli_parser, args.topic), end="")
             return 0
         if args.command == "profiles":
             options = (args.codex_target, args.codex_host, args.codex_previous,
@@ -1854,12 +1871,13 @@ def _main(argv: list[str] | None = None) -> int:
                 response["data"] = _profile_result(source, args.profile, args.execute, args.saved)
                 output(response, args.json)
                 return 0
+        if args.command in ("ui", "studio", "profiles"):
             if args.json:
                 raise CLIError("Studio does not support --json.", 2)
             if args.source is not None:
                 raise CLIError("Studio manages the installed global team. Omit --source.", 2)
             from . import studio_web
-            if any(value is not None for value in options):
+            if args.command == "profiles" and any(value is not None for value in options):
                 for flag in ("--codex-target", "--codex-host", "--codex-previous",
                              "--codex-evidence", "--codex-candidate"):
                     if sum(item.split("=", 1)[0] == flag for item in arguments) > 1:

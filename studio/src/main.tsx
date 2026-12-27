@@ -262,6 +262,8 @@ function App() {
   const [closed, setClosed] = useState(false)
   const [state, setState] = useState<Library>()
   const [catalog, setCatalog] = useState<Catalog>()
+  const [refreshing, setRefreshing] = useState(false)
+  const catalogRequest = useRef(0)
   const [release, setRelease] = useState<Release>()
   const [checking, setChecking] = useState(false)
   const [selection, setSelection] = useState('Current')
@@ -332,15 +334,28 @@ function App() {
       setChecking(false)
     }
   }
+  async function refreshCatalog() {
+    const id = ++catalogRequest.current
+    setRefreshing(true)
+    try {
+      const result = await rpc<Catalog>('catalog')
+      if (id === catalogRequest.current) setCatalog(local => result.live || !local ? result : local)
+    } catch (e) {
+      // The global editor already has the local catalog. A background failure
+      // must not replace an error from a user's save or apply.
+      if (sandbox && id === catalogRequest.current) setError(message(e))
+    } finally {
+      if (id === catalogRequest.current) setRefreshing(false)
+    }
+  }
   function load() {
     void task('loading', async () => {
       const data = await rpc<Library>('load')
       setState(data)
       select(activeName(data), data)
+      setCatalog(data.catalog)
+      void refreshCatalog()
       if (!sandbox) void check()
-      void rpc<Catalog>('catalog')
-        .then(setCatalog)
-        .catch((e) => setError(message(e)))
     })
   }
   const [codex, setCodex] = useState(document.documentElement.dataset.platform === 'codex')
@@ -611,12 +626,17 @@ function App() {
             </button>
           )}
         </div>
-        <p className="text">
-            {sandbox ? t.bundled : catalog
-            ? catalog.live
-              ? (premium ? t.premiumHint : t.choose)
-              : t.fallback
-            : t.fetching}
+        <p className="text catalog-hint">
+          <span aria-live="polite">
+            {sandbox ? t.bundled : refreshing ? t.fetching : catalog?.live
+              ? <><strong>{t.catalogLive}</strong> {premium ? t.premiumHint : t.choose}</>
+              : t.fallback}
+          </span>
+          {!sandbox && !refreshing && !catalog?.live && (
+            <button className="link" onClick={() => void refreshCatalog()}>
+              <RefreshCw />{t.retry}
+            </button>
+          )}
         </p>
         <div className="card">
           <div className="row head">
@@ -806,8 +826,9 @@ function App() {
                 <p>
                   {release?.installed} → {release?.latest}
                 </p>
-                <pre>{release?.notes}</pre>
                 <p>{t.terminal}</p>
+                <code className="update-command">olympus update --execute</code>
+                <pre>{release?.notes}</pre>
               </>
             )}
             {busy && <p role="status">{t[busy]}</p>}

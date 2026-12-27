@@ -70,6 +70,19 @@ def authorization(env):
     return "Basic " + base64.b64encode(pair.encode()).decode()
 
 
+def read_data(port, auth, path):
+    """Read one authenticated OpenCode response without a proxy or redirects."""
+    conn = HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        conn.request("GET", "/api/" + path, headers={"Authorization": auth})
+        with conn.getresponse() as response:
+            if response.status != 200:
+                raise Unverified()
+            return json.load(response)["data"]
+    finally:
+        conn.close()
+
+
 def response_headers(fields, skip):
     """Validate the whole header block before committing a response to the client."""
     result = []
@@ -101,15 +114,7 @@ def guarded(url, upstream, client):
     switching = False
 
     def read(path):
-        conn = HTTPConnection("127.0.0.1", port, timeout=3)
-        try:
-            conn.request("GET", "/api/" + path, headers={"Authorization": internal})
-            with conn.getresponse() as response:
-                if response.status != 200:
-                    raise Unverified()
-                return json.load(response)["data"]
-        finally:
-            conn.close()
+        return read_data(port, internal, path)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):

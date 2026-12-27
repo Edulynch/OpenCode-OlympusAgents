@@ -220,12 +220,15 @@ def verify(before, after):
 
 
 @contextmanager
-def server(exe, env):
+def server(exe, env, *, cwd=None, timeout=30):
     proc = subprocess.Popen(
         [exe, "serve", "--hostname", "127.0.0.1", "--port", "0"],
         env=env,
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
     ready = queue.Queue()
 
@@ -241,7 +244,7 @@ def server(exe, env):
     reader = threading.Thread(target=drain, daemon=True)
     reader.start()
     try:
-        url = ready.get(timeout=30)
+        url = ready.get(timeout=timeout)
         require(url and proc.poll() is None, "OpenCode server did not start.")
         yield url
     finally:

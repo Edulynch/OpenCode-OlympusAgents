@@ -15,7 +15,7 @@ from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from olympus import cli, profiles, studio_bridge, studio_web
+from olympus import cli, profiles, studio_assets, studio_bridge, studio_web
 
 
 class WebTests(unittest.TestCase):
@@ -33,7 +33,7 @@ class WebTests(unittest.TestCase):
 
     def start(self, sandbox=True, codex=None):
         session = studio_web.Sandbox(self.home) if sandbox else None
-        self.server = self.enterContext(studio_web.Preview(ROOT, self.home, session, codex))
+        self.server = self.enterContext(studio_web.Preview(ROOT, studio_assets.read_dist(self.home), session, codex))
         thread = threading.Thread(target=self.server.serve_forever, args=(0.05,))
         thread.start()
         self.addCleanup(thread.join)
@@ -44,8 +44,14 @@ class WebTests(unittest.TestCase):
         auth = {"Authorization": "Bearer " + self.server.token, "Origin": self.server.origin,
                 "Content-Type": "application/json", **(headers or {})}
         try:
-            conn.request("GET" if body is None else "POST", path,
-                         None if body is None else json.dumps(body), auth)
+            payload = None if body is None else json.dumps(body)
+            if headers and payload and status in (400, 403):
+                # Invalid headers must be rejected before reading the body.
+                # Sending a second packet after an early refusal can reset the
+                # Windows socket before the test reads the actual status.
+                auth.setdefault("Content-Length", str(len(payload)))
+                payload = None
+            conn.request("GET" if body is None else "POST", path, payload, auth)
             response = conn.getresponse()
             raw = response.read()
             self.assertEqual(response.status, status, raw[:120])
@@ -151,6 +157,37 @@ class WebTests(unittest.TestCase):
         self.assertNotIn("private-value", output.getvalue())
         self.assertNotIn("tab-one", output.getvalue())
 
+    def test_slow_catalog_and_update_check_do_not_queue_an_edit_or_shutdown(self):
+        self.start(False)
+        entered = {key: threading.Event() for key in ("catalog", "check")}
+        release = threading.Event()
+        calls = []
+
+        def dispatch(source, request):
+            action = request["action"]
+            calls.append(action)
+            if action in entered:
+                entered[action].set()
+                if not release.wait(5):
+                    raise TimeoutError("Read blocked other requests")
+            return action
+
+        with ThreadPoolExecutor(2) as pool, patch.object(self.server, "dispatch", side_effect=dispatch):
+            queries = {name: pool.submit(self.request, {"action": name}) for name in entered}
+            try:
+                for event in entered.values():
+                    self.assertTrue(event.wait(3))
+                self.assertEqual(self.request({"action": "validate"}), "validate")
+                self.assertEqual(self.request({"action": "apply"}), "apply")
+                self.assertEqual(calls.count("apply"), 1)
+                self.assertTrue(self.request({"action": "close"}))
+            finally:
+                release.set()
+            for name, future in queries.items():
+                self.assertEqual(future.result(), name)
+                self.request({"action": name}, status=410)
+                self.assertEqual(calls.count(name), 1)
+
     def test_failed_apply_clears_progress_even_if_timing_output_is_closed(self):
         self.start(False)
         poll = {"action": "progress", "platform": "opencode", "progress": "mine"}
@@ -162,7 +199,7 @@ class WebTests(unittest.TestCase):
     def test_sandbox_edits_are_disposable_and_apply_never_calls_core_writer(self):
         self.start()
         with patch.object(profiles, "apply", side_effect=AssertionError), \
-                patch.object(studio_bridge, "run", side_effect=AssertionError):
+                patch.object(studio_bridge, "_opencode_models", side_effect=AssertionError):
             state = self.request({"action": "load"})
             self.assertFalse(self.request({"action": "catalog"})["live"])
             team = state["templates"]["Pro"]

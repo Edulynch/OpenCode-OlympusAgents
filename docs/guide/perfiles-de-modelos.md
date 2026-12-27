@@ -56,7 +56,9 @@ para evaluar otras versiones.
 🧰 Necesitas Python 3.11+, Node.js 24+ y npm. Ejecuta `olympus ui` para abrir Studio.
 `olympus studio` y `olympus profiles` abren la misma interfaz.
 Desde este repositorio puedes sustituir `olympus` por `python -m olympus`.
-Studio prepara React en tu equipo. Si faltan dependencias, npm las descarga en una carpeta temporal.
+Al abrir Studio por primera vez, la aplicación instalada compila la interfaz web con npm en una
+carpeta temporal. En las siguientes aperturas reutiliza los archivos estáticos. Si cambia el código,
+una imagen o el archivo de bloqueo de dependencias, vuelve a compilar. Borrar la caché conserva tus perfiles.
 
 🧪 **Prueba primero.** Usa el catálogo incluido para guardar, aplicar y restaurar perfiles temporales.
 Al cerrar el servidor se descartan. Tu equipo instalado queda intacto.
@@ -67,8 +69,12 @@ olympus ui --sandbox
 
 🌍 **Usa tu equipo global.** Necesitas Olympus y OpenCode en el PATH. Guardar un perfil modifica tu
 biblioteca. Revisa los cambios y confirma **Aplicar al equipo** para cambiar las asignaciones activas.
-Studio consulta las versiones disponibles. Para actualizar, pulsa **Cerrar sesión web**
-y sigue la [guía de actualización en la terminal](../INSTALLATION.md#update-the-cli-and-opencode-together).
+Puedes editar con el catálogo local mientras Studio consulta el perfil de Olympus en OpenCode.
+Si la consulta falla, **Reintentar** actualiza el catálogo y conserva tus cambios. Verifica el
+acceso a los modelos antes de aplicar una selección del catálogo local.
+
+Para actualizar, cierra las notas de la versión, pulsa **Cerrar sesión web** y ejecuta
+`olympus update --execute` en la terminal. Consulta la [guía de actualización](../INSTALLATION.md#update-the-cli-and-opencode-together).
 
 ```sh
 olympus ui

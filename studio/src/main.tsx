@@ -18,13 +18,11 @@ import {
   Rocket,
   RotateCcw,
   Save,
-  Scale,
   ShieldCheck,
   SlidersHorizontal,
   Sun,
   Users,
   X,
-  Zap,
 } from 'lucide-react'
 import { activeName, agents, differences, displayModel, roles, rpc, sandbox, StudioError } from './api'
 import type { Catalog, Library, Pair, Release, Role, Team } from './api'
@@ -268,7 +266,7 @@ function App() {
   const [checking, setChecking] = useState(false)
   const [selection, setSelection] = useState('Current')
   const [draft, setDraft] = useState<Team>()
-  const [undo, setUndo] = useState<Team>()
+  const undo = state?.previous
   const [dialog, setDialog] = useState<Dialog>()
   const [name, setName] = useState('')
   const [next, setNext] = useState('')
@@ -339,7 +337,6 @@ function App() {
       const data = await rpc<Library>('load')
       setState(data)
       select(activeName(data), data)
-      setUndo(undefined)
       if (!sandbox) void check()
       void rpc<Catalog>('catalog')
         .then(setCatalog)
@@ -363,7 +360,6 @@ function App() {
   function mutate(action: string, params: object, selected: string, success: TextKey) {
     void task(action === 'apply' ? 'applying' : 'saving', async () => {
       const data = await rpc<Library>(action, { ...params, revision: state!.revision })
-      if (action === 'apply') setUndo(state!.current)
       setState(data)
       select(selected || activeName(data), data)
       setNotice(success)
@@ -396,8 +392,7 @@ function App() {
       </div>
     )
 
-  const templates = Object.keys(state.templates)
-  const presets = templates.filter((name) => presetIcons.has(templateName(name)))
+  const presets = Object.keys(state.templates)
   const preset = presets.includes(selection)
   const premium = preset && templateName(selection) === 'Premium'
   const variantsFor = (id: string) => catalog?.models[id]?.filter((v) => !preset || !excludedFromPreset(v))
@@ -406,12 +401,13 @@ function App() {
   ).sort()
   function nav(item: string) {
     const Icon = presets.includes(item) ? presetIcons.get(templateName(item))!
-      : item === 'Token Efficient' ? Zap : item === 'Balanced' ? Scale : Layers
+      : Layers
     return (
       <button
         key={item}
         title={title(item)}
         className={'item ' + (selection === item ? 'selected' : '')}
+        aria-current={active === item ? 'true' : undefined}
         aria-pressed={selection === item}
         onClick={() => choose(item)}
       >
@@ -488,6 +484,12 @@ function App() {
           {t.new}
         </button>
         <nav className="model-nav">
+          {active && active !== 'Current' && (
+            <div className="team-summary">
+              <small>{t.inUse} · {presets.includes(active) ? t.preset : t.custom}</small>
+              <strong className="truncate" title={active}>{active}</strong>
+            </div>
+          )}
           {active === 'Current' && (
             <>
               <h3>{t.inUse}</h3>
@@ -496,8 +498,6 @@ function App() {
           )}
           {presets.length > 0 && <h3>{t.presets}</h3>}
           {presets.map(nav)}
-          <h3>{t.templates}</h3>
-          {templates.filter((name) => !presets.includes(name)).map(nav)}
           <h3>{t.profiles}</h3>
           {Object.keys(state.saved).map(nav)}
           {!Object.keys(state.saved).length && (
@@ -638,8 +638,8 @@ function App() {
             <Save />
             {t.saveAs}
           </button>
-          {undo && (
-            <button onClick={() => review('restore')} disabled={dirty}>
+          {undo && differences(state.current, undo).length > 0 && (
+            <button title={t.restore} onClick={() => review('restore')} disabled={dirty}>
               <RotateCcw />
               {t.undo}
             </button>

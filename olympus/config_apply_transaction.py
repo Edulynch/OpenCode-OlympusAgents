@@ -2038,7 +2038,9 @@ def _settings_changed_config(source: Path, record: dict, old_raw: bytes | None, 
     elif change["kind"] == "max_children":
         expected["orchestration"] = {"max_children": change["value"]}
     elif change["kind"] == "reset" and change["mode"] == "profile":
-        expected["overrides"].update(change["assignments"])
+        from . import profiles
+
+        expected = profiles.switched_config(source, old_config, change["assignments"])
     elif change["kind"] == "reset" and change["mode"] == "extension":
         try:
             expected, roles = user_config._change_extension_config(

@@ -54,7 +54,7 @@ class StudioOperations(unittest.TestCase):
             lib.save("Stale", team)
         with self.assertRaises(ValueError):
             self.call("delete", revision=first["revision"], name="Revisión")
-        for name in (" revisión ", "revisión", "Balanced", "Token Efficient", "lite", "PLUS", "Pro",
+        for name in (" revisión ", "revisión", "lite", "PLUS", "Pro",
                      "premium", "__proto__", "x\ny"):
             with self.assertRaises(ValueError):
                 self.call("save", revision=saved["revision"], team=team, name=name)
@@ -92,9 +92,40 @@ class StudioOperations(unittest.TestCase):
             active = self.call("load")
             self.assertEqual(active["current"], active["templates"]["Pro (Olympus 1)"])
             self.assertEqual(active["saved"]["Pro"], data["current"])
+            self.assertEqual(bridge.cli.main(["profiles", "--saved", "Pro", "--execute"]), 0)
+            self.assertEqual(self.call("load")["current"], data["current"])
             self.assertEqual(path.read_bytes(), before)
             download.assert_not_called()
             run.assert_not_called()
+
+    def test_personal_cli_restore_survives_reload_and_ignores_noops(self):
+        data = self.call("load")
+        team = {**data["current"], "kael": {"model": "openai/gpt-6.3-astra", "effort": "medium"}}
+        library = profiles.Library(ROOT)
+        library.save("Mi equipo", team)
+        with self.assertRaises(bridge.cli.CLIError):
+            bridge.cli._profile_result(ROOT, "restore", False)
+        preview = bridge.cli._profile_result(ROOT, None, False, "MI EQUIPO")
+        self.assertEqual(preview["assignments"], team)
+        self.assertFalse(user_config.config_path().exists())
+        self.assertEqual(bridge.cli.main(["profiles", "--saved", "Mi equipo", "--execute"]), 0)
+        listing = bridge.cli._profile_result(ROOT, "list", False)
+        self.assertTrue(listing["active_saved"])
+        self.assertEqual(listing["active"], "Mi equipo")
+        self.assertEqual(listing["saved"], ["Mi equipo"])
+        before = user_config.config_path().read_bytes()
+        self.assertEqual(bridge.cli.main(["profiles", "--saved", "Mi equipo", "--execute"]), 0)
+        self.assertEqual(bridge.cli.main(["profiles", "restore"]), 0)
+        self.assertEqual(user_config.config_path().read_bytes(), before)
+        self.assertEqual(self.call("load")["previous"], data["current"])
+        self.assertEqual(bridge.cli.main(["profiles", "restore", "--execute"]), 0)
+        restored = self.call("load")
+        self.assertEqual(restored["current"], data["current"])
+        self.assertEqual(restored["previous"], team)
+        library.delete("Mi equipo")
+        self.assertEqual(self.call("load")["previous"], team)
+        with self.assertRaises(bridge.cli.CLIError):
+            bridge.cli._profile_result(ROOT, None, True, "Mi equipo")
 
     def test_invalid_pairs_stale_preview_and_malformed_storage_fail_closed(self):
         data = self.call("load")
@@ -102,7 +133,7 @@ class StudioOperations(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call("validate", team=bad)
         with self.assertRaises(ValueError):
-            self.call("apply", team=data["templates"]["Balanced"], previous={}, revision=data["revision"])
+            self.call("apply", team=data["templates"]["Pro"], previous={}, revision=data["revision"])
         self.assertFalse(user_config.config_path().exists())
         path = profiles.Library(ROOT).path
         path.write_bytes(b'{"schema_version":1,"profiles":{},"profiles":{}}')

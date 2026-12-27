@@ -138,11 +138,12 @@ def parser() -> Parser:
     codex.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     profiles = commands.add_parser(
         "profiles", help="choose a global OpenCode team or open Olympus Studio", allow_abbrev=False,
-        description="List or preview built-in model profiles for all six global OpenCode roles. "
+        description="List or preview model profiles for all six global OpenCode roles. "
                     "Without a name, open Studio in your browser (Node.js 24+ and npm).",
     )
-    profiles.add_argument("profile", nargs="?", type=str.lower, choices=("list", *map(str.lower, PRESETS)),
-                          help="list presets or preview one by name, case insensitive")
+    profiles.add_argument("profile", nargs="?", type=str.lower, choices=("list", "restore", *map(str.lower, PRESETS)),
+                          help="list profiles, preview a preset or restore the previous team")
+    profiles.add_argument("--saved", metavar="NAME", help="select a personal Studio profile by name")
     mode = profiles.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="preview a named preset (default)")
     mode.add_argument("--execute", action="store_true", help="apply the named preset to the global Olympus team")
@@ -1158,24 +1159,40 @@ def _emit_native_output_summary(data: dict) -> None:
         print(notice)
 
 
-def _profile_result(source: Path, choice: str, execute: bool) -> dict:
-    from . import models_catalog, profiles
+def _profile_result(source: Path, choice: str | None, execute: bool, saved: str | None = None) -> dict:
+    from . import models_catalog, profiles, user_config
 
-    # CLI names always refer to built-ins, even if a personal Studio profile has the same name.
     teams = profiles.templates(source)
     previous = profiles.current(source)
+    if choice == "list" or saved is not None:
+        library = profiles.Library(source).saved
+    if choice in ("list", "restore"):
+        restore = user_config.read_config(source).get("previous_profile")
     if choice == "list":
         active = next((name for name, team in teams.items() if team == previous), None)
-        return {"scope": "global", "profiles": list(profiles.PRESETS), "active": active}
-    name = next(name for name in profiles.PRESETS if name.lower() == choice)
-    team = teams[name]
+        personal = next((name for name, team in library.items() if team == previous), None)
+        return {"scope": "global", "profiles": list(teams), "saved": list(library),
+                "active": active or personal, "active_saved": not active and personal is not None,
+                "can_restore": bool(restore and restore != previous)}
+    if saved is not None:
+        name = next((key for key in library if key.casefold() == saved.casefold()), None)
+        if name is None:
+            raise CLIError("Unknown personal profile. Run 'olympus profiles list'.", 2)
+        team = library[name]
+    elif choice == "restore":
+        if not restore:
+            raise CLIError("No previous global profile to restore.", 2)
+        name, team = "Restore", restore
+    else:
+        name = next(name for name in teams if name.lower() == choice)
+        team = teams[name]
     if execute:
         changed = profiles.apply(source, team, previous, warn_unverified=True)
     else:
         profiles.validate(source, team, warn_unverified=True)
         changed = False
     unknown = models_catalog.unknown_models().intersection(pair["model"] for pair in team.values())
-    return {"scope": "global", "profile": name, "assignments": team,
+    return {"scope": "global", "profile": name, "personal": saved is not None, "assignments": team,
             "changes": [role for role in team if previous[role] != team[role]],
             "preview_only": not execute, "changed": changed, "unverified_models": sorted(unknown)}
 
@@ -1186,17 +1203,26 @@ def _emit_human_summary(response: dict) -> None:
     if operation == "profiles" and result == "ok":
         if "profiles" in data:
             print("OpenCode model presets: " + ", ".join(data["profiles"]))
-            print("Global team: " + (data["active"] or "Custom"))
+            print("Personal profiles: " + (", ".join(data["saved"]) or "—"))
+            print("Global team: " + (data["active"] or "Custom") + (" (personal)" if data["active_saved"] else ""))
+            if data["saved"]:
+                print('Preview a personal team with olympus profiles --saved "NAME".')
+            if data["can_restore"]:
+                print("Preview the previous team with olympus profiles restore.")
             print("Preview with 'olympus profiles <name>'. Open Studio with 'olympus profiles'.")
             return
         name = data["profile"]
         state = "Preview" if data["preview_only"] else "Applied" if data["changed"] else "Already active"
-        print(f"{state} · {name} · Global OpenCode team")
+        label = f"{name} (personal)" if data["personal"] else name
+        print(f"{state} · {label} · Global OpenCode team")
         _emit_assignments([{"role": role, "profile": name, **pair}
                            for role, pair in data["assignments"].items()])
         if data["preview_only"] and data["changes"]:
             print("Changes: " + ", ".join(data["changes"]))
-            print(f"Apply with 'olympus profiles {name.lower()} --execute'.")
+            if data["personal"]:
+                print("Repeat the same --saved command with --execute to apply.")
+            else:
+                print(f"Apply with 'olympus profiles {name.lower()} --execute'.")
         elif data["preview_only"]:
             print("Already active. No changes needed.")
         elif data["changed"]:
@@ -1786,12 +1812,14 @@ def _main(argv: list[str] | None = None) -> int:
         if args.command == "profiles":
             options = (args.codex_target, args.codex_host, args.codex_previous,
                        args.codex_evidence, args.codex_candidate)
-            if (args.execute or args.dry_run) and args.profile in (None, "list"):
+            if args.saved is not None and args.profile:
+                raise CLIError("Use --saved alone, without a preset, list or restore.", 2)
+            if args.saved is None and (args.execute or args.dry_run) and args.profile in (None, "list"):
                 raise CLIError("Use --execute or --dry-run with a named OpenCode preset.", 2)
-            if args.profile:
+            if args.profile or args.saved is not None:
                 if args.web or args.no_browser or args.sandbox or any(value is not None for value in options):
                     raise CLIError("Studio options cannot be combined with a model preset or list.", 2)
-                response["data"] = _profile_result(source, args.profile, args.execute)
+                response["data"] = _profile_result(source, args.profile, args.execute, args.saved)
                 output(response, args.json)
                 return 0
             if args.json:

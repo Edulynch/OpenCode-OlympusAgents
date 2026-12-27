@@ -8,8 +8,6 @@ from pathlib import Path
 from . import models_catalog, source_edit, user_config as prefs
 
 
-EFFICIENT = "Token Efficient"
-BALANCED = "Balanced"
 PREMIUM = "Premium"
 PREMIUM_MODEL = "openai/gpt-6.3-astra"
 PREMIUM_EFFORTS = {
@@ -43,18 +41,6 @@ def _team(pairs: dict) -> dict:
 
 
 def templates(source: Path, saved=()) -> dict:
-    efficient = {
-        **dict.fromkeys(("kael", "atlas", "talos"), ("openai/gpt-6.2-sol", "high")),
-        **dict.fromkeys(("kovan", "veyra", "vera"), (_LUNA, "max")),
-    }
-    balanced = {
-        "kael": ("openai/gpt-6.3-astra", "medium"),
-        "atlas": ("openai/gpt-6.2-sol", "medium"),
-        "kovan": ("openai/gpt-6.1-terra", "medium"),
-        "talos": ("openai/gpt-6.1-terra", "medium"),
-        "vera": ("openai/gpt-6.2-sol", "high"),
-        "veyra": ("openai/gpt-6-luna", "low"),
-    }
     # Only disambiguate template labels. Existing personal names and files stay intact.
     taken = {name.casefold() for name in saved}
     result = {}
@@ -65,7 +51,7 @@ def templates(source: Path, saved=()) -> dict:
             label = f"{name} (Olympus {suffix})"
             suffix += 1
         result[label] = _team(pairs)
-    return {**result, EFFICIENT: _team(efficient), BALANCED: _team(balanced)}
+    return result
 
 
 def current(source: Path) -> dict:
@@ -97,7 +83,7 @@ def validate(source: Path, assignments: dict, *, warn_unverified: bool = False) 
 
 
 def _check_names(names):
-    used = {s.casefold() for s in (CURRENT, EFFICIENT, BALANCED, "Configuración actual", "__proto__")}
+    used = {s.casefold() for s in (CURRENT, "Configuración actual", "__proto__")}
     for name in names:
         if not name or name != name.strip() or len(name) > 48 or not name.isprintable():
             raise ValueError("Use a profile name with 1–48 visible characters.")
@@ -164,6 +150,16 @@ class Library:
         self.saved = json.loads(encoded)["profiles"]
 
 
+def switched_config(source: Path, old: dict, assignments: dict) -> dict:
+    """Derive the same single restore point for publication and transaction replay."""
+    previous = {}
+    for row in prefs._canonical_rows(source):
+        role = row["role"]
+        model, effort = prefs._effective_assignment(source, row, old["overrides"].get(role, {}), {})
+        previous[role] = {"model": model, "effort": effort}
+    return {**old, "overrides": {**old["overrides"], **assignments}, "previous_profile": previous}
+
+
 def apply(source: Path, assignments: dict, previous: dict, *, warn_unverified: bool = False) -> bool:
     """Publish all six assignments together using the global settings recovery journal."""
     validate(source, assignments, warn_unverified=warn_unverified)
@@ -181,7 +177,7 @@ def apply(source: Path, assignments: dict, previous: dict, *, warn_unverified: b
             raise ValueError("Global assignments changed. Reload and review the new values.")
         if previous == assignments:
             return False
-        config = {**old, "overrides": {**old["overrides"], **assignments}}
+        config = switched_config(source, old, assignments)
         encoded = (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
         roles = sorted(assignments)
         installed = prefs._prepare_installed_reset(source, root, config, roles)

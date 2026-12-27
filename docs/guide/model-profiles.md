@@ -45,7 +45,7 @@ olympus profiles list
 Start a new Olympus session. Extensions, parallelism and project settings stay
 intact. Project overrides take priority. The list identifies the global team by
 matching all six assignments. A per-role edit can make it show as `Custom`.
-The CLI selects the four built-in presets. Manage personal copies in Studio.
+The CLI selects both official and personal profiles.
 
 You choose the preset. Olympus never switches teams based on task difficulty.
 See the [selection method by role](seleccion-de-modelos-por-rol.md) in Spanish
@@ -119,7 +119,7 @@ Both choices survive a reload. A new port uses your browser language and system 
 1. 💾 Use **Create profile** to snapshot your global team or **Duplicate** to copy a template.
    **Save changes** edits your saved copy. The **…** menu lets you rename or delete it.
 2. 🔍 **Review and apply** shows the differences. Confirm to apply all six assignments.
-   **Restore** recalls the last active team during this session. Start a new OpenCode session.
+   **Restore** recalls the last active team even after restarting Studio. Start a new OpenCode session.
 
 Studio stores named profiles in `profiles.json` beside your global preferences.
 Applying a profile writes explicit models and variants. Project overrides keep priority.
@@ -129,7 +129,7 @@ Studio checks GitHub for OlympusAgents updates and reads OpenCode's model list w
 
 ## Model presets in Studio
 
-Choose **Lite**, **Plus**, **Pro** or **Premium** under **Model presets**.
+Choose **Lite**, **Plus**, **Pro** or **Premium** under **Official profiles**.
 All four exclude Fast and Persistent. Premium lets you adjust only
 the reasoning effort for each role. Use
 **Duplicate** to customize a copy. If you already had a personal profile
@@ -138,28 +138,23 @@ named Plus, for example, it keeps its name and the built-in preset appears as
 
 <a id="terminal"></a>
 
-## Other templates in the terminal
+## Personal profiles and recovery
 
-Studio also keeps two templates. To use either from the terminal, choose one
-of the options below.
+Save a copy under **My profiles**. Use its full name with `--saved`, even if it matches an official profile.
+Commands without `--execute` preview the changes.
 
-| If you want to… | Choose |
-| --- | --- |
-| ⚡ Save tokens with Luna in three roles | [Token Efficient](#efficient) · Studio |
-| ⚖️ Combine Astra, Sol, Terra and Luna | [Balanced](#balanced) · in testing |
+```sh
+olympus profiles --saved "My team"
+olympus profiles --saved "My team" --execute
+olympus profiles restore
+olympus profiles restore --execute
+```
 
-> ⚠️ **Before you switch**
->
-> Both profiles keep your extensions and orchestration settings.
->
-> 💾 Want to restore your settings later? Run `olympus config list --scope global` and back up the
-> preferences file it lists, if present.
-
-<a id="efficient"></a>
-
-## ⚡ Token Efficient
-
-Select Token Efficient in Studio for Sol High on Kael, Atlas and Talos and Luna Max on the other roles.
+Each profile switch retains one previous team, including model and effort for each role.
+Restoring swaps the teams. Previewing, cancelling or applying an identical team preserves the snapshot.
+The sandbox discards changes when the server closes.
+Balanced and Token Efficient have retired as templates. Their assignments remain as current settings.
+Use **Save as…** to keep a named copy before switching.
 
 ### Restore defaults
 
@@ -172,30 +167,6 @@ olympus config reset --models --scope global
 ```
 
 [✅ Check your settings](#verify)
-
-<a id="balanced"></a>
-
-## ⚖️ Balanced
-
-You’ll need access to all four models. This profile may use more tokens.
-
-📋 Run all 12 commands in order. Each pair sets one agent’s effort and model without resetting other
-preferences. Stop if a command fails.
-
-```sh
-olympus kael set-effort medium --scope global
-olympus kael set-model openai/gpt-6.3-astra --scope global
-olympus atlas set-effort medium --scope global
-olympus atlas set-model openai/gpt-6.2-sol --scope global
-olympus veyra set-effort low --scope global
-olympus veyra set-model openai/gpt-6-luna --scope global
-olympus kovan set-effort medium --scope global
-olympus kovan set-model openai/gpt-6.1-terra --scope global
-olympus vera set-effort high --scope global
-olympus vera set-model openai/gpt-6.2-sol --scope global
-olympus talos set-effort medium --scope global
-olympus talos set-model openai/gpt-6.1-terra --scope global
-```
 
 <a id="verify"></a>
 

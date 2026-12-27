@@ -55,7 +55,7 @@ test('web sandbox uses the Python bridge and forgets the session on close', asyn
     await page.getByText('Aplicar al equipo').click()
     await page.getByText('Restaurar', { exact: true }).click()
     await page.getByText('Aplicar al equipo').click()
-    await page.getByRole('button', { name: /Balanced/ }).click()
+    await page.getByRole('button', { name: /^Lite/ }).click()
     await page.getByText('Guardar como…').click()
     await page.getByLabel('Nombre del perfil').fill('Equipo sandbox')
     await page.getByText('Guardar perfil').click()

@@ -162,6 +162,17 @@ h3 {
   color: #91a8ce;
   margin: 31px 12px 11px;
 }
+.team-summary {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  background: #153d44;
+  color: #effff9;
+  border-radius: 9px;
+}
+.team-summary small {
+  color: #89e9c6;
+}
 .item {
   height: 46px;
   width: 100%;

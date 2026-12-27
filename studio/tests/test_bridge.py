@@ -54,7 +54,8 @@ class StudioOperations(unittest.TestCase):
             lib.save("Stale", team)
         with self.assertRaises(ValueError):
             self.call("delete", revision=first["revision"], name="Revisión")
-        for name in (" revisión ", "revisión", "Balanced", "Token Efficient", "premium", "__proto__", "x\ny"):
+        for name in (" revisión ", "revisión", "Balanced", "Token Efficient", "lite", "PLUS", "Pro",
+                     "premium", "__proto__", "x\ny"):
             with self.assertRaises(ValueError):
                 self.call("save", revision=saved["revision"], team=team, name=name)
         renamed = self.call("save", revision=saved["revision"], name="Trabajo", team=team, replace="Revisión")
@@ -62,19 +63,38 @@ class StudioOperations(unittest.TestCase):
         self.assertEqual({}, self.call("delete", revision=renamed["revision"], name="Trabajo")["saved"])
         self.assertFalse(user_config.config_path().exists())
 
-    def test_existing_custom_premium_is_preserved(self):
+    def test_existing_personal_names_survive_new_presets(self):
         team = self.call("load")["current"]
         path = self.folder / "profiles.json"
-        path.write_text(json.dumps({"schema_version": 1, "profiles": {"Premium": team}}))
+        saved = dict.fromkeys(("lite", "Lite (Olympus 1)", "PLUS", "Pro", "Premium"), team)
+        path.write_text(json.dumps({"schema_version": 1, "profiles": saved}))
         before = path.read_bytes()
         data = self.call("load")
-        self.assertEqual(data["saved"]["Premium"], team)
-        self.assertNotIn("Premium", data["templates"])
-        self.assertIn(profiles.templates(ROOT)["Premium"], data["templates"].values())
+        self.assertEqual(data["saved"], saved)
+        originals = profiles.templates(ROOT)
+        for name in ("Lite", "Plus", "Pro", "Premium"):
+            label = f"{name} (Olympus {2 if name == 'Lite' else 1})"
+            self.assertNotIn(name, data["templates"])
+            self.assertEqual(data["templates"][label], originals[name])
         self.assertEqual(before, path.read_bytes())
         renamed = self.call("save", revision=data["revision"], name="Personal", replace="Premium", team=team)
         self.assertIn("Premium", renamed["templates"])
-        self.assertEqual({"Personal": team}, renamed["saved"])
+        saved["Personal"] = saved.pop("Premium")
+        self.assertEqual(saved, renamed["saved"])
+
+    def test_cli_preset_and_studio_share_assignments_without_overwriting_saved_names(self):
+        data = self.call("load")
+        path = self.folder / "profiles.json"
+        path.write_text(json.dumps({"schema_version": 1, "profiles": {"Pro": data["current"]}}))
+        before = path.read_bytes()
+        with patch.object(bridge.models_catalog, "_download") as download, patch.object(bridge, "run") as run:
+            self.assertEqual(bridge.cli.main(["profiles", "pro", "--execute"]), 0)
+            active = self.call("load")
+            self.assertEqual(active["current"], active["templates"]["Pro (Olympus 1)"])
+            self.assertEqual(active["saved"]["Pro"], data["current"])
+            self.assertEqual(path.read_bytes(), before)
+            download.assert_not_called()
+            run.assert_not_called()
 
     def test_invalid_pairs_stale_preview_and_malformed_storage_fail_closed(self):
         data = self.call("load")

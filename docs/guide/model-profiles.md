@@ -2,6 +2,55 @@
 
 [🧩 Meet the six agents](../../README.md#the-team) · [🌐 Español](perfiles-de-modelos.md)
 
+Choose a six-agent OpenCode team. Each preset fixes the model and reasoning
+effort for every role until you change them. Responsibilities and permissions
+stay the same. Atlas remains read-only with delegation disabled.
+
+## Lite, Plus, Pro and Premium
+
+The matrix uses **Luna** (`openai/gpt-6-luna`) and **Astra** (`openai/gpt-6.3-astra`).
+Each cell shows the model and reasoning effort.
+
+| Role | Lite | Plus | Pro | Premium |
+| --- | --- | --- | --- | --- |
+| Kael | Luna medium | Luna medium | Astra low | Astra low |
+| Atlas | Astra low | Astra low | Astra low | Astra low |
+| Kovan | Luna high | Luna high | Luna high | Astra medium |
+| Veyra | Luna max | Astra low | Astra low | Astra low |
+| Vera | Luna high | Luna high | Luna high | Astra low |
+| Talos | Luna low | Astra low | Astra low | Astra low |
+
+In the current source, check that `olympus profiles --help` includes `lite`. From
+the repository with Python 3.11+ you can use `python -B -m olympus` in place of
+`olympus`. The terminal works without Node.js. Both commands below are read-only.
+
+```sh
+olympus profiles list
+olympus profiles plus
+```
+
+Replace `plus` with `lite`, `pro` or `premium`. The preview shows the six assignments
+and which roles would change. It also accepts `--dry-run`. Add `--json` for scripts.
+If the local catalog does not recognize a model, check your access before applying.
+Olympus keeps the exact model ID.
+
+To return to a custom setup later, save it first with **Create profile** in Studio.
+Apply the chosen preset in one global operation.
+
+```sh
+olympus profiles plus --execute
+olympus profiles list
+```
+
+Start a new Olympus session. Extensions, parallelism and project settings stay
+intact. Project overrides take priority. The list identifies the global team by
+matching all six assignments. A per-role edit can make it show as `Custom`.
+The CLI selects the four built-in presets. Manage personal copies in Studio.
+
+You choose the preset. Olympus never switches teams based on task difficulty.
+See the [selection method by role](seleccion-de-modelos-por-rol.md) in Spanish
+to evaluate other versions.
+
 ## 🌐 Olympus Studio Web
 
 🧰 Use Python 3.11+, Node.js 24+ and npm. Check for `--web` in `olympus profiles --help`.
@@ -76,25 +125,23 @@ Studio stores named profiles in `profiles.json` beside your global preferences.
 Applying a profile writes explicit models and variants. Project overrides keep priority.
 Studio checks GitHub for OlympusAgents updates and reads OpenCode's model list without sending prompts.
 
-## Premium in Studio
+<a id="premium-in-studio"></a>
 
-Open `olympus profiles --web` and select **Premium**. This template fixes all
-six roles to GPT-6.3 Astra. Only reasoning effort varies. Kael and Vera use
-High, Atlas and Talos XHigh, Kovan Medium and Veyra Low. Adjust the efforts
-and review the changes before applying. A saved copy is an editable personal
-profile.
+## Model presets in Studio
 
-Each release pins the model so refreshing the catalog cannot silently
-change the team. Check access before applying. An existing personal profile
-named Premium keeps its name and the template gets an Olympus suffix.
-Premium is experimental and leaves the default team unchanged.
+Choose **Lite**, **Plus**, **Pro** or **Premium** under **Model presets**.
+All four exclude Fast and Persistent. Premium lets you adjust only
+the reasoning effort for each role. Use
+**Duplicate** to customize a copy. If you already had a personal profile
+named Plus, for example, it keeps its name and the built-in preset appears as
+**Plus (Olympus 1)**. Catalog refreshes leave the matrix and active team unchanged.
 
 <a id="terminal"></a>
 
-## ⌨️ Terminal
+## Other templates in the terminal
 
-Already [installed Olympus](../../README.md#fast-install)? Pick **one profile** and copy its command
-block into your terminal.
+Studio also keeps two templates. To use either from the terminal, choose one
+of the options below.
 
 | If you want to… | Choose |
 | --- | --- |
@@ -155,10 +202,11 @@ olympus config list --scope global
 olympus doctor --scope global
 ```
 
-- 🧩 Compare all six models and effort levels with the [team table](../../README.md#the-team).
+- 🧩 Review all six assignments with `olympus agents list --scope global`.
 - 🩺 When you see `doctor: ok`, open a new OpenCode session.
 - 🔧 If the switch stops midway, fix the error and repeat the block or [return to Token Efficient](#efficient).
   If the CLI reports pending recovery, follow the [installation guide](../INSTALLATION.md) before continuing.
 
-🧪 Profile switching verified on Windows with PowerShell 7, Olympus v0.18.2 and OpenCode v2.5.1.
-Local checks don’t verify model access.
+🧪 All four presets were checked on Windows using a disposable installation and
+Studio's sandbox. Local checks cover assignments and agent files. Provider
+access requires separate verification.

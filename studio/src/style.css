@@ -553,6 +553,15 @@ dialog,
     font-size: 26px;
   }
 }
+@media (max-height: 920px) {
+  .model-nav h3 {
+    margin: 18px 12px 7px;
+  }
+  .model-nav .item {
+    height: 38px;
+    margin-bottom: 2px;
+  }
+}
 @media (max-height: 740px) {
   .brand {
     padding-bottom: 16px;

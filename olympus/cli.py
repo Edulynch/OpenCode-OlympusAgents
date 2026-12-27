@@ -55,7 +55,7 @@ class RootParser(Parser):
             "More commands:\n"
             "  install, uninstall          Manage global OpenCode resources. See olympus codex --help.\n"
             "  opencode assess             Inspect an OpenCode agent listing offline\n"
-            "  agents, models, config      View or configure models and settings\n"
+            "  agents, models, config      Manage settings. Use olympus profiles list for presets.\n"
             "  status, completion, help    Read metadata, set up completion, or see help\n"
             "  olympus veyra set-effort high  Change an agent's reasoning effort\n"
             "  olympus config reset --scope global  Restore inherited preferences\n"
@@ -84,6 +84,8 @@ def _add_reset_options(command: argparse.ArgumentParser) -> None:
 
 
 def parser() -> Parser:
+    from .profiles import PRESETS
+
     root = RootParser(
         prog="olympus",
         allow_abbrev=False,
@@ -135,9 +137,17 @@ def parser() -> Parser:
     codex.add_argument("--execute", action="store_true", help="apply setup changes or perform isolated login/logout")
     codex.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     profiles = commands.add_parser(
-        "profiles", help="open Olympus Studio in your browser", allow_abbrev=False,
-        description="Manage model profiles in your browser on loopback. Requires Node.js 24+ and npm.",
+        "profiles", help="choose a global OpenCode team or open Olympus Studio", allow_abbrev=False,
+        description="List or preview built-in model profiles for all six global OpenCode roles. "
+                    "Without a name, open Studio in your browser (Node.js 24+ and npm).",
     )
+    profiles.add_argument("profile", nargs="?", type=str.lower, choices=("list", *map(str.lower, PRESETS)),
+                          help="list presets or preview one by name, case insensitive")
+    mode = profiles.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="preview a named preset (default)")
+    mode.add_argument("--execute", action="store_true", help="apply the named preset to the global Olympus team")
+    profiles.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
+                          help="print the list or named preset result as JSON")
     profiles.add_argument("--web", action="store_true", help="open Studio in your browser (default)")
     profiles.add_argument("--sandbox", action="store_true", help="use disposable profiles without changing OpenCode")
     profiles.add_argument("--no-browser", action="store_true", help="print the private web link instead of opening it")
@@ -146,7 +156,7 @@ def parser() -> Parser:
     profiles.add_argument("--codex-previous", type=Path, help="trusted previous checkout for Codex rollback")
     profiles.add_argument("--codex-evidence", type=Path, help="reviewed external integration snapshot")
     profiles.add_argument("--codex-candidate", help="expected candidate ID for that snapshot")
-    _set_help(profiles, profiles.description, "olympus profiles --web --sandbox")
+    _set_help(profiles, profiles.description, "olympus profiles plus  (add --execute to apply)")
     help_command = commands.add_parser(
         "help", help="show the command map and examples", allow_abbrev=False,
         description="Show common commands and how to find detailed command help. No files are changed.",
@@ -1054,7 +1064,7 @@ def _emit_assignments(rows: list[dict]) -> None:
             if effort_source != source:
                 source += f"; effort: {effort_source}"
         else:
-            source = row["family"]
+            source = row.get("profile") or row["family"]
         print(f"  {row['role']:<8}  {model:<{width}}  {row['effort']:<{effort_width}}  {source}")
 
 
@@ -1148,9 +1158,50 @@ def _emit_native_output_summary(data: dict) -> None:
         print(notice)
 
 
+def _profile_result(source: Path, choice: str, execute: bool) -> dict:
+    from . import models_catalog, profiles
+
+    # CLI names always refer to built-ins, even if a personal Studio profile has the same name.
+    teams = profiles.templates(source)
+    previous = profiles.current(source)
+    if choice == "list":
+        active = next((name for name, team in teams.items() if team == previous), None)
+        return {"scope": "global", "profiles": list(profiles.PRESETS), "active": active}
+    name = next(name for name in profiles.PRESETS if name.lower() == choice)
+    team = teams[name]
+    if execute:
+        changed = profiles.apply(source, team, previous, warn_unverified=True)
+    else:
+        profiles.validate(source, team, warn_unverified=True)
+        changed = False
+    unknown = models_catalog.unknown_models().intersection(pair["model"] for pair in team.values())
+    return {"scope": "global", "profile": name, "assignments": team,
+            "changes": [role for role in team if previous[role] != team[role]],
+            "preview_only": not execute, "changed": changed, "unverified_models": sorted(unknown)}
+
+
 def _emit_human_summary(response: dict) -> None:
     operation, result = response.get("operation", "Olympus"), response.get("result", "unknown")
     context, data = response.get("context", {}), response.get("data", {})
+    if operation == "profiles" and result == "ok":
+        if "profiles" in data:
+            print("OpenCode model presets: " + ", ".join(data["profiles"]))
+            print("Global team: " + (data["active"] or "Custom"))
+            print("Preview with 'olympus profiles <name>'. Open Studio with 'olympus profiles'.")
+            return
+        name = data["profile"]
+        state = "Preview" if data["preview_only"] else "Applied" if data["changed"] else "Already active"
+        print(f"{state} · {name} · Global OpenCode team")
+        _emit_assignments([{"role": role, "profile": name, **pair}
+                           for role, pair in data["assignments"].items()])
+        if data["preview_only"] and data["changes"]:
+            print("Changes: " + ", ".join(data["changes"]))
+            print(f"Apply with 'olympus profiles {name.lower()} --execute'.")
+        elif data["preview_only"]:
+            print("Already active. No changes needed.")
+        elif data["changed"]:
+            print("Start a new Olympus session to use these settings.")
+        return
     if result == "ok" and "removed_preferences" in data:
         removed = data["removed_preferences"]
         if removed:
@@ -1733,13 +1784,21 @@ def _main(argv: list[str] | None = None) -> int:
             print(cli_parser.format_help(), end="")
             return 0
         if args.command == "profiles":
+            options = (args.codex_target, args.codex_host, args.codex_previous,
+                       args.codex_evidence, args.codex_candidate)
+            if (args.execute or args.dry_run) and args.profile in (None, "list"):
+                raise CLIError("Use --execute or --dry-run with a named OpenCode preset.", 2)
+            if args.profile:
+                if args.web or args.no_browser or args.sandbox or any(value is not None for value in options):
+                    raise CLIError("Studio options cannot be combined with a model preset or list.", 2)
+                response["data"] = _profile_result(source, args.profile, args.execute)
+                output(response, args.json)
+                return 0
             if args.json:
                 raise CLIError("Studio does not support --json.", 2)
             if args.source is not None:
                 raise CLIError("Studio manages the installed global team. Omit --source.", 2)
             from . import studio_web
-            options = (args.codex_target, args.codex_host, args.codex_previous,
-                       args.codex_evidence, args.codex_candidate)
             if any(value is not None for value in options):
                 for flag in ("--codex-target", "--codex-host", "--codex-previous",
                              "--codex-evidence", "--codex-candidate"):
@@ -2009,8 +2068,8 @@ def _main(argv: list[str] | None = None) -> int:
                 target = str(getattr(args, "target", "unknown"))
                 message = ("Project config apply interrupted; inspect and explicitly recover the pending project state "
                            f"with config recover --scope project --target {target}.")
-        elif locals().get("reset", False):
-            message = ("Global OpenCode preference reset interrupted. Inspect pending state with "
+        elif locals().get("reset", False) or response.get("operation") == "profiles":
+            message = ("Global OpenCode preference change interrupted. Inspect pending state with "
                        "olympus config recover --scope global --harness opencode.")
         elif response.get("operation") in ("install", "uninstall"):
             if response.get("data", {}).get("engine", "not_started") == "not_started":

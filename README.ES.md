@@ -87,21 +87,19 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 
 🧭 En **OpenCode**, **Kael** coordina a cuatro especialistas. 🗺️ **Atlas** planifica en modo de solo lectura.
 
-| Agente | Rol | Tarea | ⚡ Token Efficient | ⚖️ Equilibrado |
-| --- | --- | --- | --- | --- |
-| **🧭 Kael** | Orquestador | Coordina y valida la entrega. | gpt-6.2-sol · high | gpt-6.3-astra · medium |
-| **🗺️ Atlas** | Planificador | Prepara un plan de solo lectura. | gpt-6.2-sol · high | gpt-6.2-sol · medium |
-| **🔎 Veyra** | Explorador | Busca código y documentación. | gpt-6-luna · max | gpt-6-luna · low |
-| **💻 Kovan** | Desarrollador | Implementa y ejecuta pruebas. | gpt-6-luna · max | gpt-6.1-terra · medium |
-| **⚖️ Vera** | Revisora | Detecta errores y regresiones. | gpt-6-luna · max | gpt-6.2-sol · high |
-| **🛡️ Talos** | Centinela | Evalúa riesgos de seguridad. | gpt-6.2-sol · high | gpt-6.1-terra · medium |
+| Agente | Rol | Tarea | Modelo y esfuerzo predeterminados |
+| --- | --- | --- | --- |
+| **🧭 Kael** | Orquestador | Coordina y valida la entrega. | gpt-6.2-sol · high |
+| **🗺️ Atlas** | Planificador | Prepara un plan sin delegar. | gpt-6.2-sol · high |
+| **🔎 Veyra** | Explorador | Busca código y documentación. | gpt-6-luna · max |
+| **💻 Kovan** | Desarrollador | Implementa y ejecuta pruebas. | gpt-6-luna · max |
+| **⚖️ Vera** | Revisora | Detecta errores y regresiones. | gpt-6-luna · max |
+| **🛡️ Talos** | Centinela | Evalúa riesgos de seguridad. | gpt-6.2-sol · high |
 
-[🎛️ Elige un perfil y copia los comandos →](docs/guide/perfiles-de-modelos.md)
-
-- ⚡ **Token Efficient** usa Luna para explorar, implementar y revisar cambios.
-  Es el [perfil predeterminado](olympus/core/models.toml).
-- ⚖️ **Equilibrado** (en pruebas) combina Astra, Sol, Terra y Luna. Puede consumir más tokens incluso
-  con menos esfuerzo de razonamiento.
+**En el código actual**, elige [Lite, Plus, Pro o Premium](docs/guide/perfiles-de-modelos.md)
+para los seis agentes en Studio o desde la terminal. `olympus profiles list` muestra el equipo global.
+`olympus profiles plus` permite revisar Plus y `olympus profiles plus --execute` lo aplica.
+El [equipo predeterminado](olympus/core/models.toml) sigue siendo Token Efficient.
 
 <a id="studio-web"></a>
 

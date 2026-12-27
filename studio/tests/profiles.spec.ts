@@ -11,12 +11,18 @@ test.beforeEach(async ({ page }) => {
     talos: pair('6.1-terra', 'medium'),
   }
   const luna = pair('6-luna', 'max')
+  const astra = pair('6.3-astra', 'low')
+  const pro = {
+    kael: astra, atlas: astra, kovan: pair('6-luna', 'high'),
+    veyra: astra, vera: pair('6-luna', 'high'), talos: astra,
+  }
   const saved: Record<string, typeof balanced> = {
     Desarrollo: { ...balanced, kovan: luna },
     'Revisión de código': { ...balanced, vera: luna },
+    Pro: { ...balanced, atlas: luna },
   }
   const state = {
-    templates: { 'Token Efficient': { ...balanced, kovan: luna, vera: luna }, Balanced: balanced },
+    templates: { 'Pro (Olympus 1)': pro, 'Token Efficient': { ...balanced, kovan: luna, vera: luna }, Balanced: balanced },
     saved,
     current: balanced,
     installed: 'v0.18.4',
@@ -30,6 +36,8 @@ test.beforeEach(async ({ page }) => {
       ['low', 'medium', 'high', 'max', ...(model.endsWith('astra') ? ['persistent'] : [])],
     ]),
   )
+  models['openai/gpt-6.3-astra-fast'] = ['low']
+  models['fixture/special'] = ['persistent']
   await page.route('**/api', async route => {
     const r = route.request().postDataJSON()
     function respond() {
@@ -61,6 +69,24 @@ test.beforeEach(async ({ page }) => {
     }
     await route.fulfill({ json: { data: respond() } })
   })
+})
+test('the preset excludes Fast and Persistent without restricting a personal namesake', async ({ page }) => {
+  await page.goto('/')
+  const model = page.getByLabel('Kael modelo')
+  const effort = page.getByLabel('Kael razonamiento')
+  const fast = model.locator('option[value$="-fast"]')
+  const special = model.locator('option[value="fixture/special"]')
+  const persistent = effort.locator('option[value="persistent"]')
+  await page.getByRole('button', { name: 'Pro (Olympus 1)', exact: true }).click()
+  await expect(effort).toHaveValue('low')
+  await expect(fast).toHaveCount(0)
+  await expect(special).toHaveCount(0)
+  await expect(persistent).toHaveCount(0)
+  await page.getByRole('button', { name: 'Pro', exact: true }).click()
+  await expect(effort).toHaveValue('medium')
+  await expect(fast).toHaveCount(1)
+  await expect(special).toHaveCount(1)
+  await expect(persistent).toHaveCount(1)
 })
 test('preview, cancel, apply and restore', async ({ page }) => {
   await page.goto('/')

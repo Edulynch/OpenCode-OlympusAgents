@@ -33,16 +33,25 @@ Mantén planes y resultados fuera del proyecto evaluado y de Git.
   a un solo rol. La [comparación anterior](../../specs/006-model-comparison/evidence.md)
   ilustra el problema.
 
-## Cuarto perfil de comparación
+<a id="cuarto-perfil-de-comparación"></a>
 
-Lite, Plus y Pro son objetivos de selección para el mismo trabajo. Premium
+## Cuatro perfiles de comparación
+
+La [matriz de Lite, Plus, Pro y Premium](perfiles-de-modelos.md) define
+cuatro equipos seleccionables para el mismo trabajo. Premium
 fija la última versión de Astra verificada para la entrega y solo permite
 variar el razonamiento. Los cuatro deben superar las mismas pruebas y límites
 de autoridad, sin cambiar de perfil según la dificultad. Premium no presupone
 una calidad superior. Al aparecer una versión nueva, comprueba su identificador,
 sus variantes y los seis roles antes de actualizar la [plantilla](../../olympus/profiles.py).
 
-Para preparar 18 intentos con los esfuerzos iniciales de [Premium en Studio](perfiles-de-modelos.md#premium-en-studio),
+La matriz fija las combinaciones que se pueden elegir. Solo Premium coincide
+íntegramente con uno de los equipos evaluados. Lite cambió el modelo de Atlas
+tras la comparación inicial. Plus y Pro combinan roles de equipos distintos.
+Las pruebas de configuración verifican las asignaciones y los permisos.
+La calidad del trabajo del equipo se mide por separado.
+
+Para preparar 18 intentos con los esfuerzos de [Premium en Studio](perfiles-de-modelos.md#premium-en-studio),
 sin leer las preferencias personales ni enviar solicitudes, ejecuta
 
 ```sh

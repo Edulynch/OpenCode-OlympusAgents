@@ -291,6 +291,49 @@ class GlobalPreferenceResetChecks:
         (project / ".opencode/orchestrator-install.json").write_text(json.dumps(project_manifest), encoding="utf-8")
         return project
 
+    def test_cli_model_presets_preview_and_switch_only_managed_models(self):
+        from olympus import profiles
+
+        source = self._reset_source()
+        roles = ("kael", "atlas", "kovan", "veyra", "vera", "talos")
+        luna = "openai/gpt-6-luna#"
+        astra = "openai/gpt-6.3-astra#"
+        low = astra + "low"
+        expected = {
+            "Lite": (luna + "medium", low, luna + "high", luna + "max", luna + "high", luna + "low"),
+            "Plus": (luna + "medium", low, luna + "high", low, luna + "high", low),
+            "Pro": (low, low, luna + "high", low, luna + "high", low),
+            "Premium": (low, low, astra + "medium", low, low, low),
+        }
+
+        def command(*args):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = main(["--source", str(source), "profiles", *args, "--json"])
+            self.assertEqual(code, 0, out.getvalue() + err.getvalue())
+            return json.loads(out.getvalue())["data"]
+
+        def agent(role):
+            return (self.root / "agents" / f"{role}.md").read_text(encoding="utf-8")
+
+        initial = {role: agent(role) for role in roles}
+        self.assertEqual(command("list")["profiles"], list(expected))
+        for name, pairs in expected.items():
+            with self.subTest(profile=name):
+                before = self._reset_snapshot(self.sandbox)
+                preview = command(name.swapcase())
+                self.assertTrue(preview["preview_only"])
+                self.assertFalse(preview["changed"])
+                self.assertEqual(before, self._reset_snapshot(self.sandbox))
+                self.assertEqual(preview["assignments"], profiles.templates(source)[name])
+                self.assertTrue(command(name.lower(), "--execute")["changed"])
+                self.assertEqual(command("list")["active"], name)
+                for role, pair in zip(roles, pairs, strict=True):
+                    # The entire file, including Atlas's delegation denials, survives except for model#effort.
+                    self.assertEqual(agent(role), re.sub(r"(?m)^model: .*?$", f'model: "{pair}"', initial[role]))
+        self.assertFalse(command("premium", "--execute")["changed"])
+        self._reset_cli(source, "doctor", "--scope", "global")
+
     @models_catalog.warning_scope()
     def test_studio_profile_switch_and_rollback(self):
         from olympus import profiles
@@ -302,10 +345,6 @@ class GlobalPreferenceResetChecks:
         premium = builtins[profiles.PREMIUM]
         self.assertEqual(set(premium), set(original))
         self.assertEqual({pair["model"] for pair in premium.values()}, {"openai/gpt-6.3-astra"})
-        self.assertEqual({role: pair["effort"] for role, pair in premium.items()}, {
-            "kael": "high", "atlas": "xhigh", "kovan": "medium",
-            "veyra": "low", "vera": "high", "talos": "xhigh",
-        })
         self.assertTrue(profiles.apply(source, premium, original))
         self.assertEqual(profiles.current(source), premium)
         self.assertTrue(profiles.apply(source, original, premium))

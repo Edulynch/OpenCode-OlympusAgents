@@ -5,13 +5,17 @@ import {
   Check,
   ChevronDown,
   CircleAlert,
+  CirclePlus,
   Copy,
   Ellipsis,
+  Feather,
+  Gem,
   Layers,
   Monitor,
   Moon,
   Plus,
   RefreshCw,
+  Rocket,
   RotateCcw,
   Save,
   Scale,
@@ -31,6 +35,16 @@ import './style.css'
 
 type Dialog = 'new' | 'copy' | 'edit' | 'delete' | 'apply' | 'discard' | 'update' | 'restore' | 'reload'
 const message = (e: unknown): TextKey => e instanceof StudioError ? e.key : 'connectionError'
+
+const presetIcons = new Map([
+  ['Lite', Feather],
+  ['Plus', CirclePlus],
+  ['Pro', Rocket],
+  ['Premium', Gem],
+])
+// Studio adds a suffix to a built-in label when a personal profile already uses it.
+const templateName = (label: string) => label.split(' (Olympus ')[0]
+const excludedFromPreset = (id: string) => /(^|[-_./:])(fast|persistent)($|[-_./:])/i.test(id)
 
 const themes = [
   ['system', Monitor],
@@ -382,8 +396,17 @@ function App() {
       </div>
     )
 
+  const templates = Object.keys(state.templates)
+  const presets = templates.filter((name) => presetIcons.has(templateName(name)))
+  const preset = presets.includes(selection)
+  const premium = preset && templateName(selection) === 'Premium'
+  const variantsFor = (id: string) => catalog?.models[id]?.filter((v) => !preset || !excludedFromPreset(v))
+  const models = premium ? [] : Object.keys(catalog?.models ?? {}).filter(
+    (id) => !preset || (!excludedFromPreset(id) && variantsFor(id)?.length),
+  ).sort()
   function nav(item: string) {
-    const Icon = item === 'Token Efficient' ? Zap : item === 'Balanced' ? Scale : Layers
+    const Icon = presets.includes(item) ? presetIcons.get(templateName(item))!
+      : item === 'Token Efficient' ? Zap : item === 'Balanced' ? Scale : Layers
     return (
       <button
         key={item}
@@ -401,18 +424,17 @@ function App() {
   function field(role: Role, key: keyof Pair) {
     const pair = draft![role]
     const isModel = key === 'model'
-    const premium = !saved && selection.startsWith('Premium')
     const efforts = ['low', 'medium', 'high', 'xhigh', 'max']
-    const variants = catalog?.models[pair.model]
+    const variants = variantsFor(pair.model)
     const options = isModel
-      ? (premium ? [] : Object.keys(catalog?.models ?? {}).sort())
+      ? models
       : premium
         ? (variants ?? (catalog?.live ? [] : efforts)).filter((id) => efforts.includes(id))
         : (variants ?? [])
     const values = Array.from(new Set([pair[key], ...options]))
     const label = agents[role][0] + ' ' + (isModel ? t.model : t.effort).toLowerCase()
     const change = (value: string) => {
-      const variants = catalog?.models[value]
+      const variants = variantsFor(value)
       const effort = isModel
         ? variants?.includes(pair.effort)
           ? pair.effort
@@ -465,15 +487,17 @@ function App() {
           <Plus />
           {t.new}
         </button>
-        <nav>
+        <nav className="model-nav">
           {active === 'Current' && (
             <>
               <h3>{t.inUse}</h3>
               {nav('Current')}
             </>
           )}
+          {presets.length > 0 && <h3>{t.presets}</h3>}
+          {presets.map(nav)}
           <h3>{t.templates}</h3>
-          {Object.keys(state.templates).map(nav)}
+          {templates.filter((name) => !presets.includes(name)).map(nav)}
           <h3>{t.profiles}</h3>
           {Object.keys(state.saved).map(nav)}
           {!Object.keys(state.saved).length && (
@@ -542,7 +566,8 @@ function App() {
             {title(selection)}
             {dirty && ' *'}
           </h1>
-          <small>{saved ? t.custom : selection === 'Current' ? (sandbox ? t.temporary : 'Global') : t.template}</small>
+          <small>{saved ? t.custom : selection === 'Current' ? (sandbox ? t.temporary : 'Global')
+            : preset ? t.preset : t.template}</small>
           <div className="spacer" />
           <button
             aria-label={t.reload}
@@ -564,7 +589,7 @@ function App() {
         <p className="text">
             {sandbox ? t.bundled : catalog
             ? catalog.live
-              ? t.choose
+              ? (premium ? t.premiumHint : t.choose)
               : t.fallback
             : t.fetching}
         </p>

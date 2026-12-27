@@ -1,5 +1,6 @@
 """Exercise the real HTTP boundary with disposable global state."""
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import io
 import json
@@ -119,6 +120,44 @@ class WebTests(unittest.TestCase):
             self.request({"action": action}, status=400)
         self.request({"action": "close"})
         self.request({"action": "load"}, status=410)
+
+    def test_apply_progress_is_private_nonblocking_and_never_redispatches(self):
+        self.start(False)
+        ready, release = threading.Event(), threading.Event()
+        poll = {"action": "progress", "platform": "opencode", "progress": "tab-one"}
+
+        def hold(source, request):
+            studio_web.user_config.settings_progress.get()("publishing")
+            ready.set()
+            if not release.wait(5):
+                raise RuntimeError("progress blocked")
+            return {"ok": True}
+
+        output = io.StringIO()
+        with ThreadPoolExecutor(1) as pool, patch.object(self.server, "dispatch", side_effect=hold) as run, \
+                contextlib.redirect_stderr(output):
+            writer = pool.submit(self.request, dict(poll, action="apply", team="private-value"))
+            try:
+                self.assertTrue(ready.wait(3))
+                self.request(poll, headers={"Authorization": "Bearer bad"}, status=403)
+                self.assertIsNone(self.request(dict(poll, progress="another-tab")))
+                self.assertEqual(self.request(poll), "publishing")
+            finally:
+                release.set()
+            self.assertEqual(writer.result(), {"ok": True})
+            self.assertIsNone(self.request(poll))
+            run.assert_called_once()
+        self.assertRegex(output.getvalue(), r"publishing=\d+ total=\d+")
+        self.assertNotIn("private-value", output.getvalue())
+        self.assertNotIn("tab-one", output.getvalue())
+
+    def test_failed_apply_clears_progress_even_if_timing_output_is_closed(self):
+        self.start(False)
+        poll = {"action": "progress", "platform": "opencode", "progress": "mine"}
+        with patch.object(self.server, "dispatch", side_effect=ValueError), \
+                patch("builtins.print", side_effect=BrokenPipeError):
+            self.request(dict(poll, action="apply"), status=422)
+        self.assertIsNone(self.request(poll))
 
     def test_sandbox_edits_are_disposable_and_apply_never_calls_core_writer(self):
         self.start()

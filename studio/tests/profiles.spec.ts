@@ -90,6 +90,38 @@ test('the preset excludes Fast and Persistent without restricting a personal nam
   await expect(special).toHaveCount(1)
   await expect(persistent).toHaveCount(1)
 })
+test('a slow apply shows server progress and submits the change only once', async ({ page }) => {
+  let writes = 0
+  let key = ''
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/api', async route => {
+    const body = route.request().postDataJSON()
+    if (body.action === 'apply') {
+      writes++
+      key = body.progress
+      await gate
+    }
+    if (body.action === 'progress') {
+      expect(body.progress).toBe(key)
+      return route.fulfill({ json: { data: 'publishing' } })
+    }
+    await route.fallback()
+  })
+  await page.goto('/')
+  await page.getByText('Desarrollo', { exact: true }).click()
+  await page.getByText('Revisar y aplicar').click()
+  await page.getByText('Aplicar al equipo').click()
+  try {
+    await expect(page.getByText('Actualizando agentes y preferencias…')).toBeVisible()
+    await expect(page.getByText('Aplicar al equipo')).toBeDisabled()
+  } finally {
+    release()
+  }
+  await expect(page.getByRole('button', { name: /Desarrollo/ })).toContainText('Activo')
+  expect(writes).toBe(1)
+})
+
 test('preview, cancel, apply and restore', async ({ page }) => {
   await page.goto('/')
   await page.getByText('Desarrollo', { exact: true }).click()

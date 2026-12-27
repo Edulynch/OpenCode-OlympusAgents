@@ -10,6 +10,8 @@ import re
 import stat
 import sys
 import tomllib
+from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -71,8 +73,16 @@ def read_text(path: Path) -> str:
         raise RenderError(f"cannot read {path}: {error}") from error
 
 
-def read_toml(path: Path) -> dict:
+@lru_cache(maxsize=4)
+def _parse_registry(raw: bytes) -> dict:
+    return tomllib.loads(raw.decode("utf-8"))
+
+
+def read_toml(path: Path, *, registry: bool = False) -> dict:
     try:
+        if registry:
+            # Re-read every input. Never share mutable dictionaries or cache host data.
+            return deepcopy(_parse_registry(path.read_bytes()))
         with path.open("rb") as stream:
             return tomllib.load(stream)
     except (OSError, tomllib.TOMLDecodeError) as error:
@@ -88,10 +98,10 @@ def role_ids(root: Path) -> set[str]:
 
 
 def checked_sources(root: Path) -> tuple[dict, dict, dict, dict[str, str], set[str]]:
-    models = read_toml(root / "olympus" / "core" / "models.toml")
-    identity_source = read_toml(root / "olympus" / "core" / "identities.toml")
-    policies = read_toml(root / "olympus" / "policies" / "orchestration.toml")
-    capabilities = read_toml(root / "olympus" / "harnesses" / "capabilities.toml")
+    models = read_toml(root / "olympus" / "core" / "models.toml", registry=True)
+    identity_source = read_toml(root / "olympus" / "core" / "identities.toml", registry=True)
+    policies = read_toml(root / "olympus" / "policies" / "orchestration.toml", registry=True)
+    capabilities = read_toml(root / "olympus" / "harnesses" / "capabilities.toml", registry=True)
     roles = role_ids(root)
     if not isinstance(models.get("roles"), dict):
         raise RenderError("missing canonical model roles")

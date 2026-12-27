@@ -77,6 +77,14 @@ olympus ui
 Keep it private. Choose **End web session** or press Ctrl+C to stop the server.
 Closing a tab alone leaves the server running for up to 30 minutes after the last request.
 
+During a global profile change, the dialog shows the current server step. Short
+steps may finish between screen updates. The terminal prints elapsed milliseconds
+for the queue, team check, validation, preparation, publication, verification and
+reload when those steps run. Recovery appears only when attempted. These timings
+contain no model choices, profile names or private links. The browser console
+shows the total request time. If the browser disconnects, reload and verify the
+active team before deciding whether another change is needed.
+
 <a id="codex-studio"></a>
 
 ## 🔀 Switch platforms in Studio

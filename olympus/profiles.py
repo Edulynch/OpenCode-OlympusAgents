@@ -162,6 +162,7 @@ def switched_config(source: Path, old: dict, assignments: dict) -> dict:
 
 def apply(source: Path, assignments: dict, previous: dict, *, warn_unverified: bool = False) -> bool:
     """Publish all six assignments together using the global settings recovery journal."""
+    prefs.settings_progress.get()("validating")
     validate(source, assignments, warn_unverified=warn_unverified)
     # The recovery journal sorts JSON keys. Replaying it must produce identical preference bytes.
     assignments = json.loads(json.dumps(assignments, sort_keys=True))
@@ -177,6 +178,7 @@ def apply(source: Path, assignments: dict, previous: dict, *, warn_unverified: b
             raise ValueError("Global assignments changed. Reload and review the new values.")
         if previous == assignments:
             return False
+        prefs.settings_progress.get()("preparing")
         config = switched_config(source, old, assignments)
         encoded = (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
         roles = sorted(assignments)

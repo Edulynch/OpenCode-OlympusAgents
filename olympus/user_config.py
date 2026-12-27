@@ -145,6 +145,10 @@ def select_scope(source: Path, scope: str | None = None, target: Path | None = N
 _unique_object = models_catalog._unique_object
 
 
+# Optional, request-local observer. CLI and recovery calls have no UI.
+settings_progress = ContextVar("settings_progress", default=lambda stage: None)
+
+
 def _canonical_rows(source: Path, *, allow_historical_roster: bool = False) -> list[dict]:
     from .cli import load_renderer, model_assignments
 

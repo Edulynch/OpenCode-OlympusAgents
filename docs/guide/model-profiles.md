@@ -67,7 +67,8 @@ olympus ui --sandbox
 
 🌍 **Use your global team.** Keep Olympus and OpenCode on your PATH. Saving a profile updates your
 library. Review the changes and confirm **Apply to team** to change the active assignments.
-The web preview checks for updates but cannot install them.
+Studio checks for available releases. To update, select **End web session** and follow
+the [terminal upgrade guide](../INSTALLATION.md#update-the-cli-and-opencode-together).
 
 ```sh
 olympus ui

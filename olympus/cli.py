@@ -189,6 +189,8 @@ def parser() -> Parser:
                     "No files are changed by default. Add --execute to update the uv CLI and global OpenCode resources.",
     )
     update.add_argument("--execute", action="store_true", help="apply the newer release and verify it")
+    update.add_argument("--wait", type=int, metavar="SECONDS",
+                        help="with --execute on Windows, wait for other users of this installation (1 to 86400 seconds)")
     update.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     _set_help(update, update.description, "olympus update")
     completion = commands.add_parser("completion", help="print session-local shell completion registration",
@@ -829,7 +831,7 @@ def _version_result(source: Path | None, as_json: bool) -> int:
     return 0
 
 
-def _update_result(source: Path | None, as_json: bool, *, execute: bool = False) -> int:
+def _update_result(source: Path | None, as_json: bool, *, execute: bool = False, wait: int = 0) -> int:
     local, context = _local_version(source)
     latest = latest_published_version()
     state = (
@@ -856,7 +858,8 @@ def _update_result(source: Path | None, as_json: bool, *, execute: bool = False)
         from . import updater
 
         try:
-            backup = updater.execute(local, latest)
+            notify = None if as_json else lambda message: print(message, file=sys.stderr, flush=True)
+            backup = updater.execute(local, latest, wait=wait, notify=notify)
         except (RuntimeError, ValueError, OSError) as error:
             outcome = error.state if isinstance(error, updater.UpdateError) else "blocked"
             response["result"] = "unconfirmed" if outcome == "unconfirmed" else "failed"
@@ -1856,7 +1859,10 @@ def _main(argv: list[str] | None = None) -> int:
                 return _version_result(selected, bool(args.json))
             if args.execute and selected is not None:
                 raise CLIError("Use the installed olympus update --execute without --source.", 2)
-            return _update_result(selected, bool(args.json), execute=args.execute)
+            if args.wait is not None:
+                if not args.execute or os.name != "nt" or not 1 <= args.wait <= 86400:
+                    raise CLIError("--wait requires update --execute on Windows and 1 to 86400 seconds.", 2)
+            return _update_result(selected, bool(args.json), execute=args.execute, wait=args.wait or 0)
         from . import models_catalog
 
         if operation == "model refresh":

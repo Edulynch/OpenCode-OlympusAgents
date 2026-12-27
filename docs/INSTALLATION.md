@@ -35,6 +35,24 @@ offline before moving the current launcher. The launcher and uv tools must
 share a filesystem. Keep the printed backup directory. It contains the previous
 CLI and the wheel used by uv. Each upgrade keeps a separate directory.
 
+On Windows, if `olympus update --help` lists `--wait`, the updater checks for
+other processes running the verified launcher or an executable inside its
+uv environment before staging and again before switching versions. By default
+it stops and reports the PID and executable name. Finish the work in that
+process, or give it time to exit naturally. For example, to wait up to five
+minutes and then continue automatically if the installation is free, run
+
+```powershell
+olympus update --execute --wait 300
+```
+
+The wait budget (1 to 86400 seconds) covers contention across both checks.
+Process inspection and the update itself take additional time. The updater
+never terminates other processes. If the budget expires or you interrupt the
+wait, the launcher stays in place. The check uses Windows PowerShell and CIM
+and only sees accessible executable paths. Other file locks or a process
+starting during activation can still require recovery.
+
 The updater previews and applies the normal global refresh without force.
 It compares preferences and named profiles byte for byte, checks the installed
 version and managed files, and runs the global doctor. Project installs and

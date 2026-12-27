@@ -26,26 +26,28 @@ En Windows también necesitas PowerShell 7 (`pwsh`).
 🧭 **Elige tu entorno.** Para OpenCode V2, ejecuta ambos comandos. Para [Codex CLI](#codex),
 ejecuta solo el primero y continúa en la sección de Codex.
 
-🔄 **¿Ya usas Olympus con OpenCode?** Instala la [última versión estable][latest] con los mismos dos comandos.
-Conservas tu perfil personalizado y las extensiones activadas.
+🔄 **¿Ya usas Olympus con OpenCode?** Consulta las versiones con `olympus update`.
+Si `olympus update --help` incluye `--execute`, cierra Studio y ejecuta
+[`olympus update --execute`](docs/INSTALLATION.md#update-the-cli-and-opencode-together).
+Se conservan los perfiles guardados y las extensiones activadas.
 
-📌 Cambia `v0.22.0` por la versión publicada que prefieras (`vX.Y.Z`).
+📌 **Primera instalación o actualización manual.** Este ejemplo instala v0.25.3.
+Para una versión más reciente, usa la etiqueta exacta de la [última publicación estable e inmutable][latest].
 
 ```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.22.0
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.25.3
 olympus install
 ```
 
 ✅ Verifica la CLI con `olympus version`. Para OpenCode, ejecuta `olympus doctor --scope global`.
 
-💡 Consulta las versiones con `olympus update`. Si `olympus update --help` incluye `--execute`, usa [`olympus update --execute`](docs/INSTALLATION.md#update-the-cli-and-opencode-together) para actualizar la CLI y los recursos globales de OpenCode.
 `olympus install` configura OpenCode de forma global para tu usuario. Kael es el agente inicial.
 
-**Código actual, Windows y OpenCode 2.6.7.** Ejecuta `opencode` para el cliente habitual
+**Windows y OpenCode 2.6.7.** Ejecuta `opencode` para el cliente habitual
 u `olympus` para Kael sobre Build y Atlas sobre Plan. Ambos perfiles conservan Build y Plan.
 `olympus --check` verifica el [lanzador nativo](docs/WORKFLOWS.md#start-kael-on-build-and-atlas-on-plan)
-sin enviar una consulta. Antes del cambio, revisa [cómo migrar la instalación](docs/INSTALLATION.md#isolated-opencode-profile).
-La versión publicada v0.22.0 del ejemplo anterior conserva su [lanzador anterior](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.22.0/docs/WORKFLOWS.md#start-kael-on-build-and-atlas-on-plan).
+sin enviar una consulta. Si vienes de una instalación compartida, revisa
+[cómo migrarla](docs/INSTALLATION.md#isolated-opencode-profile) antes del cambio.
 
 [📖 Antes de v0.17.0](docs/INSTALLATION.md#install-a-specific-version)
 

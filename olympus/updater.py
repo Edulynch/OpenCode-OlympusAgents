@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 
 from . import global_readonly, package_resources, source_edit, user_config
@@ -103,6 +104,68 @@ def _preferences():
                  for path in (config, config.with_name("profiles.json")))
 
 
+def _windows_users(tool, launcher):
+    """Return other executables in this uv installation, never their arguments."""
+    if os.name != "nt":
+        return []
+    # The uv launcher and the venv redirector can both be parents of the
+    # running Python process. Exclude only this invocation's launch chain.
+    powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    query = r"""
+$ErrorActionPreference = 'Stop'
+$rows = Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,ExecutablePath
+$self = $rows | Where-Object ProcessId -eq $env:OLYMPUS_UPDATE_PID
+if (!$self) { throw 'Missing updater' }
+$parent = $rows | Where-Object ProcessId -eq $self.ParentProcessId
+$skip = @($self.ProcessId)
+if ($parent.ExecutablePath -eq $env:OLYMPUS_UPDATE_PYTHON) {
+    $skip += $parent.ProcessId
+    $parent = $rows | Where-Object ProcessId -eq $parent.ParentProcessId
+}
+if ($parent.ExecutablePath -eq $env:OLYMPUS_UPDATE_BIN) { $skip += $parent.ProcessId }
+foreach ($row in $rows) {
+    $path = $row.ExecutablePath
+    if (!$path -or $row.ProcessId -in $skip) { continue }
+    if ($path -eq $env:OLYMPUS_UPDATE_BIN -or $path.StartsWith($env:OLYMPUS_UPDATE_DIR, 'OrdinalIgnoreCase')) {
+        $name = [IO.Path]::GetFileName($path) -replace '[^a-zA-Z0-9_.-]', '_'
+        "PID $($row.ProcessId) ($name)"
+    }
+}
+"""
+    env = dict(os.environ, OLYMPUS_UPDATE_PID=str(os.getpid()), OLYMPUS_UPDATE_BIN=str(launcher),
+               OLYMPUS_UPDATE_DIR=str(tool) + os.sep, OLYMPUS_UPDATE_PYTHON=str(tool / "Scripts/python.exe"),
+               PSModulePath=str(powershell.parent / "Modules"))
+    try:
+        result = subprocess.run([powershell, "-NoProfile", "-NonInteractive", "-Command", query],
+                                env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=10, check=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise UpdateError("Cannot check Windows processes using this installation.") from error
+    return result.stdout.decode("ascii").splitlines()
+
+
+def _wait_for_users(tool, launcher, wait, notify=None):
+    """Spend only the remaining wait budget, before any launcher is moved."""
+    try:
+        users = _windows_users(tool, launcher)
+        if not users:
+            return wait
+        deadline = time.monotonic() + wait
+        previous = None
+        while users:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise UpdateError("Installation in use by " + ", ".join(users) +
+                                  ". Finish that work or retry olympus update --execute --wait 60.")
+            if notify and users != previous:
+                notify("Waiting for processes using this installation: " + ", ".join(users))
+                previous = users
+            time.sleep(min(1, remaining))
+            users = _windows_users(tool, launcher)
+        return max(0, deadline - time.monotonic())
+    except KeyboardInterrupt as error:
+        raise UpdateError("Update interrupted before activation.") from error
+
+
 def _activate(uv, tool, launcher, wheel, root, before, preferences, local, version, env):
     # Move the running interpreter and launcher aside together. uv cannot unlink
     # a running executable on Windows. Preserve both original paths for recovery.
@@ -143,7 +206,7 @@ def _activate(uv, tool, launcher, wheel, root, before, preferences, local, versi
         raise UpdateError(f"Update failed ({exc}). Restored and verified {local}.", "rolled_back") from exc
 
 
-def execute(local, version):
+def execute(local, version, *, wait=0, notify=None):
     from .cli import _RELEASE_VERSION, _version_parts
 
     uv = shutil.which("uv")
@@ -158,11 +221,16 @@ def execute(local, version):
     try:
         before = _snapshot(root, local)
         preferences = _preferences()
+        remaining = _wait_for_users(tool, launcher, wait, notify)
+        if remaining != wait and (_layout(uv, local) != (tool, launcher) or
+                                  _snapshot(root, local) != before or _preferences() != preferences):
+            raise UpdateError("Installation changed while waiting.")
         with tempfile.TemporaryDirectory(prefix="olympus-release-") as tmp:
             work = Path(tmp)
             _check(launcher, local, env, work)
             _run(launcher, "doctor", "--scope", "global", env=env, cwd=work)
             built = _stage(uv, work, version, env)
+            _wait_for_users(tool, launcher, remaining, notify)
             if (_layout(uv, local) != (tool, launcher) or _snapshot(root, local) != before
                     or _preferences() != preferences):
                 raise UpdateError("Installation changed during preparation.")

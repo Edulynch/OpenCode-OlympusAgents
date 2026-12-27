@@ -544,6 +544,66 @@ class SliceA(unittest.TestCase):
         finally:
             (self.source / ".project-version").write_bytes(original)
 
+    def test_slice_a_update_execute_requires_newer_verified_release_and_installed_cli(self):
+        from olympus import updater
+
+        with mock.patch.object(updater, "execute") as execute, \
+                mock.patch.object(cli_module, "_local_version", return_value=("v1.0.0", "fixture")):
+            for latest, code in ((None, 1), ("v0.9.0", 0), ("v1.0.0", 0)):
+                with (self.subTest(latest=latest), redirect_stdout(io.StringIO()),
+                      mock.patch.object(cli_module, "latest_published_version", return_value=latest)):
+                    self.assertEqual(cli_main(["update", "--execute"]), code)
+            with mock.patch.object(cli_module, "latest_published_version") as lookup:
+                self.assertEqual(self.call_main("update", "--execute")[0], 2)
+                lookup.assert_not_called()
+            execute.assert_not_called()
+            execute.side_effect = updater.UpdateError("Inspect receipt", "unconfirmed")
+            with (mock.patch.object(cli_module, "latest_published_version", return_value="v1.0.1"),
+                  redirect_stdout(io.StringIO()) as output):
+                self.assertEqual(cli_main(["update", "--execute", "--json"]), 4)
+            execute.assert_called_once_with("v1.0.0", "v1.0.1")
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["result"], "unconfirmed")
+            self.assertIsNone(result["data"]["local_version"])
+
+    def test_slice_a_update_rejects_mismatched_source_before_build(self):
+        from olympus import updater
+
+        def fetch(folder, version, env):
+            folder.mkdir()
+            (folder / ".project-version").write_text("v1.0.0", encoding="ascii")
+
+        with mock.patch.object(updater, "_fetch", fetch), mock.patch.object(updater, "_run") as run:
+            with self.assertRaisesRegex(updater.UpdateError, "does not match"):
+                updater._stage("uv", self.target, "v1.0.1", {})
+            run.assert_not_called()
+
+    def test_slice_a_update_does_not_undo_new_or_unknown_managed_state(self):
+        from olympus import updater
+
+        tool, launcher = self.target / "tool", self.target / "launcher"
+        tool.mkdir()
+        launcher.write_bytes(b"old")
+        backup = self.target / "backup"
+        backup.mkdir()
+        wheel = backup / "release.whl"
+
+        def run(exe, *args, **kwargs):
+            if exe == "uv":
+                tool.mkdir()
+                launcher.write_bytes(b"new")
+            if args == ("install", "--execute"):
+                raise OSError("late failure")
+
+        with (mock.patch.object(updater, "_run", run), mock.patch.object(updater, "_check"),
+              mock.patch.object(updater, "_preferences", return_value=()),
+              mock.patch.object(updater, "_snapshot", side_effect=[b"before", b"changed"]),
+              self.assertRaises(updater.UpdateError) as caught):
+            updater._activate("uv", tool, launcher, wheel, self.target, b"before", (), "v1.0.0", "v1.0.1", {})
+        self.assertEqual(caught.exception.state, "unconfirmed")
+        self.assertEqual(launcher.read_bytes(), b"new")
+        self.assertEqual((backup / "launcher").read_bytes(), b"old")
+
     def test_slice_a_retired_update_routes_rejected_without_lookup(self):
         with mock.patch.object(cli_module, "latest_published_version") as lookup:
             for command in (("upgrade",), ("update", "--force")):

@@ -48,7 +48,7 @@ class RootParser(Parser):
             + "Olympus global CLI. Run olympus in a trusted project to open the isolated OpenCode profile.\n"
             "Examples:\n"
             "  olympus version                Show the release version\n"
-            "  olympus update                 Check for a newer release\n"
+            "  olympus update                 Check releases. Add --execute to update CLI and resources\n"
             "  olympus agents list            See your team's models and settings\n"
             "  olympus doctor --scope global  Check your global installation\n"
             "\n"
@@ -172,8 +172,10 @@ def parser() -> Parser:
     update = commands.add_parser(
         "update", help="check for a newer immutable stable CLI release",
         allow_abbrev=False,
-        description="Check the official latest stable release and print the pinned uv install command if newer. No files are changed.",
+        description="Check the official latest stable release and print the pinned uv install command if newer. "
+                    "No files are changed by default. Add --execute to update the uv CLI and global OpenCode resources.",
     )
+    update.add_argument("--execute", action="store_true", help="apply the newer release and verify it")
     update.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     _set_help(update, update.description, "olympus update")
     completion = commands.add_parser("completion", help="print session-local shell completion registration",
@@ -812,7 +814,7 @@ def _version_result(source: Path | None, as_json: bool) -> int:
     return 0
 
 
-def _update_result(source: Path | None, as_json: bool) -> int:
+def _update_result(source: Path | None, as_json: bool, *, execute: bool = False) -> int:
     local, context = _local_version(source)
     latest = latest_published_version()
     state = (
@@ -835,12 +837,39 @@ def _update_result(source: Path | None, as_json: bool) -> int:
                      "message": "The official immutable stable release could not be verified."}]
                    if latest is None else []),
     }
+    if execute and command:
+        from . import updater
+
+        try:
+            backup = updater.execute(local, latest)
+        except (RuntimeError, ValueError, OSError) as error:
+            outcome = error.state if isinstance(error, updater.UpdateError) else "blocked"
+            response["result"] = "unconfirmed" if outcome == "unconfirmed" else "failed"
+            response["data"].update(execution=outcome, install_command=None)
+            if outcome == "unconfirmed":
+                response["data"].update(local_version=None, update_check="unconfirmed")
+            response["issues"].append({"code": "update_" + outcome, "message": str(error)})
+            if as_json:
+                emit(response, True)
+            else:
+                print(f"Update {outcome}: {error}", file=sys.stderr)
+            return 4 if outcome == "unconfirmed" else 1
+        response["data"].update(execution="verified", local_version=latest, previous_version=local,
+                                update_check="up_to_date", install_command=None, backup=backup)
+        if as_json:
+            emit(response, True)
+        else:
+            print(f"Updated OlympusAgents and global OpenCode resources: {local} → {latest}")
+            print(f"Previous CLI backup: {backup}")
+        return 0
     if as_json:
         emit(response, True)
     elif command:
         print(f"olympus {local} (Update available: {latest})")
+        print("Update the installed CLI and OpenCode resources: olympus update --execute")
+        print("Manual alternative:")
         print(command)
-        print("After upgrading the CLI, run: olympus install")
+        print("After upgrading the CLI manually, run: olympus install")
     elif state == "up_to_date":
         print(f"Already up to date ({local}).")
     elif state == "local_newer":
@@ -1779,8 +1808,11 @@ def _main(argv: list[str] | None = None) -> int:
             return project.run(args, source, load_renderer(source))
         if operation in ("version", "update"):
             selected = source_root(args.source) if args.source is not None else None
-            query = _version_result if operation == "version" else _update_result
-            return query(selected, bool(args.json))
+            if operation == "version":
+                return _version_result(selected, bool(args.json))
+            if args.execute and selected is not None:
+                raise CLIError("Use the installed olympus update --execute without --source.", 2)
+            return _update_result(selected, bool(args.json), execute=args.execute)
         from . import models_catalog
 
         if operation == "model refresh":

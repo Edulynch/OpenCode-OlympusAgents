@@ -1,0 +1,174 @@
+"""Explicit uv CLI + global OpenCode update. Never replace a live Windows launcher in place."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+from . import global_readonly, package_resources, source_edit, user_config
+from .project_version import read_project_version
+
+_REPO = "https://github.com/Edulynch/OpenCode-OlympusAgents.git"
+
+
+class UpdateError(RuntimeError):
+    def __init__(self, message, state="blocked"):
+        self.state = state
+        super().__init__(message)
+
+
+def _run(*args, env=None, cwd=None):
+    try:
+        result = subprocess.run(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                timeout=180 if "fetch" in args else None,
+                                capture_output=True, encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired as error:
+        raise UpdateError("Release fetch timed out.") from error
+    if result.returncode:
+        hint = " Check the offline uv build cache or UV_FIND_LINKS." if args[1] == "build" else ""
+        raise UpdateError(f"{Path(args[0]).name} {args[1]} failed (exit {result.returncode}).{hint}")
+    return result.stdout.strip()
+
+
+def _fetch(folder, version, env):
+    # A branch with the same name must not be accepted in place of the release tag.
+    git = shutil.which("git")
+    if not git:
+        raise UpdateError("Git is required to fetch the official release.")
+    _run(git, "init", "--quiet", folder, env=env)
+    _run(git, "-c", "http.followRedirects=false", "fetch", "--quiet", "--depth=1",
+         "--no-tags", _REPO, f"refs/tags/{version}", cwd=folder, env=env)
+    _run(git, "checkout", "--quiet", "--detach", "FETCH_HEAD", cwd=folder, env=env)
+
+
+def _stage(uv, folder, version, env):
+    source = folder / "source"
+    _fetch(source, version, env)
+    if read_project_version(source) != version:
+        raise UpdateError("The release source does not match the selected version.")
+    _run(uv, "build", "--wheel", "--offline", "--no-config", "--out-dir", folder, source,
+         env=env, cwd=folder)
+    wheel = folder / f"olympusagents-{version[1:]}-py3-none-any.whl"
+    if not wheel.is_file():
+        raise UpdateError("The release did not produce the expected OlympusAgents wheel.")
+    return wheel
+
+
+def _layout(uv, local):
+    tool = Path(_run(uv, "tool", "dir", "--no-config")) / "olympusagents"
+    launcher = Path(_run(uv, "tool", "dir", "--bin", "--no-config")) / (
+        "olympus.exe" if os.name == "nt" else "olympus")
+    if (not tool.is_absolute() or not launcher.is_absolute() or tool.resolve() != tool
+            or tool != Path(sys.prefix) or not Path(__file__).resolve().is_relative_to(tool)
+            or package_resources.installed_version() != local or not launcher.is_file()
+            or launcher.parent.resolve() != launcher.parent or launcher.is_relative_to(tool)
+            or launcher.stat().st_dev != tool.parent.parent.stat().st_dev
+            or launcher.read_bytes() != (tool / ("Scripts" if os.name == "nt" else "bin") / launcher.name).read_bytes()
+            or (launcher.is_symlink() and not launcher.resolve().is_relative_to(tool))
+            or not os.path.samefile(shutil.which("olympus") or sys.executable, launcher)):
+        raise UpdateError("Run the installed uv-managed olympus from PATH.")
+    receipt = tomllib.loads((tool / "uv-receipt.toml").read_text(encoding="utf-8")).get("tool")
+    requirements = receipt.get("requirements") if isinstance(receipt, dict) else None
+    if (not isinstance(requirements, list) or len(requirements) != 1
+            or not isinstance(requirements[0], dict) or requirements[0].get("name") != "olympusagents"
+            or requirements[0].get("editable")):
+        raise UpdateError("Only a standalone, non-editable uv installation can be updated.")
+    if receipt.get("entrypoints") != [
+        {"name": "olympus", "from": "olympusagents", "install-path": launcher.as_posix()}
+    ]:
+        raise UpdateError("Cannot confirm the uv launcher receipt.")
+    return tool, launcher
+
+
+def _check(exe, version, env, cwd):
+    if _run(exe, "version", env=env, cwd=cwd) != f"olympus {version}":
+        raise UpdateError("The installed CLI version does not match the release.")
+
+
+def _snapshot(root, version):
+    manifest = global_readonly.verified_profile(root)
+    if json.loads(manifest)["installed_version"] != version:
+        raise UpdateError("CLI and managed resources differ. Run olympus doctor --scope global.")
+    return manifest
+
+
+def _preferences():
+    config = user_config.config_path()
+    return tuple(user_config._read_atomic_target(path)[0]
+                 for path in (config, config.with_name("profiles.json")))
+
+
+def _activate(uv, tool, launcher, wheel, root, before, preferences, local, version, env):
+    # Move the running interpreter and launcher aside together. uv cannot unlink
+    # a running executable on Windows. Preserve both original paths for recovery.
+    backup = wheel.parent
+    moved = []
+    refreshing = False
+    try:
+        for path in (launcher, tool):
+            path.rename(backup / path.name)
+            moved.append(path)
+        _run(uv, "tool", "install", "--offline", "--no-index", "--no-config",
+             "--python", sys._base_executable, wheel, cwd=backup, env=env)
+        _check(launcher, version, env, backup)
+        _run(launcher, "install", "--dry-run", env=env, cwd=backup)
+        if _snapshot(root, local) != before or _preferences() != preferences:
+            raise UpdateError("OpenCode settings changed during preparation.")
+        refreshing = True
+        _run(launcher, "install", "--execute", env=env, cwd=backup)
+        _snapshot(root, version)
+        _run(launcher, "doctor", "--scope", "global", env=env, cwd=backup)
+        if _preferences() != preferences:
+            raise UpdateError("Personal settings changed during the update.")
+    except (Exception, KeyboardInterrupt) as exc:
+        try:
+            # A late failure can leave a committed new receipt. Never downgrade
+            # or overwrite another writer's changes, even on interruption.
+            if refreshing and (isinstance(exc, KeyboardInterrupt) or _snapshot(root, local) != before):
+                raise UpdateError("Managed state changed.")
+            for path in reversed(moved):
+                if os.path.lexists(path):
+                    path.rename(backup / ("failed-" + path.name))
+                (backup / path.name).rename(path)
+            _check(launcher, local, env, backup)
+            _run(launcher, "doctor", "--scope", "global", env=env, cwd=backup)
+        except (Exception, KeyboardInterrupt) as recovery:
+            raise UpdateError(f"Update unconfirmed. Inspect {backup} and run olympus doctor --scope global "
+                              "before retrying.", "unconfirmed") from recovery
+        raise UpdateError(f"Update failed ({exc}). Restored and verified {local}.", "rolled_back") from exc
+
+
+def execute(local, version):
+    from .cli import _RELEASE_VERSION, _version_parts
+
+    uv = shutil.which("uv")
+    if not uv or not _RELEASE_VERSION.fullmatch(version) or _version_parts(version) <= _version_parts(local):
+        raise UpdateError("A newer stable release and uv are required.")
+    tool, launcher = _layout(uv, local)
+    root = global_readonly._opencode_root()
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "PYTHONPATH", "PYTHONHOME"))}
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               UV_PYTHON_DOWNLOADS="never", OLYMPUS_DISABLE_MODELS_FETCH="1")
+    lock = source_edit._acquire_path_lock(tool.parent.parent / ".olympus-update.lock", create=True)
+    try:
+        before = _snapshot(root, local)
+        preferences = _preferences()
+        with tempfile.TemporaryDirectory(prefix="olympus-release-") as tmp:
+            work = Path(tmp)
+            _check(launcher, local, env, work)
+            _run(launcher, "doctor", "--scope", "global", env=env, cwd=work)
+            built = _stage(uv, work, version, env)
+            if (_layout(uv, local) != (tool, launcher) or _snapshot(root, local) != before
+                    or _preferences() != preferences):
+                raise UpdateError("Installation changed during preparation.")
+            backup = Path(tempfile.mkdtemp(prefix=f".olympus-{local}-", dir=tool.parent.parent))
+            wheel = Path(shutil.copyfile(built, backup / built.name))
+        _activate(uv, tool, launcher, wheel, root, before, preferences, local, version, env)
+        return str(backup)
+    finally:
+        source_edit._release_lock(lock)

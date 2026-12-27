@@ -10,9 +10,48 @@ The uv-managed CLI distribution starts with the published immutable [v0.16.1 rel
 
 Choose the latest published stable release below or [install a specific version](#install-a-specific-version). Do not execute installers from a mutable `master` URL.
 
-For the uv-managed CLI, installed `olympus install` and `olympus uninstall` commands manage global OpenCode resources only. `olympus update` checks for a newer immutable stable CLI release without making changes. Upgrade the CLI package separately with `uv tool install <verified newer source>`; remove it with `uv tool uninstall olympusagents`. These uv operations affect the CLI package only, not OpenCode resources. The public bootstrap entrypoints are a distinct lifecycle; use the matching bootstrap for combined CLI/resource installation or removal.
+For the uv-managed CLI, installed `olympus install` and `olympus uninstall` commands manage global OpenCode resources only. `olympus update` checks for a newer immutable stable CLI release without making changes. For a [combined upgrade](#update-the-cli-and-opencode-together), use `olympus update --execute`. To upgrade the CLI package separately, use `uv tool install <verified newer source>`; remove it with `uv tool uninstall olympusagents`. These uv operations affect the CLI package only, not OpenCode resources. The public bootstrap entrypoints are a distinct lifecycle; use the matching bootstrap for combined CLI/resource installation or removal.
 
 The public entrypoints are executable code. They select an immutable stable release and validate the tag/installer identity before use; GitHub's immutability assertion is not independent cryptographic signature verification.
+
+## Update the CLI and OpenCode together
+
+Use the installed uv launcher on Windows or Linux. Close Studio and finish other
+installation or settings operations first. Check that `olympus update --help`
+lists `--execute`. Older versions, including v0.24.0, need the public bootstrap
+or a manual upgrade once to get the new command.
+
+```sh
+olympus update
+olympus update --execute
+olympus doctor --scope global
+```
+
+Only the second command installs a newer immutable stable release. It requires
+Git, uv, a healthy matching global installation, and the build dependency
+(setuptools 68 or later) in the offline uv cache or a local wheel directory
+specified by `UV_FIND_LINKS`. It fetches the official Git tag and builds the wheel
+offline before moving the current launcher. The launcher and uv tools must
+share a filesystem. Keep the printed backup directory. It contains the previous
+CLI and the wheel used by uv. Each upgrade keeps a separate directory.
+
+The updater previews and applies the normal global refresh without force.
+It compares preferences and named profiles byte for byte, checks the installed
+version and managed files, and runs the global doctor. Project installs and
+OpenCode databases are outside this operation. Use a new session after updating.
+
+- **Blocked** means preparation failed. Resolve the reported prerequisite before retrying.
+- **Rolled back** means the previous CLI was restored and its global doctor passed.
+- **Unconfirmed** (exit 4) requires inspection. A late failure can leave new or
+  partially written resources. Preserve the backup and run `olympus version`
+  and `olympus doctor --scope global`. Resolve pending operations first. If only
+  the resources are older, review `olympus install --dry-run` before refreshing.
+  Avoid forcing a downgrade.
+- A power loss or forced termination can interrupt the launcher swap. Look for
+  `.olympus-v*` beside the directory reported by `uv tool dir`. If the launcher
+  is missing, use the verified wheel in that backup with
+  `uv tool install --offline --no-index <wheel-path>`, then check the global doctor.
+  Confirm the version and paths before acting. Do not overwrite unrelated files.
 
 ## Requirements and platform limits
 
@@ -32,7 +71,7 @@ uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.17.0
 olympus install
 ```
 
-Ensure the directory reported by `uv tool dir --bin` is on PATH and the intended launcher resolves before running Olympus commands. Run `olympus version` (local and offline) and `olympus doctor --scope global`. With the new CLI lifecycle, `olympus update` checks the official latest immutable stable release and prints an exact, pinned `uv tool install` command only when a newer release is available. Execute that command yourself, then run `olympus install` to install or refresh the global resources from the newly installed package. Neither Olympus command replaces the uv package; `install` does not download a release. Use `olympus install --force` only for explicit manifest-owned repair. `@latest` is a Git reference, not a GitHub release selector. Do not use an unverified mutable source.
+Ensure the directory reported by `uv tool dir --bin` is on PATH and the intended launcher resolves before running Olympus commands. Run `olympus version` (local and offline) and `olympus doctor --scope global`. With the new CLI lifecycle, `olympus update` checks the official latest immutable stable release and prints an exact, pinned `uv tool install` command only when a newer release is available. For a manual upgrade, execute that command and then run `olympus install` to refresh the global resources from the newly installed package. `install` does not download a release. Use `olympus install --force` only for explicit manifest-owned repair. `@latest` is a Git reference, not a GitHub release selector. Do not use an unverified mutable source.
 
 This command contract applies from v0.17.0, not to historical package versions such as v0.16.5. Earlier CLI packages may still select the latest resources independently; use the matching historical bootstrap when pinning those releases.
 
@@ -230,7 +269,7 @@ The receipt states `pending_set`, `committed`, and `pending_uninstall` are recon
 The product release version has one canonical source, `.project-version`. The
 CLI package uses it, and release-managed resource manifests record the selected
 source version; local-source manifests may record `local`. The CLI package and
-resources are installed and updated independently. `olympus version` reports
+resources can be managed separately or updated together. `olympus version` reports
 the local CLI source version; `olympus update` checks the latest stable release. Neither verifies
 installed resources. `olympus doctor` checks resources against the selected
 source and can report a version or managed-resource mismatch without repairing
@@ -482,6 +521,7 @@ below do not inherit that rule.
 |---|---|---|
 | `olympus` / `olympus --check` | Current trusted project and isolated Olympus profile | Open the native terminal or verify the local server and exit without sending a prompt. |
 | `olympus version` (`--version`) | The CLI source selected by the package, or by `--source` if supplied | Prints the local CLI version offline. Does not verify the OpenCode installation. |
+| `olympus update --execute` | Installed uv CLI and global OpenCode | [Apply and verify a newer release](#update-the-cli-and-opencode-together). |
 | `olympus update` | CLI source, no installation target | Read-only check for a newer immutable stable release; prints a copyable pinned uv command if newer. An unavailable check returns nonzero. |
 | `olympus install` | Fixed global OpenCode; no scope/harness/target/version selectors | Installs or refreshes the selected local source resources, without release acquisition or replacing the CLI. `--dry-run` previews; `--force` repairs only manifest-owned resources and cannot be combined with preview. No downgrade. For an existing installation see [profile migration](#moving-a-previous-installation). |
 | `olympus uninstall` | Fixed global OpenCode | `--dry-run` previews; otherwise removes unchanged manifest-owned resources and reverses the still-owned default field. It does not remove the CLI package; use `uv tool uninstall olympusagents` separately. |

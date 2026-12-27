@@ -38,7 +38,7 @@ olympus install
 
 ✅ Check the CLI with `olympus version`. For OpenCode, run `olympus doctor --scope global`.
 
-💡 `olympus update` shows the installation command when a newer release is available.
+💡 Check with `olympus update`. If `olympus update --help` lists `--execute`, use [`olympus update --execute`](docs/INSTALLATION.md#update-the-cli-and-opencode-together) to upgrade the CLI and global OpenCode resources together.
 The `olympus install` command is global and OpenCode-only. Kael is the default agent on first install.
 
 **Current source, Windows and OpenCode 2.6.7.** Run `opencode` for the ordinary client
@@ -185,7 +185,7 @@ evidence. [Workflow details →](docs/WORKFLOWS.md#ordinary-workflows)
 | Command | What it does |
 | --- | --- |
 | `olympus --help` | Show help and examples. |
-| `olympus update` | Check for a newer stable release. |
+| `olympus update` | Check for a newer stable release. Add `--execute` to apply and verify it. |
 | `olympus install` | Refresh global resources. |
 | `olympus agents list` | Show models and effort levels. |
 | `olympus config set-max-parallel 10` | Set the agent limit (1–20). |

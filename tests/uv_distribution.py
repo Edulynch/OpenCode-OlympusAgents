@@ -447,6 +447,55 @@ class UvDistributionQualification(unittest.TestCase):
         self.assertEqual({"opencode.jsonc": b"{}\n"}, _tree_snapshot(root))
         self.assertFalse((root / ".codex").exists())
 
+    def test_self_update_and_rollback_with_real_uv(self):
+        # Only the fixture release discovery and remote are substituted. The
+        # running launcher, pinned fetch, wheel, uv receipt and native refresh are real.
+        bins = [str(Path(self.uv).parent)]
+        if os.name == "nt":
+            bins.append(str(Path(shutil.which("pwsh")).parent))
+        self.env["PATH"] += os.pathsep + os.pathsep.join(bins)
+        for key in ("UV_OFFLINE", "UV_NO_INDEX", "UV_FIND_LINKS"):
+            if key in os.environ:
+                self.env[key] = os.environ[key]
+        for args in (["init"], ["add", "-f", "."], ["commit", "-m", "candidate"],
+                     ["tag", "-a", self.newer_version, "-m", "fixture"]):
+            self._require_success(self._run(["git", "-c", "user.name=Test", "-c",
+                "user.email=test@example.invalid", *args], cwd=self.newer_source), "local release")
+        with (self.baseline_source / "olympus/cli.py").open("a", encoding="utf8") as stream:
+            stream.write(f"\nlatest_published_version = lambda: {self.newer_version!r}\n")
+        with (self.baseline_source / "olympus/updater.py").open("a", encoding="utf8") as stream:
+            stream.write(f"\n_REPO = {self.newer_source.as_uri()!r}\n"
+                         "_real_run = _run\n"
+                         "def _run(*args, **kwargs):\n"
+                         "    if args[1:] == ('install', '--execute') and os.getenv('TEST_FAIL_REFRESH'):\n"
+                         "        raise UpdateError('simulated refresh failure')\n"
+                         "    return _real_run(*args, **kwargs)\n")
+        self._install_source(self.baseline_source, self.current_version)
+        self._require_success(self._cli("install", "--execute"), "baseline")
+        self._require_success(self._cli("profiles", "pro", "--execute"), "preferences")
+        personal = self.preferences.with_name("profiles.json")
+        prefs = self.preferences.read_bytes()
+        personal.write_text(json.dumps({"schema_version": 1, "profiles": {
+            "My team": json.loads(prefs)["overrides"]}}), encoding="utf8")
+        saved = personal.read_bytes()
+        note = self.global_root / "user-note.txt"
+        note.write_bytes(b"preserved")
+        self.env["TEST_FAIL_REFRESH"] = "1"
+        failed = self._cli("update", "--execute", "--json")
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(json.loads(failed.stdout)["data"]["execution"], "rolled_back", failed.stdout)
+        self.assertIn("simulated refresh failure", failed.stdout)
+        self.assertEqual(self._tool_version(), self.current_version[1:])
+        self._require_success(self._cli("doctor", "--scope", "global"), "rollback")
+        del self.env["TEST_FAIL_REFRESH"]
+        updated = self._cli("update", "--execute", "--json")
+        self._require_success(updated, "self-update")
+        self.assertEqual(json.loads(updated.stdout)["data"]["execution"], "verified")
+        self.assertEqual(self._tool_version(), self.newer_version[1:])
+        self._require_success(self._cli("doctor", "--scope", "global"), "updated resources")
+        self.assertEqual((prefs, saved, b"preserved"),
+                         (self.preferences.read_bytes(), personal.read_bytes(), note.read_bytes()))
+
     def test_real_uv_distribution_and_lifecycle(self) -> None:
         # Exercise the current uv source and a synthetic next-patch upgrade.
         self.assertIn(

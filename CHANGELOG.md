@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+## v0.25.4
+
+### Highlights
+
+- Kael now previews EvoSpec chat grants, replacements and revocations in two lines. A question explains the permission changes and duration. A trust note explains who relays consent. The revision and proposal ID stay private.
+- Veyra and Vera can still search and read permitted files. OpenCode now denies session and worktree management, media generation, classification and direct writes for both investigators.
+- The OpenCode launcher checks the full response header block before forwarding it. A malformed field produces a single error response without exposing upstream data.
+- Kael and Kovan use OpenCode's native exit status for standalone EvoSpec commands. The launcher distinguishes an invalid command from a lost session. A rejected call stays stopped.
+- On Windows, the updater reports the process ID and executable name when the verified uv installation is in use. With this version installed, `olympus update --execute --wait 300` can wait up to five minutes for those processes to exit on their own.
+- The English and Spanish guides show how to open Studio with `olympus ui` and finish the web session before an update.
+
+### Capability limits
+
+- Investigator restrictions use native action names. Review third-party tools separately or start a fresh analysis-only session for work on supplied evidence.
+- The Windows check covers accessible executable paths. It cannot identify every file lock. Keep the backup directory and check the reported recovery state if activation fails.
+- EvoSpec decisions require an active grant, an independent reviewer and verified evidence. A lost binding requires a fresh state check before recovery. Atlas remains read-only with delegation disabled.
+
+## Installation
+
+Close Studio and finish work that uses the installed CLI. From v0.25.3, run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. The optional wait flag becomes available after this upgrade. For Fast Install, Fast Uninstall, older versions and recovery, see the [v0.25.4 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.4/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.25.4`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.4/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.25.3
 
 ### Highlights

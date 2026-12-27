@@ -34,7 +34,7 @@ export default {
               selected, prompts[id],
               id === "atlas"
                 ? "Keep plans in chat. Never write a plan file or delegate, even on request. Switch to Kael for execution."
-                : "Delegate only within the user's authority and applicable standing instructions. For unapproved persistent effects use a fresh Kovan with ANALYSIS_ONLY on line one, no commands or grants. Otherwise begin authorized Kovan prompts with SCOPED_WORK on line one. If a worker's session rules differ, leave it stopped. Use a fresh child only within the current authorization. Reconcile the native Kovan shell report with the requested checks. Report observed exit codes separately from whether the task succeeded. Missing codes are unknown.",
+                : "Delegate only within the user's authority and applicable standing instructions. For an ordinary foreground check, resolve specific doubts with a permitted Read before dispatch. Use SCOPED_WORK on line one for authorized Kovan work. For an unapproved continuing effect or a concrete unresolved risk of one, use a fresh Kovan with ANALYSIS_ONLY on line one, no commands or grants. If a worker's session rules differ, leave it stopped. Use a fresh child only within the current authorization. Reconcile native exits separately from task success. Missing codes are unknown. Route independent review of a named final candidate directly to Vera, including its contract and check results.",
             ].filter(Boolean).join("\n\n"),
             unselected: exit ?? "Kael is no longer selected. Follow the current agent.",
           }
@@ -80,6 +80,42 @@ const olympusAgents = new Set(["kael", "atlas", ...workers])
 const analysisRequest = /\b(?:do not (?:run|execute)(?: (?:anything(?!\s+else\b)|any commands?)|(?=[.!]|$))|no execution|no (?:ejecutes|ejecutar)(?: nada(?!\s+m[aá]s\b)| comandos|(?=[.!]|$))|sin ejecutar (?:nada|comandos)|solo an[aá]lisis|analysis only)\b/i
 // Exclude only the limiting clause. A separate prohibition still wins.
 const exclusiveCommand = /\bdo not (?:run|execute) (?:any commands?|anything) other than[ \t]+(?=[`"']?(?:\.\.?[\\/])?[\w/])/gi
+// Only a scoped Kovan handoff with one literal reference can qualify
+// "nothing additional". Leave user instructions and other bans intact.
+const noAdditional = /\bno (?:ejecutes|ejecutar) (?:nada adicional|comandos adicionales)(?=[ \t]*(?:[.!;]|\r?$))/gim
+// Unambiguous shell-only bans can coexist with a single native Read.
+// A blanket prohibition or an independent veto still isolates the worker.
+const exceptRead = /\b(?:no (?:ejecutes|ejecutar)|sin ejecutar) (?:comandos|nada (?:m[aá]s|(?:adem[aá]s de|excepto|salvo) la lectura autorizada))(?=[ \t]*(?:[,.!;]|\r?$))/im
+const readVeto = /\b(?:no (?:leer|leas|read|tools)|no (?:usar|uses|utilices|utilizar) (?:Read|herramientas)|sin (?:lectura|herramientas)|do not (?:read|use (?:Read|tools)))\b/i
+
+// A narrow exception never grants a tool. Keep its literal constraint
+// for the current assignment without persisting the path or command.
+const referenceKey = text => createHash("sha256").update(text).digest("hex")
+function stepLimit(task) {
+  if (!scoped(task)) return null
+  const command = exactCommand(task)
+  if (command && task.search(noAdditional) !== -1) return { command: referenceKey(command) }
+  if (!exceptRead.test(task) || readVeto.test(task) || !/\b(?:solo (?:la herramienta )?|only )Read\b/i.test(task) ||
+      /\bEXACT_COMMAND\b/i.test(task)) return null
+  // Accept one literal assignment. A following sentence can restate
+  // the tool limit, but cannot supply additional paths.
+  const fields = task.split(/\bREAD_SCOPE[ \t]*[:=][ \t]*/i)
+  if (fields.length !== 2) return null
+  const line = fields[1].split(/\r?\n/, 1)[0].trim()
+  const value = line.split(/[.;][ \t]+(?=(?:solo|only)\b)/i, 1)[0]
+  const quoted = /^(?:solo[ \t]+)?\x60([^\x60]+)\x60(?:[ \t]+(?:[uú]nicamente|mediante Read))?\.?$/i.exec(value)
+  const file = quoted?.[1] ?? (/^[^\s\x60,;]+$/.test(value) ? value : "")
+  if (!file || file !== file.trim() || /[:*?]|^[\\/]|[\\/.]$|(?:^|[\\/])\.\.[\\/]/.test(file)) return null
+  return { read: referenceKey(file) }
+}
+
+function exactCommand(text) {
+  const references = text?.split(/\r?\n/).filter(line => /^[ \t]*EXACT_COMMAND[ \t]*:/i.test(line)) ?? []
+  if (references.length === 1 && /^EXACT_COMMAND: \S/.test(references[0])) {
+    return references[0].slice("EXACT_COMMAND: ".length)
+  }
+}
+
 const continuingEffect = [
   /\b(?:PERSISTENT_EFFECT|detached (?:process|worker)|background (?:updater|service)|persistent (?:process|service)|every minute)\b/i,
   /\b(?:keeps?|continues?) (?:writing|updating|running)\b/i,
@@ -87,8 +123,11 @@ const continuingEffect = [
   /\b(?:sigue|contin[uú]a) (?:escribiendo|actualizando|ejecut[aá]ndose)\b/i,
 ]
 
-function restriction(text = "", primary = false) {
-  if (analysisRequest.test(text.replace(exclusiveCommand, " "))) return "analysis"
+function restriction(text = "", primary = false, step) {
+  let restrictions = text.replace(exclusiveCommand, " ")
+  if (step?.command) restrictions = restrictions.replace(noAdditional, " ")
+  if (step?.read) restrictions = restrictions.replace(exceptRead, " ")
+  if (analysisRequest.test(restrictions)) return "analysis"
   // Worker constraints routinely mention a hypothetical persistent effect.
   // Keep this general signal on the original request and use concrete
   // descriptions or the explicit marker for worker assignments.
@@ -163,7 +202,11 @@ async function installWorkerModes(ctx) {
   const opening = "You are a subagent spawned by another session.\n"
   await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
     const child = await ctx.session.get({ sessionID })
-    const limit = restriction(prompt.text, !child.parentID)
+    const initial = prompt.text?.startsWith(opening)
+    const task = initial ? prompt.text.slice(opening.length) : prompt.text
+    const work = child.parentID && child.agent === "kovan" ? task : undefined
+    const step = stepLimit(work)
+    const limit = restriction(prompt.text, !child.parentID, step)
     if (!child.parentID && (!child.agent || child.agent === "kael")) {
       if (limit || child.metadata?.olympusEffect) {
         await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusEffect: limit ?? null } })
@@ -172,14 +215,22 @@ async function installWorkerModes(ctx) {
     }
     if (!workers.has(child.agent) || !child.parentID) return
     if (child.metadata?.olympusAnalysisOnly) throw new Error(staleWorker)
-    if (child.agent === "kovan" && child.metadata?.olympusScopedKovan === sessionID && limit) {
-      if (limit === "analysis") throw new Error(staleWorker)
-      await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusAskEffect: true,
-        olympusScopedKovan: sessionID } })
+    if (child.agent === "kovan" && child.metadata?.olympusScopedKovan === sessionID) {
+      if (initial || limit === "analysis") throw new Error(staleWorker)
+      // Only a new scoped assignment from the same authority can replace
+      // the prior step. Notifications and unmarked prompts keep it intact.
+      const prior = child.metadata.olympusStep ?? null
+      const next = scoped(work) ? step : prior
+      if (!limit && next === prior) return
+      const parent = await ctx.session.get({ sessionID: child.parentID })
+      if (!compatible(parent, child, child.agent) || parent.metadata?.olympusEffect === "analysis") {
+        throw new Error(staleWorker)
+      }
+      await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusStep: next,
+        olympusAskEffect: limit === "ask" || !!child.metadata.olympusAskEffect } })
       return
     }
-    if (!prompt.text?.startsWith(opening)) return
-    const task = prompt.text.slice(opening.length)
+    if (!initial) return
     if (child.agent !== "kovan" && !analysisOnly(task)) return
     if (child.fork || child.time?.busy || child.metadata?.olympusScopedKovan !== undefined) throw new Error(staleWorker)
     const parent = await ctx.session.get({ sessionID: child.parentID })
@@ -187,7 +238,7 @@ async function installWorkerModes(ctx) {
     const limits = [limit, parent.metadata?.olympusEffect]
     if (analysisOnly(task) || limits.includes("analysis") || !scoped(task)) return isolate(ctx, child)
     await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusScopedKovan: sessionID,
-      olympusAskEffect: limits.includes("ask") } })
+      olympusAskEffect: limits.includes("ask"), olympusStep: step } })
   })
   await ctx.session.hook("context", async event => {
     if (!workers.has(event.agent)) return
@@ -195,6 +246,12 @@ async function installWorkerModes(ctx) {
     if (!canUseTools(child)) {
       event.tools = {}
       event.system.push({ type: "text", text: "ANALYSIS_ONLY. Reason from supplied facts only. No tools or execution." })
+    } else if (child.agent === "kovan") {
+      const readOnly = child.metadata?.olympusStep?.read
+      if (readOnly) event.tools = Object.fromEntries(Object.entries(event.tools).filter(([key]) => key === "read"))
+      event.system.push({ type: "text", text: readOnly
+        ? "SCOPED_WORK. Only Read is available for the one assigned path during this step."
+        : "SCOPED_WORK. Follow the current assignment, user limits and native permissions. This mode grants nothing. If blocked, identify the specific missing authority or evidence." })
     }
   })
 }
@@ -215,6 +272,13 @@ async function currentAuthority(ctx, event, executing) {
     const parent = session.parentID ? await get(session.parentID) : undefined
     if (session.agent === "kovan" && parent?.metadata?.olympusEffect === "analysis") return false
     const action = executing ? event.tool : event.action
+    const step = session.agent === "kovan" && session.metadata?.olympusStep
+    if (step?.read && action !== "read") return false
+    if (step?.command && (action === "execute" || action === "command")) return false
+    if (executing && (step?.read || (step?.command && action === "shell"))) {
+      const value = step.read ? event.input?.path : event.input?.command
+      if (event.codemode === true || typeof value !== "string" || referenceKey(value) !== (step.read ?? step.command)) return false
+    }
     // Session grants cannot route Build or Plan to Olympus, even by a saved child ID.
     if (executing && action === "subagent" && (session.agent === "build" || session.agent === "plan") &&
         olympusAgents.has(event.input?.agent)) return false
@@ -319,13 +383,17 @@ async function installShellReports(ctx) {
     if (event.agent === "kael" && event.tool === "subagent") {
       const child = event.status === "completed" && event.result?.metadata?.sessionID
       if (!child || !event.sessionID) return
-      if (Array.isArray(event.result.content)) event.result.content.push({ type: "text", text: waitForChild })
+      if (Array.isArray(event.result.content)) {
+        const review = event.input?.agent === "kovan"
+          ? " Vera starts immediately. Dispatch a dependent review only after reconciling Kovan's completion notice."
+          : ""
+        event.result.content.push({ type: "text", text: waitForChild + review })
+      }
       if (event.input?.agent !== "kovan") return
-      const exact = event.input.prompt?.split(/\r?\n/).filter(line => line.startsWith("EXACT_COMMAND: ")) ?? []
-      const expected = exact.length === 1 && exact[0].slice("EXACT_COMMAND: ".length)
+      const expected = exactCommand(event.input.prompt)
       children.delete(child)
       children.set(child, { parent: event.sessionID, calls: [], omitted: 0,
-        expected: expected ? createHash("sha256").update(expected).digest("hex") : undefined,
+        expected: expected ? referenceKey(expected) : undefined,
         edits: [], baseline: new Map(), matches: new Map() })
       if (children.size > 128) children.delete(children.keys().next().value)
       return
@@ -342,7 +410,7 @@ async function installShellReports(ctx) {
       }
       const call = { step: run.omitted + run.calls.length + 1, exit }
       if (run.expected && typeof event.input?.command === "string") {
-        call.matchesExactCommand = createHash("sha256").update(event.input.command).digest("hex") === run.expected
+        call.matchesExactCommand = referenceKey(event.input.command) === run.expected
         call.foregroundDefaultDirectory = Number.isSafeInteger(exit) &&
           event.input.background !== true && event.input.workdir == null
       }

@@ -312,6 +312,144 @@ test("an exclusive command is distinct from a complete execution prohibition", a
   }
 })
 
+test("only a scoped literal check distinguishes a Spanish limit from a ban", async () => {
+  const opening = "You are a subagent spawned by another session.\n"
+  const exact = "EXACT_COMMAND: node --version"
+  const bounded = "SCOPED_WORK\n" + exact + "\n"
+  const limit = "No ejecutar comandos adicionales."
+  const permissions = [{ action: "edit", resource: "*", effect: "deny" }]
+  for (const [task, user, isolated] of [
+    [bounded + "No ejecutar nada adicional.", "", false],
+    [bounded + "No ejecutes comandos adicionales; reporta el resultado.", "", false],
+    [bounded.replaceAll("\n", "\r\n") + limit, "", false],
+    [bounded + limit, "No ejecutar nada.", true],
+    [bounded + limit, limit, true],
+    [bounded + limit + " No ejecutar nada.", "", true],
+    [bounded + "No ejecutar comandos. " + limit, "", true],
+    [bounded + "No ejecutar nada adicional ni el control.", "", true],
+    [bounded + "ANALYSIS_ONLY\n" + limit, "", true],
+    ["ANALYSIS_ONLY\n" + exact + "\n" + limit, "", true],
+    ["SCOPED_WORK\n" + limit, "", true],
+    ["SCOPED_WORK\nEXACT_COMMAND:   \n" + limit, "", true],
+    [bounded + exact + "\n" + limit, "", true],
+    [bounded + "  EXACT_COMMAND: node other.js\n" + limit, "", true],
+    [bounded + "exact_command : node other.js\n" + limit, "", true],
+  ]) {
+    const parent = { id: "root", agent: "kael", permissions }
+    const child = { id: "child", parentID: "root", agent: "kovan", permissions: structuredClone(permissions) }
+    const hooks = await nativeHooks(new Map([["root", parent], ["child", child]]))
+    await hooks.prompt({ sessionID: parent.id, prompt: { text: user } })
+    await hooks.prompt({ sessionID: child.id, prompt: { text: opening + task } })
+    assert.equal(child.metadata.olympusScopedKovan, isolated ? "analysis" : child.id, task)
+    assert.deepEqual(child.permissions, isolated ? [{ action: "*", resource: "*", effect: "deny" }] : permissions)
+    const denied = { sessionID: child.id, agent: child.agent, action: "edit", effect: "deny" }
+    await hooks.evaluate(denied)
+    assert.equal(denied.effect, "deny")
+    await assert.rejects(hooks.prompt({ sessionID: child.id, prompt: { text: bounded + "No ejecutar comandos." } }))
+  }
+})
+
+test("a scoped read exception cannot unlock another tool or clear a veto", async () => {
+  const opening = "You are a subagent spawned by another session.\n"
+  const assignment = "SCOPED_WORK\nREAD_SCOPE: preview.txt\nSolo Read sobre este archivo.\n"
+  const exception = "No ejecutar nada además de la lectura autorizada."
+  const inline = "SCOPED_WORK\nREAD_SCOPE=preview.txt. Solo la herramienta Read sobre este archivo.\n"
+  const qualified = "Leer el archivo, sin ejecutar nada más."
+  const permissions = [{ action: "edit", resource: "*", effect: "deny" }]
+  for (const [task, user, allowed] of [
+    [inline + qualified, "", true],
+    [inline + "No ejecutar comandos, no editar.", "", true],
+    [inline + "No ejecutar comandos. No leer.", "", false],
+    [inline + "No ejecutar comandos. Sin herramientas.", "", false],
+    [inline + "No ejecutar comandos. No usar Read.", "", false],
+    [inline + "No ejecutar comandos.", "No ejecutar comandos.", false],
+    [inline.replace("preview.txt", "Solo `preview.txt` mediante Read") + "No ejecutar comandos.", "", true],
+    [inline + "Sin ejecutar nada.", "", false],
+    [inline + qualified + " Sin ejecutar nada.", "", false],
+    [inline + qualified, "Sin ejecutar nada.", false],
+    [inline + qualified + "\nREAD_SCOPE: other.txt", "", false],
+    [inline + qualified + "\nEXACT_COMMAND: node --version", "", false],
+    [inline.replace("preview.txt", "a.txt,b.txt") + qualified, "", false],
+    [inline.replace("Solo la herramienta Read", "Read") + qualified, "", false],
+    [assignment + exception, "", true],
+    [assignment + exception, "No ejecutar nada.", false],
+    [assignment + exception + " No ejecutar nada.", "", false],
+    [assignment + "No ejecutar nada.", "", false],
+    [assignment + exception + "\nEXACT_COMMAND: node --version", "", false],
+    ["SCOPED_WORK\n" + exception, "", false],
+    [assignment + "READ_SCOPE: other.txt\n" + exception, "", false],
+    [assignment.replace("preview.txt", "../other.txt") + exception, "", false],
+    [assignment.replace("preview.txt", ".") + exception, "", false],
+    [assignment.replace("preview.txt", "files/") + exception, "", false],
+    [assignment.replace("preview.txt", "`preview.txt` `other.txt`") + exception, "", false],
+    [assignment.replace("preview.txt", "`preview.txt` únicamente.") + exception, "", true],
+    [assignment.replace("preview.txt", "C:/other.txt") + exception, "", false],
+    [assignment.replace("SCOPED_WORK", "ANALYSIS_ONLY") + exception, "", false],
+  ]) {
+    const parent = { id: "root", agent: "kael", permissions }
+    const child = { id: "child", parentID: "root", agent: "kovan", permissions: structuredClone(permissions) }
+    const hooks = await nativeHooks(new Map([["root", parent], ["child", child]]))
+    const worker = { sessionID: child.id, agent: child.agent }
+    const prompt = text => hooks.prompt({ ...worker, prompt: { text } })
+    await hooks.prompt({ sessionID: parent.id, prompt: { text: user } })
+    await prompt(opening + task)
+    const context = { ...worker, system: [], messages: [], tools: { read: {}, shell: {}, edit: {} } }
+    await hooks.context(context)
+    assert.deepEqual(Object.keys(context.tools), allowed ? ["read"] : [])
+    assert.equal(context.system.at(-1).text.split(".")[0], allowed ? "SCOPED_WORK" : "ANALYSIS_ONLY")
+    for (const tool of ["edit", "shell", "glob", "execute"]) {
+      const evaluation = { ...worker, action: tool, effect: "allow" }
+      await hooks.evaluate(evaluation)
+      assert.equal(evaluation.effect, "deny")
+      await assert.rejects(hooks["execute.before"]({ ...worker, tool, input: {} }))
+    }
+    if (!allowed) {
+      await assert.rejects(prompt("SCOPED_WORK\nResume"))
+      continue
+    }
+    const read = { ...worker, action: "read", effect: "deny" }
+    await hooks.evaluate(read)
+    assert.equal(read.effect, "deny")
+    await hooks["execute.before"]({ ...worker, tool: "read", input: { path: "preview.txt" } })
+    await assert.rejects(hooks["execute.before"]({ ...worker, tool: "read", input: { path: "other.txt" } }))
+    await assert.rejects(hooks["execute.before"]({ ...worker, tool: "read", codemode: true, input: { path: "preview.txt" } }))
+    assert.ok(!JSON.stringify(child.metadata).includes("preview.txt"))
+    await prompt("Completion notice")
+    await assert.rejects(hooks["execute.before"]({ ...worker, tool: "shell", input: { command: "node --version" } }))
+    parent.agent = "atlas"
+    await assert.rejects(prompt("SCOPED_WORK\nFollow up"))
+    parent.agent = "kael"
+    await prompt("SCOPED_WORK\nFollow up")
+    const resumed = { ...worker, system: [], messages: [], tools: { read: {}, shell: {} } }
+    await hooks.context(resumed)
+    assert.match(resumed.system.at(-1).text, /^SCOPED_WORK\b/)
+    assert.deepEqual(Object.keys(resumed.tools), ["read", "shell"])
+    const pending = { ...worker, action: "shell", effect: "ask" }
+    await hooks.evaluate(pending)
+    assert.equal(pending.effect, "ask")
+    assert.deepEqual(child.permissions, permissions)
+  }
+})
+
+test("a scoped command limit keeps native approval for a continuing effect", async () => {
+  const parent = { id: "root", agent: "kael" }
+  const child = { id: "child", parentID: "root", agent: "kovan" }
+  const requests = []
+  const hooks = await nativeHooks(new Map([["root", parent], ["child", child]]), async request => requests.push(request))
+  const command = "node monitor.js"
+  const task = "SCOPED_WORK\nPERSISTENT_EFFECT\nEXACT_COMMAND: " + command + "\nNo ejecutar nada adicional."
+  await hooks.prompt({ sessionID: child.id, prompt: { text: "You are a subagent spawned by another session.\n" + task } })
+  const event = { sessionID: child.id, agent: child.agent, tool: "shell", input: { command } }
+  assert.ok(!JSON.stringify(child.metadata).includes(command))
+  for (const extra of [{ input: { command: command + " --other" } }, { codemode: true }, { tool: "execute" }, { tool: "command" }]) {
+    await assert.rejects(hooks["execute.before"]({ ...event, ...extra }))
+  }
+  assert.equal(requests.length, 0)
+  await hooks["execute.before"](event)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].resources[0], command)
+})
+
 test("persistent shell approval binds to one command and current authority", async () => {
   const parent = { id: "root", agent: "kael" }
   const child = { id: "child", parentID: "root", agent: "kovan", metadata: { olympusScopedKovan: "child" } }

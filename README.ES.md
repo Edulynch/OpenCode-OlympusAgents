@@ -31,8 +31,7 @@ Si `olympus update --help` incluye `--execute`, cierra Studio y ejecuta
 [`olympus update --execute`](docs/INSTALLATION.md#update-the-cli-and-opencode-together).
 Se conservan los perfiles guardados y las extensiones activadas.
 
-📌 **Primera instalación o actualización manual.** Este ejemplo instala v0.25.3.
-Para una versión más reciente, usa la etiqueta exacta de la [última publicación estable e inmutable][latest].
+📌 **Primera instalación o actualización manual.** Usa `v0.25.3` u otra etiqueta publicada e inmutable (`vX.Y.Z`) de [GitHub Releases][latest].
 
 ```sh
 uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.25.3

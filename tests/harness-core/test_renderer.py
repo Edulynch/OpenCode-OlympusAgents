@@ -247,9 +247,9 @@ gpt-6-luna = ["low", "medium", "high"]
             ('codex = "gpt-6-luna"', 'codex = "openai/gpt-6-luna"'),
             ('codex = "gpt-6-luna"', 'codex = "missing-model"'),
             ('codex = "gpt-6-luna"', 'codex = "gpt-6-luna"\\ncodex = "other"'),
-            ('effort = "max"', 'effort = "persistent"'),
-            ('"openai/gpt-6.2-sol" = ["low", "medium", "high", "xhigh", "max"]',
-             '"openai/gpt-6.2-sol" = ["low"]'),
+            ('effort = "medium"', 'effort = "persistent"'),
+            ('"openai/gpt-6.3-astra" = ["low", "medium", "high", "xhigh", "max"]',
+             '"openai/gpt-6.3-astra" = ["high"]'),
             ('"gpt-6-luna" = ["low", "medium", "high", "xhigh", "max"]', '"gpt-6-luna" = ["low"]'),
         ):
             with self.subTest(value=new):

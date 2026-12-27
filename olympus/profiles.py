@@ -43,8 +43,10 @@ def _team(pairs: dict) -> dict:
 
 
 def templates(source: Path, saved=()) -> dict:
-    defaults = {r["role"]: {"model": r["models"]["opencode"], "effort": r["effort"]}
-                for r in prefs._canonical_rows(source)}
+    efficient = {
+        **dict.fromkeys(("kael", "atlas", "talos"), ("openai/gpt-6.2-sol", "high")),
+        **dict.fromkeys(("kovan", "veyra", "vera"), (_LUNA, "max")),
+    }
     balanced = {
         "kael": ("openai/gpt-6.3-astra", "medium"),
         "atlas": ("openai/gpt-6.2-sol", "medium"),
@@ -63,7 +65,7 @@ def templates(source: Path, saved=()) -> dict:
             label = f"{name} (Olympus {suffix})"
             suffix += 1
         result[label] = _team(pairs)
-    return {**result, EFFICIENT: defaults, BALANCED: _team(balanced)}
+    return {**result, EFFICIENT: _team(efficient), BALANCED: _team(balanced)}
 
 
 def current(source: Path) -> dict:
@@ -122,7 +124,7 @@ class Library:
                 raise ValueError(f"Unsupported profile library: {self.path}")
             self.saved = value["profiles"]
             _check_names(self.saved)
-            roles = templates(source)[EFFICIENT]
+            roles = [r["role"] for r in prefs._canonical_rows(source)]
             for pair in self.saved.values():
                 _shape(pair, roles)
 

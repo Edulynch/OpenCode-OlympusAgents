@@ -145,7 +145,7 @@ of the options below.
 
 | If you want to… | Choose |
 | --- | --- |
-| ⚡ Save tokens with Luna in three roles | [Token Efficient](#efficient) · default |
+| ⚡ Save tokens with Luna in three roles | [Token Efficient](#efficient) · Studio |
 | ⚖️ Combine Astra, Sol, Terra and Luna | [Balanced](#balanced) · in testing |
 
 > ⚠️ **Before you switch**
@@ -159,7 +159,11 @@ of the options below.
 
 ## ⚡ Token Efficient
 
-Restore the installed version’s defaults with one command. In Olympus v0.18.2, Kovan, Vera and Veyra use Luna.
+Select Token Efficient in Studio for Sol High on Kael, Atlas and Talos and Luna Max on the other roles.
+
+### Restore defaults
+
+The command below restores the defaults of the installed version. In the current source, that is **Plus**.
 
 ⚠️ This command clears all global model and effort overrides, including inactive ones.
 
@@ -204,7 +208,7 @@ olympus doctor --scope global
 
 - 🧩 Review all six assignments with `olympus agents list --scope global`.
 - 🩺 When you see `doctor: ok`, open a new OpenCode session.
-- 🔧 If the switch stops midway, fix the error and repeat the block or [return to Token Efficient](#efficient).
+- 🔧 If the switch stops midway, fix the error and repeat the block or [restore defaults](#restore-defaults).
   If the CLI reports pending recovery, follow the [installation guide](../INSTALLATION.md) before continuing.
 
 🧪 All four presets were checked on Windows using a disposable installation and

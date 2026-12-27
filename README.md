@@ -86,17 +86,17 @@ If you ask Kael to fix the API, here’s what you might hear depending on the ou
 
 | Agent | Role | Task | Default model and effort |
 | --- | --- | --- | --- |
-| **🧭 Kael** | Orchestrator | Coordinates and verifies work. | gpt-6.2-sol · high |
-| **🗺️ Atlas** | Planner | Plans without delegating. | gpt-6.2-sol · high |
-| **🔎 Veyra** | Explorer | Finds code and documentation. | gpt-6-luna · max |
-| **💻 Kovan** | Developer | Implements and tests changes. | gpt-6-luna · max |
-| **⚖️ Vera** | Reviewer | Checks for bugs and regressions. | gpt-6-luna · max |
-| **🛡️ Talos** | Sentinel | Assesses security risks. | gpt-6.2-sol · high |
+| **🧭 Kael** | Orchestrator | Coordinates and verifies work. | gpt-6-luna · medium |
+| **🗺️ Atlas** | Planner | Plans without delegating. | gpt-6.3-astra · low |
+| **🔎 Veyra** | Explorer | Finds code and documentation. | gpt-6.3-astra · low |
+| **💻 Kovan** | Developer | Implements and tests changes. | gpt-6-luna · high |
+| **⚖️ Vera** | Reviewer | Checks for bugs and regressions. | gpt-6-luna · high |
+| **🛡️ Talos** | Sentinel | Assesses security risks. | gpt-6.3-astra · low |
 
 **In the current source**, choose [Lite, Plus, Pro or Premium](docs/guide/model-profiles.md)
 for all six agents in Studio or the terminal. `olympus profiles list` shows the global team.
 Use `olympus profiles plus` to preview Plus and `olympus profiles plus --execute` to apply it.
-Token Efficient remains the [default team](olympus/core/models.toml).
+Plus is the [default team](olympus/core/models.toml). Explicit overrides take precedence.
 
 <a id="studio-web"></a>
 

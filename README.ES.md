@@ -89,17 +89,17 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 
 | Agente | Rol | Tarea | Modelo y esfuerzo predeterminados |
 | --- | --- | --- | --- |
-| **🧭 Kael** | Orquestador | Coordina y valida la entrega. | gpt-6.2-sol · high |
-| **🗺️ Atlas** | Planificador | Prepara un plan sin delegar. | gpt-6.2-sol · high |
-| **🔎 Veyra** | Explorador | Busca código y documentación. | gpt-6-luna · max |
-| **💻 Kovan** | Desarrollador | Implementa y ejecuta pruebas. | gpt-6-luna · max |
-| **⚖️ Vera** | Revisora | Detecta errores y regresiones. | gpt-6-luna · max |
-| **🛡️ Talos** | Centinela | Evalúa riesgos de seguridad. | gpt-6.2-sol · high |
+| **🧭 Kael** | Orquestador | Coordina y valida la entrega. | gpt-6-luna · medium |
+| **🗺️ Atlas** | Planificador | Prepara un plan sin delegar. | gpt-6.3-astra · low |
+| **🔎 Veyra** | Explorador | Busca código y documentación. | gpt-6.3-astra · low |
+| **💻 Kovan** | Desarrollador | Implementa y ejecuta pruebas. | gpt-6-luna · high |
+| **⚖️ Vera** | Revisora | Detecta errores y regresiones. | gpt-6-luna · high |
+| **🛡️ Talos** | Centinela | Evalúa riesgos de seguridad. | gpt-6.3-astra · low |
 
 **En el código actual**, elige [Lite, Plus, Pro o Premium](docs/guide/perfiles-de-modelos.md)
 para los seis agentes en Studio o desde la terminal. `olympus profiles list` muestra el equipo global.
 `olympus profiles plus` permite revisar Plus y `olympus profiles plus --execute` lo aplica.
-El [equipo predeterminado](olympus/core/models.toml) sigue siendo Token Efficient.
+Plus es el [equipo predeterminado](olympus/core/models.toml). Los ajustes explícitos tienen prioridad.
 
 <a id="studio-web"></a>
 

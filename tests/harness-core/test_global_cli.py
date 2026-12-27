@@ -78,10 +78,10 @@ def _render_project_source(source: Path) -> None:
         path.write_bytes(content.encode("utf-8"))
 
 
-def _catalog_payload(*ids, provider="fixture", **capabilities):
+def _catalog_payload(*ids, provider="fixture", levels=("high",), **capabilities):
     return json.dumps({provider: {"models": {
         model: {"id": model, "tool_call": True, "reasoning": True, **capabilities,
-                "reasoning_options": [{"type": "effort", "values": ["high"]}]}
+                "reasoning_options": [{"type": "effort", "values": levels}]}
         for model in ids
     }}}).encode("utf-8")
 
@@ -317,12 +317,16 @@ class GlobalPreferenceResetChecks:
             return (self.root / "agents" / f"{role}.md").read_text(encoding="utf-8")
 
         initial = {role: agent(role) for role in roles}
-        self.assertEqual(command("list")["profiles"], list(expected))
+        listing = command("list")
+        self.assertEqual(listing["profiles"], list(expected))
+        self.assertEqual(listing["active"], "Plus")
+        self.assertFalse(command("plus", "--execute")["changed"])
         for name, pairs in expected.items():
             with self.subTest(profile=name):
                 before = self._reset_snapshot(self.sandbox)
                 preview = command(name.swapcase())
                 self.assertTrue(preview["preview_only"])
+                self.assertEqual(preview["unverified_models"], [])
                 self.assertFalse(preview["changed"])
                 self.assertEqual(before, self._reset_snapshot(self.sandbox))
                 self.assertEqual(preview["assignments"], profiles.templates(source)[name])
@@ -341,7 +345,9 @@ class GlobalPreferenceResetChecks:
         source = self._reset_source()
         builtins = profiles.templates(source)
         original = profiles.current(source)
-        self.assertEqual(original, builtins[profiles.EFFICIENT])
+        self.assertEqual(original, builtins["Plus"])
+        self.assertNotEqual(original, builtins[profiles.EFFICIENT])
+        self.assertEqual(profiles.validate(source, original), [])
         premium = builtins[profiles.PREMIUM]
         self.assertEqual(set(premium), set(original))
         self.assertEqual({pair["model"] for pair in premium.values()}, {"openai/gpt-6.3-astra"})
@@ -389,7 +395,7 @@ class GlobalPreferenceResetChecks:
         atlas_before = atlas_agent.read_bytes()
         self.assertNotIn(b"MAX_ACTIVE_CHILDREN", atlas_before)
         self._reset_cli(source, "vera", "set-model", "openai/gpt-6.1-sol", "--scope", "global")
-        self._reset_cli(source, "vera", "set-effort", "high", "--scope", "global")
+        self._reset_cli(source, "vera", "set-effort", "max", "--scope", "global")
         self._reset_cli(source, "kael", "set-effort", "low", "--scope", "global")
         self._reset_cli(source, "config", "set-max-parallel", "3")
         self.assertIn(b"MAX_ACTIVE_CHILDREN = 3", (self.root / "agents/kael.md").read_bytes())
@@ -440,11 +446,11 @@ class GlobalPreferenceResetChecks:
 
             self.assertIn("vera model", self._reset_cli(source, "vera", "reset-model", "--scope", "global"))
             role = vera()
-            self.assertEqual(("openai/gpt-6-luna", "high"), (role["model"], role["effort"]))
+            self.assertEqual(("openai/gpt-6-luna", "max"), (role["model"], role["effort"]))
             self.assertEqual((model_default, str(settings.resolve())), (role["model_source"], role["effort_source"]))
             self.assertIn("vera effort", self._reset_cli(source, "vera", "reset-effort", "--scope", "global"))
             role = vera()
-            self.assertEqual(("openai/gpt-6-luna", "max"), (role["model"], role["effort"]))
+            self.assertEqual(("openai/gpt-6-luna", "high"), (role["model"], role["effort"]))
             self.assertEqual((model_default, model_default), (role["model_source"], role["effort_source"]))
             self.assertEqual({"kael": {"effort": "low"}, "argus": {"effort": "high"}, "orin": {"effort": "max"}},
                              user_config.read_config(source)["overrides"])
@@ -474,7 +480,7 @@ class GlobalPreferenceResetChecks:
             # Clearing inactive entries and a pinned default needs no managed byte changes.
             settings.write_bytes(b'{"schema_version":1,"overrides":{"orin":{"effort":"max"}}}')
             self.assertIn("orin effort", self._reset_cli(source, "config", "reset", "--models", "--scope", "global"))
-            settings.write_bytes(b'{"schema_version":1,"overrides":{"vera":{"effort":"max"}}}')
+            settings.write_bytes(b'{"schema_version":1,"overrides":{"vera":{"effort":"high"}}}')
             self.assertIn("vera effort", self._reset_cli(source, "vera", "reset-effort", "--scope", "global"))
             self.assertEqual(installed_before, self._reset_snapshot(self.root))
         self.assertEqual(before_project, self._reset_snapshot(project))
@@ -492,24 +498,24 @@ class GlobalPreferenceResetChecks:
             self.assertFalse(root.exists())
             self.assertFalse(home.exists())
             home.mkdir()
-            # Reverting the model would leave an unsupported 'none' effort on Kael's Core model.
-            invalid_model_reset = b'{"schema_version":1,"overrides":{"kael":{"model":"openai/gpt-6-luna","effort":"none"}}}'
-            # Reverting effort would leave 'max' on a model that only supports up to 'high'.
-            invalid_effort_reset = b'{"schema_version":1,"overrides":{"vera":{"model":"openai/gpt-5","effort":"high"}}}'
-            for raw, role, field in ((invalid_model_reset, "kael", "model"), (invalid_effort_reset, "vera", "effort")):
+            # Reverting the model would leave an unsupported 'none' effort on Atlas's Core model.
+            invalid_model_reset = b'{"schema_version":1,"overrides":{"atlas":{"model":"openai/gpt-6-luna","effort":"none"}}}'
+            # Reverting effort would leave 'low' on a model that requires at least 'medium'.
+            invalid_effort_reset = b'{"schema_version":1,"overrides":{"talos":{"model":"openai/gpt-5.2-pro","effort":"high"}}}'
+            for raw, role, field in ((invalid_model_reset, "atlas", "model"), (invalid_effort_reset, "talos", "effort")):
                 settings.write_bytes(raw)
                 self.assertIn(f"Invalid effective configuration for {role}",
                               self._reset_cli(source, role, f"reset-{field}", "--scope", "global", expected=None))
                 self.assertEqual(raw, settings.read_bytes())
                 self.assertFalse(root.exists())
-            settings.write_bytes(b'{"schema_version":1,"overrides":{"vera":{"effort":"max"}}}')
+            settings.write_bytes(b'{"schema_version":1,"overrides":{"vera":{"effort":"high"}}}')
             self.assertIn("vera effort", self._reset_cli(source, "vera", "reset-effort", "--scope", "global"))
             self.assertEqual({"schema_version": 1, "overrides": {}}, user_config.read_config(source))
             self.assertEqual({Path(source_edit._LOCK_NAME)}, set(self._reset_snapshot(root)))
 
     def test_global_reset_recovery_rejects_foreign_state_and_uses_preference_commit_point(self):
         source = self._reset_source()
-        self._reset_cli(source, "vera", "set-effort", "high", "--scope", "global")
+        self._reset_cli(source, "vera", "set-effort", "max", "--scope", "global")
         self._reset_cli(source, "config", "set-max-parallel", "3")
         settings = user_config.config_path()
         before = self._reset_snapshot(self.root)
@@ -560,7 +566,7 @@ class GlobalPreferenceResetChecks:
     def test_global_reset_refuses_writer_lock_preference_lock_and_managed_drift(self):
         source = self._reset_source()
         settings = user_config.config_path()
-        self._reset_cli(source, "vera", "set-effort", "high", "--scope", "global")
+        self._reset_cli(source, "vera", "set-effort", "max", "--scope", "global")
         reset = ("vera", "reset-effort", "--scope", "global")
         before = self._reset_snapshot(self.root)
         preferences = settings.read_bytes()
@@ -1179,7 +1185,7 @@ print("DONE", flush=True)
     def test_persistent_override_survives_offline_windows_update(self):
         # Disposable metadata and rendered agents only. No model invocation.
         ids = ("gpt-6.3-astra", "gpt-6.3-astra-fast")
-        raw = _catalog_payload(*ids, provider="openai")
+        raw = _catalog_payload(*ids, provider="openai", levels=("low", "medium", "high"))
         with mock.patch.dict(os.environ, {"OLYMPUS_DISABLE_MODELS_FETCH": ""}), \
                 mock.patch.object(models_catalog, "_download", return_value=raw):
             cache = models_catalog.refresh_catalog()[0]
@@ -1233,7 +1239,7 @@ print("DONE", flush=True)
                      "OLYMPUS_CONFIG_FILE": str(self.appdata / "Olympus/config.json")}
         with mock.patch.dict(os.environ, env_patch):
             self.assertEqual(0, main(["--source", str(ROOT), "vera", "set-model", "openai/gpt-6.1-sol", "--scope", "global"]))
-            self.assertEqual(0, main(["--source", str(ROOT), "vera", "set-effort", "high", "--scope", "global"]))
+            self.assertEqual(0, main(["--source", str(ROOT), "vera", "set-effort", "max", "--scope", "global"]))
             global_vera = next(row for row in user_config.effective_roles(ROOT) if row["role"] == "vera")
             self.assertNotIn(
                 f'model: "{global_vera["model"]}#{global_vera["effort"]}"',
@@ -1247,22 +1253,22 @@ print("DONE", flush=True)
             rows = user_config.effective_roles(ROOT, "project", project)
             vera = next(row for row in rows if row["role"] == "vera")
             self.assertEqual("openai/gpt-6-luna", vera["model"])
-            self.assertEqual("high", vera["effort"])
+            self.assertEqual("max", vera["effort"])
             self.assertEqual(str((project / ".opencode/olympus-config.json").resolve()), vera["model_source"])
             self.assertEqual(str((self.appdata / "Olympus/config.json").resolve()), vera["effort_source"])
-            self.assertEqual(0, main(["--source", str(ROOT), "vera", "set-effort", "max",
+            self.assertEqual(0, main(["--source", str(ROOT), "vera", "set-effort", "high",
                                       "--scope", "project", "--target", str(project)]))
             listed = user_config.config_listing(ROOT, "project", project)
             final_vera = next(row for row in listed["roles"] if row["role"] == "vera")
-            self.assertEqual(("openai/gpt-6-luna", "max"), (final_vera["model"], final_vera["effort"]))
+            self.assertEqual(("openai/gpt-6-luna", "high"), (final_vera["model"], final_vera["effort"]))
             self.assertEqual("project", listed["scope"])
             self.assertEqual(str((project / ".opencode/olympus-config.json").resolve()), listed["sources"][0]["path"])
             self.assertEqual("Run 'olympus doctor' after manual edits.", listed["manual_edit_reminder"])
         project_config = json.loads((project / ".opencode/olympus-config.json").read_text(encoding="utf-8"))
-        self.assertEqual({"model": "openai/gpt-6-luna", "effort": "max"}, project_config["overrides"]["vera"])
+        self.assertEqual({"model": "openai/gpt-6-luna", "effort": "high"}, project_config["overrides"]["vera"])
         self.assertEqual(b"unrelated project-local marker", pending_marker.read_bytes())
         agent = project / ".opencode/agents/vera.md"
-        self.assertIn('model: "openai/gpt-6-luna#max"', agent.read_text(encoding="utf-8"))
+        self.assertIn('model: "openai/gpt-6-luna#high"', agent.read_text(encoding="utf-8"))
         manifest_path = project / ".opencode/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         entry = next(item for item in manifest["managed_files"] if item["path"] == ".opencode/agents/vera.md")
@@ -1293,7 +1299,7 @@ print("DONE", flush=True)
             inconsistent_manifest.read_bytes(),
         )
         with mock.patch.dict(os.environ, env_patch), contextlib.redirect_stdout(io.StringIO()):
-            code = main(["--source", str(ROOT), "vera", "set-effort", "high",
+            code = main(["--source", str(ROOT), "vera", "set-effort", "max",
                          "--scope", "project", "--target", str(inconsistent)])
         self.assertNotEqual(0, code)
         self.assertEqual(inconsistent_before, (
@@ -1307,7 +1313,7 @@ print("DONE", flush=True)
         for item in manifest["managed_files"]:
             content = (ROOT / item["path"]).read_bytes()
             if item["path"] == ".opencode/agents/vera.md":
-                content = user_config._replace_agent_model(content, "openai/gpt-6-luna", "max", "vera")
+                content = user_config._replace_agent_model(content, "openai/gpt-6-luna", "high", "vera")
             (project / item["path"]).write_bytes(content)
             item["sha256"] = hashlib.sha256(content).hexdigest()
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -1354,7 +1360,7 @@ print("DONE", flush=True)
                     config = user_config.config_path()
                     config_before = config.read_bytes() if config.exists() else None
                     with self.assertRaises(user_config.UserConfigError):
-                        user_config.set_override(ROOT, "vera", "effort", "high", scope,
+                        user_config.set_override(ROOT, "vera", "effort", "max", scope,
                                                  project if scope == "project" else None)
                     self.assertEqual(before, {path.relative_to(root): path.read_bytes()
                                               for path in root.rglob("*") if path.is_file()})
@@ -1480,7 +1486,7 @@ print("DONE", flush=True)
                 with mock.patch("olympus.config_apply_transaction._settings_publish",
                                 side_effect=stop_after_publish):
                     with self.assertRaises(KeyboardInterrupt):
-                        user_config.set_override(ROOT, "vera", "effort", "high")
+                        user_config.set_override(ROOT, "vera", "effort", "max")
                 self.assertTrue(interrupted)
                 self.assertTrue((self.root / ".olympus-cli-config-apply/record.json").is_file())
 
@@ -1506,7 +1512,7 @@ print("DONE", flush=True)
         with mock.patch("olympus.config_apply_transaction._settings_commit_preferences",
                         side_effect=stop_after_preferences):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "vera", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "max")
         committed_preferences = settings.read_bytes()
         committed_preference_identity = settings.stat()
         output = io.StringIO()
@@ -1522,9 +1528,9 @@ print("DONE", flush=True)
              committed_preference_identity.st_mtime_ns),
             (settings.stat().st_dev, settings.stat().st_ino, settings.stat().st_mtime_ns),
         )
-        self.assertEqual({"schema_version": 1, "overrides": {"vera": {"effort": "high"}}},
+        self.assertEqual({"schema_version": 1, "overrides": {"vera": {"effort": "max"}}},
                          json.loads(committed_preferences))
-        self.assertIn(b'model: "openai/gpt-6-luna#high"', self._agent("vera").read_bytes())
+        self.assertIn(b'model: "openai/gpt-6-luna#max"', self._agent("vera").read_bytes())
         self.assertFalse((self.root / ".olympus-cli-config-apply").exists())
 
     def test_global_max_parallel_recovery_and_config_only_stays_atomic(self):
@@ -1577,7 +1583,7 @@ print("DONE", flush=True)
         env = self.env.copy()
         env.update({"OLYMPUS_OPENCODE_CONFIG_DIR": str(absent_root), "OLYMPUS_CONFIG_FILE": str(atomic_settings)})
         with mock.patch.dict(os.environ, env, clear=True):
-            user_config.set_override(ROOT, "vera", "effort", "high")
+            user_config.set_override(ROOT, "vera", "effort", "max")
         self.assertEqual([".olympus-cli-edit.lock"], sorted(item.name for item in absent_root.iterdir()))
         self.assertTrue(atomic_settings.is_file())
 
@@ -1752,7 +1758,7 @@ print("DONE", flush=True)
 
         with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=stop_after_manifest):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
+                user_config.set_override(ROOT, "vera", "effort", "max", "project", project)
         output = io.StringIO()
         with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(output):
             code = main([
@@ -1774,7 +1780,7 @@ print("DONE", flush=True)
         with mock.patch("olympus.config_apply_transaction._settings_commit_preferences",
                         side_effect=stop_after_preferences):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
+                user_config.set_override(ROOT, "vera", "effort", "max", "project", project)
         committed_preferences = preferences.read_bytes()
         preference_metadata = preferences.stat()
         output = io.StringIO()
@@ -1789,7 +1795,7 @@ print("DONE", flush=True)
             (preference_metadata.st_dev, preference_metadata.st_ino, preference_metadata.st_mtime_ns),
             (preferences.stat().st_dev, preferences.stat().st_ino, preferences.stat().st_mtime_ns),
         )
-        self.assertIn(b'model: "openai/gpt-6-luna#high"', agent.read_bytes())
+        self.assertIn(b'model: "openai/gpt-6-luna#max"', agent.read_bytes())
         self.assertFalse((project / ".olympus-cli-config-apply").exists())
 
         for operation in ("bootstrap", "uninstall"):
@@ -1823,7 +1829,7 @@ print("DONE", flush=True)
         project = self._create_project()
         agent = project / ".opencode/agents/vera.md"
         manifest_path = project / ".opencode/orchestrator-install.json"
-        original = user_config._replace_agent_model(agent.read_bytes(), global_model, "max", "vera")
+        original = user_config._replace_agent_model(agent.read_bytes(), global_model, "high", "vera")
         agent.write_bytes(original)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         next(item for item in manifest["managed_files"] if item["path"] == ".opencode/agents/vera.md")[
@@ -1841,9 +1847,9 @@ print("DONE", flush=True)
 
         with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=stop_after_agent):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
+                user_config.set_override(ROOT, "vera", "effort", "max", "project", project)
         record = json.loads((project / ".olympus-cli-config-apply/record.json").read_text(encoding="utf-8"))
-        self.assertEqual({"model": global_model, "effort": "max"}, record["project_fallback"])
+        self.assertEqual({"model": global_model, "effort": "high"}, record["project_fallback"])
 
         user_config.set_override(ROOT, "vera", "model", "openai/gpt-6-luna")
         output = io.StringIO()
@@ -1934,7 +1940,7 @@ print("DONE", flush=True)
 
         with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=stop_after_agent):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "vera", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "max")
 
         def stop_after_backup(*args, **kwargs):
             result = safe_remove(*args, **kwargs)
@@ -1948,7 +1954,7 @@ print("DONE", flush=True)
                 with self.assertRaises(KeyboardInterrupt):
                     config_apply_transaction.recover_global(self.root, ROOT, load_renderer=load_renderer)
         self.assertEqual(
-            b'model: "openai/gpt-6-luna#max"',
+            b'model: "openai/gpt-6-luna#high"',
             next(line for line in self._agent("vera").read_bytes().splitlines() if line.startswith(b"model:")),
         )
         self.assertFalse((self.appdata / "Olympus/config.json").exists())
@@ -1969,7 +1975,7 @@ print("DONE", flush=True)
 
         with mock.patch("olympus.config_apply_transaction._safe_remove", side_effect=stop_committed_cleanup):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "vera", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "max")
         settings = self.appdata / "Olympus/config.json"
         committed_agent = self._agent("vera").read_bytes()
         output = io.StringIO()
@@ -1980,7 +1986,7 @@ print("DONE", flush=True)
         self.assertEqual(0, code, output.getvalue())
         self.assertIn("Recovery: committed_cleanup", output.getvalue())
         self.assertEqual(committed_agent, self._agent("vera").read_bytes())
-        self.assertEqual("high", json.loads(settings.read_text(encoding="utf-8"))["overrides"]["vera"]["effort"])
+        self.assertEqual("max", json.loads(settings.read_text(encoding="utf-8"))["overrides"]["vera"]["effort"])
         self.assertFalse((self.root / ".olympus-cli-config-apply").exists())
 
     def test_user_settings_recovery_promotes_only_valid_prepublication_record(self):
@@ -1993,7 +1999,7 @@ print("DONE", flush=True)
 
         with mock.patch("olympus.config_apply_transaction.os.replace", side_effect=interrupt_initial_record):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "vera", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "max")
         scratch = self.root / ".olympus-cli-config-apply"
         temporary = scratch / ".record.json.tmp"
         self.assertTrue(temporary.is_file())
@@ -2009,7 +2015,7 @@ print("DONE", flush=True)
 
         with mock.patch("olympus.config_apply_transaction.os.replace", side_effect=interrupt_initial_record):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "vera", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "max")
         temporary = self.root / ".olympus-cli-config-apply/.record.json.tmp"
         temporary.write_bytes(b'{"kind":"user_config"}\n')
         preserved = temporary.read_bytes()
@@ -2048,7 +2054,7 @@ print("DONE", flush=True)
 
         with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=stop_after_agent):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "vera", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "max")
         after_agent = self._agent("vera").read_bytes()
         pending = self.root / ".olympus-cli-config-apply"
         alternate = self.sandbox / "alternate-preferences/config.json"

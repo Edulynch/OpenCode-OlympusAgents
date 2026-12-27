@@ -146,7 +146,7 @@ las opciones siguientes.
 
 | Si quieres… | Elige |
 | --- | --- |
-| ⚡ Ahorrar tokens con Luna en tres roles | [Token Efficient](#efficient) · predeterminado |
+| ⚡ Ahorrar tokens con Luna en tres roles | [Token Efficient](#efficient) · Studio |
 | ⚖️ Combinar Astra, Sol, Terra y Luna | [Equilibrado](#balanced) · en pruebas |
 
 > ⚠️ **Antes de cambiar**
@@ -160,7 +160,11 @@ las opciones siguientes.
 
 ## ⚡ Token Efficient
 
-Vuelve a los modelos de la versión instalada con un solo comando. En Olympus v0.18.2, Kovan, Vera y Veyra usan Luna.
+Elige Token Efficient en Studio para usar Sol High en Kael, Atlas y Talos y Luna Max en los demás roles.
+
+### Restaurar valores predeterminados
+
+El siguiente comando restaura los valores de la versión instalada. En el código actual se recupera **Plus**.
 
 ⚠️ Este comando elimina todos los ajustes globales personalizados de modelo y esfuerzo, incluso los inactivos.
 
@@ -205,7 +209,7 @@ olympus doctor --scope global
 
 - 🧩 Revisa las asignaciones con `olympus agents list --scope global`.
 - 🩺 Si ves `doctor: ok`, abre una sesión nueva de OpenCode.
-- 🔧 Si el cambio quedó a medias, corrige el error y repite el bloque o [vuelve a Token Efficient](#efficient).
+- 🔧 Si el cambio quedó a medias, corrige el error y repite el bloque o [restaura los valores predeterminados](#restaurar-valores-predeterminados).
   Si la CLI indica una recuperación pendiente, sigue la [guía de instalación](../INSTALLATION.md) antes de continuar.
 
 🧪 Los cuatro perfiles se comprobaron en Windows con una instalación desechable y

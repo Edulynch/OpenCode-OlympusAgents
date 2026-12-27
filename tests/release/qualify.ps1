@@ -508,9 +508,9 @@ try {
             Check 'R9_HUD_DISCOVERY' ($LASTEXITCODE -eq 0 -and $plugins -match 'olympus-activity')
         } finally { Pop-Location }
         $expected = @{
-            kael=@('gpt-6.2-sol','high','primary'); atlas=@('gpt-6.2-sol','high','all')
-            talos=@('gpt-6.2-sol','high','subagent'); veyra=@('gpt-6-luna','max','subagent')
-            kovan=@('gpt-6-luna','max','subagent'); vera=@('gpt-6-luna','max','subagent')
+            kael=@('gpt-6-luna', 'medium','primary'); atlas=@('gpt-6.3-astra', 'low','all')
+            talos=@('gpt-6.3-astra', 'low','subagent'); veyra=@('gpt-6.3-astra', 'low','subagent')
+            kovan=@('gpt-6-luna', 'high','subagent'); vera=@('gpt-6-luna', 'high','subagent')
         }
         foreach ($id in $expected.Keys) {
             $agent = @($agents | Where-Object id -eq $id)

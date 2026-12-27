@@ -136,8 +136,8 @@ def validate_models(models: dict, capabilities: dict, roles: set[str]) -> None:
     if not isinstance(families, dict) or not families:
         raise RenderError("missing model families")
     for family, info in families.items():
-        if not isinstance(info, dict) or set(info) != set(capabilities):
-            raise RenderError(f"model family {family!r} must map exactly the declared adapters")
+        if not isinstance(info, dict) or not {"opencode"} <= set(info) <= set(capabilities):
+            raise RenderError(f"model family {family!r} must map OpenCode and only declared adapters")
         for harness, model in info.items():
             pattern = (r"[A-Za-z0-9][A-Za-z0-9._:/-]*" if harness == "opencode"
                        else r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -157,7 +157,7 @@ def validate_models(models: dict, capabilities: dict, roles: set[str]) -> None:
     if "codex" in capabilities:
         catalog = efforts.get("codex", {})
         for family, info in families.items():
-            if info["codex"] not in catalog:
+            if "codex" in info and info["codex"] not in catalog:
                 raise RenderError(f"missing codex efforts for family {family!r}")
     for harness in capabilities:
         for role in sorted(roles):
@@ -169,6 +169,8 @@ def role_model(models: dict, role: str, selected: str = "opencode") -> tuple[str
         raise RenderError(f"unsupported harness selector: {selected!r}")
     try:
         role_intent = models["roles"][role]
+        if selected != "opencode":
+            role_intent = models.get("adapter_roles", {}).get(selected, {}).get(role, role_intent)
         family = models["families"][role_intent["family"]]
         model = family[selected]
         effort = role_intent["effort"]

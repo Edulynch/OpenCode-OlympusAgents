@@ -602,7 +602,7 @@ assignment syntax. Empty IDs and control characters remain invalid.
 ```powershell
 $raw = (Resolve-Path '.\models.dev.raw.json').Path
 $catalog = 'olympus/core/models-dev.json'
-$snapshotDate = '2026-11-17' # Set to the saved payload's capture date.
+$snapshotDate = '2026-12-27' # Set to the saved payload's capture date.
 @'
 import hashlib
 import json

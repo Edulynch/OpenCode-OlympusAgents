@@ -25,7 +25,10 @@ test('web sandbox uses the Python bridge and forgets the session on close', asyn
     await expect(page).toHaveURL(new URL(url).origin + '/')
     const models = page.locator('.card select[aria-label$="modelo"]')
     await expect(page.getByRole('heading', { name: 'Perfiles de modelos' })).toBeVisible()
-    for (const [name, astraCount] of [['Lite', 1], ['Plus', 3], ['Pro', 4], ['Premium', 6]] as const) {
+    const plus = page.getByRole('button', { name: /^Plus/ })
+    await expect(plus).toContainText('Activo')
+    await expect(models.locator('option[value="openai/gpt-6.3-astra"]:checked')).toHaveCount(3)
+    for (const [name, astraCount] of [['Lite', 1], ['Pro', 4], ['Premium', 6]] as const) {
       const preset = page.getByRole('button', { name: new RegExp('^' + name + '\\b') })
       await preset.click()
       await expect(models).toHaveCount(6)
@@ -38,7 +41,7 @@ test('web sandbox uses the Python bridge and forgets the session on close', asyn
       await expect(preset).toContainText('Activo')
       await page.getByText('Restaurar', { exact: true }).click()
       await page.getByText('Aplicar al equipo').click()
-      await expect(page.getByRole('button', { name: /Token Efficient/ })).toContainText('Activo')
+      await expect(plus).toContainText('Activo')
     }
     await page.getByRole('button', { name: 'Premium' }).click()
     for (const model of await models.all()) {
@@ -61,7 +64,7 @@ test('web sandbox uses the Python bridge and forgets the session on close', asyn
     await page.getByText('Aplicar al equipo').click()
     await page.getByText('Restaurar', { exact: true }).click()
     await page.getByText('Aplicar al equipo').click()
-    await expect(page.getByRole('button', { name: /Token Efficient/ })).toContainText('Activo')
+    await expect(plus).toContainText('Activo')
     await page.reload()
     await expect(page.getByRole('button', { name: /Equipo sandbox/ })).toBeVisible()
     await page.screenshot({ path: 'test-results/web-sandbox.png' })

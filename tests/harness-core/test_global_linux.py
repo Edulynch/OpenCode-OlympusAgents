@@ -83,7 +83,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
     @unittest.skipUnless(sys.platform.startswith("linux"), "Global reset ACL checks require Linux.")
     def test_global_reset_rejects_acl_bearing_managed_agent(self):
         source = self._reset_source()
-        self._reset_cli(source, "kovan", "set-effort", "high", "--scope", "global")
+        self._reset_cli(source, "kovan", "set-effort", "max", "--scope", "global")
         self._require_acl_free_fixture(self.root)
         agent = self.root / "agents/kovan.md"
         try:
@@ -109,8 +109,8 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         if change_kael:
             path = source / "olympus/core/models.toml"
             text = path.read_text(encoding="utf-8")
-            path.write_text(text.replace("[roles.kael]\nfamily = \"sol\"",
-                                         "[roles.kael]\nfamily = \"luna\"", 1), encoding="utf-8")
+            path.write_text(text.replace("[roles.kael]\nfamily = \"luna\"\neffort = \"medium\"",
+                                         "[roles.kael]\nfamily = \"luna\"\neffort = \"high\"", 1), encoding="utf-8")
         return source
 
     def _files(self) -> dict[str, tuple[bytes, int]]:
@@ -1253,11 +1253,11 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
 
         with mock.patch("os.fsync", side_effect=fail_preferences_directory):
             with self.assertRaises(OSError):
-                user_config.set_override(ROOT, "kovan", "effort", "high")
+                user_config.set_override(ROOT, "kovan", "effort", "max")
 
         self.assertTrue(failed_syncs, "the published preference parent must be synchronized before success")
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"kovan": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"kovan": {"effort": "max"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
 
@@ -1283,14 +1283,14 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
 
         with mock.patch("os.fsync", side_effect=fail_preferences_directory):
             with self.assertRaises(user_config.UserConfigError):
-                user_config.set_override(ROOT, "kovan", "effort", "high")
+                user_config.set_override(ROOT, "kovan", "effort", "max")
 
         self.assertTrue(failed_syncs, "the preference namespace barrier must be attempted after replacement")
         record_path = self.root / ".olympus-cli-config-apply/record.json"
         self.assertTrue(record_path.is_file())
         self.assertEqual("PREPARED", json.loads(record_path.read_bytes())["state"])
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"kovan": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"kovan": {"effort": "max"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         self.assertEqual(
@@ -1321,13 +1321,13 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
 
         with mock.patch("os.fsync", side_effect=fail_committed_record_directory):
             with self.assertRaisesRegex(user_config.UserConfigError, "COMMITTED record.*preserve recovery evidence"):
-                user_config.set_override(ROOT, "kovan", "effort", "high")
+                user_config.set_override(ROOT, "kovan", "effort", "max")
 
         self.assertTrue(failed_syncs, "COMMITTED must be directory-synchronized before success")
         record = json.loads((scratch / "record.json").read_bytes())
         self.assertEqual("COMMITTED", record["state"])
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"kovan": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"kovan": {"effort": "max"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         self.assertEqual(
@@ -1363,14 +1363,14 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
             with self.assertRaisesRegex(
                     user_config.UserConfigError,
                     "final record-removal synchronization failed; recovery record was restored"):
-                user_config.set_override(ROOT, "kovan", "effort", "high")
+                user_config.set_override(ROOT, "kovan", "effort", "max")
 
         self.assertTrue(observed_committed, "the COMMITTED journal must be observed before cleanup")
         self.assertEqual([scratch], failed_syncs, "only the post-COMMITTED record-removal barrier may fail")
         record = json.loads(record_path.read_bytes())
         self.assertEqual("COMMITTED", record["state"])
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"kovan": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"kovan": {"effort": "max"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         self.assertEqual(
@@ -1420,7 +1420,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
                 with attempt:
                     with self.assertRaises(KeyboardInterrupt):
                         if change == "override":
-                            user_config.set_override(ROOT, "kovan", "effort", "high")
+                            user_config.set_override(ROOT, "kovan", "effort", "max")
                         else:
                             user_config.set_max_children(ROOT, 3)
 

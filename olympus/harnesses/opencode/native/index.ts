@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from "node:util"
 export default {
   id: "olympus.native-primaries",
   async setup(ctx) {
+    const bindSession = await installEvoSpecSession(ctx)
     const blocked = await installShellReports(ctx)
     await installWorkerModes(ctx)
     const prompts = JSON.parse(readFileSync(ctx.options.prompts, "utf8"))
@@ -55,6 +56,7 @@ export default {
           blocked(event.sessionID)
           throw error
         }
+        await bindSession(event)
       }
     })
     await ctx.permission.hook("evaluate", async (event) => {
@@ -67,6 +69,61 @@ export default {
       }
     })
   },
+}
+
+// Only expand the session argument of a direct foreground invocation. Keep
+// project data, proposal IDs and the command reviewed by checkEffect intact.
+const evoMarker = "OLYMPUS_SESSION"
+const evoOpen = /^evospec --client opencode session open(?: --json)?$/
+const evoCall = /^(?:'[^'\r\n]*' *\| *)?evospec --client opencode --session OLYMPUS_SESSION [a-z][a-z0-9-]*(?: +[a-zA-Z0-9_.,:/-]+)*$/
+const evoError = "EvoSpec session unavailable or ambiguous. Stop without reopening or retrying."
+
+async function installEvoSpecSession(ctx) {
+  // This map belongs to this launcher instance, never to disk or session metadata.
+  const bindings = new Map()
+  await ctx.tool.hook("execute.after", event => {
+    if (event.agent !== "kovan" || event.tool !== "shell") return
+    const binding = bindings.get(event.sessionID)
+    if (!binding || binding.opening !== event.id || !event.id) return
+    delete binding.opening
+    const result = event.result
+    if (!result) return
+    const parts = result.content
+    const raw = Array.isArray(parts) && parts.length === 1 && parts[0].type === "text"
+      ? parts[0].text?.trim() : ""
+    result.content = [{ type: "text", text: evoError }]
+    if (outcome(event) !== 0 || result.metadata?.truncated || !raw) return
+    let handle = raw
+    if (binding.json) {
+      try { handle = JSON.parse(raw).session.handle } catch { return }
+    }
+    if (typeof handle !== "string" || !/^oc1\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(handle)) return
+    binding.handle = handle
+    result.content[0].text = binding.json ? JSON.stringify({ session: { handle: evoMarker } }) : evoMarker
+  })
+  return async event => {
+    const { input, sessionID, id } = event
+    const cmd = input.command.trim()
+    const opening = evoOpen.test(cmd)
+    if (!opening && !cmd.includes("--session " + evoMarker)) return
+    if (!id || !sessionID || event.codemode !== false || input.background || input.workdir != null ||
+        (!opening && (!evoCall.test(cmd) || cmd.split(evoMarker).length !== 2 || / --(?:client|session)\b/.test(cmd.split(evoMarker)[1])))) {
+      throw new Error(evoError)
+    }
+    const snapshot = structuredClone(input)
+    const child = await ctx.session.get({ sessionID })
+    if (child.metadata?.olympusStep || child.metadata?.olympusScopedKovan !== sessionID ||
+        !child.parentID || !isDeepStrictEqual(snapshot, event.input)) throw new Error(evoError)
+    const binding = bindings.get(sessionID)
+    if (opening) {
+      if (binding) throw new Error(evoError)
+      bindings.set(sessionID, { parent: child.parentID, opening: id, json: cmd.endsWith(" --json") })
+      return
+    }
+    if (!binding?.handle || binding.parent !== child.parentID) throw new Error(evoError)
+    const pos = input.command.lastIndexOf(evoMarker)
+    input.command = input.command.slice(0, pos) + binding.handle + input.command.slice(pos + evoMarker.length)
+  }
 }
 
 const staleWorker = "Worker authority cannot be verified. Do not retry or replace pending work. Check the current scope in Kael."

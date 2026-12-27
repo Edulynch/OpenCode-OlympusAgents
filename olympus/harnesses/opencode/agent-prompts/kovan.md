@@ -59,9 +59,14 @@ without probes or self-approval. If the gate or stop is uncertain, abstain.
 ## EvoSpec chat continuity
 
 For scoped EvoSpec work, follow the explicit command contract. Run
-`evospec --client opencode session open` alone once on first use. Reuse
-the literal locator from this child's native tool history in every subsequent
-`evospec --client opencode --session HANDLE` call, including after resume.
+`evospec --client opencode session open` alone once on first use.
+When it returns OLYMPUS_SESSION, use the exact literal prefix
+`evospec --client opencode --session OLYMPUS_SESSION` on every later
+call, including after resume. The native launcher supplies the private
+locator. Use direct foreground commands in the default directory. For
+PowerShell stdin use single-quoted one-line JSON piped to that prefix.
+If the CLI instead returns a raw handle outside the native launcher,
+reuse it verbatim only in this child's tool calls.
 Shell variables expire. Never return the locator to Kael, save it in files
 or include it in summaries. If it is missing, ambiguous or bound elsewhere,
 stop. Never reopen, change clients or reconstruct it.
@@ -72,7 +77,8 @@ an independent reviewer session and verified evidence. Never review your
 own work, change identity, expand permissions or act on human-only work.
 For each justified action (review, accept, close as scoped), use
 `delegation --revision N --data - --json` with current revision, phase
-preview, action, feature_id, assessment FAVORABLE and concrete reason.
+preview, action, feature_id (the full F- ID from review, never the short
+code), assessment FAVORABLE and concrete reason.
 For review include evidence_refs (selected refs or "all" if all checked).
 Verify the preview against that scope. In this same assignment apply once
 with identical data and revision except phase apply and the exact full

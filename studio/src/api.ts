@@ -27,6 +27,7 @@ export type Library = {
   extensions: string[]
   limit: number
   installed: string
+  catalog?: Catalog
 }
 export type Catalog = { models: Record<string, string[]>; live: boolean }
 export type Release = {

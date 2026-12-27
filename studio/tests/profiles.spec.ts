@@ -63,7 +63,7 @@ test.beforeEach(async ({ page }) => {
           state.current = r.team
           break
         case 'load':
-          break
+          return { ...state, catalog: { models, live: false } }
         default:
           throw new Error('Unexpected write')
       }
@@ -160,9 +160,57 @@ test('release notes direct users to the terminal', async ({ page }) => {
   await page.goto('/?outdated')
   await page.getByText('Ver actualización').click()
   await expect(page.getByText('Novedades')).toBeVisible()
-  await expect(page.getByText('Actualiza OlympusAgents desde la terminal.')).toBeVisible()
+  await expect(page.getByRole('dialog')).toContainText('Cerrar sesión web')
+  await expect(page.getByRole('dialog').locator('code')).toHaveText('olympus update --execute')
   await page.keyboard.press('Escape')
   await expect(page.getByText('v0.18.4 disponible')).toBeVisible()
+  await page.getByRole('button', { name: 'English' }).click()
+  await page.getByText('View update').click()
+  await expect(page.getByRole('dialog')).toContainText('End web session')
+  await expect(page.getByRole('dialog').locator('code')).toHaveText('olympus update --execute')
+})
+
+test('local edits survive slow discovery, fallback and a catalog-only retry', async ({ page }) => {
+  let finish!: () => void
+  const gate = new Promise<void>(resolve => { finish = resolve })
+  const calls: string[] = []
+  await page.route('**/api', async route => {
+    const { action } = route.request().postDataJSON()
+    calls.push(action)
+    if (action === 'catalog' && calls.filter(x => x === 'catalog').length === 1) {
+      await gate
+      return route.fulfill({ json: { data: { models: {}, live: false } } })
+    }
+    return route.fallback()
+  })
+  await page.goto('/')
+  const effort = page.getByLabel('Kael razonamiento')
+  const hint = page.locator('.catalog-hint')
+  try {
+    await expect(hint).toContainText('mientras Studio consulta OpenCode')
+    await expect(effort).toBeEnabled()
+    await effort.selectOption('high')
+    await page.getByText('Revisar y aplicar').click()
+    await expect(page.getByText('Aplicar al equipo')).toBeVisible()
+    await page.getByText('Cancelar').click()
+    await page.getByRole('button', { name: 'English' }).click()
+    await expect(hint).toContainText('while Studio checks OpenCode')
+  } finally {
+    finish()
+  }
+  await expect(hint).toContainText('Using the local catalog')
+  await page.getByRole('button', { name: 'Español' }).click()
+  await expect(hint).toContainText('Catálogo local')
+  await expect(effort).toHaveValue('high')
+  await page.getByRole('button', { name: 'Reintentar' }).click()
+  await expect(hint).toContainText('Catálogo de OpenCode cargado')
+  await expect(hint).toContainText('Elige el modelo')
+  await expect(effort).toHaveValue('high')
+  await page.getByRole('button', { name: 'English' }).click()
+  await expect(hint).toContainText('OpenCode catalog loaded')
+  expect(calls.filter(x => x === 'catalog')).toHaveLength(2)
+  expect(calls.filter(x => x === 'load')).toHaveLength(1)
+  expect(calls.filter(x => ['apply', 'save', 'delete'].includes(x))).toEqual([])
 })
 
 test('theme follows the system or an explicit choice without resetting edits', async ({ page }) => {

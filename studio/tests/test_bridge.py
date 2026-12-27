@@ -1,6 +1,7 @@
 """Offline profile library and web operation checks."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -108,7 +109,7 @@ class StudioOperations(unittest.TestCase):
         path = self.folder / "profiles.json"
         path.write_text(json.dumps({"schema_version": 1, "profiles": {"Pro": data["current"]}}))
         before = path.read_bytes()
-        with patch.object(bridge.models_catalog, "_download") as download, patch.object(bridge, "run") as run:
+        with patch.object(bridge.models_catalog, "_download") as download, patch.object(bridge, "_opencode_models") as run:
             self.assertEqual(bridge.cli.main(["profiles", "pro", "--execute"]), 0)
             active = self.call("load")
             self.assertEqual(active["current"], active["templates"]["Pro (Olympus 1)"])
@@ -166,13 +167,57 @@ class StudioOperations(unittest.TestCase):
         with patch.object(bridge.cli, "latest_release", return_value=None):
             self.assertEqual(self.call("check")["status"], "offline")
         with patch.object(bridge.cli, "latest_release", return_value={"tag_name": "v0.18.6"}), \
-                patch.object(bridge, "run") as run:
+                patch.object(bridge, "_opencode_models") as run:
             self.assertEqual(self.call("check")["status"], "available")
             with self.assertRaises(ValueError):
                 self.call("update", installed="v0.18.4", latest="v0.18.6")
             run.assert_not_called()
 
     def test_opencode_catalog_filters_disabled_models(self):
-        with patch.object(bridge, "run", return_value='{"data":[{"enabled":false},{"enabled":true,'
-                          '"providerID":"openai","id":"gpt-6.3-astra","variants":[{"id":"persistent"}]}]}'):
+        rows = [{"enabled": False}, {"enabled": True, "providerID": "openai", "id": "gpt-6.3-astra",
+                                     "variants": [{"id": "persistent"}]}]
+        with patch.object(bridge, "_opencode_models", return_value=rows):
             self.assertEqual(self.call("catalog")["models"], {"openai/gpt-6.3-astra": ["persistent"]})
+
+    def test_local_catalog_works_before_discovery_and_on_unavailable_opencode(self):
+        with patch.object(bridge, "_opencode_models") as query:
+            initial = self.call("load")["catalog"]
+            query.assert_not_called()
+            self.assertFalse(initial["live"])
+            self.assertIn("openai/gpt-6.3-astra", initial["models"])
+            for unavailable in (subprocess.TimeoutExpired("opencode", 10), OSError(), [], [None], "invalid",
+                                [{"enabled": True, "id": "model", "providerID": "lab", "variants": [{"id": []}]}]):
+                with self.subTest(result=unavailable):
+                    query.side_effect = [unavailable]
+                    self.assertEqual(self.call("catalog"), initial)
+
+    def test_private_catalog_waits_for_activation_before_its_single_model_read(self):
+        exe = Path("opencode.exe")
+        rows = [{"enabled": True, "providerID": "test", "id": "model", "variants": [{"id": "medium"}]}]
+        with patch.object(bridge.native_session, "executable", return_value=exe), \
+                patch.object(bridge.native_session, "profile_environment", return_value={"OPENCODE_DB": "private"}), \
+                patch.object(bridge.native_session, "server") as server, \
+                patch.object(bridge.transition, "read_data", side_effect=[[], ["ready"], rows]) as read:
+            server.return_value.__enter__.return_value = "http://127.0.0.1:4280"
+            self.assertEqual(self.call("catalog"), {"live": True, "models": {"test/model": ["medium"]}})
+            server.return_value.__exit__.assert_called_once()
+            self.assertEqual(server.call_args.args[0], exe)
+            env = server.call_args.args[1]
+            self.assertEqual(env["OPENCODE_DB"], "private")
+            self.assertTrue(env["OPENCODE_SERVER_PASSWORD"])
+            self.assertFalse(Path(server.call_args.kwargs["cwd"]).exists())
+            auth = bridge.transition.authorization(env)
+            self.assertEqual([call.args for call in read.call_args_list],
+                             [(4280, auth, endpoint) for endpoint in ("plugin", "plugin", "model")])
+
+    def test_activation_timeout_closes_server_without_reading_models(self):
+        with patch.object(bridge.native_session, "executable", return_value="opencode"), \
+                patch.object(bridge.native_session, "profile_environment", return_value={}), \
+                patch.object(bridge.native_session, "server") as server, \
+                patch.object(bridge.time, "monotonic", side_effect=[0, 6]), \
+                patch.object(bridge.transition, "read_data", return_value=[]) as read:
+            server.return_value.__enter__.return_value = "http://127.0.0.1:4280"
+            self.assertFalse(self.call("catalog")["live"])
+            read.assert_called_once()
+            self.assertEqual(read.call_args.args[2], "plugin")
+            server.return_value.__exit__.assert_called_once()

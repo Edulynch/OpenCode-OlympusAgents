@@ -56,7 +56,9 @@ to evaluate other versions.
 🧰 Use Python 3.11+, Node.js 24+ and npm. Run `olympus ui` to open Studio.
 `olympus studio` and `olympus profiles` open the same interface.
 From this repository you can use `python -m olympus` in place of `olympus`.
-Studio prepares React locally. When dependencies are missing, npm downloads them to a temporary folder.
+On first launch, the installed app builds its web interface in a temporary folder with npm.
+It reuses the static files on later launches. Changes to the source, images or dependency lockfile
+trigger a new build. Deleting the cache leaves your saved profiles intact.
 
 🧪 **Try it first.** Use the bundled catalog to save, apply and restore temporary profiles.
 Closing the server discards them. Your installed team stays unchanged.
@@ -67,8 +69,12 @@ olympus ui --sandbox
 
 🌍 **Use your global team.** Keep Olympus and OpenCode on your PATH. Saving a profile updates your
 library. Review the changes and confirm **Apply to team** to change the active assignments.
-Studio checks for available releases. To update, select **End web session** and follow
-the [terminal upgrade guide](../INSTALLATION.md#update-the-cli-and-opencode-together).
+You can edit with the local catalog while Studio checks the Olympus OpenCode profile. If the
+check fails, **Retry** refreshes the catalog without discarding your edits. Verify model access
+before applying a local selection.
+
+To update, close the release notes, select **End web session** and run `olympus update --execute`
+in your terminal. See the [upgrade guide](../INSTALLATION.md#update-the-cli-and-opencode-together).
 
 ```sh
 olympus ui

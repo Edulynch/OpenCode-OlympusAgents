@@ -338,6 +338,25 @@ h1 {
   color: light-dark(#5f7089, #b5bfce);
   font-size: 14px;
 }
+.catalog-hint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.catalog-hint .link {
+  height: auto;
+  padding-block: 0;
+}
+.update-command {
+  display: block;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 6px;
+  background: light-dark(#edf3ff, #152339);
+  color: light-dark(#1845bb, #b8cfff);
+  user-select: all;
+}
 .spacer {
   flex: 1;
 }

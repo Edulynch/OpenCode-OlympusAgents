@@ -5,7 +5,6 @@ from argparse import Namespace
 import json
 import os
 import secrets
-import shutil
 import subprocess
 import sys
 import threading
@@ -15,41 +14,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import cli, profiles, studio_bridge as bridge, user_config
+from . import cli, profiles, studio_assets, studio_bridge as bridge, user_config
 from .project_version import read_project_version
 
 ACTIONS = frozenset({"load", "catalog", "check", "validate", "save", "delete", "apply"})
-MIME = {".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml"}
 LIMIT = 256 * 1024
-
-
-def build_ui(source: Path, work: Path) -> Path:
-    """Build only the React client. Never serve a checkout or reuse a stale dist."""
-    node = shutil.which("node")
-    if not node:
-        raise cli.CLIError("Web Preview requires Node.js 24+ and npm on PATH.", 1)
-    root = source if (source / "studio/index.html").is_file() else Path(__file__).parent / "source"
-    app = root / "studio"
-    vite = Path("node_modules/vite/bin/vite.js")
-    if not (app / vite).is_file():
-        npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
-        if not npm:
-            raise cli.CLIError("Web Preview requires npm to prepare the React client.", 1)
-        # Install in a private directory, never in site-packages or the user's project.
-        for name in ("studio/package.json", "studio/package-lock.json", "studio/index.html",
-                     "studio/logo.svg", "studio/tsconfig.json", "studio/src/api.ts",
-                     "studio/src/i18n.ts", "studio/src/main.tsx", "studio/src/style.css", "docs/assets/olympus-cover.png"):
-            target = work / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(root / name, target)
-        app = work / "studio"
-        print("Preparing Studio web dependencies with npm…", flush=True)
-        subprocess.run([npm, "ci", "--prefer-offline", "--ignore-scripts", "--no-audit", "--no-fund", "--include=dev"],
-                       cwd=app, check=True, timeout=240, stdout=subprocess.DEVNULL)
-    dist = work / "web"
-    subprocess.run([node, str(vite), "build", "--outDir", str(dist), "--logLevel", "error"],
-                   cwd=app, timeout=90, check=True)
-    return dist
 
 
 class Sandbox:
@@ -189,9 +158,12 @@ class Preview(ThreadingHTTPServer):
     daemon_threads = False
     allow_reuse_address = False
 
-    def __init__(self, source: Path, dist: Path, sandbox: Sandbox | None, codex=None):
+    def __init__(self, source: Path, assets: dict[str, bytes], sandbox: Sandbox | None, codex=None):
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.Lock()
+        # Network reads are independent of each other and of the settings
+        # transaction. Limit each lookup to one running process per session.
+        self.read_locks = {} if sandbox else {op: threading.Lock() for op in ("catalog", "check")}
         self.progress = None
         self.last_use = time.monotonic()
         self.closed = threading.Event()
@@ -201,14 +173,14 @@ class Preview(ThreadingHTTPServer):
         self.sandbox = sandbox is not None
         self.dispatch = sandbox if self.sandbox else bridge.dispatch
         mode = "sandbox" if sandbox else "global"
-        index = (dist / "index.html").read_text(encoding="utf-8")
+        index = assets["index.html"].decode("utf-8")
         index = index.replace("<html ", f'<html data-preview="{mode}" ', 1)
         if codex:
             index = index.replace("<html ", '<html data-platform="codex" ', 1)
         self.files = {"/": ("text/html; charset=utf-8", index.encode())}
-        for path in (dist / "assets").iterdir():
-            if path.suffix in MIME and path.is_file() and not path.is_symlink():
-                self.files["/assets/" + path.name] = (MIME[path.suffix], path.read_bytes())
+        for name, data in assets.items():
+            if name.startswith("assets/"):
+                self.files["/" + name] = (studio_assets.MIME[Path(name).suffix], data)
         super().__init__(("127.0.0.1", 0), Handler)
         self.host = f"127.0.0.1:{self.server_port}"
         self.origin = "http://" + self.host
@@ -316,14 +288,15 @@ class Handler(BaseHTTPRequestHandler):
                 stage = current[1] if current and current[0] and current[0] == request.get("progress") else None
                 return 200, json.dumps({"data": stage}).encode()
             received = time.monotonic()
-            with server.lock:
+            platform = request.get("platform", "opencode")
+            lock = server.read_locks.get(request.get("action"), server.lock) if platform == "opencode" else server.lock
+            with lock:
                 if server.closed.is_set():
                     return 410, b""
                 if request == {"action": "close"}:
                     server.closed.set()
                     return 200, b'{"data":true}'
                 server.last_use = time.monotonic()
-                platform = request.get("platform", "opencode")
                 if request.get("action") == "load" and platform in ("opencode", "codex"):
                     server.platform = platform
                     server.codex.pending = None
@@ -356,8 +329,8 @@ def launch(source: Path, *, sandbox: bool, browser: bool, codex=None) -> int:
     try:
         with TemporaryDirectory(prefix="olympus-web-") as tmp:
             work = Path(tmp).resolve()
-            dist = build_ui(source, work)
-            with Preview(source, dist, Sandbox(work) if sandbox else None, codex) as server:
+            assets = studio_assets.build_ui(source, work, cache=not sandbox and not codex)
+            with Preview(source, assets, Sandbox(work) if sandbox else None, codex) as server:
                 url = server.origin + "/#" + server.token
                 mode = "Sandbox" if sandbox else "Codex project" if codex else "OpenCode global"
                 print(f"Studio Web Preview · {mode} · "

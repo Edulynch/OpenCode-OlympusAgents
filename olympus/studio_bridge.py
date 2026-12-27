@@ -1,26 +1,34 @@
 """Studio Web operations. No user-supplied command lines, paths or download URLs."""
 import hashlib
-import json
-import os
-import shutil
+import queue
+import secrets
 import subprocess
+import time
+from http.client import HTTPException
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 
 from olympus import cli, models_catalog, profiles, user_config
+from olympus.harnesses.opencode import native_session, transition
 
 
-def run(program, *args, timeout=15):
-    executable = shutil.which(program)
-    if not executable:
-        raise ValueError(f"No se encontró {program} en PATH.")
-    result = subprocess.run(
-        [executable, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-        encoding="utf-8", errors="replace", timeout=timeout,
-        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-    )
-    if result.returncode:
-        raise ValueError(f"{program} no pudo completar la operación (código {result.returncode}).")
-    return result.stdout
+def _opencode_models():
+    # Use the Olympus profile, outside the current project and its plugins.
+    exe = native_session.executable()
+    env = native_session.profile_environment()
+    env.update(OPENCODE_SERVER_USERNAME="opencode", OPENCODE_SERVER_PASSWORD=secrets.token_hex(32),
+               GIT_TERMINAL_PROMPT="0", OPENCODE_DISABLE_AUTOUPDATE="1")
+    with TemporaryDirectory(prefix="olympus-catalog-") as cwd, \
+            native_session.server(exe, env, cwd=cwd, timeout=5) as url:
+        port, auth = urlsplit(url).port, transition.authorization(env)
+        # Like OpenCode's models command, wait for plugin activation. A one-shot
+        # GET on a cold server can return an empty list for a working provider.
+        deadline = time.monotonic() + 5
+        while not transition.read_data(port, auth, "plugin"):
+            if time.monotonic() >= deadline:
+                raise TimeoutError("OpenCode catalog unavailable.")
+            time.sleep(0.05)
+        return transition.read_data(port, auth, "model")
 
 
 def version():
@@ -44,16 +52,17 @@ def check():
 def catalog(source):
     try:
         result = {}
-        for model in json.loads(run("opencode", "api", "GET", "/api/model", timeout=30))["data"]:
-            if not model.get("enabled"):
+        for model in _opencode_models():
+            if model.get("enabled") is not True:
                 continue
-            key = f"{model['providerID']}/{model['id']}"
+            provider, name = model["providerID"], model["id"]
             variants = [item["id"] for item in model.get("variants", [])]
-            if variants:
-                result[key] = variants
+            if variants and all(isinstance(v, str) and v for v in (provider, name, *variants)):
+                result[f"{provider}/{name}"] = variants
         if result:
             return {"models": result, "live": True}
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError,
+            queue.Empty, HTTPException):
         pass
     return offline_catalog(source)
 
@@ -101,7 +110,10 @@ def dispatch(source, request):
         profiles.apply(source, request["team"], request["previous"])
         user_config.settings_progress.get()("refreshingTeam")
     preferences = user_config.read_config(source)
-    return {"templates": profiles.templates(source, library.saved), "saved": library.saved,
+    data = {"templates": profiles.templates(source, library.saved), "saved": library.saved,
             "previous": preferences.get("previous_profile"), "current": profiles.current(source), "revision": revision(library),
             "extensions": preferences.get("extensions", []), "limit": user_config.max_children(source),
             "installed": installed}
+    if op == "load":
+        data["catalog"] = offline_catalog(source)
+    return data

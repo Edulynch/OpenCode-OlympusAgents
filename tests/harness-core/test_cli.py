@@ -2245,9 +2245,12 @@ test ! -e "{sentinel}"
              mock.patch("olympus.install_routing.shutil.which") as find_pwsh:
             for arguments in invalid:
                 with self.subTest(arguments=arguments):
-                    code, stdout, _ = self.call_main(*arguments)
+                    code, stdout, stderr = self.call_main(*arguments)
                     self.assertIn(code, (2, 3))
-                    self.assertTrue(stdout)
+                    self.assertTrue(stderr.strip())
+                    if "--migrate-from" not in arguments:
+                        self.assertEqual("", stdout)
+                        self.assertIn("--help", stderr)
             run_process.assert_not_called()
             find_pwsh.assert_not_called()
         self.assertEqual(before, self.snapshot())

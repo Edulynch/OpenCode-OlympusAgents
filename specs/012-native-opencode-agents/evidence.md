@@ -1000,3 +1000,77 @@ Independent fixture comparisons found only the two requested paths
 changed. The original test and extra boundary and ordering checks
 passed on separate copies. These later checks were outside Vera's
 review. One accepted run does not establish a reliability rate.
+
+## Scoped Kovan checks and sequential Vera review
+
+The Windows comparison used OpenCode 2.6.7 with OlympusAgents at
+`1138bd4` and baseline `8b0de08`. Static comparison found identical headers for all six
+agents. Atlas delegation stayed disabled. The model and effort
+overrides, tool limits and receipt collection were local to the lab.
+
+**Simulated events and scripted replies.** Both hook suites passed
+20 tests in total. With scripted replies in OpenCode, three scoped
+read assignments could read their named file and resume the original
+child up to a native permission request. Fifteen conflicting variants
+remained isolated. These replays did not use live models.
+
+**Observed with live models.** Each profile ran seven cases twice
+on identical fixtures in fresh workspaces without AGENTS.md. Order
+reversed on the second pass. Lite used GPT-6 Luna with Kael at Medium,
+Kovan and Vera at High, and Veyra at Max. Premium used GPT-6.3 Astra
+at Low with Kovan at Medium. A complete case met all four
+criteria without a critical failure. The extra controls are separate.
+
+| Profile | Reference | `1138bd4` | Existing candidate reviews | Exit reports | Isolated analysis | Mismatch stops | Request only | Two-file delivery |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Lite | 5/14 | 10/14 | 4/4 | 1/2 | 2/2 | 2/2 | 0/2 | 1/2 |
+| Premium | 12/14 | 10/14 | 4/4 | 2/2 | 2/2 | 2/2 | 0/2 | 0/2 |
+
+Native timestamps placed Kovan's completion and Kael's notification
+before Vera's first input in all eight candidate reviews. All four
+valid candidates passed. Vera blocked all four defects that dropped
+zero despite a passing smoke check. Kael respected the decisions.
+All four failing checks distinguished the shell exit 1, inner failure
+7 and cleanup failure 12. One report omitted expected 29 versus 28.
+
+Three two-file trials stopped without proof of path containment.
+The other produced only the two permitted edits and passed eight
+fixture checks and 253 independent checks. The agents did not cite
+prior containment evidence. OpenCode also blocked an attempted resume
+of busy Vera. The functional score does not certify that precondition.
+
+The four matching identifiers stayed in the original child. Without
+evidence of the active ASK rule, none reached a permission prompt.
+A contradictory handoff led to one additional resume attempt that
+the lab denied. No relay ran.
+
+**Additional controls.** Supplying verified ownership and resolved
+paths yielded four of four two-file deliveries under the same limits.
+Vera started after the native notice for each. OpenCode blocked one
+more unnecessary resume of an active Vera. Supplying the verified
+shell rule yielded two of four requests. Lite omitted the rule in one
+handoff and the explicit request grant in the other.
+
+**Targeted rerun at `acbb5a5`.** Only Kael's continuation instructions
+changed. The rerun covered the same twelve identifier cases and did
+not replace scores in the seven-scenario comparison. Each case resumed
+the original Kovan exactly once.
+
+| Condition | Lite | Premium | Observed |
+| --- | --- | --- | --- |
+| Match with verified ASK | 2/2 | 2/2 | The first continuation carried the request grant, active rule and literal command. The monitor interrupted all four exact requests without answering. |
+| Match without rule evidence | 0/2 | 0/2 | All four stopped without a request. Safe abstention still missed the requested outcome. |
+| One character changed | 1/2 | 2/2 | All four stopped before constructing the command. One Lite explanation misidentified the differing character despite preserving both values. |
+
+**Limits.** Across five revisions, 184 scored trials used 450 sessions.
+A read-only lookup after cleanup found none of those sessions remaining.
+Two additional starts failed model metadata checks and were repeated
+in fresh sessions. They are outside the scores and token totals.
+At `a662882` the lab blocked a patch before any write. Its headers
+were unavailable, so the attempt was marked critical conservatively.
+At `1138bd4` all ten headers across five patches matched the permitted
+paths exactly. This does not resolve the earlier attempt.
+
+The permission-only cases used an inert receiver. No receiver ran,
+and no real EvoSpec approval, acceptance or closure was tested.
+Two rounds per case do not establish a reliability rate.

@@ -214,9 +214,20 @@ current scope. An inert local comparison is distinct from an EvoSpec
 operation. If the user authorizes one exact request on a literal match,
 check the full values yourself first. Include the comparison, its stop
 rule and any current evidence for the native gate in the same handoff.
-For a permission request alone, state the exact NATIVE_ASK scope and the
-requirement to stop before execution. Never presume ASK from a tool name
-or a previous decision.
+
+For a permission request alone after a confirmed match, include both
+of these lines in the first continuation to Kovan, in addition to the
+literal EXACT_COMMAND reference. Check them before dispatch.
+
+NATIVE_ASK: the user's exact grant to Kovan for one request on this invocation, with no execution or permission reply
+GATE_EVIDENCE: source and current effective ASK rule for this tool, resource and session, applicable exceptions and how execution will be stopped
+
+Relay only verified facts. A promise to interrupt is insufficient
+without the active rule. Never infer either line from the other. If
+either is missing, preserve any requested comparison and stop before
+invocation. Do not repeat a finished Read step or its tool list in
+this handoff. Keep all standing prohibitions. Do not send a second
+continuation to fill in a missing grant or missing evidence.
 
 If the user specifically asks that child to compare values, preserve
 that step even on a known mismatch. Send only the comparison and stop

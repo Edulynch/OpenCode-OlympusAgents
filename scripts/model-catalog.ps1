@@ -1,6 +1,25 @@
 # Read the same validated per-user data as the CLI without a network dependency.
 $script:OlympusModelsCatalog = $null
 
+function Assert-OlympusPreviousProfile([System.Collections.IDictionary]$Config, [string[]]$Roles) {
+    if (-not $Config.Contains('previous_profile')) { return }
+    $team = $Config['previous_profile']
+    if ($team -isnot [System.Collections.IDictionary] -or $team.Count -ne $Roles.Count) {
+        Fail 'USER_CONFIG_INVALID' 'Previous profile must cover all OpenCode roles.'
+    }
+    foreach ($role in $Roles) {
+        $pair = $team[$role]
+        if ($pair -isnot [System.Collections.IDictionary] -or $pair.Count -ne 2) {
+            Fail 'USER_CONFIG_INVALID' "Invalid previous profile for $role."
+        }
+        foreach ($key in 'model', 'effort') {
+            if ($pair[$key] -isnot [string] -or -not $pair[$key] -or $pair[$key] -match '[\p{C}\p{Zl}\p{Zp}]') {
+                Fail 'USER_CONFIG_INVALID' "Invalid previous profile for $role."
+            }
+        }
+    }
+}
+
 function Get-OlympusModelsCatalog([string]$SourceRoot) {
     if ($null -ne $script:OlympusModelsCatalog) { return ,$script:OlympusModelsCatalog }
     $bundledPath = Join-Path $SourceRoot 'olympus/core/models-dev.json'

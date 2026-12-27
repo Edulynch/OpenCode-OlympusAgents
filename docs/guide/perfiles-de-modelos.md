@@ -45,8 +45,7 @@ olympus profiles list
 Abre una sesión nueva de Olympus. Las extensiones, el paralelismo y los ajustes
 del proyecto se conservan. Los ajustes locales del proyecto tienen prioridad.
 La lista identifica al equipo por sus seis asignaciones. Un cambio individual
-puede hacer que aparezca como `Custom`. La CLI selecciona los cuatro perfiles
-integrados. Gestiona las copias personales desde Studio.
+puede hacer que aparezca como `Custom`. La CLI permite seleccionar perfiles oficiales y personales.
 
 La selección es manual. Olympus no cambia de equipo según la dificultad.
 Consulta la [metodología de selección por rol](seleccion-de-modelos-por-rol.md)
@@ -120,7 +119,7 @@ Al recargar se conservan ambas preferencias. Un puerto nuevo usa el idioma del n
 1. 💾 Usa **Crear perfil** para guardar tu equipo global o **Duplicar** para copiar una plantilla.
    **Guardar cambios** modifica tu copia. El menú **…** permite renombrarla o eliminarla.
 2. 🔍 **Revisar y aplicar** muestra las diferencias. Confirma para cambiar los seis agentes.
-   **Restaurar** recupera el equipo anterior durante esta sesión. Abre una sesión nueva de OpenCode.
+   **Restaurar** recupera el equipo anterior incluso al reiniciar Studio. Abre una sesión nueva de OpenCode.
 
 Studio guarda los perfiles en `profiles.json` junto a tus preferencias globales.
 Al aplicar un perfil se fijan los modelos y variantes. Los ajustes de cada proyecto tienen prioridad.
@@ -130,7 +129,7 @@ Studio consulta las versiones en GitHub y los modelos en OpenCode sin enviar men
 
 ## Perfiles de modelos en Studio
 
-Elige **Lite**, **Plus**, **Pro** o **Premium** en la sección **Perfiles de modelos**.
+Elige **Lite**, **Plus**, **Pro** o **Premium** en la sección **Perfiles oficiales**.
 Los cuatro excluyen Fast y Persistent. En Premium puedes ajustar solo el
 razonamiento de cada agente. Usa **Duplicar**
 para personalizar una copia. Si ya tenías una copia llamada, por ejemplo, Plus,
@@ -139,28 +138,23 @@ Actualizar el catálogo no cambia la matriz ni aplica un perfil.
 
 <a id="terminal"></a>
 
-## Otras plantillas en la terminal
+## Perfiles personales y recuperación
 
-Studio también mantiene dos plantillas. Si prefieres la terminal, elige una de
-las opciones siguientes.
+Guarda una copia en **Mis perfiles**. Usa su nombre completo con `--saved`, incluso si coincide con un perfil oficial.
+Los comandos sin `--execute` muestran los cambios antes de aplicarlos.
 
-| Si quieres… | Elige |
-| --- | --- |
-| ⚡ Ahorrar tokens con Luna en tres roles | [Token Efficient](#efficient) · Studio |
-| ⚖️ Combinar Astra, Sol, Terra y Luna | [Equilibrado](#balanced) · en pruebas |
+```sh
+olympus profiles --saved "Mi equipo"
+olympus profiles --saved "Mi equipo" --execute
+olympus profiles restore
+olympus profiles restore --execute
+```
 
-> ⚠️ **Antes de cambiar**
->
-> Ambos perfiles conservan las extensiones y los ajustes de orquestación.
->
-> 💾 ¿Quieres recuperar tus ajustes después? Ejecuta `olympus config list --scope global` y guarda
-> una copia del archivo de preferencias indicado, si existe.
-
-<a id="efficient"></a>
-
-## ⚡ Token Efficient
-
-Elige Token Efficient en Studio para usar Sol High en Kael, Atlas y Talos y Luna Max en los demás roles.
+Cada cambio de perfil conserva un único equipo anterior, con modelo y esfuerzo por rol.
+Restaurar intercambia ambos equipos. La vista previa, cancelar o aplicar el mismo equipo conservan la copia.
+El entorno de prueba descarta los cambios al cerrar el servidor.
+Balanced y Token Efficient dejan de ser plantillas. Sus asignaciones se conservan como configuración actual.
+Usa **Guardar como…** para conservarlas con nombre antes de cambiar de perfil.
 
 ### Restaurar valores predeterminados
 
@@ -173,30 +167,6 @@ olympus config reset --models --scope global
 ```
 
 [✅ Comprueba el cambio](#verify)
-
-<a id="balanced"></a>
-
-## ⚖️ Equilibrado
-
-Necesitas acceso a los cuatro modelos. Este perfil puede consumir más tokens.
-
-📋 Ejecuta los 12 comandos en orden. Cada par configura el esfuerzo y el modelo de un agente sin
-restablecer las demás preferencias. Si un comando falla, detente.
-
-```sh
-olympus kael set-effort medium --scope global
-olympus kael set-model openai/gpt-6.3-astra --scope global
-olympus atlas set-effort medium --scope global
-olympus atlas set-model openai/gpt-6.2-sol --scope global
-olympus veyra set-effort low --scope global
-olympus veyra set-model openai/gpt-6-luna --scope global
-olympus kovan set-effort medium --scope global
-olympus kovan set-model openai/gpt-6.1-terra --scope global
-olympus vera set-effort high --scope global
-olympus vera set-model openai/gpt-6.2-sol --scope global
-olympus talos set-effort medium --scope global
-olympus talos set-model openai/gpt-6.1-terra --scope global
-```
 
 <a id="verify"></a>
 

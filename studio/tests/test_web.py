@@ -76,7 +76,7 @@ class WebTests(unittest.TestCase):
                 patch.object(studio_bridge, "run", side_effect=AssertionError):
             state = self.request({"action": "load"})
             self.assertFalse(self.request({"action": "catalog"})["live"])
-            team = state["templates"]["Balanced"]
+            team = state["templates"]["Pro"]
             change = {"action": "save", "name": "Review", "team": team, "revision": state["revision"]}
             saved = self.request(change)
             self.request(change, status=422)
@@ -90,7 +90,7 @@ class WebTests(unittest.TestCase):
         self.start(False)
         with patch.object(studio_bridge, "version", return_value="v0.18.4"):
             state = self.request({"action": "load"})
-            team = state["templates"]["Balanced"]
+            team = state["templates"]["Pro"]
             saved = self.request({"action": "save", "name": "Test", "team": team, "revision": state["revision"]})
             self.assertEqual(profiles.Library(ROOT).saved, {"Test": team})
             with patch.object(profiles, "apply") as apply:
@@ -226,7 +226,7 @@ class WebTests(unittest.TestCase):
             for args in (["--execute"], ["list", "--execute"], ["list", "--dry-run"],
                          ["lite", "--execute", "--sandbox"], ["pro", "--web"], ["plus", "--no-browser"],
                          ["premium", "--execute", "--dry-run"], ["plus", "--codex-host", "host.toml"],
-                         ["personal", "--execute"], ["pro", "lite", "--execute"]):
+                         ["personal", "--execute"], ["plus", "--saved", "Work"], ["--saved", "Work", "--web"], ["pro", "lite", "--execute"]):
                 with self.subTest(args=args):
                     self.assertEqual(cli.main(["profiles", *args]), 2)
             launch.assert_not_called()

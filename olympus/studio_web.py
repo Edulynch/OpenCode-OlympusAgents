@@ -57,6 +57,7 @@ class Sandbox:
     def __init__(self, folder: Path):
         self.folder = folder
         self.current = None
+        self.previous = None
 
     def __call__(self, source, request):
         with user_config.preview_home(self.folder):
@@ -80,8 +81,10 @@ class Sandbox:
             if self.current != request["previous"]:
                 raise ValueError("El equipo cambió. Recarga los perfiles.")
             profiles.validate(source, request["team"])
-            self.current = request["team"]
+            if self.current != request["team"]:
+                self.previous, self.current = self.current, request["team"]
         return {"templates": templates, "saved": library.saved, "current": self.current,
+                "previous": self.previous,
                 "revision": bridge.revision(library), "extensions": [], "limit": 6,
                 "installed": read_project_version(source)}
 

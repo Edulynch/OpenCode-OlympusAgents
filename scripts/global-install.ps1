@@ -259,9 +259,10 @@ function Apply-OpenCodeUserOverrides([System.Collections.IDictionary]$Outputs) {
     catch { Fail 'USER_CONFIG_INVALID' 'Olympus user configuration is not valid JSON.' }
     if ($config -isnot [System.Collections.IDictionary] -or $config.schema_version -ne 1 -or
         $config.overrides -isnot [System.Collections.IDictionary] -or
-        @($config.Keys | Where-Object { $_ -cnotin @('schema_version','overrides','orchestration','extensions') }).Count -gt 0) {
+        @($config.Keys | Where-Object { $_ -cnotin @('schema_version','overrides','orchestration','extensions','previous_profile') }).Count -gt 0) {
         Fail 'USER_CONFIG_INVALID' 'Olympus user configuration must use schema_version 1 and an overrides object.'
     }
+    Assert-OlympusPreviousProfile $config $CurrentOpenCodeRoles
     if ($config.Contains('extensions') -and
         ($config.extensions -isnot [array] -or $config.extensions.Count)) {
         $python = if ($env:OLYMPUS_PYTHON) { $env:OLYMPUS_PYTHON } else { 'python' }

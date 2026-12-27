@@ -336,6 +336,9 @@ class GlobalPreferenceResetChecks:
                     # The entire file, including Atlas's delegation denials, survives except for model#effort.
                     self.assertEqual(agent(role), re.sub(r"(?m)^model: .*?$", f'model: "{pair}"', initial[role]))
         self.assertFalse(command("premium", "--execute")["changed"])
+        self.assertEqual(command("restore")["assignments"], profiles.templates(source)["Pro"])
+        self.assertTrue(command("restore", "--execute")["changed"])
+        self.assertEqual(command("restore")["assignments"], profiles.templates(source)["Premium"])
         self._reset_cli(source, "doctor", "--scope", "global")
 
     @models_catalog.warning_scope()
@@ -346,7 +349,7 @@ class GlobalPreferenceResetChecks:
         builtins = profiles.templates(source)
         original = profiles.current(source)
         self.assertEqual(original, builtins["Plus"])
-        self.assertNotEqual(original, builtins[profiles.EFFICIENT])
+        self.assertEqual(list(builtins), ["Lite", "Plus", "Pro", "Premium"])
         self.assertEqual(profiles.validate(source, original), [])
         premium = builtins[profiles.PREMIUM]
         self.assertEqual(set(premium), set(original))
@@ -354,7 +357,7 @@ class GlobalPreferenceResetChecks:
         self.assertTrue(profiles.apply(source, premium, original))
         self.assertEqual(profiles.current(source), premium)
         self.assertTrue(profiles.apply(source, original, premium))
-        balanced = builtins[profiles.BALANCED]
+        balanced = builtins["Pro"]
         self.assertTrue(profiles.apply(source, balanced, original))
         self.assertEqual(profiles.current(source), balanced)
         self.assertFalse(profiles.apply(source, balanced, balanced))

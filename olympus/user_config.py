@@ -203,11 +203,18 @@ def _validate_config_value(source: Path, scope: str, path: Path, value: dict, *,
     roles = {row["role"] for row in rows}
     allowed = {"schema_version", "overrides"}
     if scope == "global":
-        allowed.update(("orchestration", "extensions"))
+        allowed.update(("orchestration", "extensions", "previous_profile"))
     if (not isinstance(value, dict) or type(value.get("schema_version")) is not int
             or value["schema_version"] != 1 or not isinstance(value.get("overrides"), dict)
             or set(value) - allowed or not {"schema_version", "overrides"}.issubset(value)):
         raise UserConfigError(f"Olympus user configuration must contain schema_version 1 and an overrides object: {path}")
+    if "previous_profile" in value:
+        from . import profiles
+
+        try:
+            profiles._shape(value["previous_profile"], roles)
+        except ValueError as error:
+            raise UserConfigError(f"Invalid previous profile: {error}") from error
     if scope == "global" and "orchestration" in value:
         orchestration = value["orchestration"]
         if (not isinstance(orchestration, dict) or set(orchestration) != {"max_children"}

@@ -28,8 +28,7 @@ Mantén planes y resultados fuera del proyecto evaluado y de Git.
   El generador comprueba la forma del nombre. El acceso y la variante efectiva
   se comprueban al ejecutar. Fast y Persistent quedan excluidos de esta edición.
 - Fija la referencia en [Core](../../olympus/core/models.toml) o documenta el
-  perfil efectivo que quieres sustituir. [Balanced](../../olympus/profiles.py)
-  es otro equipo posible. Comparar dos equipos no permite atribuir el cambio
+  perfil efectivo que quieres sustituir. Comparar dos equipos no permite atribuir el cambio
   a un solo rol. La [comparación anterior](../../specs/006-model-comparison/evidence.md)
   ilustra el problema.
 

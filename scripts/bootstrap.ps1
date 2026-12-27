@@ -275,12 +275,13 @@ function Apply-OpenCodeProjectOverrides([string]$Repo, [System.Collections.IDict
         }
         catch { Fail 'USER_CONFIG_INVALID' "The $layerName Olympus configuration is not valid JSON." }
         $allowedConfigKeys = @('schema_version', 'overrides')
-        if ($layerName -eq 'global') { $allowedConfigKeys += 'orchestration', 'extensions' }
+        if ($layerName -eq 'global') { $allowedConfigKeys += 'orchestration', 'extensions', 'previous_profile' }
         if ($config -isnot [System.Collections.IDictionary] -or $config.schema_version -ne 1 -or
             $config.overrides -isnot [System.Collections.IDictionary] -or
             @($config.Keys | Where-Object { $_ -cnotin $allowedConfigKeys }).Count -gt 0) {
             Fail 'USER_CONFIG_INVALID' "The $layerName Olympus configuration must use schema_version 1 and an overrides object."
         }
+        Assert-OlympusPreviousProfile $config $CurrentOpenCodeRoles
         if ($layerName -eq 'global' -and $config.Contains('extensions') -and
             ($config.extensions -isnot [array] -or $config.extensions.Count)) {
             $python = if ($env:OLYMPUS_PYTHON) { $env:OLYMPUS_PYTHON } else { 'python' }

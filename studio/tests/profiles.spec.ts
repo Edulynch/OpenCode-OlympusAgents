@@ -22,7 +22,8 @@ test.beforeEach(async ({ page }) => {
     Pro: { ...balanced, atlas: luna },
   }
   const state = {
-    templates: { 'Pro (Olympus 1)': pro, 'Token Efficient': { ...balanced, kovan: luna, vera: luna }, Balanced: balanced },
+    templates: { 'Pro (Olympus 1)': pro },
+    previous: null as typeof balanced | null,
     saved,
     current: balanced,
     installed: 'v0.18.4',
@@ -58,6 +59,7 @@ test.beforeEach(async ({ page }) => {
           delete saved[r.name]
           break
         case 'apply':
+          state.previous = state.current
           state.current = r.team
           break
         case 'load':
@@ -96,13 +98,15 @@ test('preview, cancel, apply and restore', async ({ page }) => {
   await page.screenshot({ path: 'test-results/studio.png' })
   await page.getByText('Revisar y aplicar').click()
   await page.getByText('Cancelar').click()
-  await expect(page.getByRole('button', { name: /Balanced/ })).toContainText('Activo')
+  await expect(page.getByRole('button', { name: /Configuración actual/ })).toContainText('Activo')
   await page.getByText('Revisar y aplicar').click()
   await page.getByText('Aplicar al equipo').click()
   await expect(page.getByRole('button', { name: /Desarrollo/ })).toContainText('Activo')
+  await page.reload()
+  await expect(page.getByRole('button', { name: /Desarrollo/ })).toHaveAttribute('aria-current', 'true')
   await page.getByText('Restaurar').click()
   await page.getByText('Aplicar al equipo').click()
-  await expect(page.getByRole('button', { name: /Balanced/ })).toContainText('Activo')
+  await expect(page.getByRole('button', { name: /Configuración actual/ })).toContainText('Activo')
 })
 test('save, rename and delete a copy', async ({ page }) => {
   await page.goto('/')

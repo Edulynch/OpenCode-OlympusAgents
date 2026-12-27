@@ -22,6 +22,7 @@ export type Library = {
   templates: Record<string, Team>
   saved: Record<string, Team>
   current: Team
+  previous?: Team | null
   revision: string
   extensions: string[]
   limit: number

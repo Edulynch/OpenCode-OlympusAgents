@@ -911,7 +911,18 @@ jobs:
                   api("POST", "/git/refs", {"ref": f"refs/tags/{version}", "sha": tag["sha"]})
               except ApiError:
                   raise SystemExit("TAG_REF_CREATE_FAILED") from None
-              existing = api("GET", tag_path)
+              # The ref can take a few seconds to become visible after creation.
+              for delay in (0, 1, 2, 4, 8):
+                  if delay:
+                      time.sleep(delay)
+                  try:
+                      existing = api("GET", tag_path)
+                      break
+                  except ApiError as error:
+                      if error.status != 404:
+                          raise
+              else:
+                  raise SystemExit("TAG_REF_NOT_VISIBLE")
           else:
               if existing is None:
                   raise SystemExit("RESUME_TAG_MISSING")

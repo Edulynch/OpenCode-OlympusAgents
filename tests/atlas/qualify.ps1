@@ -40,7 +40,7 @@ try {
         ForEach-Object { $_.Groups[1].Value.Trim('"') })
     Check AT1 ($null -ne $display -and $atlasMetadata -match '(?m)^mode: all\r?$')
     Check AT2 ($atlasMetadata -match 'model: "\{\{opencode_model\}\}#\{\{effort\}\}"' -and
-        $models -match '(?ms)^\[roles\.atlas\]\s+family = "sol"\s+effort = "high"')
+        $models -match '(?ms)^\[roles\.atlas\]\s+family = "astra"\s+effort = "low"')
     Check AT3 ($kaelMetadata -match '(?s)action: subagent\s+resource: atlas\s+effect: allow')
     Check AT4 ($atlasMetadata -match '(?m)^  - action: shell\r?\n    resource: "\*"\r?\n    effect: deny\r?$' -and
         $atlasMetadata -match '(?m)^  - action: apply_patch\r?\n    resource: "\*"\r?\n    effect: deny\r?$')
@@ -67,7 +67,7 @@ try {
     try { $agents = ((& opencode debug agents 2>$null | Out-String) | ConvertFrom-Json -Depth 100) }
     finally { Pop-Location }
     Check 'AT_FRESH_EFFECTIVE' ($freshResult.Code -eq 0 -and
-        @($agents | Where-Object { $_.id -eq 'atlas' -and $_.model.id -eq 'gpt-6.2-sol' -and $_.model.variant -eq 'high' -and $_.mode -eq 'all' }).Count -eq 1)
+        @($agents | Where-Object { $_.id -eq 'atlas' -and $_.model.id -eq 'gpt-6.3-astra' -and $_.model.variant -eq 'low' -and $_.mode -eq 'all' }).Count -eq 1)
     }
     if ($QualificationSlice -eq 'Offline' -and $script:OfflineContractFailures.Count -gt 0) {
         throw ('Offline metadata check failures: ' + ($script:OfflineContractFailures -join ', '))

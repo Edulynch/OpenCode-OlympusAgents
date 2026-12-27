@@ -108,6 +108,13 @@ def _validate_model_data(models: object) -> tuple[dict[str, Any], dict[str, Any]
                 or any(ord(character) < 32 or ord(character) == 127 for character in effort)):
             raise ModelEditError(f"Role {role!r} has an invalid canonical effort")
         efforts.add(effort)
+    # A preset need not use every supported effort. The renderer checks the target model.
+    catalogs = models.get("efforts", {})
+    catalog = catalogs.get("opencode", {}) if isinstance(catalogs, dict) else {}
+    if isinstance(catalog, dict):
+        for levels in catalog.values():
+            if isinstance(levels, list):
+                efforts.update(level for level in levels if isinstance(level, str))
     return families, roles, efforts
 
 
@@ -514,7 +521,7 @@ def _make_candidate(source_root: str | Path, operation: str,
         if requested_family is not None and requested_family not in old_families:
             raise ModelEditError(f"Unknown model family: {requested_family}")
         if requested_effort is not None and requested_effort not in old_efforts:
-            raise ModelEditError(f"Effort is not present in the canonical role set: {requested_effort}")
+            raise ModelEditError(f"Unknown canonical effort: {requested_effort}")
         current = old_role_data[role]
         updates = {}
         if requested_family is not None:

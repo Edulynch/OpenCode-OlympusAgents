@@ -72,7 +72,7 @@ class Sandbox:
             return profiles.validate(source, request["team"])
         library = profiles.Library(source)
         if self.current is None:
-            self.current = profiles.templates(source)[profiles.EFFICIENT]
+            self.current = profiles.current(source)
         if action != "load":
             bridge.edit_library(library, request)
         templates = profiles.templates(source, library.saved)

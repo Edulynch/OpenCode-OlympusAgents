@@ -3798,6 +3798,17 @@ finally:
         self.assertEqual(identity, self._identity(path))
 
 
+def _model_edit_fixture(source):
+    """Exercise multi-file Sol edits, Luna no-ops and both effort levels independently of live defaults."""
+    path = source / "olympus/core/models.toml"
+    text = path.read_text(encoding="utf-8")
+    for role in CURRENT_ROLE_IDS:
+        family, effort = ("sol", "high") if role in {"kael", "atlas", "talos"} else ("luna", "max")
+        text = re.sub(rf'\[roles\.{role}\]\nfamily = "[^"]+"\neffort = "[^"]+"',
+                      f'[roles.{role}]\nfamily = "{family}"\neffort = "{effort}"', text)
+    path.write_text(text, encoding="utf-8")
+
+
 class SliceBModelEdit(unittest.TestCase):
     def setUp(self):
         temp_root = Path(tempfile.gettempdir())
@@ -3814,6 +3825,7 @@ class SliceBModelEdit(unittest.TestCase):
         scripts = self.source / "scripts"
         scripts.mkdir()
         shutil.copy2(ROOT / "scripts/render_harnesses.py", scripts / "render_harnesses.py")
+        _model_edit_fixture(self.source)
         self.renderer = load_file("slice_b_fixture_renderer", scripts / "render_harnesses.py")
         initial_outputs = self.renderer.outputs_for(self.source, "opencode")
         initial_outputs[self.source / "docs/HARNESS-CAPABILITIES.md"] = self.renderer.capability_doc(
@@ -3977,6 +3989,10 @@ class SliceBModelEdit(unittest.TestCase):
             with self.subTest(updates=updates):
                 with self.assertRaises(model_edit.ModelEditError):
                     model_edit._prepare_toml_candidate(baseline, updates)
+
+    def test_slice_b_accepts_declared_effort_unused_by_default_roles(self):
+        candidate = self.model_edit()._build_set_role_candidate(ROOT, "veyra", effort="max")
+        self.assertEqual("max", candidate.preview["data"]["request"]["effort"]["new"])
 
     def test_slice_b_family_candidate_identifies_all_roles_and_exact_renderer_outputs(self):
         model_edit = self.model_edit()
@@ -4683,6 +4699,7 @@ source_edit._recover_batch(Path(sys.argv[1]))
         scripts = self.source / "scripts"
         scripts.mkdir()
         shutil.copy2(ROOT / "scripts/render_harnesses.py", scripts / "render_harnesses.py")
+        _model_edit_fixture(self.source)
         self.renderer = load_file("slice_b_fixture_renderer_reset", scripts / "render_harnesses.py")
         outputs = self.renderer.outputs_for(self.source, "opencode")
         outputs[self.source / "docs/HARNESS-CAPABILITIES.md"] = self.renderer.capability_doc(
@@ -5365,6 +5382,7 @@ class SliceBCLIIntegration(unittest.TestCase):
         shutil.copy2(ROOT / "scripts/render_harnesses.py", scripts / "render_harnesses.py")
         shutil.copy2(ROOT / "install.ps1", source / "install.ps1")
         shutil.copy2(ROOT / ".project-version", source / ".project-version")
+        _model_edit_fixture(source)
         self.renderer = load_file("slice_b_t018_fixture_renderer", scripts / "render_harnesses.py")
         outputs = self.renderer.outputs_for(source, "opencode")
         outputs[source / "docs/HARNESS-CAPABILITIES.md"] = self.renderer.capability_doc(

@@ -215,6 +215,13 @@ class Preview(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     timeout = 10
 
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except ConnectionError:
+            # The browser left during socket I/O. Never retry a response or a completed action.
+            self.close_connection = True
+
     def log_message(self, *args):
         pass  # Never record URLs, credentials, or profile data.
 
@@ -259,15 +266,20 @@ class Handler(BaseHTTPRequestHandler):
             request = json.loads(raw)
         except (ValueError, RecursionError):
             return self.reply(400)
+        self.reply(*self._api_response(request))
+
+    def _api_response(self, request) -> tuple[int, bytes]:
+        # Map application errors before writing any bytes to the client.
+        server = self.server
         try:
             if not isinstance(request, dict):
-                return self.reply(400)
+                return 400, b""
             with server.lock:
                 if server.closed.is_set():
-                    return self.reply(410)
+                    return 410, b""
                 if request == {"action": "close"}:
                     server.closed.set()
-                    return self.reply(200, b'{"data":true}')
+                    return 200, b'{"data":true}'
                 server.last_use = time.monotonic()
                 platform = request.get("platform", "opencode")
                 if request.get("action") == "load" and platform in ("opencode", "codex"):
@@ -278,21 +290,21 @@ class Handler(BaseHTTPRequestHandler):
                     server.codex.pending = None
                     data = True
                 elif platform != server.platform:
-                    return self.reply(422)
+                    return 422, b""
                 elif platform == "codex":
                     data = server.codex.dispatch(server.source, request)
                 elif platform == "opencode" and request.get("action") in ACTIONS:
                     data = server.dispatch(server.source, request)
                 else:
-                    return self.reply(400)
-            self.reply(200, json.dumps({"data": data}).encode())
+                    return 400, b""
+            return 200, json.dumps({"data": data}).encode()
         except (KeyError, TypeError, AttributeError, RecursionError):
-            self.reply(400)
+            return 400, b""
         except (ValueError, cli.CLIError):
             # The client localizes the status and action without exposing exception details.
-            self.reply(422)
+            return 422, b""
         except (OSError, subprocess.SubprocessError, RuntimeError):
-            self.reply(500)
+            return 500, b""
 
 
 def launch(source: Path, *, sandbox: bool, browser: bool, codex=None) -> int:

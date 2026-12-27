@@ -10,7 +10,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -53,6 +53,56 @@ class WebTests(unittest.TestCase):
             return json.loads(raw)["data"] if body is not None and status == 200 else raw
         finally:
             conn.close()
+
+    def test_disconnected_response_is_not_retried_or_redispatched(self):
+        self.start()
+        state = self.request({"action": "load"})
+        save = {"action": "save", "revision": state["revision"], "name": "Review",
+                "team": state["templates"]["Pro"]}
+        handler = studio_web.Handler
+        end_headers = handler.end_headers
+
+        def disconnect_body(request):
+            end_headers(request)
+            request.wfile.write = Mock(side_effect=BrokenPipeError)
+
+        for body, path in ((None, "/"), ({"action": "load"}, "/api"), (save, "/api")):
+            with self.subTest(path=path, action=body and body["action"]):
+                # Drop GET and load during headers, save after headers have already gone out.
+                failure = disconnect_body if body is save else ConnectionAbortedError
+                with (patch.object(handler, "end_headers", autospec=True, side_effect=failure) as headers,
+                      patch.object(self.server, "dispatch", wraps=self.server.dispatch) as dispatch,
+                      patch.object(self.server, "handle_error") as error):
+                    with self.assertRaises((http.client.RemoteDisconnected, http.client.IncompleteRead,
+                                            ConnectionResetError)):
+                        self.request(body, path=path)
+                    self.assertEqual(headers.call_count, 1)
+                    self.assertEqual(dispatch.call_count, int(body is not None))
+                    error.assert_not_called()
+        after = self.request({"action": "load"})
+        self.assertEqual(after["saved"], {"Review": save["team"]})
+        self.assertEqual(after["current"], state["current"])
+
+    def test_disconnect_during_read_skips_dispatch_but_backend_errors_return_500(self):
+        self.start()
+        setup = studio_web.Handler.setup
+
+        def disconnect_read(request):
+            setup(request)
+            request.rfile = Mock(wraps=request.rfile)
+            request.rfile.read.side_effect = ConnectionResetError
+
+        with (patch.object(studio_web.Handler, "setup", disconnect_read),
+              patch.object(self.server, "dispatch") as dispatch,
+              patch.object(self.server, "handle_error") as error):
+            with self.assertRaises((http.client.RemoteDisconnected, ConnectionResetError)):
+                self.request({"action": "load"})
+            dispatch.assert_not_called()
+            error.assert_not_called()
+        with patch.object(self.server, "dispatch", side_effect=ConnectionError("private")) as dispatch:
+            self.assertEqual(self.request({"action": "load"}, status=500), b"")
+            dispatch.assert_called_once()
+        self.assertTrue(self.request({"action": "load"})["current"])
 
     def test_origin_host_session_and_allowlist(self):
         self.start()

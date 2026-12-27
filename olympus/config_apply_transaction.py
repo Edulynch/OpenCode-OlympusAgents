@@ -3103,6 +3103,7 @@ def commit_user_config(target: Path, source: Path, lock, scope: str, preference_
             require_backups=required, require_staged=set(managed),
         )
         prepared = True
+        user_config.settings_progress.get()("publishing")
         states = _settings_expected_state(file_map, new=False)
         for relative in managed:
             entry = file_map[relative]
@@ -3136,6 +3137,7 @@ def commit_user_config(target: Path, source: Path, lock, scope: str, preference_
             _settings_commit_preferences(
                 target, source, lock, record, preference_old, preference_new, root_check,
             )
+        user_config.settings_progress.get()("verifying")
         expected = _settings_expected_state(file_map, new=True)
         _settings_inspect(
             target, source, lock, record, record_raw, record_metadata,
@@ -3152,6 +3154,7 @@ def commit_user_config(target: Path, source: Path, lock, scope: str, preference_
         _finish_settings_recovery(marker_path, record)
         return "committed"
     except Exception as error:
+        user_config.settings_progress.get()("recovering")
         if isinstance(error, TransactionUnconfirmed):
             raise
         try:

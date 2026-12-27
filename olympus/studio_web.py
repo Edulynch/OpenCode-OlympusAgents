@@ -7,6 +7,7 @@ import os
 import secrets
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import webbrowser
@@ -191,12 +192,14 @@ class Preview(ThreadingHTTPServer):
     def __init__(self, source: Path, dist: Path, sandbox: Sandbox | None, codex=None):
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.Lock()
+        self.progress = None
         self.last_use = time.monotonic()
         self.closed = threading.Event()
         self.source = source
         self.codex = CodexSession(sandbox, codex)
         self.platform = "codex" if codex else "opencode"
-        self.dispatch = sandbox if sandbox is not None else bridge.dispatch
+        self.sandbox = sandbox is not None
+        self.dispatch = sandbox if self.sandbox else bridge.dispatch
         mode = "sandbox" if sandbox else "global"
         index = (dist / "index.html").read_text(encoding="utf-8")
         index = index.replace("<html ", f'<html data-preview="{mode}" ', 1)
@@ -210,6 +213,36 @@ class Preview(ThreadingHTTPServer):
         self.host = f"127.0.0.1:{self.server_port}"
         self.origin = "http://" + self.host
         self.timeout = 0.5
+
+
+def _apply(server, request, received):
+    # Keep timing outside the journal. Only fixed stage names and elapsed ms
+    # are observable. A disconnected client never causes a second dispatch.
+    events = [("queued", received)]
+    key = request.get("progress")
+    if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 64):
+        raise ValueError("Invalid progress ID")
+
+    def mark(stage):
+        events.append((stage, time.monotonic()))
+        server.progress = (key, stage)
+
+    mark("checkingTeam")
+    token = user_config.settings_progress.set(mark)
+    try:
+        with cli.renderer_scope():
+            return server.dispatch(server.source, request)
+    finally:
+        user_config.settings_progress.reset(token)
+        server.progress = None
+        end = time.monotonic()
+        durations = [f"{stage}={round((until - start) * 1000)}"
+                     for (stage, start), (_, until) in zip(events, events[1:] + [("", end)])]
+        try:
+            print("Studio apply (ms)", *durations, f"total={round((end - events[0][1]) * 1000)}",
+                  file=sys.stderr, flush=True)
+        except (OSError, ValueError):
+            pass  # Logging cannot change the outcome of a committed edit.
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -274,6 +307,15 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not isinstance(request, dict):
                 return 400, b""
+            # Authenticated read of one immutable snapshot. Never wait behind
+            # the writer lock or expose a different tab's operation.
+            if request.get("action") == "progress" and request.get("platform") == "opencode":
+                if server.closed.is_set():
+                    return 410, b""
+                current = server.progress
+                stage = current[1] if current and current[0] and current[0] == request.get("progress") else None
+                return 200, json.dumps({"data": stage}).encode()
+            received = time.monotonic()
             with server.lock:
                 if server.closed.is_set():
                     return 410, b""
@@ -294,7 +336,10 @@ class Handler(BaseHTTPRequestHandler):
                 elif platform == "codex":
                     data = server.codex.dispatch(server.source, request)
                 elif platform == "opencode" and request.get("action") in ACTIONS:
-                    data = server.dispatch(server.source, request)
+                    if request["action"] == "apply" and not server.sandbox:
+                        data = _apply(server, request, received)
+                    else:
+                        data = server.dispatch(server.source, request)
                 else:
                     return 400, b""
             return 200, json.dumps({"data": data}).encode()

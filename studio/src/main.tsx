@@ -357,9 +357,34 @@ function App() {
       setClosed(true)
     }} />
   const platform = <Platform codex={false} language={language} change={() => setCodex(true)} />
+  async function applyProfile(payload: object) {
+    const progress = crypto.randomUUID()
+    const started = performance.now()
+    let done = false
+    async function poll() {
+      try {
+        const phase = await rpc<TextKey | null>('progress', { progress })
+        if (!done && phase) setBusy(phase)
+      } catch {
+        // Progress is optional. Only the original apply response decides the result.
+      }
+      if (!done) timer = window.setTimeout(poll, 400)
+    }
+    let timer = window.setTimeout(poll, 250)
+    try {
+      return await rpc<Library>('apply', { ...payload, progress })
+    } finally {
+      done = true
+      window.clearTimeout(timer)
+      console.info('Studio apply (ms)', Math.round(performance.now() - started))
+    }
+  }
   function mutate(action: string, params: object, selected: string, success: TextKey) {
     void task(action === 'apply' ? 'applying' : 'saving', async () => {
-      const data = await rpc<Library>(action, { ...params, revision: state!.revision })
+      const payload = { ...params, revision: state!.revision }
+      const data = action === 'apply' && !sandbox
+        ? await applyProfile(payload)
+        : await rpc<Library>(action, payload)
       setState(data)
       select(selected || activeName(data), data)
       setNotice(success)

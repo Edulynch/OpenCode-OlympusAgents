@@ -376,9 +376,19 @@ class GlobalPreferenceResetChecks:
                 raise OSError("profile interrupted")
             return publish(*args, **kwargs)
 
-        with mock.patch.object(config_apply_transaction, "_settings_publish", side_effect=fail_second):
-            with self.assertRaisesRegex(ValueError, "rollback was confirmed"):
-                profiles.apply(source, original, balanced)
+        from olympus.cli import renderer_scope
+
+        stages = []
+        token = user_config.settings_progress.set(stages.append)
+        try:
+            with renderer_scope(), mock.patch.object(
+                config_apply_transaction, "_settings_publish", side_effect=fail_second,
+            ):
+                with self.assertRaisesRegex(ValueError, "rollback was confirmed"):
+                    profiles.apply(source, original, balanced)
+        finally:
+            user_config.settings_progress.reset(token)
+        self.assertEqual(stages, ["validating", "preparing", "publishing", "recovering"])
         self.assertEqual(before, self._reset_snapshot(self.root))
         self.assertEqual(config.read_bytes(), raw)
         self.assertTrue(profiles.apply(source, original, balanced))

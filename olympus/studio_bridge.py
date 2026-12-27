@@ -24,7 +24,8 @@ def run(program, *args, timeout=15):
 
 
 def version():
-    value = json.loads(run("olympus", "version", "--json"))["data"]["local_version"]
+    # Use the running CLI's version, even if PATH points at another installation.
+    value, _ = cli._local_version(None)
     if not cli._RELEASE_VERSION.fullmatch(value):
         raise ValueError("Versión instalada desconocida.")
     return value
@@ -98,6 +99,7 @@ def dispatch(source, request):
         edit_library(library, request)
     if op == "apply":
         profiles.apply(source, request["team"], request["previous"])
+        user_config.settings_progress.get()("refreshingTeam")
     preferences = user_config.read_config(source)
     return {"templates": profiles.templates(source, library.saved), "saved": library.saved,
             "previous": preferences.get("previous_profile"), "current": profiles.current(source), "revision": revision(library),

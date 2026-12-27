@@ -11,6 +11,8 @@ import json
 import os
 import re
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -892,15 +894,40 @@ def _update_result(source: Path | None, as_json: bool, *, execute: bool = False)
     return 1 if latest is None else 0
 
 
+_render_cache = ContextVar("render_cache", default=None)
+
+
+@contextmanager
+def renderer_scope():
+    """Share only the renderer module within one operation, never target state."""
+    token = _render_cache.set({})
+    try:
+        yield
+    finally:
+        _render_cache.reset(token)
+
+
 def load_renderer(source: Path):
     path = source / "scripts" / "render_harnesses.py"
     if not path.resolve().is_relative_to(source):
         raise CLIError(f"Renderer escapes trusted source: {path}", 3)
+    cache = _render_cache.get()
+    if cache is not None:
+        raw = path.read_bytes()
+        if path in cache:
+            original, renderer = cache[path]
+            if raw != original:
+                raise CLIError("Renderer changed during profile update.", 3)
+            return renderer
     spec = importlib.util.spec_from_file_location("olympus_source_renderer", path)
     if spec is None or spec.loader is None:
         raise CLIError(f"Cannot load canonical renderer: {path}")
     renderer = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(renderer)
+    if cache is None:
+        spec.loader.exec_module(renderer)
+    else:
+        exec(compile(raw, str(path), "exec", dont_inherit=True), renderer.__dict__)
+        cache[path] = raw, renderer
     return renderer
 
 

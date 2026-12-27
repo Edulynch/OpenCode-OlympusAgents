@@ -27,6 +27,27 @@ class StudioOperations(unittest.TestCase):
     def call(self, action, **params):
         return bridge.dispatch(ROOT, dict(action=action, **params))
 
+    def test_renderer_is_scoped_and_rechecks_script_and_registry_bytes(self):
+        # Match Studio's canonical source even with Windows 8.3 TEMP aliases.
+        source = self.folder.resolve(strict=True)
+        script = source / "scripts/render_harnesses.py"
+        script.parent.mkdir()
+        script.write_bytes((ROOT / "scripts/render_harnesses.py").read_bytes())
+        registry = source / "models.toml"
+        registry.write_bytes(b"value = 1")
+        with bridge.cli.renderer_scope():
+            renderer = bridge.cli.load_renderer(source)
+            self.assertIs(renderer, bridge.cli.load_renderer(source))
+            renderer.read_toml(registry, registry=True)["value"] = 7
+            self.assertEqual(renderer.read_toml(registry, registry=True)["value"], 1)
+            registry.write_bytes(b"value = 2")
+            self.assertEqual(renderer.read_toml(registry, registry=True)["value"], 2)
+            script.write_bytes(script.read_bytes() + b"\n")
+            with self.assertRaises(bridge.cli.CLIError):
+                bridge.cli.load_renderer(source)
+        with bridge.cli.renderer_scope():
+            self.assertIsNot(renderer, bridge.cli.load_renderer(source))
+
     def test_resolved_renderer_stays_inside_aliased_source(self):
         team = self.call("load")["current"]
         alias = ROOT / "studio" / ".."

@@ -536,12 +536,31 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
     return context.system.map(item => item.text).join("\n")
   }
   assert.match(await notice(hooks), /Private EvoSpec binding: available/)
+  const diagnostic = call("evospec doctor")
+  await before(diagnostic)
+  assert.equal(diagnostic.input.command, "evospec doctor")
+  assert.match(await notice(hooks), /Private EvoSpec binding: available/)
   await assert.rejects(before(call(status)))
   await before(call(open))
   assert.match(await notice(hooks), /Private EvoSpec binding: lost/)
   await assert.rejects(before(call(open)))
   await assert.rejects(before(call(status)))
   assert.equal(finish(call(open), handle + "\r\n"), "OLYMPUS_SESSION")
+  assert.match(await notice(hooks), /Private EvoSpec binding: bound\. .*available BEFORE .*bound AFTER .*without reopening/)
+  await assert.rejects(before(call(open)))
+  for (const command of ["evospec doctor", "evospec doctor --json"]) {
+    const plain = call(command)
+    await before(plain)
+    assert.equal(plain.input.command, command)
+    const invalid = call(status.replace("status --json", command.slice("evospec ".length)))
+    await assert.rejects(before(invalid))
+    assert.ok(!invalid.input.command.includes(handle))
+  }
+  records.get("a").parentID = "different"
+  assert.match(await notice(hooks), /Private EvoSpec binding: lost/)
+  await assert.rejects(before(call(status)))
+  await assert.rejects(before(call(open)))
+  records.get("a").parentID = "root"
   const data = "'{\"reason\":\"CSV\",\"phase\":\"preview\"}' | " + prefix +
     "--session OLYMPUS_SESSION delegation --revision 6 --data - --json"
   for (const command of [status, data]) {

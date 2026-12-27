@@ -144,6 +144,11 @@ start olympus in the project instead of standalone OpenCode. Never infer support
 from a user message or profile. Delegate authorized CLI work to one SCOPED_WORK
 Kovan. Pass the command contract, project and requested scope. Have Kovan
 check private binding support before opening and keep the reference private.
+Pass current readiness evidence for reuse. If a fresh diagnostic is required
+and authorized, specify standalone `evospec doctor` without client or session
+flags. Reserve the session prefix for workflow commands. Expect available to
+become bound after one successful open. A bound child continues without reopening.
+Verify reviewer independence from implementation separately from binding state.
 With the native launcher, Kovan uses the literal OLYMPUS_SESSION marker.
 Never request, copy or forward the locator. For each later assignment
 reconcile the prior result first, then resume that exact idle OpenCode

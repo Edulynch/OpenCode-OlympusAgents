@@ -75,7 +75,8 @@ export default {
 // project data, proposal IDs and the command reviewed by checkEffect intact.
 const evoMarker = "OLYMPUS_SESSION"
 const evoOpen = /^evospec --client opencode session open(?: --json)?$/
-const evoCall = /^(?:'[^'\r\n]*' *\| *)?evospec --client opencode --session OLYMPUS_SESSION [a-z][a-z0-9-]*(?: +[a-zA-Z0-9_.,:/-]+)*$/
+// Installation diagnostics must never receive the private workflow locator.
+const evoCall = /^(?:'[^'\r\n]*' *\| *)?evospec --client opencode --session OLYMPUS_SESSION (?!doctor\b)[a-z][a-z0-9-]*(?: +[a-zA-Z0-9_.,:/-]+)*$/
 const evoError = "EvoSpec session unavailable or ambiguous. Stop without reopening or retrying."
 
 async function installEvoSpecSession(ctx) {
@@ -314,7 +315,13 @@ async function installWorkerModes(ctx, sessionState) {
     } else if (child.agent === "kovan") {
       const readOnly = child.metadata?.olympusStep?.read
       if (!child.metadata?.olympusStep) {
-        event.system.push({ type: "text", text: "Private EvoSpec binding: " + sessionState(child) })
+        const state = sessionState(child)
+        const detail = state === "bound"
+          ? ". Verified timeline for this child: available BEFORE its only session open, bound AFTER it. " +
+            "This notice is refreshed after the call. OLYMPUS_SESSION was the successful result. " +
+            "Continue workflow commands with that marker without reopening."
+          : ""
+        event.system.push({ type: "text", text: "Private EvoSpec binding: " + state + detail })
       }
       if (readOnly) event.tools = Object.fromEntries(Object.entries(event.tools).filter(([key]) => key === "read"))
       event.system.push({ type: "text", text: readOnly

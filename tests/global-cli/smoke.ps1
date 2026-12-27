@@ -293,7 +293,7 @@ if ($Child) {
         [IO.File]::ReadAllText($env:OLYMPUS_SMOKE_REQUEST_LOG).Length -eq 0
     )
     [void](Invoke-Olympus 'help' @('help') 'Olympus global CLI')
-    [void](Invoke-Olympus 'agents-list' @('agents', 'list') '(?m)^[ \t]+kael[ \t]+openai/gpt-6\.2-sol[ \t]+high[ \t]+canonical default\r?$')
+    [void](Invoke-Olympus 'agents-list' @('agents', 'list') '(?m)^[ \t]+kael[ \t]+openai/gpt-6-luna[ \t]+medium[ \t]+canonical default\r?$')
     [void](Invoke-Olympus 'kovan-set-model' @('kovan', 'set-model', 'openai/gpt-6.1-sol') 'openai/gpt-6\.1-sol')
     [void](Invoke-Olympus 'kovan-set-effort' @('kovan', 'set-effort', 'high') 'high')
     [void](Invoke-Olympus 'config-list' @('config', 'list') 'Run ''olympus doctor'' after manual edits\.')

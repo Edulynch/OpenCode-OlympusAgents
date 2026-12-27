@@ -2936,14 +2936,14 @@ print("DONE", flush=True)
         self.assertNotIn("opencode.jsonc", {item["path"] for item in manifest["managed_files"]})
 
         with mock.patch.dict(os.environ, env, clear=True):
-            path, applied = user_config.set_override(ROOT, "vera", "effort", "high")
+            path, applied = user_config.set_override(ROOT, "vera", "effort", "max")
 
         self.assertTrue(applied)
         self.assertEqual(settings.resolve(), path)
         self.assertEqual(original_config, (root / "opencode.json").read_bytes())
-        self.assertIn(b'model: "openai/gpt-6-luna#high"', (root / "agents/vera.md").read_bytes())
+        self.assertIn(b'model: "openai/gpt-6-luna#max"', (root / "agents/vera.md").read_bytes())
         self.assertNotEqual(manifest_before, manifest_path.read_bytes())
-        self.assertEqual({"schema_version": 1, "overrides": {"vera": {"effort": "high"}}},
+        self.assertEqual({"schema_version": 1, "overrides": {"vera": {"effort": "max"}}},
                          json.loads(settings.read_text(encoding="utf-8")))
 
     def test_global_override_creates_only_lock_root_when_safe_root_is_absent(self):
@@ -2952,14 +2952,14 @@ print("DONE", flush=True)
         env = self.env.copy()
         env.update({"OLYMPUS_OPENCODE_CONFIG_DIR": str(root), "OLYMPUS_CONFIG_FILE": str(settings)})
         with mock.patch.dict(os.environ, env, clear=True):
-            path, applied = user_config.set_override(ROOT, "vera", "effort", "high")
+            path, applied = user_config.set_override(ROOT, "vera", "effort", "max")
 
         self.assertFalse(applied)
         self.assertEqual(settings.resolve(), path)
         self.assertEqual([".olympus-cli-edit.lock"], sorted(item.name for item in root.iterdir()))
         self.assertEqual(0, (root / ".olympus-cli-edit.lock").stat().st_size)
         self.assertFalse((root / "olympus/orchestrator-install.json").exists())
-        self.assertEqual({"schema_version": 1, "overrides": {"vera": {"effort": "high"}}},
+        self.assertEqual({"schema_version": 1, "overrides": {"vera": {"effort": "max"}}},
                          json.loads(settings.read_text(encoding="utf-8")))
 
     def test_global_preferences_lock_serializes_writers_from_different_roots(self):
@@ -2973,16 +2973,16 @@ print("DONE", flush=True)
                 with self.assertRaisesRegex(
                         user_config.UserConfigError,
                         "shared preferences lock.*owned by another process"):
-                    user_config.set_override(ROOT, "vera", "effort", "high")
+                    user_config.set_override(ROOT, "vera", "effort", "max")
             self.assertFalse(settings.exists())
             self.assertFalse((other_root / "olympus/orchestrator-install.json").exists())
         finally:
             self._stop_preference_lock_owner(owner)
 
         with mock.patch.dict(os.environ, env, clear=True):
-            user_config.set_override(ROOT, "vera", "effort", "high")
+            user_config.set_override(ROOT, "vera", "effort", "max")
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"vera": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"vera": {"effort": "max"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         with mock.patch.dict(os.environ, env, clear=True):
@@ -3045,7 +3045,7 @@ print("DONE", flush=True)
         with mock.patch.dict(os.environ, env, clear=True):
             with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=interrupt_after_agent):
                 with self.assertRaises(KeyboardInterrupt):
-                    user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
+                    user_config.set_override(ROOT, "vera", "effort", "max", "project", project)
 
         pending = project / ".olympus-cli-config-apply/record.json"
         self.assertTrue(pending.is_file())
@@ -3087,7 +3087,7 @@ print("DONE", flush=True)
         with mock.patch.dict(os.environ, env, clear=True):
             with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=interrupt_after_agent):
                 with self.assertRaises(KeyboardInterrupt):
-                    user_config.set_override(ROOT, "vera", "effort", "high", "global")
+                    user_config.set_override(ROOT, "vera", "effort", "max", "global")
 
         pending = self.root / ".olympus-cli-config-apply/record.json"
         self.assertTrue(pending.is_file())
@@ -3128,7 +3128,7 @@ print("DONE", flush=True)
                     "olympus.config_apply_transaction._write_record_new",
                     side_effect=KeyboardInterrupt("leave only the shared recovery pointer")):
                 with self.assertRaises(KeyboardInterrupt):
-                    user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
+                    user_config.set_override(ROOT, "vera", "effort", "max", "project", project)
         self.assertTrue(marker.is_file())
         self.assertFalse((project / ".olympus-cli-config-apply").exists())
 
@@ -3164,7 +3164,7 @@ print("DONE", flush=True)
                         "olympus.config_apply_transaction._settings_publish",
                         side_effect=interrupt_after_agent):
                     with self.assertRaises(KeyboardInterrupt):
-                        user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
+                        user_config.set_override(ROOT, "vera", "effort", "max", "project", project)
 
         pending = project / ".olympus-cli-config-apply/record.json"
         marker = settings.parent / config_apply_transaction._SETTINGS_RECOVERY_MARKER
@@ -3255,7 +3255,7 @@ else:
 
         with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=interrupt_after_agent):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "vera", "effort", "high", "project", project)
+                user_config.set_override(ROOT, "vera", "effort", "max", "project", project)
 
         pending = project / ".olympus-cli-config-apply/record.json"
         preferences = project / ".opencode/olympus-config.json"
@@ -3288,7 +3288,7 @@ else:
 
         with mock.patch("olympus.config_apply_transaction._settings_publish", side_effect=interrupt_after_agent):
             with self.assertRaises(KeyboardInterrupt):
-                user_config.set_override(ROOT, "vera", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "max")
 
         pending = self.root / ".olympus-cli-config-apply/record.json"
         owner = self._start_preference_lock_owner(settings)
@@ -3602,10 +3602,10 @@ else:
         with mock.patch("olympus.user_config._win_rename", side_effect=replace_then_error):
             with self.assertRaisesRegex(
                     user_config.UserConfigError, "replacement occurred.*preserve.*recovery evidence"):
-                user_config.set_override(ROOT, "vera", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "max")
 
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"vera": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"vera": {"effort": "max"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         self.assertTrue((self.root / ".olympus-cli-config-apply/record.json").is_file())
@@ -3626,7 +3626,7 @@ else:
         env["XDG_CONFIG_HOME"] = "relative"
         with mock.patch.dict(os.environ, env, clear=True):
             with self.assertRaisesRegex(user_config.UserConfigError, "Cannot safely resolve the global OpenCode root"):
-                user_config.set_override(ROOT, "vera", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "max")
         self.assertFalse(settings.exists())
 
         blocker = self.sandbox / "not-a-directory"
@@ -3638,7 +3638,7 @@ else:
                            "OLYMPUS_CONFIG_FILE": str(unsafe_settings)})
         with mock.patch.dict(os.environ, unsafe_env, clear=True):
             with self.assertRaisesRegex(user_config.UserConfigError, "Cannot safely resolve the global OpenCode root"):
-                user_config.set_override(ROOT, "vera", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "max")
         self.assertEqual(b"preserve", blocker.read_bytes())
         self.assertFalse(unsafe_settings.exists())
         self.assertFalse(unsafe_root.exists())
@@ -3654,7 +3654,7 @@ else:
             with self.assertRaisesRegex(
                     user_config.UserConfigError,
                     "Cannot safely lock the global OpenCode root.*Stable lock is owned by another process"):
-                user_config.set_override(ROOT, "vera", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "max")
             self.assertEqual(before_root, self._global_files())
             self.assertEqual(before_settings, settings.read_bytes())
             self.assertTrue((self.root / source_edit._LOCK_NAME).is_file())
@@ -3669,7 +3669,7 @@ else:
                 pending.write_bytes(b"corrupt pending evidence")
                 before_root, before_settings = self._global_files(), settings.read_bytes() if settings.exists() else None
                 with self.assertRaisesRegex(user_config.UserConfigError, "pending Olympus global"):
-                    user_config.set_override(ROOT, "vera", "effort", "high")
+                    user_config.set_override(ROOT, "vera", "effort", "max")
                 self.assertEqual(before_root, self._global_files())
                 self.assertEqual(before_settings, settings.read_bytes() if settings.exists() else None)
                 self.assertEqual(b"corrupt pending evidence", pending.read_bytes())
@@ -3688,7 +3688,7 @@ else:
         before_root, before_settings = self._global_files(), settings.read_bytes() if settings.exists() else None
         with mock.patch("olympus.config_apply_transaction.os.lstat", side_effect=fail_pending_inspection):
             with self.assertRaisesRegex(user_config.UserConfigError, "pending Olympus global"):
-                user_config.set_override(ROOT, "vera", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "max")
         self.assertEqual(before_root, self._global_files())
         self.assertEqual(before_settings, settings.read_bytes() if settings.exists() else None)
         self.assertFalse(unreadable.exists())
@@ -3699,7 +3699,7 @@ else:
         marker.write_bytes(b"{corrupt guard intent")
         before_root = self._global_files()
         with self.assertRaisesRegex(user_config.UserConfigError, "OpenCode guard transaction is pending"):
-            user_config.set_override(ROOT, "vera", "effort", "high")
+            user_config.set_override(ROOT, "vera", "effort", "max")
         self.assertEqual(before_root, self._global_files())
         self.assertEqual(b"{corrupt guard intent", marker.read_bytes())
         marker.unlink()
@@ -3714,7 +3714,7 @@ else:
         before_root = self._global_files()
         with mock.patch("olympus.config_apply._read_target_file", side_effect=fail_marker_read):
             with self.assertRaisesRegex(user_config.UserConfigError, "controlled marker inspection failure"):
-                user_config.set_override(ROOT, "vera", "effort", "high")
+                user_config.set_override(ROOT, "vera", "effort", "max")
         self.assertEqual(before_root, self._global_files())
         self.assertFalse(marker.exists())
 

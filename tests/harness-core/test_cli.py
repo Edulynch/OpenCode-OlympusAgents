@@ -2121,10 +2121,10 @@ test ! -e "{sentinel}"
 
     def smoke_entry(self, entry):
         self.assertGreaterEqual(sys.version_info, (3, 11))
-        for arguments, expected in ((("--help",), "agents, models"),):
-            result = self.query(*arguments, entry=entry)
-            self.assertEqual(0, result.returncode, result.stderr)
-            self.assertIn(expected, result.stdout)
+        result = self.query("--help", entry=entry)
+        self.assertEqual(0, result.returncode, result.stderr)
+        for command in ("agents", "models", "olympus ui"):
+            self.assertRegex(result.stdout, rf"(?m)^  {command} +")
         for arguments in (("models", "list"), ("config", "check"),
                           ("status", "--scope", "project", "--target", str(self.target))):
             with self.subTest(entry=entry, arguments=arguments):
@@ -6013,7 +6013,8 @@ raise SystemExit(main(sys.argv[1:]))
         target_before = snapshot_tree(target)
         source_before = self._file_snapshot()
         commands = (
-            (("--help",), lambda result: self.assertIn("config recover", result.stdout)),
+            (("--help",), lambda result: self.assertRegex(result.stdout, r"(?m)^  config +.*\brecover\b")),
+            (("help", "config", "recover"), lambda result: self.assertIn("olympus config recover", result.stdout)),
             (("--version",), lambda result: self.assertIn("olympus ", result.stdout)),
             (("models", "list", "--json"), lambda result: self.assertEqual(
                 CURRENT_ROLE_IDS,

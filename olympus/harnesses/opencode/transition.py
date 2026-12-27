@@ -74,13 +74,18 @@ def response_headers(fields, skip):
     """Validate the whole header block before committing a response to the client."""
     result = []
     for key, value in fields:
-        # RFC 9110 field names are tokens. http.client decodes values as Latin-1.
-        name = re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", key)
-        content = re.fullmatch(r"[\t\x20-\x7e\x80-\xff]*", value)
-        if not name or not content:
+        # Only forward single-line fields. Reject any change to the original
+        # pair so a malformed name cannot turn into a different valid header.
+        name = key.replace("\n", "").replace("\r", "").replace(":", "")
+        content = value.replace("\n", "").replace("\r", "")
+        if (
+            (name, content) != (key, value)
+            or not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name)
+            or not re.fullmatch(r"[\t\x20-\x7e\x80-\xff]*", content)
+        ):
             raise HTTPException("Invalid OpenCode response header")
-        if key.lower() not in skip:
-            result.append((name[0], content[0]))
+        if name.lower() not in skip:
+            result.append((name, content))
     return result
 
 

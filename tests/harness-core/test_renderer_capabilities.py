@@ -272,13 +272,13 @@ class NativePrimaryTests(unittest.TestCase):
 
             stream = ("Content-Type", "text/event-stream")
             status, headers, body = relay([
-                stream, ("X-Sample", "one"), ("X-Sample", "two\titems"),
+                stream, ("X-Sample", "one: two"), ("X-Sample", "two\titems"),
                 ("X-Empty", ""), ("X-Latin", "café"), ("Connection", "close"),
                 ("Authorization", "private"), ("Content-Length", "13"),
             ])
             self.assertEqual((status, headers["Content-Type"], body),
                              (200, stream[1], b"data: ready\n\n"))
-            self.assertEqual(headers.get_all("X-Sample"), ["one", "two\titems"])
+            self.assertEqual(headers.get_all("X-Sample"), ["one: two", "two\titems"])
             self.assertEqual(headers["X-Empty"], "")
             self.assertEqual(headers["X-Latin"], "café")
             for key in ("Connection", "Authorization", "Content-Length"):

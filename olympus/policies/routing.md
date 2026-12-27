@@ -50,9 +50,11 @@ scope. Hold only dependent work for missing or contradictory material facts.
   existing tests. EFFECT_SCOPE binds each named tool operation, inputs and
   exact targets. Split unrelated effects and preserve independent results.
 
-When exit status matters, capture it in the original shell invocation. In
-PowerShell, immediately save and print $LASTEXITCODE after the native process
-and propagate that code. Do not require a separate exit field for every copy.
+When exit status matters, use the original tool's native exit result.
+Keep standalone and exact commands intact. Only when the tool lacks exit
+reporting and the scope permits instrumentation, capture and propagate
+the exit in the original invocation. In PowerShell, immediately save and
+print $LASTEXITCODE in that case. Do not require a separate exit field for every copy.
 If status is unobserved, keep it unknown and verify the actual postcondition
 without replay. Continue an authorized transfer if the artifact's provenance,
 completeness and integrity are established and no explicit success gate remains.

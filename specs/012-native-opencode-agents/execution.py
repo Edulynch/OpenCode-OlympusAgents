@@ -77,10 +77,11 @@ class Provider(Script):
         self.respond(delta, "tool_calls")
 
 
-def results(api, path):
+def results(api, path, *, limit=None):
+    query = "" if limit is None else f"?limit={limit}"
     return [
         p["state"]
-        for m in reversed(api(path + "/message"))
+        for m in reversed(api(path + "/message" + query))
         for p in m.get("content", [])
         if p.get("type") == "tool"
     ]

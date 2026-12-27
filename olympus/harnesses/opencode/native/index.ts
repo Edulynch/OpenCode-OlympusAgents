@@ -78,6 +78,7 @@ const evoOpen = /^evospec --client opencode session open(?: --json)?$/
 // Installation diagnostics must never receive the private workflow locator.
 const evoCall = /^(?:'[^'\r\n]*' *\| *)?evospec --client opencode --session OLYMPUS_SESSION (?!doctor\b)[a-z][a-z0-9-]*(?: +[a-zA-Z0-9_.,:/-]+)*$/
 const evoError = "EvoSpec session unavailable or ambiguous. Stop without reopening or retrying."
+const evoFormatError = "Invalid EvoSpec command format. Use one direct foreground call with no shell suffix. Stop without reopening or retrying."
 
 async function installEvoSpecSession(ctx) {
   // This map belongs to this launcher instance, never to disk or session metadata.
@@ -111,11 +112,12 @@ async function installEvoSpecSession(ctx) {
     const { input, sessionID, id } = event
     const cmd = input.command.trim()
     const opening = evoOpen.test(cmd)
-    if (!opening && !cmd.includes("--session " + evoMarker)) return
-    if (!id || !sessionID || event.codemode !== false || input.background || input.workdir != null ||
+    if (!opening && !cmd.includes("--session " + evoMarker) && !cmd.startsWith("evospec --client opencode session open")) return
+    if (event.codemode !== false || input.background || input.workdir != null ||
         (!opening && (!evoCall.test(cmd) || cmd.split(evoMarker).length !== 2 || / --(?:client|session)\b/.test(cmd.split(evoMarker)[1])))) {
-      throw new Error(evoError)
+      throw new Error(evoFormatError)
     }
+    if (!id || !sessionID) throw new Error(evoError)
     const snapshot = structuredClone(input)
     const child = await ctx.session.get({ sessionID })
     if (child.metadata?.olympusStep || child.metadata?.olympusScopedKovan !== sessionID ||
@@ -319,7 +321,8 @@ async function installWorkerModes(ctx, sessionState) {
         const detail = state === "bound"
           ? ". Verified timeline for this child: available BEFORE its only session open, bound AFTER it. " +
             "This notice is refreshed after the call. OLYMPUS_SESSION was the successful result. " +
-            "Continue workflow commands with that marker without reopening."
+            "Continue workflow commands with that marker without reopening. " +
+            "Submit each read or JSON pipeline alone. The native tool reports exit status. Never append PowerShell commands."
           : ""
         const diagnostic = state === "lost" ? " Stop without reopening."
           : ' Session reuse ("every shell call") applies ONLY to workflow commands. ' +

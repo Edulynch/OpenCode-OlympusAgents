@@ -252,7 +252,13 @@ before opening when possible. Explicitly exclude it from the slash command's
 Expect available to become bound after one successful open. A bound child
 continues without reopening.
 Verify reviewer independence from implementation separately from binding state.
+The grant relay can be an implementer. For an independently assigned chat
+review, check the decision preview's reviewer against its actors before apply.
 With the native launcher, Kovan uses the literal OLYMPUS_SESSION marker.
+Require standalone foreground EvoSpec calls with `workdir` omitted.
+Use the native shell exit report and
+never request a PowerShell suffix. A command format error does not establish
+a lost binding or duplicate open. Report the error and stop without retry.
 Never request, copy or forward the locator. For each later assignment
 reconcile the prior result first, then resume that exact idle OpenCode
 sessionID under this same root. Start every assignment, even a clarification,
@@ -489,9 +495,11 @@ scope. Hold only dependent work for missing or contradictory material facts.
   existing tests. EFFECT_SCOPE binds each named tool operation, inputs and
   exact targets. Split unrelated effects and preserve independent results.
 
-When exit status matters, capture it in the original shell invocation. In
-PowerShell, immediately save and print $LASTEXITCODE after the native process
-and propagate that code. Do not require a separate exit field for every copy.
+When exit status matters, use the original tool's native exit result.
+Keep standalone and exact commands intact. Only when the tool lacks exit
+reporting and the scope permits instrumentation, capture and propagate
+the exit in the original invocation. In PowerShell, immediately save and
+print $LASTEXITCODE in that case. Do not require a separate exit field for every copy.
 If status is unobserved, keep it unknown and verify the actual postcondition
 without replay. Continue an authorized transfer if the artifact's provenance,
 completeness and integrity are established and no explicit success gate remains.

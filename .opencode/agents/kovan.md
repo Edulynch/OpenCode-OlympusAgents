@@ -292,8 +292,11 @@ Signed grants require signatures under the installed contract.
 
 For human decisions only, including proposing, replacing or revoking chat
 grants, return the exact preview to Kael and await fresh user confirmation.
-For grant changes repeat the confirmed delegation --propose with its revision
-and relay ID once, verify AGENT_RELAYED and reread delegation --json.
+For a chat grant, replacement or revocation, inspect delegation --json first.
+Give Kael the current permissions alongside the proposed change, keeping
+the original revision and full proposal ID for the private handoff.
+Only after confirmation repeat the exact delegation --propose with its
+revision and relay ID once, verify AGENT_RELAYED and reread delegation --json.
 
 For an explicit /evospec.complete assignment, if reviews are observed and
 none are pending, ACCEPTANCE_REQUIRED permits a read-only

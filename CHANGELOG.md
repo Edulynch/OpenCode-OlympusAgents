@@ -2,15 +2,32 @@
 
 ## [Unreleased]
 
-- Kael and Kovan distinguish authorized EvoSpec chat decisions from human approvals and grant changes. Each delegated action requires independent evidence review and its own verified receipt.
+## v0.23.0
 
-- OpenCode now inherits Plus for roles without overrides. The bundled offline catalog recognizes GPT-6.3 Astra. Token Efficient remains available in Studio.
+### Highlights
 
-- Choose [Lite, Plus, Pro or Premium](docs/guide/model-profiles.md) for the six OpenCode roles in Studio or with `olympus profiles`. Preview a preset by name and add `--execute` to apply it globally. Existing preferences and saved profiles remain unchanged until you act.
+- Choose [Lite, Plus, Pro or Premium](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.23.0/docs/guide/model-profiles.md) for all six OpenCode roles in Studio or with `olympus profiles`. Preview a preset by name and add `--execute` to apply it globally.
+- Roles without explicit overrides inherit Plus. Existing overrides and saved profiles are preserved. The bundled offline catalog recognizes GPT-6.3 Astra. Token Efficient remains available in Studio.
+
 - Run `olympus` to open a dedicated OpenCode 2.6.7 profile on Windows. `opencode` keeps the ordinary client. Both retain Build and Plan. Use `olympus --check` to verify the dedicated profile without submitting a prompt.
-- [Migrate an existing global installation](docs/INSTALLATION.md#isolated-opencode-profile) with an explicit preview and execution. The two profiles keep separate OpenCode credentials and histories.
+- [Migrate an existing global installation](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.23.0/docs/INSTALLATION.md#isolated-opencode-profile) with an explicit preview and execution. The two profiles keep separate OpenCode credentials and histories.
 - Build and Plan cannot start or resume Olympus specialists in the dedicated profile. Atlas remains read-only with delegation disabled.
+
+- Kael and Kovan distinguish exercising an active EvoSpec 0.23.0 chat grant from human approvals and grant changes. Each delegated action requires independent evidence review and its own verified receipt.
 - Enabling an extension preserves canonical line endings even in mixed Windows checkouts.
+
+### Capability limits
+
+- Atlas cannot delegate. An EvoSpec chat grant never authorizes self-review, changes to its own scope or human-only decisions.
+- Catalog recognition does not guarantee provider access. The dedicated OpenCode profile requires its own sign-in. Same-account token renewal across profiles remains unverified.
+
+## Installation
+
+Follow the [v0.23.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.23.0/docs/INSTALLATION.md). For existing global installations, review the migration preview before switching profiles.
+
+## Verify installation
+
+Confirm that `olympus version` reports `v0.23.0`. Run `olympus doctor --scope global` and, on Windows, `olympus --check`. Inspect assignments with `olympus profiles list`.
 
 ## v0.22.0
 

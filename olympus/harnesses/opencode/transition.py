@@ -70,6 +70,20 @@ def authorization(env):
     return "Basic " + base64.b64encode(pair.encode()).decode()
 
 
+def response_headers(fields, skip):
+    """Validate the whole header block before committing a response to the client."""
+    result = []
+    for key, value in fields:
+        # RFC 9110 field names are tokens. http.client decodes values as Latin-1.
+        name = re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", key)
+        content = re.fullmatch(r"[\t\x20-\x7e\x80-\xff]*", value)
+        if not name or not content:
+            raise HTTPException("Invalid OpenCode response header")
+        if key.lower() not in skip:
+            result.append((name[0], content[0]))
+    return result
+
+
 # OpenCode exposes no veto hook for session.switchAgent. Keep the server
 # password private and expose only the checked connection to the terminal.
 @contextmanager
@@ -194,11 +208,11 @@ def guarded(url, upstream, client):
             try:
                 conn.request(self.command, self.path, body=body, headers=headers)
                 with conn.getresponse() as response:
+                    fields = response_headers(response.getheaders(), skip)
                     sent = True
                     self.send_response_only(response.status)
-                    for key, value in response.getheaders():
-                        if key.lower() not in skip:
-                            self.send_header(key, value)
+                    for key, value in fields:
+                        self.send_header(key, value)
                     self.end_headers()
                     # HTTP/1.0 close framing. Forward event streams as they arrive.
                     while chunk := response.read1(65536):

@@ -249,6 +249,54 @@ class NativePrimaryTests(unittest.TestCase):
                 self.assertEqual(attempt(client), 503)
                 self.assertEqual(upstream.call_count, 1)
 
+    def test_guard_validates_all_response_headers_before_sending_status(self):
+        client = {"OPENCODE_SERVER_USERNAME": "fixture", "OPENCODE_SERVER_PASSWORD": "local"}
+        backend = {**client, "OPENCODE_SERVER_PASSWORD": "private"}
+        with (transition.guarded("http://127.0.0.1:1", backend, client) as url,
+              patch.object(transition, "HTTPConnection") as connect):
+            source = connect.return_value.getresponse.return_value.__enter__.return_value
+            source.status = 200
+
+            def relay(fields):
+                source.getheaders.return_value = fields
+                source.read1.side_effect = [b"data: ready\n\n", b""]
+                conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=3)
+                try:
+                    conn.request("GET", "/api/event", headers={
+                        "Authorization": transition.authorization(client),
+                    })
+                    with conn.getresponse() as result:
+                        return result.status, result.headers, result.read()
+                finally:
+                    conn.close()
+
+            stream = ("Content-Type", "text/event-stream")
+            status, headers, body = relay([
+                stream, ("X-Sample", "one"), ("X-Sample", "two\titems"),
+                ("X-Empty", ""), ("X-Latin", "café"), ("Connection", "close"),
+                ("Authorization", "private"), ("Content-Length", "13"),
+            ])
+            self.assertEqual((status, headers["Content-Type"], body),
+                             (200, stream[1], b"data: ready\n\n"))
+            self.assertEqual(headers.get_all("X-Sample"), ["one", "two\titems"])
+            self.assertEqual(headers["X-Empty"], "")
+            self.assertEqual(headers["X-Latin"], "café")
+            for key in ("Connection", "Authorization", "Content-Length"):
+                self.assertNotIn(key, headers)
+
+            invalid = [("", "ok"), ("Bad Name", "ok"), ("Bad:Name", "ok"),
+                       ("Nómbré", "ok"), ("X-Sample", "outside latin-1 \u2603")]
+            for control in ("\r", "\n", "\0", "\x1f", "\x7f"):
+                invalid.extend([("X" + control, "ok"), ("X-Sample", "private" + control)])
+            for field in invalid:
+                with self.subTest(field=field):
+                    status, headers, body = relay([stream, ("X-First", "private"), field])
+                    self.assertEqual(status, 502)
+                    self.assertEqual(headers["Content-Type"], "application/json")
+                    self.assertNotIn("X-First", headers)
+                    self.assertNotIn(b"private", body)
+                    self.assertIn("message", json.loads(body))
+
     def test_native_check_is_explicit(self):
         with patch.object(native_session, "run", return_value=0) as launch:
             self.assertEqual(cli.main([]), 0)

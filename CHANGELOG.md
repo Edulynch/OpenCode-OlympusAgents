@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## v0.24.0
+
+### Highlights
+
+- Studio groups Lite, Plus, Pro and Premium under Official profiles. My profiles holds personal copies. The active team stays visible while you review another profile.
+- List saved teams with `olympus profiles list`. Preview a personal team with `olympus profiles --saved "My team"` and add `--execute` to apply it. A personal copy can share a name with an official profile.
+- Restore the previous six model and reasoning assignments after restarting Studio or switching from the terminal. Preview with `olympus profiles restore` and confirm with `olympus profiles restore --execute`. See the [profile guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.24.0/docs/guide/model-profiles.md#terminal).
+
+### Capability limits
+
+- Each profile change keeps one previous team. Restoring swaps the two teams. The sandbox forgets changes when its server stops.
+- Balanced and Token Efficient retire as templates. Active assignments stay in place. Use **Save as…** in the updated Studio to keep a named copy before switching. Older readers cannot load the new restore field after a switch.
+- Atlas remains read-only with delegation disabled. Profile selection preserves permissions, extensions and the parallelism limit.
+
+## Installation
+
+For Fast Install and Fast Uninstall, see the [v0.24.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.24.0/docs/INSTALLATION.md). After upgrading the CLI, preview the global refresh with `olympus install --dry-run` and apply it with `olympus install --execute`.
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.24.0`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.24.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.23.0
 
 ### Highlights

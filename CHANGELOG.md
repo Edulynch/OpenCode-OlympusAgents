@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## v0.25.2
+
+### Highlights
+
+- Open Studio with `olympus ui`, `olympus studio` or `olympus profiles`. Use `olympus help` for the command map and `olympus help config apply` for a specific action.
+- Studio shows progress during global profile changes and reports stage timings in the terminal. It reuses the renderer during each change and avoids starting a second CLI to read the version. File checks, backups and recovery remain in place.
+- Kael and Kovan check for private EvoSpec session support before delegated evidence review. Kovan verifies the closed Feature directly, including its revision and pending reports.
+
+### Capability limits
+
+- Start `olympus` in the project and keep the launcher running for EvoSpec continuity. Standalone OpenCode lacks the private binding. Stop if it is lost and verify state before recovery.
+- Atlas remains read-only with delegation disabled. Studio timings vary by machine. If the browser disconnects, reload and check the active team before making another change.
+
+## Installation
+
+From v0.25.1, run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources together. Keep the backup directory shown by the updater. For Fast Install, Fast Uninstall, earlier versions and recovery, see the [v0.25.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.2/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.25.2`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.25.1
 
 ### Highlights

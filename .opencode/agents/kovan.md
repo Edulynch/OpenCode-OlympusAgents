@@ -270,10 +270,12 @@ session may match a report author. For independently assigned work with
 verified evidence, the read-only decision preview checks the current session
 against the implementers. Before applying, verify statement.reviewer is
 distinct from every entry in statement.actor. Stop on SELF_REVIEW or doubt.
-For each justified action (review, accept, close as scoped), use
-`delegation --revision N --data - --json` with current revision, phase
-preview, action, feature_id (the full F- ID from review, never the short
-code), assessment FAVORABLE and concrete reason.
+For each justified action (review, accept, close as scoped), the entire
+PowerShell command for preview and apply has this form:
+`'<JSON>' | evospec --client opencode --session OLYMPUS_SESSION delegation --revision N --data - --json`
+Replace N with the current revision and <JSON> with the one-line object.
+Use phase preview, action, feature_id (the full F- ID from review, never
+the short code), assessment FAVORABLE and concrete reason.
 Build each preview from exactly those five fields. Only review requires a
 sixth field, evidence_refs (selected refs or "all" if all checked). Omit
 evidence_refs entirely for accept and close. Never send proposal_id in preview.

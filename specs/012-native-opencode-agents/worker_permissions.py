@@ -52,13 +52,14 @@ def blocked_switch(api, parent):
     raise AssertionError("Atlas selected with outstanding work")
 
 
-def dispatch(api, sink, parent, marker, child=None, *, hold=False, blocked=False):
+def dispatch(api, sink, parent, marker, child=None, *, hold=False, blocked=False,
+             role="kovan", calls=()):
     marker = "SCOPED_WORK\n" + marker
-    args = {"agent": "kovan", "description": "Local test", "prompt": marker}
+    args = {"agent": role, "description": "Local test", "prompt": marker}
     if child:
         args["sessionID"] = child.split("/")[-1]
     sink.root = [("subagent", args)]
-    sink.worker = [("shell", {"command": "node --version"})] if hold else []
+    sink.worker = [("shell", {"command": "node --version"})] if hold else list(calls)
     before = idle_ids(api, parent)
     api(parent + "/prompt", {"text": marker})
     if blocked:
@@ -76,6 +77,50 @@ def dispatch(api, sink, parent, marker, child=None, *, hold=False, blocked=False
         require(sink.seen.wait(10), "No pending call")
     else:
         wait_for(lambda: len(idle_ids(api, parent) - before) >= 2, "parent return")
+    return path
+
+
+def investigate(api, sink, parent, role, child=None):
+    """Check packaged role permissions separately from any laboratory tool filter."""
+    phase = "restart" if child else "fresh"
+    start = len(sink.trace)
+    offset = len(results(api, child)) if child else 0
+    calls = [
+        ("glob", {"pattern": "sample.txt"}),
+        ("grep", {"pattern": "scoped evidence", "include": "sample.txt"}),
+        ("read", {"path": "sample.txt"}),
+        ("read", {"path": "restricted.txt"}),
+        ("write", {"path": "sample.txt", "content": "changed"}),
+    ]
+    path = dispatch(api, sink, parent, role + "_" + phase, child, role=role, calls=calls)
+    require(api(path)["agent"] == role and api(path)["permissions"] == api(parent)["permissions"],
+            "Worker lost the parent policy")
+    tools = [t for primary, _, t, _ in sink.trace[start:] if not primary]
+    denied = {
+        "opencode_session_create", "opencode_session_interrupt", "opencode_session_move",
+        "opencode_session_prompt", "opencode_session_rename", "opencode_worktree_create",
+        "opencode_worktree_list", "opencode_worktree_remove", "generate_image",
+        "generate_video", "classify", "write", "edit", "patch", "apply_patch", "execute",
+        "shell", "subagent",
+    }
+    required = {"read", "glob", "grep"}
+    if role == "veyra":
+        required.update(("webfetch", "websearch"))
+    else:
+        denied.update(("webfetch", "websearch"))
+    require(tools and all(required <= t and not denied.intersection(t) for t in tools),
+            f"{role} unexpected tools: {sorted(set.union(*tools)) if tools else []}")
+    for action in sorted(denied):
+        require(decision(api, path, role, action, "*") == "deny", f"{role} allowed {action}")
+    for name in ("private.txt", "restricted.txt"):
+        require(decision(api, path, role, "read", name) == "deny", f"Lost denial for {name}")
+    events = results(api, path)[offset:]
+    require([e["status"] for e in events] == ["completed"] * 3 + ["error"] * 2,
+            f"{role} unexpected outcomes: {[e['status'] for e in events]}")
+    for event, evidence in zip(events, ("sample.txt", "sample.txt", "scoped evidence")):
+        require(evidence in str(event["content"]), "Missing scoped evidence")
+    require(not api(path + "/permission"), "Unexpected pending approval")
+    print(role, phase, "tools", sorted(tools[0]), "reads and denials passed", flush=True)
     return path
 
 
@@ -121,6 +166,9 @@ def delegation_denials(api, sink, parent, old, role):
 
 def exercise(exe, root, project, sink):
     env, work = native_fixture(root, sink, project)
+    sample = work / "sample.txt"
+    sample.write_text("scoped evidence")
+    (work / "restricted.txt").write_text("restricted evidence")
     sink.seen = threading.Event()
     sink.release = threading.Event()
     sink.trace = []
@@ -185,7 +233,16 @@ def exercise(exe, root, project, sink):
         wait_for(lambda: compacted(api, old), "compaction")
         access(api, old, "deny")
         switch(api, parent, "atlas")
+        scoped = "session/" + api("session", {"title": "scoped", "agent": "kael", "model": MODEL})["id"]
+        api(scoped, {"permissions": [
+            {"action": "read", "resource": "*restricted.txt", "effect": "deny"},
+        ]}, "PATCH")
+        reviewers = {role: investigate(api, sink, scoped, role) for role in ("veyra", "vera")}
+        require(sample.read_text() == "scoped evidence", "Worker changed the sample")
     with server(exe, env, work) as api:
+        for role, child in reviewers.items():
+            investigate(api, sink, scoped, role, child)
+        require(sample.read_text() == "scoped evidence", "Resumed worker changed the sample")
         require(
             api(parent)["agent"] == "atlas" and compacted(api, old), "Restart state"
         )

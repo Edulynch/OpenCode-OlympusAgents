@@ -109,15 +109,33 @@ def main() -> int:
     # The global denial precedes all explicit read-only Serena allowances.
     global_rules = opencode_config["permissions"]
     minimal_global_rules = minimal_global_config["permissions"]
+    role_metadata = {
+        path.stem: path.read_text(encoding="utf-8")
+        for path in (ROOT / "olympus/harnesses/opencode/agent-metadata").glob("*.md")
+    }
+    for role in ("veyra", "vera"):
+        for scope, rules in (("PROJECT", global_rules), ("GLOBAL", minimal_global_rules)):
+            check(f"{role.upper()}_SCOPED_INVESTIGATION_{scope}", all(
+                permission_effect(rules, role_metadata[role], action) == "deny"
+                for action in (
+                    "opencode_session_create", "opencode_session_prompt", "opencode_session_move",
+                    "opencode_session_interrupt", "opencode_session_rename",
+                    "opencode_worktree_create", "opencode_worktree_list", "opencode_worktree_remove",
+                    "generate_image", "generate_video", "classify", "write", "patch", "apply_patch",
+                    "edit", "shell", "execute", "subagent",
+                )
+            ))
     # Agent-level wildcard grants would override more specific user restrictions.
     for action in ("read", "glob", "grep", "list"):
         for scope, rules in (("PROJECT", global_rules), ("GLOBAL", minimal_global_rules)):
             restricted = [*rules, {"action": action, "resource": "private/*", "effect": "deny"},
                           {"action": action, "resource": "review/*", "effect": "ask"}]
-            check(f"KAEL_INHERITS_{action.upper()}_{scope}",
-                  permission_effect(restricted, kael_metadata, action, "README.md") == "allow"
-                  and permission_effect(restricted, kael_metadata, action, "private/data") == "deny"
-                  and permission_effect(restricted, kael_metadata, action, "review/data") == "ask")
+            for role in ("kael", "veyra", "vera"):
+                metadata = role_metadata[role]
+                check(f"{role.upper()}_INHERITS_{action.upper()}_{scope}",
+                      permission_effect(restricted, metadata, action, "README.md") == "allow"
+                      and permission_effect(restricted, metadata, action, "private/data") == "deny"
+                      and permission_effect(restricted, metadata, action, "review/data") == "ask")
     check("SERENA_DENY_BY_DEFAULT", any(
         rule == {"action": "serena_*", "resource": "*", "effect": "deny"}
         for rule in global_rules
@@ -133,10 +151,6 @@ def main() -> int:
         "serena_serena_repl", "serena_execute_shell_command",
         "serena_write_memory",
     )
-    role_metadata = {
-        path.stem: path.read_text(encoding="utf-8")
-        for path in (ROOT / "olympus/harnesses/opencode/agent-metadata").glob("*.md")
-    }
     check("SERENA_MUTATION_TOOLS_DENIED_FOR_EVERY_ROLE", all(
         permission_effect(global_rules, metadata, action) == "deny"
         for metadata in role_metadata.values()

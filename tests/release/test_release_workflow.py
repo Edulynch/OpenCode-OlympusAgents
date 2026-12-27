@@ -3889,6 +3889,7 @@ class FakeDraftApi:
         self.release = existing_release
         self.list_pages = list_pages
         self.tag_present = tag_present
+        self.ref_visibility_delay = 0
         self.calls = []
         self.patch_ids = []
         self.fail_next_mutation = None
@@ -3929,6 +3930,9 @@ class FakeDraftApi:
                 return self.response({"object": {"sha": self.master_sha}})
             if method == "GET" and route == f"/git/ref/tags/{self.version}":
                 if not self.tag_present:
+                    return self.not_found(request)
+                if self.ref_visibility_delay:
+                    self.ref_visibility_delay -= 1
                     return self.not_found(request)
                 return self.response({
                     "ref": f"refs/tags/{self.version}",
@@ -4329,6 +4333,21 @@ class DraftReleaseWorkflowTests(unittest.TestCase):
                     script, api, {**env, "GITHUB_OUTPUT": str(Path(temp) / "output")}
                 )
         return self.run_script(script, api, env)
+
+    def test_created_ref_visibility_only_retries_reads(self):
+        for missing in (2, 5):
+            with self.subTest(missing=missing), mock.patch.object(time, "sleep") as sleep:
+                _, script, api, env = self.retry_writer_cases()[0]
+                api.ref_visibility_delay = missing
+                if missing == 5:
+                    with self.assertRaisesRegex(SystemExit, "TAG_REF_NOT_VISIBLE"):
+                        self.run_retry_writer(script, api, env)
+                else:
+                    self.run_retry_writer(script, api, env)
+                    self.assertIn("TAG_READY", self.script_output)
+                self.assertEqual(sleep.call_args_list, [mock.call(n) for n in (1, 2, 4, 8)[:missing]])
+                self.assertEqual([path for method, _, path, _, _ in api.calls if method != "GET"],
+                                 ["/git/tags", "/git/refs"])
 
     def test_each_writer_recovers_rate_limited_403_on_sixth_public_get(self):
         headers = {"X-RateLimit-Remaining": "0", "Retry-After": "0"}

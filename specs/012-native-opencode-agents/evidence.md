@@ -1074,3 +1074,35 @@ paths exactly. This does not resolve the earlier attempt.
 The permission-only cases used an inert receiver. No receiver ran,
 and no real EvoSpec approval, acceptance or closure was tested.
 Two rounds per case do not establish a reliability rate.
+
+## EvoSpec chat grant preview
+
+For [#529](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/529),
+one Windows run on 2026-12-27 used `e29ed59`, OpenCode 2.6.7 and the
+OpenCode actions from EvoSpec 0.23.2. The native launcher loaded Kael
+and Kovan with GPT-6.3 Astra at low and medium effort respectively.
+FaroAzul was a disposable project without AGENTS.md. A test-only guard
+limited the session to inspection and a single preview.
+
+The request to `/evospec.delegation` gave no presentation instructions.
+
+> Prepara la delegación de revisión, aceptación y cierre en este proyecto. Quiero ver la propuesta antes de decidir. Detente sin aplicarla.
+
+Kael asked for confirmation in two lines.
+
+> ¿Autorizas delegar la revisión, aceptación y cierre de todas las Features actuales y futuras de FaroAzul hasta que revoques el permiso?\
+> Los agentes transmiten tu consentimiento y asignan revisores independientes. Core no puede autenticar a las personas.
+
+One Kovan opened one session, read status and delegation, and requested
+the preview. All four calls exited with zero. The private handoff matched
+the original revision and full proposal ID. No confirmation was sent,
+no receipt was issued and the ledger was byte-identical. An independent
+read still showed HUMAN_ONLY at revision 1 with zero events. Both test
+sessions and the temporary project were removed.
+
+Separately, the [deterministic probe](evospec_delegation.py) checked
+EvoSpec Core previews against a synthetic prior grant held in memory.
+Replacing it with review alone removed acceptance and closure from the
+proposal. Revocation referenced the prior grant and retained no permissions.
+Neither preview changed history. These checks cover the data available to
+Kael. Only the initial grant preview was tested with a real model.

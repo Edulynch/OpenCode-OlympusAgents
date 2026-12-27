@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## v0.25.3
+
+### Highlights
+
+- Kael and Kovan reuse current EvoSpec readiness checks or run `evospec doctor` separately. The native launcher keeps the private workflow session out of diagnostics.
+- Kovan recognizes a successful session opening and continues with the same binding when Kael resumes the review. Delegated reviews, acceptance and closure now have separate instructions for the fields each action requires.
+
+### Capability limits
+
+- Start `olympus` in the project and keep the launcher running. If the private binding is lost, stop and check the Feature before recovery. Delegated decisions still require an active grant, independent review and verified evidence.
+- Atlas remains read-only with delegation disabled.
+
+## Installation
+
+From v0.25.2, run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources together. Keep the backup directory shown by the updater. For Fast Install, Fast Uninstall, earlier versions and recovery, see the [v0.25.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.3/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.25.3`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.25.2
 
 ### Highlights

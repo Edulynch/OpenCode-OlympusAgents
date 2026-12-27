@@ -547,6 +547,9 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
   const invalidFormat = /Invalid EvoSpec command format/
   await assert.rejects(before(call(status)), missing)
   await assert.rejects(before(call(open + suffix)), invalidFormat)
+  const explicitDirectory = call(open)
+  explicitDirectory.input.workdir = "."
+  await assert.rejects(before(explicitDirectory), invalidFormat)
   assert.match(await notice(hooks), /Private EvoSpec binding: available/)
   await before(call(open))
   assert.match(await notice(hooks), /Private EvoSpec binding: lost/)

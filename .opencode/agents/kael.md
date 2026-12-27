@@ -255,7 +255,8 @@ Verify reviewer independence from implementation separately from binding state.
 The grant relay can be an implementer. For an independently assigned chat
 review, check the decision preview's reviewer against its actors before apply.
 With the native launcher, Kovan uses the literal OLYMPUS_SESSION marker.
-Require standalone EvoSpec calls. Use the native shell exit report and
+Require standalone foreground EvoSpec calls with `workdir` omitted.
+Use the native shell exit report and
 never request a PowerShell suffix. A command format error does not establish
 a lost binding or duplicate open. Report the error and stop without retry.
 Never request, copy or forward the locator. For each later assignment

@@ -77,8 +77,9 @@ after resume. Never open again. Check reviewer independence separately against
 the implementation evidence and grant. Binding alone says nothing about authorship.
 Use the exact literal prefix `evospec --client opencode --session OLYMPUS_SESSION`
 only for subsequent workflow commands. The native launcher supplies the private
-locator. Use direct foreground commands in the default directory. For
-PowerShell stdin use single-quoted one-line JSON piped to that prefix.
+locator. Run all calls, including open, in the foreground. Omit `workdir`
+even for the current directory. For PowerShell stdin use single-quoted
+one-line JSON piped to that prefix.
 Submit each EvoSpec command alone, including reads and JSON pipelines.
 Use the native `Olympus shell exit` result. Never append a semicolon,
 $LASTEXITCODE, output commands or an exit handler. Stop on a format error

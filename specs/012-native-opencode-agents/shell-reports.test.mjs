@@ -536,6 +536,7 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
     return context.system.map(item => item.text).join("\n")
   }
   assert.match(await notice(hooks), /Private EvoSpec binding: available/)
+  assert.match(await notice(hooks), /reuse current evidence .*"evospec doctor" without any prefix/)
   const diagnostic = call("evospec doctor")
   await before(diagnostic)
   assert.equal(diagnostic.input.command, "evospec doctor")
@@ -547,6 +548,7 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
   await assert.rejects(before(call(status)))
   assert.equal(finish(call(open), handle + "\r\n"), "OLYMPUS_SESSION")
   assert.match(await notice(hooks), /Private EvoSpec binding: bound\. .*available BEFORE .*bound AFTER .*without reopening/)
+  assert.match(await notice(hooks), /reuse current evidence .*"evospec doctor" without any prefix/)
   await assert.rejects(before(call(open)))
   for (const command of ["evospec doctor", "evospec doctor --json"]) {
     const plain = call(command)
@@ -573,6 +575,7 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
   assert.ok(!JSON.stringify(records.get("a")).includes(handle))
   const restarted = await nativeHooks(records)
   assert.match(await notice(restarted), /Private EvoSpec binding: lost/)
+  assert.doesNotMatch(await notice(restarted), /evospec doctor/)
   await assert.rejects(restarted["execute.before"](call(status)))
   await assert.rejects(restarted["execute.before"](call(open)))
   for (const command of [open, "echo " + status, status + "; echo other", status + " --session other"]) {

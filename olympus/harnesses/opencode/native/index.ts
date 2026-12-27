@@ -321,7 +321,10 @@ async function installWorkerModes(ctx, sessionState) {
             "This notice is refreshed after the call. OLYMPUS_SESSION was the successful result. " +
             "Continue workflow commands with that marker without reopening."
           : ""
-        event.system.push({ type: "text", text: "Private EvoSpec binding: " + state + detail })
+        const diagnostic = state === "lost" ? " Stop without reopening."
+          : ' Session reuse ("every shell call") applies ONLY to workflow commands. ' +
+            'For readiness reuse current evidence or, if authorized, run exactly "evospec doctor" without any prefix or flags.'
+        event.system.push({ type: "text", text: "Private EvoSpec binding: " + state + detail + diagnostic })
       }
       if (readOnly) event.tools = Object.fromEntries(Object.entries(event.tools).filter(([key]) => key === "read"))
       event.system.push({ type: "text", text: readOnly

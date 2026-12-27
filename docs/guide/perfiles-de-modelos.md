@@ -53,7 +53,8 @@ para evaluar otras versiones.
 
 ## 🌐 Olympus Studio Web
 
-🧰 Necesitas Python 3.11+, Node.js 24+ y npm. Comprueba que `olympus profiles --help` incluya `--web`.
+🧰 Necesitas Python 3.11+, Node.js 24+ y npm. Ejecuta `olympus ui` para abrir Studio.
+`olympus studio` y `olympus profiles` abren la misma interfaz.
 Desde este repositorio puedes sustituir `olympus` por `python -m olympus`.
 Studio prepara React en tu equipo. Si faltan dependencias, npm las descarga en una carpeta temporal.
 
@@ -61,15 +62,16 @@ Studio prepara React en tu equipo. Si faltan dependencias, npm las descarga en u
 Al cerrar el servidor se descartan. Tu equipo instalado queda intacto.
 
 ```sh
-olympus profiles --sandbox
+olympus ui --sandbox
 ```
 
 🌍 **Usa tu equipo global.** Necesitas Olympus y OpenCode en el PATH. Guardar un perfil modifica tu
 biblioteca. Revisa los cambios y confirma **Aplicar al equipo** para cambiar las asignaciones activas.
-La vista web consulta las actualizaciones disponibles, pero no las instala.
+Studio consulta las versiones disponibles. Para actualizar, pulsa **Cerrar sesión web**
+y sigue la [guía de actualización en la terminal](../INSTALLATION.md#update-the-cli-and-opencode-together).
 
 ```sh
-olympus profiles
+olympus ui
 ```
 
 🔒 El navegador se abre en un puerto aleatorio de tu equipo. Añade `--no-browser` para ver el enlace

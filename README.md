@@ -26,26 +26,27 @@ On Windows, you’ll also need PowerShell 7 (`pwsh`).
 🧭 **Choose your client.** For OpenCode V2, run both commands. For [Codex CLI](#codex),
 run only the first command and continue in the Codex section.
 
-🔄 **Already using Olympus with OpenCode?** Install the [latest stable release][latest] with the same two commands.
-Your custom profile and enabled extensions carry over.
+🔄 **Already using Olympus with OpenCode?** Run `olympus update` to check for a release.
+If `olympus update --help` lists `--execute`, close Studio and run
+[`olympus update --execute`](docs/INSTALLATION.md#update-the-cli-and-opencode-together).
+Your saved profiles and enabled extensions carry over.
 
-📌 Replace `v0.22.0` with a published, immutable tag (`vX.Y.Z`).
+📌 **First install or manual upgrade.** Use `v0.25.3` or another published, immutable tag (`vX.Y.Z`) from [releases][latest].
 
 ```sh
-uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.22.0
+uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@v0.25.3
 olympus install
 ```
 
 ✅ Check the CLI with `olympus version`. For OpenCode, run `olympus doctor --scope global`.
 
-💡 Check with `olympus update`. If `olympus update --help` lists `--execute`, use [`olympus update --execute`](docs/INSTALLATION.md#update-the-cli-and-opencode-together) to upgrade the CLI and global OpenCode resources together.
 The `olympus install` command is global and OpenCode-only. Kael is the default agent on first install.
 
-**Current source, Windows and OpenCode 2.6.7.** Run `opencode` for the ordinary client
+**Windows and OpenCode 2.6.7.** Run `opencode` for the ordinary client
 or `olympus` for Kael on Build and Atlas on Plan. Both profiles keep Build and Plan.
 Use `olympus --check` to verify the [native launcher](docs/WORKFLOWS.md#start-kael-on-build-and-atlas-on-plan)
 without sending a prompt. See [moving an existing installation](docs/INSTALLATION.md#isolated-opencode-profile)
-before switching. The published v0.22.0 example above still uses its [previous launcher](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.22.0/docs/WORKFLOWS.md#start-kael-on-build-and-atlas-on-plan).
+before switching from an older shared installation.
 
 [📖 Before v0.17.0](docs/INSTALLATION.md#install-a-specific-version)
 

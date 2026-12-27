@@ -480,6 +480,35 @@ class UvDistributionQualification(unittest.TestCase):
         saved = personal.read_bytes()
         note = self.global_root / "user-note.txt"
         note.write_bytes(b"preserved")
+        if os.name == "nt":
+            from olympus import updater
+
+            python = self.tool_dir / "olympusagents" / "Scripts" / "python.exe"
+            with subprocess.Popen(
+                [python, "-I", "-c", "import sys; sys.stdin.read()", "private-argument"],
+                cwd=self.outside, env=self.env, stdin=subprocess.PIPE,
+            ) as worker:
+                try:
+                    busy = self._cli("update", "--execute", "--json")
+                    self.assertEqual(busy.returncode, 1, busy.stderr)
+                    self.assertEqual(json.loads(busy.stdout)["data"]["execution"], "blocked")
+                    self.assertIn(f"PID {worker.pid} (python.exe)", busy.stdout)
+                    self.assertNotIn("private-argument", busy.stdout + busy.stderr)
+                    self.assertIsNone(worker.poll())
+                    self.assertFalse(list(self.tool_dir.parent.glob(".olympus-v*")))
+                    self.assertEqual((prefs, saved), (self.preferences.read_bytes(), personal.read_bytes()))
+                    self.assertEqual(self._tool_version(), self.current_version[1:])
+                    # End only this temporary worker, by EOF, once the wait starts.
+                    def finish(message):
+                        self.assertIn(f"PID {worker.pid}", message)
+                        worker.stdin.close()
+                        worker.wait(timeout=20)
+
+                    updater._wait_for_users(python.parent.parent, self.cli_executable, 30, finish)
+                    self.assertEqual(worker.returncode, 0)
+                finally:
+                    worker.stdin.close()
+                    worker.wait(timeout=20)
         self.env["TEST_FAIL_REFRESH"] = "1"
         failed = self._cli("update", "--execute", "--json")
         self.assertNotEqual(failed.returncode, 0)

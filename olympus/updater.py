@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 
 from . import global_readonly, package_resources, source_edit, user_config
@@ -103,6 +104,100 @@ def _preferences():
                  for path in (config, config.with_name("profiles.json")))
 
 
+def _windows_processes():
+    """Snapshot parent IDs and accessible executable paths without a shell or WMI."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    class Entry(ctypes.Structure):  # PROCESSENTRY32W
+        _fields_ = [
+            ("size", w.DWORD), ("usage", w.DWORD), ("pid", w.DWORD),
+            ("heap", ctypes.c_size_t), ("module", w.DWORD), ("threads", w.DWORD),
+            ("parent", w.DWORD), ("priority", w.LONG), ("flags", w.DWORD),
+            ("name", w.WCHAR * w.MAX_PATH),
+        ]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateToolhelp32Snapshot.argtypes = (w.DWORD, w.DWORD)
+    kernel.CreateToolhelp32Snapshot.restype = w.HANDLE
+    kernel.Process32FirstW.argtypes = kernel.Process32NextW.argtypes = (w.HANDLE, ctypes.POINTER(Entry))
+    kernel.OpenProcess.argtypes = (w.DWORD, w.BOOL, w.DWORD)
+    kernel.OpenProcess.restype = w.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = (w.HANDLE, w.DWORD, w.LPWSTR, w.LPDWORD)
+    kernel.CloseHandle.argtypes = (w.HANDLE,)
+    snapshot = kernel.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot == w.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        entry = Entry(ctypes.sizeof(Entry))
+        path = ctypes.create_unicode_buffer(32768)
+        more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            handle = kernel.OpenProcess(0x1000, False, entry.pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if handle:
+                try:
+                    size = w.DWORD(len(path))
+                    if kernel.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size)):
+                        yield entry.pid, entry.parent, Path(path.value)
+                finally:
+                    kernel.CloseHandle(handle)
+            more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+        if ctypes.get_last_error() != 18:  # ERROR_NO_MORE_FILES
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(snapshot)
+
+
+def _other_users(tool, launcher, processes):
+    parent = None
+    matches = {}
+    for pid, ppid, path in processes:
+        if pid == os.getpid():
+            parent = ppid
+        elif path == launcher or path.is_relative_to(tool):
+            matches[pid] = (ppid, path)
+    if parent is None:
+        raise UpdateError("Cannot identify the Windows updater process.")
+    # Only this invocation's venv redirector and uv launcher are exempt.
+    if parent in matches and matches[parent][1] == tool / "Scripts/python.exe":
+        parent, _ = matches.pop(parent)
+    if parent in matches and matches[parent][1] == launcher:
+        del matches[parent]
+    return [f"PID {pid} ({path.name})" for pid, (_, path) in sorted(matches.items())]
+
+
+def _windows_users(tool, launcher):
+    if os.name != "nt":
+        return []
+    try:
+        return _other_users(tool, launcher, _windows_processes())
+    except OSError as error:
+        raise UpdateError("Cannot check Windows processes using this installation.") from error
+
+
+def _wait_for_users(tool, launcher, wait, notify=None):
+    """Spend only the remaining wait budget, before any launcher is moved."""
+    try:
+        users = _windows_users(tool, launcher)
+        if not users:
+            return wait
+        deadline = time.monotonic() + wait
+        previous = None
+        while users:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise UpdateError("Installation in use by " + ", ".join(users) +
+                                  ". Finish that work or retry olympus update --execute --wait 60.")
+            if notify and users != previous:
+                notify("Waiting for processes using this installation: " + ", ".join(users))
+                previous = users
+            time.sleep(min(1, remaining))
+            users = _windows_users(tool, launcher)
+        return max(0, deadline - time.monotonic())
+    except KeyboardInterrupt as error:
+        raise UpdateError("Update interrupted before activation.") from error
+
+
 def _activate(uv, tool, launcher, wheel, root, before, preferences, local, version, env):
     # Move the running interpreter and launcher aside together. uv cannot unlink
     # a running executable on Windows. Preserve both original paths for recovery.
@@ -143,7 +238,7 @@ def _activate(uv, tool, launcher, wheel, root, before, preferences, local, versi
         raise UpdateError(f"Update failed ({exc}). Restored and verified {local}.", "rolled_back") from exc
 
 
-def execute(local, version):
+def execute(local, version, *, wait=0, notify=None):
     from .cli import _RELEASE_VERSION, _version_parts
 
     uv = shutil.which("uv")
@@ -158,11 +253,16 @@ def execute(local, version):
     try:
         before = _snapshot(root, local)
         preferences = _preferences()
+        remaining = _wait_for_users(tool, launcher, wait, notify)
+        if remaining != wait and (_layout(uv, local) != (tool, launcher) or
+                                  _snapshot(root, local) != before or _preferences() != preferences):
+            raise UpdateError("Installation changed while waiting.")
         with tempfile.TemporaryDirectory(prefix="olympus-release-") as tmp:
             work = Path(tmp)
             _check(launcher, local, env, work)
             _run(launcher, "doctor", "--scope", "global", env=env, cwd=work)
             built = _stage(uv, work, version, env)
+            _wait_for_users(tool, launcher, remaining, notify)
             if (_layout(uv, local) != (tool, launcher) or _snapshot(root, local) != before
                     or _preferences() != preferences):
                 raise UpdateError("Installation changed during preparation.")

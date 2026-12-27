@@ -582,10 +582,138 @@ class SliceA(unittest.TestCase):
             with (mock.patch.object(cli_module, "latest_published_version", return_value="v1.0.1"),
                   redirect_stdout(io.StringIO()) as output):
                 self.assertEqual(cli_main(["update", "--execute", "--json"]), 4)
-            execute.assert_called_once_with("v1.0.0", "v1.0.1")
+            execute.assert_called_once_with("v1.0.0", "v1.0.1", wait=0, notify=None)
             result = json.loads(output.getvalue())
             self.assertEqual(result["result"], "unconfirmed")
             self.assertIsNone(result["data"]["local_version"])
+
+    def test_slice_a_update_wait_requires_windows_execute_and_a_bound(self):
+        from olympus import updater
+
+        invalid = [["--wait", "1"]] + [
+            ["--execute", "--wait", value] for value in ("0", "-1", "86401", "forever")
+        ]
+        if os.name != "nt":
+            invalid.append(["--execute", "--wait", "3"])
+        with mock.patch.object(cli_module, "latest_published_version") as lookup:
+            for args in invalid:
+                with self.subTest(args=args), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    self.assertEqual(cli_main(["update", *args]), 2)
+            lookup.assert_not_called()
+        if os.name == "nt":
+            with (mock.patch.object(cli_module, "_local_version", return_value=("v1.0.0", "fixture")),
+                  mock.patch.object(cli_module, "latest_published_version", return_value="v1.0.1"),
+                  mock.patch.object(updater, "execute", return_value="backup") as execute,
+                  redirect_stdout(io.StringIO()) as output):
+                self.assertEqual(cli_main(["update", "--execute", "--wait", "3", "--json"]), 0)
+            execute.assert_called_once_with("v1.0.0", "v1.0.1", wait=3, notify=None)
+            self.assertEqual(json.loads(output.getvalue())["data"]["execution"], "verified")
+
+    def test_slice_a_update_only_exempts_its_own_launcher_chain(self):
+        from olympus import updater
+
+        tool = self.target / "tools" / "olympusagents"
+        launcher = self.target / "bin" / "olympus.exe"
+        redirector = tool / "Scripts/python.exe"
+        rows = [
+            (1, 0, launcher), (2, 1, redirector), (3, 2, self.target / "base/python.exe"),
+            (4, 0, launcher), (5, 4, redirector), (6, 0, tool.with_name("olympusagents-old") / "python.exe"),
+            (7, 0, self.target / "other/olympus.exe"),
+        ]
+        with mock.patch.object(updater.os, "getpid", return_value=3):
+            self.assertEqual(updater._other_users(tool, launcher, reversed(rows)),
+                             ["PID 4 (olympus.exe)", "PID 5 (python.exe)"])
+            self.assertEqual(updater._other_users(tool, launcher, [(3, 1, redirector), rows[0]]), [])
+            with self.assertRaisesRegex(updater.UpdateError, "Cannot identify"):
+                updater._other_users(tool, launcher, [])
+
+    def test_slice_a_update_wait_can_finish_time_out_or_be_interrupted(self):
+        from olympus import updater
+
+        busy = ["PID 123 (python.exe)"]
+        with (mock.patch.object(updater, "_windows_users", side_effect=[busy, busy, []]),
+              mock.patch.object(updater.time, "monotonic", side_effect=[0, 0, 1, 2]),
+              mock.patch.object(updater.time, "sleep") as sleep):
+            messages = []
+            self.assertEqual(updater._wait_for_users(None, None, 5, messages.append), 3)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(len(messages), 1)
+            self.assertIn("PID 123", messages[0])
+        with (mock.patch.object(updater, "_windows_users", return_value=busy),
+              mock.patch.object(updater.time, "monotonic", side_effect=[0, 0, 1]),
+              mock.patch.object(updater.time, "sleep") as sleep,
+              self.assertRaisesRegex(updater.UpdateError, "PID 123") as caught):
+            updater._wait_for_users(None, None, 1)
+        self.assertEqual(caught.exception.state, "blocked")
+        sleep.assert_called_once_with(1)
+        with (mock.patch.object(updater, "_windows_users", return_value=busy),
+              mock.patch.object(updater.time, "sleep", side_effect=KeyboardInterrupt),
+              self.assertRaisesRegex(updater.UpdateError, "interrupted")):
+            updater._wait_for_users(None, None, 60)
+
+    def test_slice_a_update_rechecks_before_staging_after_wait(self):
+        from olympus import updater
+
+        tool = self.target / "tools" / "olympusagents"
+        launcher = self.target / "bin" / "olympus"
+        with (mock.patch.object(updater.shutil, "which", return_value="uv"),
+              mock.patch.object(updater, "_layout", return_value=(tool, launcher)),
+              mock.patch.object(updater.global_readonly, "_opencode_root", return_value=self.target),
+              mock.patch.object(updater, "_snapshot", return_value=b"same"),
+              mock.patch.object(updater, "_preferences", side_effect=[(b"before",), (b"edited",)]),
+              mock.patch.object(updater, "_wait_for_users", return_value=3),
+              mock.patch.object(updater, "_run") as run,
+              mock.patch.object(updater, "_stage") as stage,
+              self.assertRaisesRegex(updater.UpdateError, "changed while waiting")):
+            updater.execute("v1.0.0", "v1.0.1", wait=5)
+        run.assert_not_called()
+        stage.assert_not_called()
+
+    def test_slice_a_update_busy_after_build_stops_before_backup(self):
+        from olympus import updater
+
+        tool = self.target / "tools" / "olympusagents"
+        launcher = self.target / "bin" / "olympus"
+        with (mock.patch.object(updater.shutil, "which", return_value="uv"),
+              mock.patch.object(updater, "_layout", return_value=(tool, launcher)),
+              mock.patch.object(updater.global_readonly, "_opencode_root", return_value=self.target),
+              mock.patch.object(updater, "_snapshot", return_value=b"same"),
+              mock.patch.object(updater, "_preferences", return_value=()),
+              mock.patch.object(updater, "_windows_users", side_effect=[[], ["PID 321 (python.exe)"]]),
+              mock.patch.object(updater, "_run"), mock.patch.object(updater, "_check"),
+              mock.patch.object(updater, "_stage") as stage,
+              mock.patch.object(updater, "_activate") as activate,
+              self.assertRaisesRegex(updater.UpdateError, "PID 321")):
+            updater.execute("v1.0.0", "v1.0.1")
+        stage.assert_called_once()
+        activate.assert_not_called()
+        self.assertFalse(list(self.target.glob(".olympus-v*")))
+
+    def test_slice_a_update_locked_tool_or_interrupt_restores_moved_launcher(self):
+        from olympus import updater
+
+        launcher = self.target / "launcher"
+        launcher.write_bytes(b"old")
+        tool, backup = self.target / "tool", self.target / "backup"
+        tool.mkdir()
+        backup.mkdir()
+        rename = Path.rename
+        for error in (PermissionError("locked"), KeyboardInterrupt()):
+            def move(path, target):
+                if path == tool:
+                    raise error
+                return rename(path, target)
+
+            with (self.subTest(failure=type(error).__name__),
+                  mock.patch.object(Path, "rename", move), mock.patch.object(updater, "_check") as check,
+                  mock.patch.object(updater, "_run") as run, self.assertRaises(updater.UpdateError) as caught):
+                updater._activate("uv", tool, launcher, backup / "release.whl", self.target,
+                                  b"before", (), "v1.0.0", "v1.0.1", {})
+            self.assertEqual(caught.exception.state, "rolled_back")
+            check.assert_called_once_with(launcher, "v1.0.0", {}, backup)
+            run.assert_called_once_with(launcher, "doctor", "--scope", "global", env={}, cwd=backup)
+            self.assertEqual(launcher.read_bytes(), b"old")
+            self.assertTrue(tool.is_dir())
 
     def test_slice_a_update_rejects_mismatched_source_before_build(self):
         from olympus import updater

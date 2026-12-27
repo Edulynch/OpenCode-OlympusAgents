@@ -510,3 +510,63 @@ test("a denied native request reports no start without losing other shell result
   assert.doesNotMatch(text, /private/)
   assert.equal(JSON.parse(text.split("Olympus Kovan shell report ")[1]).calls[0].exit, 7)
 })
+
+test("EvoSpec references stay private to one authorized child and launcher", async () => {
+  const worker = id => ({ id, agent: "kovan", parentID: "root", metadata: { olympusScopedKovan: id } })
+  const records = new Map([["root", { id: "root", agent: "kael" }], ["a", worker("a")], ["b", worker("b")]])
+  const hooks = await nativeHooks(records)
+  const before = hooks["execute.before"]
+  const after = hooks["execute.after"]
+  const prefix = "evospec --client opencode "
+  const open = prefix + "session open"
+  const status = prefix + "--session OLYMPUS_SESSION status --json"
+  const call = (command, sessionID = "a") => ({
+    sessionID, agent: "kovan", id: "tool1", tool: "shell", codemode: false, input: { command },
+  })
+  const handle = "oc1." + "a".repeat(32) + "." + "b".repeat(64)
+  const finish = (event, text, exit = 0) => {
+    const result = { content: [{ type: "text", text }], output: { exitCode: exit }, metadata: { exit } }
+    after({ ...event, status: "completed", result })
+    assert.ok(!JSON.stringify(result.content).includes(handle))
+    return result.content[0].text
+  }
+  await assert.rejects(before(call(status)))
+  await before(call(open))
+  await assert.rejects(before(call(open)))
+  await assert.rejects(before(call(status)))
+  assert.equal(finish(call(open), handle + "\r\n"), "OLYMPUS_SESSION")
+  const data = "'{\"reason\":\"CSV\",\"phase\":\"preview\"}' | " + prefix +
+    "--session OLYMPUS_SESSION delegation --revision 6 --data - --json"
+  for (const command of [status, data]) {
+    const event = call(command)
+    await before(event)
+    assert.equal(event.input.command, command.replace("OLYMPUS_SESSION", handle))
+  }
+  await assert.rejects(before(call(status, "b")))
+  await assert.rejects((await nativeHooks(records))["execute.before"](call(status)))
+  for (const command of [open, "echo " + status, status + "; echo other", status + " --session other"]) {
+    await assert.rejects(before(call(command)))
+  }
+  for (const extra of [{ workdir: "elsewhere" }, { background: true }]) {
+    const event = call(status)
+    Object.assign(event.input, extra)
+    await assert.rejects(before(event))
+  }
+  const other = call(open + " --json", "b")
+  await before(other)
+  assert.equal(JSON.parse(finish(other, JSON.stringify({ session: { handle } }))).session.handle, "OLYMPUS_SESSION")
+  records.get("root").agent = "atlas"
+  await assert.rejects(before(call(status)))
+  records.get("root").agent = "kael"
+  records.get("a").metadata.olympusAnalysisOnly = true
+  await assert.rejects(before(call(status)))
+  for (const [text, exit] of [[handle, 1], [handle + " extra", 0], ["invalid", 0]]) {
+    const isolated = await nativeHooks(records)
+    const start = call(open, "b")
+    await isolated["execute.before"](start)
+    const result = { content: [{type: "text", text}], output: {exitCode: exit}, metadata: {exit} }
+    isolated["execute.after"]({ ...start, status: "completed", result })
+    assert.ok(!JSON.stringify(result.content).includes(handle))
+    await assert.rejects(isolated["execute.before"](call(status, "b")))
+  }
+})

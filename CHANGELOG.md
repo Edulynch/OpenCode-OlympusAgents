@@ -12,7 +12,6 @@
 - Run `olympus` to open a dedicated OpenCode 2.6.7 profile on Windows. `opencode` keeps the ordinary client. Both retain Build and Plan. Use `olympus --check` to verify the dedicated profile without submitting a prompt.
 - [Migrate an existing global installation](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.23.0/docs/INSTALLATION.md#isolated-opencode-profile) with an explicit preview and execution. The two profiles keep separate OpenCode credentials and histories.
 - Build and Plan cannot start or resume Olympus specialists in the dedicated profile. Atlas remains read-only with delegation disabled.
-
 - Kael and Kovan distinguish exercising an active EvoSpec 0.23.0 chat grant from human approvals and grant changes. Each delegated action requires independent evidence review and its own verified receipt.
 - Enabling an extension preserves canonical line endings even in mixed Windows checkouts.
 
@@ -23,11 +22,11 @@
 
 ## Installation
 
-Follow the [v0.23.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.23.0/docs/INSTALLATION.md). For existing global installations, review the migration preview before switching profiles.
+For Fast Install and Fast Uninstall, see the [v0.23.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.23.0/docs/INSTALLATION.md). For existing global installations, review the migration preview before switching profiles.
 
 ## Verify installation
 
-Confirm that `olympus version` reports `v0.23.0`. Run `olympus doctor --scope global` and, on Windows, `olympus --check`. Inspect assignments with `olympus profiles list`.
+For a read-only check, confirm that `olympus version` reports `v0.23.0`. Run `olympus doctor --scope global` and, on Windows, `olympus --check`. Inspect assignments with `olympus profiles list`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.23.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
 
 ## v0.22.0
 

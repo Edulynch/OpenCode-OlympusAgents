@@ -53,7 +53,8 @@ to evaluate other versions.
 
 ## 🌐 Olympus Studio Web
 
-🧰 Use Python 3.11+, Node.js 24+ and npm. Check for `--web` in `olympus profiles --help`.
+🧰 Use Python 3.11+, Node.js 24+ and npm. Run `olympus ui` to open Studio.
+`olympus studio` and `olympus profiles` open the same interface.
 From this repository you can use `python -m olympus` in place of `olympus`.
 Studio prepares React locally. When dependencies are missing, npm downloads them to a temporary folder.
 
@@ -61,7 +62,7 @@ Studio prepares React locally. When dependencies are missing, npm downloads them
 Closing the server discards them. Your installed team stays unchanged.
 
 ```sh
-olympus profiles --sandbox
+olympus ui --sandbox
 ```
 
 🌍 **Use your global team.** Keep Olympus and OpenCode on your PATH. Saving a profile updates your
@@ -69,7 +70,7 @@ library. Review the changes and confirm **Apply to team** to change the active a
 The web preview checks for updates but cannot install them.
 
 ```sh
-olympus profiles
+olympus ui
 ```
 
 🔒 The browser opens on a random loopback port. Add `--no-browser` to print a private link instead.

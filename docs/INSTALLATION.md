@@ -505,8 +505,9 @@ olympus install
 olympus uninstall
 ```
 
-Start with `olympus --help` or open help for a specific action, such as
-`olympus config apply --help`. Human output shows the result, affected scope,
+Use `olympus ui` to open [Studio](guide/model-profiles.md). For the command map,
+run `olympus --help`. Both `olympus help config apply` and `olympus config apply --help`
+show the same action without running it. Human output shows the result, affected scope,
 and any next step. Use `--verbose` for technical details or `--json` where
 supported for automation. `--verbose` does not alter a JSON payload or exit
 status. Native warnings and interactive update confirmations stay visible.

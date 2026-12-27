@@ -104,8 +104,8 @@ Plus is the [default team](olympus/core/models.toml). Explicit overrides take pr
 
 🧰 Manage profiles in your browser with Node.js 24+ and npm.
 
-- 🧪 `olympus profiles --sandbox` opens a temporary session without changing your team.
-- 🌍 `olympus profiles` lets you save profiles and review changes before applying them.
+- 🧪 `olympus ui --sandbox` opens a temporary session without changing your team.
+- 🌍 `olympus ui` (also `olympus profiles`) lets you save profiles and review changes before applying them.
 - 🌐 Switch between **English** and **Spanish** with **EN / ES** without losing edits.
 - 🎨 In the top right, choose 🖥️ **System**, ☀️ **Light** or 🌙 **Dark**.
 

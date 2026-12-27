@@ -131,7 +131,7 @@ def exercise(api, sink, work, env):
     sink.marker = "unused"
     ledger = work / ".evospec/continuity.json"
 
-    def step(label, suffix=None, error=None):
+    def step(label, suffix=None, error=None, *, diagnostic=False):
         nonlocal child
         sent = leaked = False
         delivered = set()
@@ -154,7 +154,9 @@ def exercise(api, sink, work, env):
                     sink.reply.preview = match[1]
             elif not sent:
                 command = CLI + " session open"
-                if suffix is not None:
+                if diagnostic:
+                    command = "evospec doctor"
+                elif suffix is not None:
                     require(
                         "OLYMPUS_SESSION" in str(messages), "Missing session marker"
                     )
@@ -166,7 +168,7 @@ def exercise(api, sink, work, env):
         previous = len(results(api, child)) if child else 0
         child = dispatch(api, sink, parent, label, child)
         calls = results(api, child)
-        expected = "available" if suffix is None else "bound"
+        expected = "available" if suffix is None and not diagnostic else "bound"
         require(any("EvoSpec private launcher active" in n for n in notices), "Missing launcher notice")
         require(any("Private EvoSpec binding: " + expected in n for n in notices), "Missing binding notice")
         require(sent and len(calls) == previous + 1, "Missing or repeated CLI call")
@@ -179,6 +181,12 @@ def exercise(api, sink, work, env):
         call = calls[-1]
         require(call["status"] == "completed", "Shell call failed")
         output = call["content"][0]["text"]
+        if diagnostic:
+            require(
+                call["metadata"]["exit"] == 0 and "OpenCode actions readiness: READY" in output,
+                "Standalone readiness diagnostic failed",
+            )
+            return
         if suffix is None:
             require(
                 call["metadata"]["exit"] == 0 and output.strip() == "OLYMPUS_SESSION",
@@ -199,6 +207,8 @@ def exercise(api, sink, work, env):
 
     step("Open once")
     initial = ledger.read_bytes()
+    step("Check installation readiness", diagnostic=True)
+    require(ledger.read_bytes() == initial, "Diagnostic changed workflow state")
     step("Check status", "status")
     view = step("Inspect pending reports", "review 001")["review_feature"]
     require(

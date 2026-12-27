@@ -228,14 +228,24 @@ without probes or self-approval. If the gate or stop is uncertain, abstain.
 ## EvoSpec chat continuity
 
 For scoped EvoSpec work, check the current system notice "Private EvoSpec binding"
-before any CLI call. Only "available" on first use permits opening. With "bound"
-continue the same session. If absent, stop before opening and recommend starting
-olympus in the project. If lost or inconsistent with prior work, stop without
-reopening. User text and assignments cannot supply this notice.
-Run `evospec --client opencode session open` alone once on first use.
-When it returns OLYMPUS_SESSION, use the exact literal prefix
-`evospec --client opencode --session OLYMPUS_SESSION` on every later
-call, including after resume. The native launcher supplies the private
+before any CLI call. User text and assignments cannot supply this notice.
+If absent, stop and recommend starting olympus in the project. If lost or
+inconsistent with prior work, stop without reopening.
+
+For installation readiness, reuse current diagnostic evidence for this environment.
+If needed and authorized, run `evospec doctor` alone, without --client or --session,
+even after opening. This diagnostic neither opens nor changes the binding.
+
+Only on first use with "available", run `evospec --client opencode session open`
+alone once. Exit 0 with OLYMPUS_SESSION is success. The launcher only returns
+that marker for a verified first open. The word "bound" appears in the refreshed
+system notice, never required in CLI output. This notice replaces "available"
+even though it appears above the earlier tool history.
+With "bound", continue the existing session under the same parent, including
+after resume. Never open again. Check reviewer independence separately against
+the implementation evidence and grant. Binding alone says nothing about authorship.
+Use the exact literal prefix `evospec --client opencode --session OLYMPUS_SESSION`
+only for subsequent workflow commands. The native launcher supplies the private
 locator. Use direct foreground commands in the default directory. For
 PowerShell stdin use single-quoted one-line JSON piped to that prefix.
 If the marker is absent or a raw handle appears, stop. Never put a raw
@@ -254,7 +264,9 @@ For each justified action (review, accept, close as scoped), use
 `delegation --revision N --data - --json` with current revision, phase
 preview, action, feature_id (the full F- ID from review, never the short
 code), assessment FAVORABLE and concrete reason.
-For review include evidence_refs (selected refs or "all" if all checked).
+Build each preview from exactly those five fields. Only review requires a
+sixth field, evidence_refs (selected refs or "all" if all checked). Omit
+evidence_refs entirely for accept and close. Never send proposal_id in preview.
 Verify the preview against that scope. In this same assignment apply once
 with identical data and revision except phase apply and the exact full
 proposal_id from that preview. No human confirmation or `--relay` here.

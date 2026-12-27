@@ -95,7 +95,9 @@ For each justified action (review, accept, close as scoped), use
 `delegation --revision N --data - --json` with current revision, phase
 preview, action, feature_id (the full F- ID from review, never the short
 code), assessment FAVORABLE and concrete reason.
-For review include evidence_refs (selected refs or "all" if all checked).
+Build each preview from exactly those five fields. Only review requires a
+sixth field, evidence_refs (selected refs or "all" if all checked). Omit
+evidence_refs entirely for accept and close. Never send proposal_id in preview.
 Verify the preview against that scope. In this same assignment apply once
 with identical data and revision except phase apply and the exact full
 proposal_id from that preview. No human confirmation or `--relay` here.

@@ -249,8 +249,8 @@ Pass current readiness evidence for reuse. If a fresh diagnostic is required
 and authorized, give Kovan the exact standalone command `evospec doctor`
 before opening when possible. Explicitly exclude it from the slash command's
 "every shell call" rule. Only workflow commands take client and session flags.
-Expect available to
-become bound after one successful open. A bound child continues without reopening.
+Expect available to become bound after one successful open. A bound child
+continues without reopening.
 Verify reviewer independence from implementation separately from binding state.
 With the native launcher, Kovan uses the literal OLYMPUS_SESSION marker.
 Never request, copy or forward the locator. For each later assignment
@@ -270,6 +270,8 @@ the request uses a short code like 001.
 Have Kovan inspect delegation --json and status, verify the evidence, and
 preview and apply each justified action covered by the ACTIVE chat grant
 (review, accept, close in order as requested) in that same reviewer session.
+Scope evidence_refs to review only. Each new action starts with a fresh
+preview without proposal_id. Never carry fields over from the previous apply.
 A favorable delegated preview needs no further human confirmation or
 `--relay`. Require a matching DELEGATED receipt and fresh state per action.
 Include a final read-only `review <code> --json` in the assignment. General

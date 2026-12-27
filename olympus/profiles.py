@@ -13,10 +13,33 @@ BALANCED = "Balanced"
 PREMIUM = "Premium"
 PREMIUM_MODEL = "openai/gpt-6.3-astra"
 PREMIUM_EFFORTS = {
-    "kael": "high", "atlas": "xhigh", "kovan": "medium",
-    "veyra": "low", "vera": "high", "talos": "xhigh",
+    "kael": "low", "atlas": "low", "kovan": "medium",
+    "veyra": "low", "vera": "low", "talos": "low",
 }
 CURRENT = "Current"
+
+# These are complete teams. Selection never depends on the task or the live catalog.
+_LUNA = "openai/gpt-6-luna"
+_ASTRA_LOW = (PREMIUM_MODEL, "low")
+_LITE = {
+    "kael": (_LUNA, "medium"),
+    "atlas": _ASTRA_LOW,
+    "kovan": (_LUNA, "high"),
+    "veyra": (_LUNA, "max"),
+    "vera": (_LUNA, "high"),
+    "talos": (_LUNA, "low"),
+}
+_PLUS = {**_LITE, "veyra": _ASTRA_LOW, "talos": _ASTRA_LOW}
+PRESETS = {
+    "Lite": _LITE,
+    "Plus": _PLUS,
+    "Pro": {**_PLUS, "kael": _ASTRA_LOW},
+    PREMIUM: {role: (PREMIUM_MODEL, effort) for role, effort in PREMIUM_EFFORTS.items()},
+}
+
+
+def _team(pairs: dict) -> dict:
+    return {role: {"model": model, "effort": effort} for role, (model, effort) in pairs.items()}
 
 
 def templates(source: Path, saved=()) -> dict:
@@ -30,18 +53,17 @@ def templates(source: Path, saved=()) -> dict:
         "vera": ("openai/gpt-6.2-sol", "high"),
         "veyra": ("openai/gpt-6-luna", "low"),
     }
-    # Older libraries may already have a custom Premium. Preserve its name and data.
+    # Only disambiguate template labels. Existing personal names and files stay intact.
     taken = {name.casefold() for name in saved}
-    label = PREMIUM
-    suffix = 1
-    while label.casefold() in taken:
-        label = f"{PREMIUM} (Olympus {suffix})"
-        suffix += 1
-    return {EFFICIENT: defaults, BALANCED: {
-        role: {"model": model, "effort": effort} for role, (model, effort) in balanced.items()
-    }, label: {
-        role: {"model": PREMIUM_MODEL, "effort": effort} for role, effort in PREMIUM_EFFORTS.items()
-    }}
+    result = {}
+    for name, pairs in PRESETS.items():
+        label = name
+        suffix = 1
+        while label.casefold() in taken:
+            label = f"{name} (Olympus {suffix})"
+            suffix += 1
+        result[label] = _team(pairs)
+    return {**result, EFFICIENT: defaults, BALANCED: _team(balanced)}
 
 
 def current(source: Path) -> dict:
@@ -58,13 +80,13 @@ def _shape(assignments, roles):
             raise ValueError(f"Invalid model or variant for {role}.")
 
 
-def validate(source: Path, assignments: dict) -> list[str]:
+def validate(source: Path, assignments: dict, *, warn_unverified: bool = False) -> list[str]:
     _shape(assignments, (r["role"] for r in prefs._canonical_rows(source)))
     unknown = set()
     for role, pair in assignments.items():
         try:
             result = models_catalog.validate_assignment(pair["model"], pair["effort"], source,
-                                                        warn_unverified=False)
+                                                        warn_unverified=warn_unverified)
         except models_catalog.CatalogError as error:
             raise ValueError(f"{role.title()}: {error}") from error
         if result.get("catalog_status") == "unverified":
@@ -140,9 +162,9 @@ class Library:
         self.saved = json.loads(encoded)["profiles"]
 
 
-def apply(source: Path, assignments: dict, previous: dict) -> bool:
+def apply(source: Path, assignments: dict, previous: dict, *, warn_unverified: bool = False) -> bool:
     """Publish all six assignments together using the global settings recovery journal."""
-    validate(source, assignments)
+    validate(source, assignments, warn_unverified=warn_unverified)
     # The recovery journal sorts JSON keys. Replaying it must produce identical preference bytes.
     assignments = json.loads(json.dumps(assignments, sort_keys=True))
     path = Path(os.path.abspath(prefs.config_path()))

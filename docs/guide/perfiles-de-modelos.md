@@ -2,7 +2,55 @@
 
 [🧩 Ver los seis agentes](../../README.ES.md#the-team) · [🌐 English](model-profiles.md)
 
-Antes de cambiar el equipo, puedes [comparar modelos y razonamiento por rol](seleccion-de-modelos-por-rol.md).
+Elige un equipo de seis agentes para OpenCode. Cada perfil fija el modelo y el
+razonamiento de cada rol hasta que decidas cambiarlos. Todos conservan las mismas
+responsabilidades y permisos. Atlas sigue en modo de solo lectura y sin delegación.
+
+## Lite, Plus, Pro y Premium
+
+La matriz usa **Luna** (`openai/gpt-6-luna`) y **Astra** (`openai/gpt-6.3-astra`).
+Cada celda indica el modelo y el nivel de razonamiento.
+
+| Rol | Lite | Plus | Pro | Premium |
+| --- | --- | --- | --- | --- |
+| Kael | Luna medium | Luna medium | Astra low | Astra low |
+| Atlas | Astra low | Astra low | Astra low | Astra low |
+| Kovan | Luna high | Luna high | Luna high | Astra medium |
+| Veyra | Luna max | Astra low | Astra low | Astra low |
+| Vera | Luna high | Luna high | Luna high | Astra low |
+| Talos | Luna low | Astra low | Astra low | Astra low |
+
+En el código actual, comprueba que `olympus profiles --help` incluya `lite`. Desde el
+repositorio con Python 3.11+ puedes usar `python -B -m olympus` en lugar de `olympus`.
+La terminal funciona sin Node.js. Los dos comandos siguientes son de solo lectura.
+
+```sh
+olympus profiles list
+olympus profiles plus
+```
+
+Sustituye `plus` por `lite`, `pro` o `premium`. La vista previa muestra los seis
+roles y cuáles cambiarían. También admite `--dry-run`. Puedes añadir `--json`
+para obtener los datos en un script. Si el catálogo local no reconoce un modelo,
+comprueba tu acceso antes de aplicar. Olympus conserva el identificador exacto.
+
+Para poder volver a una configuración personalizada, guárdala primero en Studio
+con **Crear perfil**. Aplica el perfil elegido con una sola operación global.
+
+```sh
+olympus profiles plus --execute
+olympus profiles list
+```
+
+Abre una sesión nueva de Olympus. Las extensiones, el paralelismo y los ajustes
+del proyecto se conservan. Los ajustes locales del proyecto tienen prioridad.
+La lista identifica al equipo por sus seis asignaciones. Un cambio individual
+puede hacer que aparezca como `Custom`. La CLI selecciona los cuatro perfiles
+integrados. Gestiona las copias personales desde Studio.
+
+La selección es manual. Olympus no cambia de equipo según la dificultad.
+Consulta la [metodología de selección por rol](seleccion-de-modelos-por-rol.md)
+para evaluar otras versiones.
 
 ## 🌐 Olympus Studio Web
 
@@ -78,25 +126,23 @@ Studio guarda los perfiles en `profiles.json` junto a tus preferencias globales.
 Al aplicar un perfil se fijan los modelos y variantes. Los ajustes de cada proyecto tienen prioridad.
 Studio consulta las versiones en GitHub y los modelos en OpenCode sin enviar mensajes a los modelos.
 
-## Premium en Studio
+<a id="premium-en-studio"></a>
 
-Abre `olympus profiles --web` y selecciona **Premium**. Esta plantilla usa
-GPT-6.3 Astra en los seis roles. Solo cambia el razonamiento por agente.
-Kael y Vera usan High, Atlas y Talos XHigh, Kovan Medium y Veyra Low.
-Puedes ajustar esos esfuerzos y usar **Revisar y aplicar**. Una copia
-guardada es un perfil personal editable.
+## Perfiles de modelos en Studio
 
-La versión se fija en cada entrega para evitar cambios inesperados al
-actualizar el catálogo. Verifica el acceso antes de aplicar. Si ya guardaste
-un perfil llamado Premium, la plantilla aparece con un sufijo de Olympus.
-La plantilla es experimental y no modifica el equipo predeterminado.
+Elige **Lite**, **Plus**, **Pro** o **Premium** en la sección **Perfiles de modelos**.
+Los cuatro excluyen Fast y Persistent. En Premium puedes ajustar solo el
+razonamiento de cada agente. Usa **Duplicar**
+para personalizar una copia. Si ya tenías una copia llamada, por ejemplo, Plus,
+conserva su nombre y el perfil integrado aparece como **Plus (Olympus 1)**.
+Actualizar el catálogo no cambia la matriz ni aplica un perfil.
 
 <a id="terminal"></a>
 
-## ⌨️ Terminal
+## Otras plantillas en la terminal
 
-¿Ya tienes [Olympus instalado](../../README.ES.md#fast-install)? Elige **un solo perfil** y copia su
-bloque en la terminal.
+Studio también mantiene dos plantillas. Si prefieres la terminal, elige una de
+las opciones siguientes.
 
 | Si quieres… | Elige |
 | --- | --- |
@@ -157,10 +203,11 @@ olympus config list --scope global
 olympus doctor --scope global
 ```
 
-- 🧩 Compara los seis modelos y sus niveles de esfuerzo con la [tabla del equipo](../../README.ES.md#the-team).
+- 🧩 Revisa las asignaciones con `olympus agents list --scope global`.
 - 🩺 Si ves `doctor: ok`, abre una sesión nueva de OpenCode.
 - 🔧 Si el cambio quedó a medias, corrige el error y repite el bloque o [vuelve a Token Efficient](#efficient).
   Si la CLI indica una recuperación pendiente, sigue la [guía de instalación](../INSTALLATION.md) antes de continuar.
 
-🧪 Cambio de perfiles verificado en Windows con PowerShell 7, Olympus v0.18.2 y OpenCode v2.5.1.
-La comprobación local no valida el acceso a los modelos.
+🧪 Los cuatro perfiles se comprobaron en Windows con una instalación desechable y
+Studio en modo temporal. Las pruebas locales verifican las asignaciones y los
+archivos de los agentes. El acceso al proveedor requiere una comprobación aparte.

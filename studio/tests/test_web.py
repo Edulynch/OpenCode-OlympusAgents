@@ -1,5 +1,7 @@
 """Exercise the real HTTP boundary with disposable global state."""
+import contextlib
 import http.client
+import io
 import json
 import os
 import shutil
@@ -202,7 +204,36 @@ class WebTests(unittest.TestCase):
                                           "--codex-host", "host.toml"]), 0)
             launch.assert_not_called()
 
-    def test_profiles_always_launches_web(self):
+    def test_preset_cli_handles_missing_and_incompatible_catalog_entries_offline(self):
+        astra = "openai/gpt-6.3-astra"
+        catalog = {"models": {}}
+        with patch.object(profiles.models_catalog, "select_catalog", return_value=(None, catalog)):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                self.assertEqual(cli.main(["profiles", "premium", "--dry-run", "--json"]), 0)
+            self.assertEqual(json.loads(out.getvalue())["data"]["unverified_models"], [astra])
+            self.assertEqual(err.getvalue().count(astra), 1)
+            catalog["models"][astra] = {"tool_call": True, "reasoning": True, "efforts": ["low"]}
+            for mode in ("--dry-run", "--execute"):
+                with self.subTest(mode=mode), contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(cli.main(["profiles", "premium", mode, "--json"]), 1)
+                    self.assertEqual(json.loads(output.getvalue())["result"], "failed")
+        self.assertFalse(self.settings.parent.exists())
+
+    def test_preset_cli_rejects_ambiguous_or_unknown_actions_before_side_effects(self):
+        with (patch.object(studio_web, "launch") as launch, patch.object(profiles, "apply") as apply,
+              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+            for args in (["--execute"], ["list", "--execute"], ["list", "--dry-run"],
+                         ["lite", "--execute", "--sandbox"], ["pro", "--web"], ["plus", "--no-browser"],
+                         ["premium", "--execute", "--dry-run"], ["plus", "--codex-host", "host.toml"],
+                         ["personal", "--execute"], ["pro", "lite", "--execute"]):
+                with self.subTest(args=args):
+                    self.assertEqual(cli.main(["profiles", *args]), 2)
+            launch.assert_not_called()
+            apply.assert_not_called()
+        self.assertFalse(self.settings.parent.exists())
+
+    def test_profiles_without_a_preset_launches_web(self):
         for flags in ([], ["--web"], ["--sandbox"], ["--no-browser"], ["--web", "--sandbox", "--no-browser"]):
             with self.subTest(flags=flags), patch.object(studio_web, "launch", return_value=0) as launch:
                 self.assertEqual(cli.main(["profiles", *flags]), 0)

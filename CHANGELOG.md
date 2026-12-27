@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Choose [Lite, Plus, Pro or Premium](docs/guide/model-profiles.md) for the six OpenCode roles in Studio or with `olympus profiles`. Preview a preset by name and add `--execute` to apply it globally. Existing preferences and saved profiles remain unchanged until you act.
 - Run `olympus` to open a dedicated OpenCode 2.6.7 profile on Windows. `opencode` keeps the ordinary client. Both retain Build and Plan. Use `olympus --check` to verify the dedicated profile without submitting a prompt.
 - [Migrate an existing global installation](docs/INSTALLATION.md#isolated-opencode-profile) with an explicit preview and execution. The two profiles keep separate OpenCode credentials and histories.
 - Build and Plan cannot start or resume Olympus specialists in the dedicated profile. Atlas remains read-only with delegation disabled.

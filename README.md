@@ -84,21 +84,19 @@ If you ask Kael to fix the API, here’s what you might hear depending on the ou
 
 🧭 In **OpenCode**, **Kael** coordinates four specialists. 🗺️ **Atlas** plans in read-only mode.
 
-| Agent | Role | Task | ⚡ Token Efficient | ⚖️ Balanced |
-| --- | --- | --- | --- | --- |
-| **🧭 Kael** | Orchestrator | Coordinates and verifies work. | gpt-6.2-sol · high | gpt-6.3-astra · medium |
-| **🗺️ Atlas** | Planner | Prepares a read-only plan. | gpt-6.2-sol · high | gpt-6.2-sol · medium |
-| **🔎 Veyra** | Explorer | Finds code and documentation. | gpt-6-luna · max | gpt-6-luna · low |
-| **💻 Kovan** | Developer | Implements and tests changes. | gpt-6-luna · max | gpt-6.1-terra · medium |
-| **⚖️ Vera** | Reviewer | Checks for bugs and regressions. | gpt-6-luna · max | gpt-6.2-sol · high |
-| **🛡️ Talos** | Sentinel | Assesses security risks. | gpt-6.2-sol · high | gpt-6.1-terra · medium |
+| Agent | Role | Task | Default model and effort |
+| --- | --- | --- | --- |
+| **🧭 Kael** | Orchestrator | Coordinates and verifies work. | gpt-6.2-sol · high |
+| **🗺️ Atlas** | Planner | Plans without delegating. | gpt-6.2-sol · high |
+| **🔎 Veyra** | Explorer | Finds code and documentation. | gpt-6-luna · max |
+| **💻 Kovan** | Developer | Implements and tests changes. | gpt-6-luna · max |
+| **⚖️ Vera** | Reviewer | Checks for bugs and regressions. | gpt-6-luna · max |
+| **🛡️ Talos** | Sentinel | Assesses security risks. | gpt-6.2-sol · high |
 
-[🎛️ Choose a profile and copy the commands →](docs/guide/model-profiles.md)
-
-- ⚡ **Token Efficient** uses Luna for exploration, implementation and review.
-  It’s the [default profile](olympus/core/models.toml).
-- ⚖️ **Balanced** (in testing) combines Astra, Sol, Terra and Luna. It may use more tokens even at
-  lower reasoning effort settings.
+**In the current source**, choose [Lite, Plus, Pro or Premium](docs/guide/model-profiles.md)
+for all six agents in Studio or the terminal. `olympus profiles list` shows the global team.
+Use `olympus profiles plus` to preview Plus and `olympus profiles plus --execute` to apply it.
+Token Efficient remains the [default team](olympus/core/models.toml).
 
 <a id="studio-web"></a>
 

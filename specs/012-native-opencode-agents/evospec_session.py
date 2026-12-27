@@ -1,4 +1,4 @@
-"""Optional Windows integration probe for #486. Requires EvoSpec 0.21.0 on PATH.
+"""Optional Windows integration probe for #486. Requires EvoSpec 0.23.0 on PATH.
 
 Uses the real OpenCode launcher and EvoSpec CLI with a scripted loopback provider.
 All decisions are synthetic fixture inputs. This verifies transport and Core
@@ -139,8 +139,8 @@ def exercise(api, sink, work, env):
         def observe(primary, messages):
             nonlocal sent, leaked
             sink.reply.preview = None
+            leaked |= bool(LOCATOR.search(str(messages)))
             if primary:
-                leaked |= bool(LOCATOR.search(str(messages)))
                 delivered.update(re.findall(r"Proposal ([a-f0-9]{64})", str(messages)))
             elif sent and messages[-1]["role"] == "tool":
                 match = re.search(
@@ -149,15 +149,12 @@ def exercise(api, sink, work, env):
                 if match:
                     sink.reply.preview = match[1]
             elif not sent:
-                # Only use a locator present on the worker's incoming tool history.
-                handles = LOCATOR.findall(
-                    str([m for m in messages if m["role"] == "tool"])
-                )
                 command = CLI + " session open"
                 if suffix is not None:
-                    if len(handles) != 1:
-                        return
-                    command = f"{CLI} --session {handles[0]} {suffix} --json"
+                    require(
+                        "OLYMPUS_SESSION" in str(messages), "Missing session marker"
+                    )
+                    command = f"{CLI} --session OLYMPUS_SESSION {suffix} --json"
                 sink.worker.append(("shell", {"command": command}))
                 sent = True
 
@@ -167,16 +164,18 @@ def exercise(api, sink, work, env):
         calls = results(api, child)
         require(sent and len(calls) == previous + 1, "Missing or repeated CLI call")
         require(
-            not leaked and not LOCATOR.search(str(api(parent + "/message"))),
-            "Locator reached Kael",
+            not leaked
+            and not LOCATOR.search(str(api(parent + "/message")))
+            and not LOCATOR.search(str(api(child + "/message"))),
+            "Locator reached history or provider",
         )
         call = calls[-1]
         require(call["status"] == "completed", "Shell call failed")
         output = call["content"][0]["text"]
         if suffix is None:
             require(
-                call["metadata"]["exit"] == 0 and LOCATOR.fullmatch(output.strip()),
-                "Missing locator",
+                call["metadata"]["exit"] == 0 and output.strip() == "OLYMPUS_SESSION",
+                "Missing private binding",
             )
             return
         response = json.loads(output)
@@ -287,5 +286,5 @@ if __name__ == "__main__":
         finally:
             sink.shutdown()
     print(
-        "PASS: one Kovan, private tool history, separate approval and closure, stale replay rejected"
+        "PASS: one Kovan, private in-memory binding, separate approval and closure, stale replay rejected"
     )

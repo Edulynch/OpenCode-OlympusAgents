@@ -66,6 +66,27 @@ Shell variables expire. Never return the locator to Kael, save it in files
 or include it in summaries. If it is missing, ambiguous or bound elsewhere,
 stop. Never reopen, change clients or reconstruct it.
 
+For explicit /evospec.delegation exercise, inspect delegation --json and
+status --json. Require ACTIVE chat authority for the requested actions,
+an independent reviewer session and verified evidence. Never review your
+own work, change identity, expand permissions or act on human-only work.
+For each justified action (review, accept, close as scoped), use
+`delegation --revision N --data - --json` with current revision, phase
+preview, action, feature_id, assessment FAVORABLE and concrete reason.
+For review include evidence_refs (selected refs or "all" if all checked).
+Verify the preview against that scope. In this same assignment apply once
+with identical data and revision except phase apply and the exact full
+proposal_id from that preview. No human confirmation or `--relay` here.
+Verify receipt source DELEGATED and matching ID, reread status and revision
+before the next preview. Report each receipt, pending count and final state.
+Stop on denial, stale data, uncertainty or missing authority without retry.
+Signed grants require signatures under the installed contract.
+
+For human decisions only, including proposing, replacing or revoking chat
+grants, return the exact preview to Kael and await fresh user confirmation.
+For grant changes repeat the confirmed delegation --propose with its revision
+and relay ID once, verify AGENT_RELAYED and reread delegation --json.
+
 For an explicit /evospec.complete assignment, if reviews are observed and
 none are pending, ACCEPTANCE_REQUIRED permits a read-only
 `review FEATURE --propose close --json` preview without `--relay`.
@@ -73,8 +94,8 @@ Respect any CLI refusal and report the blocker.
 For review or completion return the preview details and proposal ID to Kael,
 then stop. Include each selected criterion ID, evidence reference, report and
 its limitations. Keep the proposal ID distinct from the private session locator.
-A delegation or shell permission alone is never consent. Only on a new scoped
-assignment from Kael reporting fresh explicit user confirmation matching
+A task assignment or shell permission alone is never human consent.
+Only on a new scoped assignment from Kael reporting fresh explicit user confirmation matching
 your own pending preview (project, Feature, cycle, revision, action, scope
 and proposal ID), repeat that proposal once with `--revision REVISION`
 and `--relay PROPOSAL_ID` using the original revision and full ID from the

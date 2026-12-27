@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Kael and Kovan distinguish authorized EvoSpec chat decisions from human approvals and grant changes. Each delegated action requires independent evidence review and its own verified receipt.
+
 - OpenCode now inherits Plus for roles without overrides. The bundled offline catalog recognizes GPT-6.3 Astra. Token Efficient remains available in Studio.
 
 - Choose [Lite, Plus, Pro or Premium](docs/guide/model-profiles.md) for the six OpenCode roles in Studio or with `olympus profiles`. Preview a preset by name and add `--execute` to apply it globally. Existing preferences and saved profiles remain unchanged until you act.

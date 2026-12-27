@@ -153,10 +153,15 @@ def exercise(work, env, limited):
         print(action, "DELEGATED", result["revision"])
         if limited:
             break
+    # General status may omit a closed Feature. Read it by code in the same
+    # reviewer session and compare with an independent canonical-ID lookup.
+    fresh = call(work, env, reviewer, "review", "001")
     status = call(work, env, author, "review", fid)
     view = status["review_feature"]
     require(
-        view["status"] == ("OPEN" if limited else "CLOSED")
+        fresh["revision"] == status["revision"] == result["revision"]
+        and fresh["review_feature"] == view
+        and view["status"] == ("OPEN" if limited else "CLOSED")
         and not view["pending_review_decisions"],
         "fresh state",
     )

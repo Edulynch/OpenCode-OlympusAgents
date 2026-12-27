@@ -164,6 +164,8 @@ preview and apply each justified action covered by the ACTIVE chat grant
 (review, accept, close in order as requested) in that same reviewer session.
 A favorable delegated preview needs no further human confirmation or
 `--relay`. Require a matching DELEGATED receipt and fresh state per action.
+Include a final read-only `review <code> --json` in the assignment. General
+status can omit closed Features. Verify the same Feature and closure revision.
 Claim closure only on CLOSED with zero pending reports. Stop on self-review,
 missing authority, human-only work, stale evidence or uncertainty. Never
 create a new identity, widen the grant or fall back to human relay.

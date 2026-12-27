@@ -90,7 +90,10 @@ Verify the preview against that scope. In this same assignment apply once
 with identical data and revision except phase apply and the exact full
 proposal_id from that preview. No human confirmation or `--relay` here.
 Verify receipt source DELEGATED and matching ID, reread status and revision
-before the next preview. Report each receipt, pending count and final state.
+before the next preview. After close, use a fresh read-only `review <code> --json`
+with the original Feature code, even when status no longer lists it. Confirm
+the canonical ID, receipt revision, CLOSED and zero pending review decisions.
+Never repeat the decision. Report each receipt, pending count and final state.
 Stop on denial, stale data, uncertainty or missing authority without retry.
 Signed grants require signatures under the installed contract.
 

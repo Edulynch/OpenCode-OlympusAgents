@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## v0.25.0
+
+### Highlights
+
+- Run `olympus update` to check the latest stable version. Starting with this CLI, `olympus update --execute` upgrades an existing uv installation and its global OpenCode resources together. It checks the installed version, managed files, preferences and saved profiles.
+- Studio closes disconnected browser requests without sending a second response or repeating an operation. If the connection drops while saving, reload Studio to check whether the profile was saved.
+
+### Capability limits
+
+- The updater requires Git, uv, a healthy global installation and locally available build dependencies. It builds offline after fetching the official tag. It keeps a backup for each upgrade and restores the previous CLI when the previous managed state is verified. A late failure or forced interruption can require [manual recovery](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.0/docs/INSTALLATION.md#update-the-cli-and-opencode-together).
+- Atlas remains read-only with delegation disabled. Existing personal profiles and role settings stay in place.
+
+## Installation
+
+For Fast Install and Fast Uninstall, see the [v0.25.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.0/docs/INSTALLATION.md). From v0.24.0 or earlier, use the public installer or upgrade the CLI manually once. After a manual CLI upgrade, preview with `olympus install --dry-run` and refresh global resources with `olympus install --execute`.
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.25.0`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.24.0
 
 ### Highlights

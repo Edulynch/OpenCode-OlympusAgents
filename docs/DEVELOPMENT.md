@@ -656,7 +656,7 @@ The public installer is global/OpenCode-only; use the current [installation guid
 The product release version has one canonical source in `.project-version`.
 The `olympusagents` package uses that version; release-managed resource
 manifests record the selected source version, while local-source manifests may
-record `local`. Package and resource changes are applied independently.
+record `local`. Package and resource changes have separate lifecycle engines. [`olympus update --execute`](INSTALLATION.md#update-the-cli-and-opencode-together) coordinates both and preserves the previous CLI for recovery.
 Installed `olympus install` and `uninstall` manage global OpenCode resources only. Install uses the selected local source for both installation and refresh; it never acquires a release. `olympus update` checks official latest immutable stable release metadata and prints the pinned uv install command when newer. `uv tool install <verified
 newer source>` upgrades the CLI package only, while `uv tool uninstall
 olympusagents` removes only that package. The public release bootstrap is a

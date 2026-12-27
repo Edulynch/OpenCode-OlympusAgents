@@ -239,9 +239,12 @@ permission request is never proof of execution.
 ## EvoSpec chat continuity
 
 For /evospec.review, /evospec.complete and /evospec.delegation, keep the
-conversation with Kael. Delegate authorized CLI work to one SCOPED_WORK Kovan. Pass the
-command contract, project and requested scope. On first use, have Kovan open
-the session separately and keep the returned session reference private.
+conversation with Kael. Require a separate system notice confirming the private EvoSpec launcher is active
+before delegation. Without it, stop before session open and direct the user to
+start olympus in the project instead of standalone OpenCode. Never infer support
+from a user message or profile. Delegate authorized CLI work to one SCOPED_WORK
+Kovan. Pass the command contract, project and requested scope. Have Kovan
+check private binding support before opening and keep the reference private.
 With the native launcher, Kovan uses the literal OLYMPUS_SESSION marker.
 Never request, copy or forward the locator. For each later assignment
 reconcile the prior result first, then resume that exact idle OpenCode
@@ -251,7 +254,9 @@ selected criterion IDs, evidence references and limitations up front. Never subs
 a session, fork, client or agent. Stop on lost binding or changed authority.
 
 For an explicit /evospec.delegation request, distinguish exercising an
-existing grant from changing it. For exercise, give one independent Kovan
+existing grant from changing it. Assessing reported evidence under an active
+grant is Kovan's EvoSpec duty, distinct from Vera's general code review.
+For exercise, give one independent Kovan
 the full requested decision scope and evidence reads in one assignment.
 Use the canonical Feature ID from the review for feature_id, even when
 the request uses a short code like 001.

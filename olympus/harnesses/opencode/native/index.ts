@@ -7,9 +7,9 @@ import { isDeepStrictEqual } from "node:util"
 export default {
   id: "olympus.native-primaries",
   async setup(ctx) {
-    const bindSession = await installEvoSpecSession(ctx)
+    const { bindSession, sessionState } = await installEvoSpecSession(ctx)
     const blocked = await installShellReports(ctx)
-    await installWorkerModes(ctx)
+    await installWorkerModes(ctx, sessionState)
     const prompts = JSON.parse(readFileSync(ctx.options.prompts, "utf8"))
     await ctx.agent.transform((editor) => {
       const build = editor.get("build")
@@ -35,7 +35,7 @@ export default {
               selected, prompts[id],
               id === "atlas"
                 ? "Keep plans in chat. Never write a plan file or delegate, even on request. Switch to Kael for execution."
-                : "Delegate only within the user's authority and applicable standing instructions. For an ordinary foreground check, resolve specific doubts with a permitted Read before dispatch. Use SCOPED_WORK on line one for authorized Kovan work. For an unapproved continuing effect or a concrete unresolved risk of one, use a fresh Kovan with ANALYSIS_ONLY on line one, no commands or grants. If a worker's session rules differ, leave it stopped. Use a fresh child only within the current authorization. Reconcile native exits separately from task success. Missing codes are unknown. Route independent review of a named final candidate directly to Vera, including its contract and check results.",
+                : "EvoSpec private launcher active. Delegate only within the user's authority and applicable standing instructions. For an ordinary foreground check, resolve specific doubts with a permitted Read before dispatch. Use SCOPED_WORK on line one for authorized Kovan work. For an unapproved continuing effect or a concrete unresolved risk of one, use a fresh Kovan with ANALYSIS_ONLY on line one, no commands or grants. If a worker's session rules differ, leave it stopped. Use a fresh child only within the current authorization. Reconcile native exits separately from task success. Missing codes are unknown. Route independent review of a named final candidate directly to Vera, including its contract and check results.",
             ].filter(Boolean).join("\n\n"),
             unselected: exit ?? "Kael is no longer selected. Follow the current agent.",
           }
@@ -101,7 +101,12 @@ async function installEvoSpecSession(ctx) {
     binding.handle = handle
     result.content[0].text = binding.json ? JSON.stringify({ session: { handle: evoMarker } }) : evoMarker
   })
-  return async event => {
+  function sessionState(child) {
+    const binding = bindings.get(child.id)
+    if (!binding && !child.metadata?.olympusEvoOpened) return "available"
+    return binding?.handle && binding.parent === child.parentID ? "bound" : "lost"
+  }
+  async function bindSession(event) {
     const { input, sessionID, id } = event
     const cmd = input.command.trim()
     const opening = evoOpen.test(cmd)
@@ -116,14 +121,17 @@ async function installEvoSpecSession(ctx) {
         !child.parentID || !isDeepStrictEqual(snapshot, event.input)) throw new Error(evoError)
     const binding = bindings.get(sessionID)
     if (opening) {
-      if (binding) throw new Error(evoError)
+      if (sessionState(child) !== "available") throw new Error(evoError)
       bindings.set(sessionID, { parent: child.parentID, opening: id, json: cmd.endsWith(" --json") })
+      // Persist only the attempt, so a restarted launcher cannot silently reopen.
+      await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusEvoOpened: true } })
       return
     }
     if (!binding?.handle || binding.parent !== child.parentID) throw new Error(evoError)
     const pos = input.command.lastIndexOf(evoMarker)
     input.command = input.command.slice(0, pos) + binding.handle + input.command.slice(pos + evoMarker.length)
   }
+  return { bindSession, sessionState }
 }
 
 const staleWorker = "Worker authority cannot be verified. Do not retry or replace pending work. Check the current scope in Kael."
@@ -254,7 +262,7 @@ async function isolate(ctx, child) {
       !isDeepStrictEqual(saved.permissions, permissions)) throw new Error(staleWorker)
 }
 
-async function installWorkerModes(ctx) {
+async function installWorkerModes(ctx, sessionState) {
   // The native subagent tool inserts this prefix only on a new child.
   const opening = "You are a subagent spawned by another session.\n"
   await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
@@ -305,6 +313,9 @@ async function installWorkerModes(ctx) {
       event.system.push({ type: "text", text: "ANALYSIS_ONLY. Reason from supplied facts only. No tools or execution." })
     } else if (child.agent === "kovan") {
       const readOnly = child.metadata?.olympusStep?.read
+      if (!child.metadata?.olympusStep) {
+        event.system.push({ type: "text", text: "Private EvoSpec binding: " + sessionState(child) })
+      }
       if (readOnly) event.tools = Object.fromEntries(Object.entries(event.tools).filter(([key]) => key === "read"))
       event.system.push({ type: "text", text: readOnly
         ? "SCOPED_WORK. Only Read is available for the one assigned path during this step."

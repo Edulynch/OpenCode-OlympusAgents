@@ -530,8 +530,15 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
     assert.ok(!JSON.stringify(result.content).includes(handle))
     return result.content[0].text
   }
+  async function notice(runtime) {
+    const context = { agent: "kovan", sessionID: "a", messages: [], system: [], tools: {} }
+    await runtime.context(context)
+    return context.system.map(item => item.text).join("\n")
+  }
+  assert.match(await notice(hooks), /Private EvoSpec binding: available/)
   await assert.rejects(before(call(status)))
   await before(call(open))
+  assert.match(await notice(hooks), /Private EvoSpec binding: lost/)
   await assert.rejects(before(call(open)))
   await assert.rejects(before(call(status)))
   assert.equal(finish(call(open), handle + "\r\n"), "OLYMPUS_SESSION")
@@ -543,7 +550,12 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
     assert.equal(event.input.command, command.replace("OLYMPUS_SESSION", handle))
   }
   await assert.rejects(before(call(status, "b")))
-  await assert.rejects((await nativeHooks(records))["execute.before"](call(status)))
+  assert.match(await notice(hooks), /Private EvoSpec binding: bound/)
+  assert.ok(!JSON.stringify(records.get("a")).includes(handle))
+  const restarted = await nativeHooks(records)
+  assert.match(await notice(restarted), /Private EvoSpec binding: lost/)
+  await assert.rejects(restarted["execute.before"](call(status)))
+  await assert.rejects(restarted["execute.before"](call(open)))
   for (const command of [open, "echo " + status, status + "; echo other", status + " --session other"]) {
     await assert.rejects(before(call(command)))
   }
@@ -561,6 +573,7 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
   records.get("a").metadata.olympusAnalysisOnly = true
   await assert.rejects(before(call(status)))
   for (const [text, exit] of [[handle, 1], [handle + " extra", 0], ["invalid", 0]]) {
+    records.set("b", worker("b"))
     const isolated = await nativeHooks(records)
     const start = call(open, "b")
     await isolated["execute.before"](start)

@@ -150,6 +150,10 @@ Engram's OpenCode plugin and MCP server in each profile you want to use.
 The Olympus extension controls agent permissions only. Engram has its own
 memory store, which can be shared independently of OpenCode sessions.
 
+Start `olympus` in the project for delegated EvoSpec work. Loading the
+profile with `opencode run --standalone` does not activate the private binding.
+Stop before opening a session there. Never paste a raw locator into a command.
+Keep the launcher running when resuming Kael and the same Kovan child.
 When Kael delegates EvoSpec work to Kovan through the native launcher,
 Kovan opens one EvoSpec session in the project directory. The launcher
 keeps its locator in memory and returns `OLYMPUS_SESSION` to that child.

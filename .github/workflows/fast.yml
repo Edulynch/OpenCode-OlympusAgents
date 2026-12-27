@@ -331,6 +331,9 @@ jobs:
           pwsh -NoProfile -File ./scripts/qualify.ps1 -Profile FAST
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: OpenCode shell reports and private EvoSpec binding (offline hooks)
+        run: node --test specs/012-native-opencode-agents/shell-reports.test.mjs
+
       - name: Release promotion and publication policy (offline)
         shell: pwsh
         run: |

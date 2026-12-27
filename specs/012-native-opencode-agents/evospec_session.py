@@ -21,6 +21,8 @@ from worker_permissions import dispatch, native_fixture, server
 
 LOCATOR = re.compile(r"oc1\.[0-9a-f]{32}\.[0-9a-f]{64}")
 CLI = "evospec --client opencode"
+# The 13-step replay exceeds OpenCode's default 50-message page.
+HISTORY = 100
 
 
 class PreviewReplay(Replay):
@@ -165,17 +167,17 @@ def exercise(api, sink, work, env):
                 sent = True
 
         sink.observe = observe
-        previous = len(results(api, child)) if child else 0
+        previous = len(results(api, child, limit=HISTORY)) if child else 0
         child = dispatch(api, sink, parent, label, child)
-        calls = results(api, child)
+        calls = results(api, child, limit=HISTORY)
         expected = "available" if suffix is None and not diagnostic else "bound"
         require(any("EvoSpec private launcher active" in n for n in notices), "Missing launcher notice")
         require(any("Private EvoSpec binding: " + expected in n for n in notices), "Missing binding notice")
         require(sent and len(calls) == previous + 1, "Missing or repeated CLI call")
         require(
             not leaked
-            and not LOCATOR.search(str(api(parent + "/message")))
-            and not LOCATOR.search(str(api(child + "/message"))),
+            and not LOCATOR.search(str(api(parent + f"/message?limit={HISTORY}")))
+            and not LOCATOR.search(str(api(child + f"/message?limit={HISTORY}"))),
             "Locator reached history or provider",
         )
         call = calls[-1]
@@ -209,6 +211,8 @@ def exercise(api, sink, work, env):
     initial = ledger.read_bytes()
     step("Check installation readiness", diagnostic=True)
     require(ledger.read_bytes() == initial, "Diagnostic changed workflow state")
+    step("Read delegation with a standalone workflow command", "delegation")
+    require(ledger.read_bytes() == initial, "Delegation read changed workflow state")
     step("Check status", "status")
     view = step("Inspect pending reports", "review 001")["review_feature"]
     require(
@@ -271,11 +275,11 @@ def exercise(api, sink, work, env):
         # Negative fixture deliberately submits stale input to Core.
         step(f"Reject stale {action}", confirm, "STALE_REVISION")
         require(ledger.read_bytes() == initial, "Duplicate decision changed history")
-    count = len(results(api, child))
+    count = len(results(api, child, limit=HISTORY))
     api(parent, {"permissions": RULES}, "PATCH")
     dispatch(api, sink, parent, "Changed permissions", child, blocked=True)
     require(
-        len(results(api, child)) == count and ledger.read_bytes() == initial,
+        len(results(api, child, limit=HISTORY)) == count and ledger.read_bytes() == initial,
         "Stale worker performed more work",
     )
     require(

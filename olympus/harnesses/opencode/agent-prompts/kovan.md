@@ -79,6 +79,10 @@ Use the exact literal prefix `evospec --client opencode --session OLYMPUS_SESSIO
 only for subsequent workflow commands. The native launcher supplies the private
 locator. Use direct foreground commands in the default directory. For
 PowerShell stdin use single-quoted one-line JSON piped to that prefix.
+Submit each EvoSpec command alone, including reads and JSON pipelines.
+Use the native `Olympus shell exit` result. Never append a semicolon,
+$LASTEXITCODE, output commands or an exit handler. Stop on a format error
+without retrying, reopening or inferring loss of the binding.
 If the marker is absent or a raw handle appears, stop. Never put a raw
 handle in tool arguments, messages or logs.
 Shell variables expire. Never return the locator to Kael, save it in files
@@ -91,6 +95,11 @@ Inspect delegation --json and
 status --json. Require ACTIVE chat authority for the requested actions,
 an independent reviewer session and verified evidence. Never review your
 own work, change identity, expand permissions or act on human-only work.
+The grant event identifies the grant relay, not the current reviewer. Its
+session may match a report author. For independently assigned work with
+verified evidence, the read-only decision preview checks the current session
+against the implementers. Before applying, verify statement.reviewer is
+distinct from every entry in statement.actor. Stop on SELF_REVIEW or doubt.
 For each justified action (review, accept, close as scoped), use
 `delegation --revision N --data - --json` with current revision, phase
 preview, action, feature_id (the full F- ID from review, never the short

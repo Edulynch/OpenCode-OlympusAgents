@@ -1,4 +1,4 @@
-"""Offline #495 protocol probe. Requires EvoSpec 0.23.0. No model or real project."""
+"""Offline #495/#517/#520 protocol probe with four synthetic reports, no model."""
 
 import json
 import tempfile
@@ -8,6 +8,12 @@ from evospec_session import cli
 from probe import isolated, require
 
 HOST = ("--client", "opencode")
+CRITERIA = (
+    "CSV header is id,name",
+    "First record has numeric ID 1",
+    "Quoted name contains a comma",
+    "Example has one data record after the header",
+)
 
 
 def session(work, env):
@@ -46,13 +52,10 @@ def seed(work, env, permissions="review,accept,close"):
         outcome="Explain CSV format",
         plan="Document the format",
         criteria=[
-            {
-                "description": "Document the id,name CSV header and a quoted name containing a comma.",
-                "check_kind": "review",
-                "check_target": "README.md",
-            }
+            {"description": text, "check_kind": "review", "check_target": "README.md"}
+            for text in CRITERIA
         ],
-        tasks=[{"title": "Document CSV", "criteria": [0]}],
+        tasks=[{"title": "Document CSV", "criteria": list(range(len(CRITERIA)))}],
     )
     fid = feature["id"]
     args = ("delegation", "--propose", permissions)
@@ -79,22 +82,28 @@ def seed(work, env, permissions="review,accept,close"):
         result="SUCCEEDED",
         report="Documented CSV.",
     )
-    write(
-        "verify",
-        5,
-        **scope,
-        criterion_id=feature["criteria"][0]["id"],
-        report="README.md shows id,name and a quoted name containing a comma.",
-    )
+    for revision, criterion in enumerate(feature["criteria"], 5):
+        write(
+            "verify",
+            revision,
+            **scope,
+            criterion_id=criterion["id"],
+            report="README.md: " + criterion["description"],
+        )
     return author, fid
 
 
 def exercise(work, env, limited):
     author, fid = seed(work, env, "review" if limited else "review,accept,close")
-    require('1,"Doe, Jane"' in (work / "README.md").read_text(), "CSV evidence")
+    require(
+        (work / "README.md").read_text().splitlines() == ["CSV example:", "id,name", '1,"Doe, Jane"'],
+        "CSV evidence",
+    )
     reviewer = session(work, env)
+    initial = call(work, env, reviewer, "review", fid)
+    require(len(initial["review_feature"]["pending_review_decisions"]) == len(CRITERIA), "report count")
     ids = set()
-    for revision, action in enumerate(("review", "accept", "close"), 6):
+    for revision, action in enumerate(("review", "accept", "close"), initial["revision"]):
         state = call(work, env, reviewer, "delegation")
         require(
             state["revision"] == revision
@@ -108,7 +117,7 @@ def exercise(work, env, limited):
             "action": action,
             "feature_id": fid,
             "assessment": "FAVORABLE",
-            "reason": "Verified id,name and the quoted comma in README.md.",
+            "reason": "Verified id,name and one record with ID 1 and a quoted comma in README.md.",
         }
         if action == "review" and limited:
             call(
@@ -121,7 +130,13 @@ def exercise(work, env, limited):
             )
         if action == "review":
             data["evidence_refs"] = "all"
+            call(work, env, author, *args, data=data, error="SELF_REVIEW")
         preview = call(work, env, reviewer, *args, data=data)
+        statement = preview["statement"]
+        require(
+            statement["actor"] and statement["reviewer"] not in statement["actor"],
+            "reviewer must be independent of implementation",
+        )
         proposal = preview["proposal_id"]
         apply = dict(data, phase="apply", proposal_id=proposal)
         if action == "review":
@@ -143,6 +158,11 @@ def exercise(work, env, limited):
         require(
             receipt["source"] == "DELEGATED"
             and receipt["id"] == proposal
+            and receipt["statement"] == statement
+            and receipt["statement"]["action"] == action
+            and receipt["statement"]["feature_id"] == fid
+            and len(set(receipt["statement"]["evidence_refs"])) == len(CRITERIA)
+            and result["revision"] == revision + 1
             and proposal not in ids,
             action,
         )

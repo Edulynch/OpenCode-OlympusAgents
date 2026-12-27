@@ -520,6 +520,8 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
   const prefix = "evospec --client opencode "
   const open = prefix + "session open"
   const status = prefix + "--session OLYMPUS_SESSION status --json"
+  const delegation = prefix + "--session OLYMPUS_SESSION delegation --json"
+  const suffix = "; $code=$LASTEXITCODE; Write-Output $code; exit $code"
   const call = (command, sessionID = "a") => ({
     sessionID, agent: "kovan", id: "tool1", tool: "shell", codemode: false, input: { command },
   })
@@ -541,7 +543,11 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
   await before(diagnostic)
   assert.equal(diagnostic.input.command, "evospec doctor")
   assert.match(await notice(hooks), /Private EvoSpec binding: available/)
-  await assert.rejects(before(call(status)))
+  const missing = /EvoSpec session unavailable/
+  const invalidFormat = /Invalid EvoSpec command format/
+  await assert.rejects(before(call(status)), missing)
+  await assert.rejects(before(call(open + suffix)), invalidFormat)
+  assert.match(await notice(hooks), /Private EvoSpec binding: available/)
   await before(call(open))
   assert.match(await notice(hooks), /Private EvoSpec binding: lost/)
   await assert.rejects(before(call(open)))
@@ -565,10 +571,23 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
   records.get("a").parentID = "root"
   const data = "'{\"reason\":\"CSV\",\"phase\":\"preview\"}' | " + prefix +
     "--session OLYMPUS_SESSION delegation --revision 6 --data - --json"
-  for (const command of [status, data]) {
+  for (const command of [delegation, data, status]) {
+    const compound = call(command + suffix)
+    await assert.rejects(before(compound), error => {
+      assert.match(error.message, invalidFormat)
+      for (const secret of [handle, "CSV", "LASTEXITCODE", "OLYMPUS_SESSION"]) {
+        assert.ok(!error.message.includes(secret))
+      }
+      return true
+    })
+    assert.equal(compound.input.command, command + suffix)
+    assert.match(await notice(hooks), /Private EvoSpec binding: bound/)
     const event = call(command)
     await before(event)
     assert.equal(event.input.command, command.replace("OLYMPUS_SESSION", handle))
+    const result = { content: [{ type: "text", text: "{}" }], output: { exitCode: 0 }, metadata: { exit: 0 } }
+    after({ ...event, status: "completed", result })
+    assert.equal(result.content.at(-1).text, "Olympus shell exit: 0")
   }
   await assert.rejects(before(call(status, "b")))
   assert.match(await notice(hooks), /Private EvoSpec binding: bound/)
@@ -576,7 +595,7 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
   const restarted = await nativeHooks(records)
   assert.match(await notice(restarted), /Private EvoSpec binding: lost/)
   assert.doesNotMatch(await notice(restarted), /evospec doctor/)
-  await assert.rejects(restarted["execute.before"](call(status)))
+  await assert.rejects(restarted["execute.before"](call(status)), missing)
   await assert.rejects(restarted["execute.before"](call(open)))
   for (const command of [open, "echo " + status, status + "; echo other", status + " --session other"]) {
     await assert.rejects(before(call(command)))
@@ -590,7 +609,7 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
   await before(other)
   assert.equal(JSON.parse(finish(other, JSON.stringify({ session: { handle } }))).session.handle, "OLYMPUS_SESSION")
   records.get("root").agent = "atlas"
-  await assert.rejects(before(call(status)))
+  await assert.rejects(before(call(status)), /Worker authority/)
   records.get("root").agent = "kael"
   records.get("a").metadata.olympusAnalysisOnly = true
   await assert.rejects(before(call(status)))

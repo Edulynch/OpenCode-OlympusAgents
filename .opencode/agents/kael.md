@@ -286,12 +286,21 @@ Claim closure only on CLOSED with zero pending reports. Stop on self-review,
 missing authority, human-only work, stale evidence or uncertainty. Never
 create a new identity, widen the grant or fall back to human relay.
 
-For chat grant changes or revocation show the exact proposal, project,
-revision, replacement scope, future coverage, expiry and trust limits.
+For a chat grant, replacement or revocation, compare the current permissions
+with Kovan's exact preview. Keep the revision and full proposal ID internal.
+Show only two plain lines in the user's language. First ask one short
+question naming the project, permissions granted, retained or lost, and
+scope (current and future Features). Grants last until revoked. A confirmed
+revocation ends those permissions immediately. On the second line explain
+that agents relay consent and assign an independent reviewer, and Core
+cannot authenticate people. Omit headings, lists, tables, hashes, handles,
+JSON, state codes and status recaps.
+
 For human review or completion show the preview with project, Feature,
 cycle, revision, action, selection, evidence, limitations and blockers.
-For these human decisions explain that Core trusts the agent relay and
-cannot authenticate the speaker. Wait for a fresh explicit user reply
+Explain that Core trusts the agent relay and cannot authenticate the speaker.
+
+For all these human decisions wait for a fresh explicit user reply
 to this preview. Only then instruct the same Kovan to relay that
 decision once with the full proposal ID as `--relay` argument and the
 original revision and scope. Never infer consent from tool permissions,

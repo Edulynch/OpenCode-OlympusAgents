@@ -93,6 +93,41 @@ def seed(work, env, permissions="review,accept,close"):
     return author, fid
 
 
+def check_grant_previews(inspect, propose):
+    """Check what Kael can compare without relaying either proposed change."""
+    before = inspect()
+    current = before["delegation"]
+    require(
+        current["state"] == "ACTIVE"
+        and set(current["permissions"]) == {"review", "accept", "close"}
+        and current["features"] == "*" and current["expires_at"] is None,
+        "current project grant",
+    )
+    ids = set()
+    for scope in ("review", "revoke"):
+        preview = propose(scope)
+        change = preview["statement"]
+        require(
+            preview["revision"] == change["basis_revision"] == before["revision"]
+            and change["project"] == current["project"]
+            and change["previous"] == current["grant_id"]
+            and preview["proposal_id"] and preview["proposal_id"] not in ids
+            and preview["trust"] and "receipt" not in preview,
+            "grant preview identity",
+        )
+        ids.add(preview["proposal_id"])
+        if scope == "review":
+            require(
+                change["action"] == "grant" and change["permissions"] == ["review"]
+                and change["features"] == "*" and change["expires_at"] is None
+                and change["reviewer"] == "INDEPENDENT_SESSION",
+                "replacement retains review only",
+            )
+        else:
+            require(change["action"] == "revoke" and not change.get("permissions"), "revocation")
+        require(inspect() == before, "preview changed delegation history")
+
+
 def exercise(work, env, limited):
     author, fid = seed(work, env, "review" if limited else "review,accept,close")
     require(
@@ -100,6 +135,11 @@ def exercise(work, env, limited):
         "CSV evidence",
     )
     reviewer = session(work, env)
+    if not limited:
+        check_grant_previews(
+            lambda: call(work, env, reviewer, "delegation"),
+            lambda scope: call(work, env, reviewer, "delegation", "--propose", scope),
+        )
     initial = call(work, env, reviewer, "review", fid)
     require(len(initial["review_feature"]["pending_review_decisions"]) == len(CRITERIA), "report count")
     ids = set()

@@ -186,6 +186,16 @@ are unchanged. Normal agent and project instructions still apply. The
 rule cannot stop a trusted client from rewriting session permissions
 or revoke work already running elsewhere. Atlas delegation stays disabled.
 
+For `SCOPED_WORK`, Veyra and Vera inherit file reads and searches, including
+any narrower project, user or session restrictions. Veyra can look up
+documentation when authorized. Vera keeps web access disabled. Both roles
+deny native session and worktree management, media generation, classification,
+file changes, shell execution and delegation.
+
+These native rules cover named actions. An extension can expose a tool
+under a different name. Review the installed extensions before assigning
+work, or use a fresh `ANALYSIS_ONLY` session for supplied evidence alone.
+
 The native launcher also checks the request to Kael, the Kovan assignment
 and the shell call. Explicit limits such as `no ejecutes nada` or
 `do not execute anything` can force analysis despite a scoped assignment.

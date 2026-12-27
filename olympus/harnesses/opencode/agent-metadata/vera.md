@@ -4,6 +4,21 @@ mode: subagent
 model: "{{opencode_model}}#{{effort}}"
 permissions:
   # Inherit read and search policy so specific user denials remain effective.
+  - action: opencode_session_*
+    resource: "*"
+    effect: deny
+  - action: opencode_worktree_*
+    resource: "*"
+    effect: deny
+  - action: generate_*
+    resource: "*"
+    effect: deny
+  - action: classify
+    resource: "*"
+    effect: deny
+  - action: patch
+    resource: "*"
+    effect: deny
   - action: apply_patch
     resource: "*"
     effect: deny
@@ -14,6 +29,9 @@ permissions:
     resource: "*"
     effect: deny
   - action: edit
+    resource: "*"
+    effect: deny
+  - action: write
     resource: "*"
     effect: deny
   - action: shell

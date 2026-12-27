@@ -186,6 +186,26 @@ function Check([string]$id, [bool]$valid, [string]$evidence = '') {
     Save-QualificationReceipt
 }
 
+function Invoke-QualificationDiscovery([ValidateSet('agents','plugins')][string]$Query) {
+    # An unrelated OpenCode profile can already own the managed service port.
+    $arguments = if ($Query -eq 'agents') { @('debug','agents') } else { @('plugin','list') }
+    $PSNativeCommandUseErrorActionPreference = $false
+    try {
+        $stdout = & opencode @arguments --standalone 2>$null | Out-String
+        $code = $LASTEXITCODE
+    } catch {
+        throw "OPENCODE_DISCOVERY_FAILED: could not run $Query."
+    }
+    if ($code -ne 0) { throw "OPENCODE_DISCOVERY_FAILED: $Query exited with code $code." }
+    if ($Query -eq 'plugins') { return $stdout }
+
+    # Never echo the runtime configuration or parser diagnostics in CI logs.
+    try { $agents = ConvertFrom-Json -InputObject $stdout -Depth 100 -NoEnumerate -ErrorAction Stop }
+    catch { throw 'OPENCODE_DISCOVERY_INVALID: expected a JSON agent list.' }
+    if ($agents -isnot [array]) { throw 'OPENCODE_DISCOVERY_INVALID: expected a JSON agent list.' }
+    return ,$agents
+}
+
 function New-Target([string]$name) {
     $target = Join-Path $run $name
     [IO.Directory]::CreateDirectory($target) | Out-Null
@@ -386,9 +406,22 @@ try {
         [IO.Directory]::CreateDirectory($mockBin) | Out-Null
         $fixtureMock = Join-Path $PSScriptRoot 'fixtures/opencode.ps1'
         if (-not (Test-Path -LiteralPath $fixtureMock -PathType Leaf)) { throw 'OPENCODE_STUB_MISSING' }
-        Copy-Item -LiteralPath $fixtureMock -Destination (Join-Path $mockBin 'opencode.ps1') -Force
+        $mockScript = Join-Path $mockBin 'opencode.ps1'
         [IO.File]::WriteAllText((Join-Path $mockBin 'opencode.cmd'), "@echo off`r`npwsh -NoProfile -File `"%~dp0opencode.ps1`" %*`r`nexit /b %ERRORLEVEL%`r`n", [Text.Encoding]::ASCII)
         $env:PATH = $mockBin + [IO.Path]::PathSeparator + $env:PATH
+        # Exercise both standalone commands with an unusable response before
+        # installing the normal fixture. Only the exit code should be reported.
+        [IO.File]::WriteAllText($mockScript, @'
+if (($args -join ' ') -notin @('debug agents --standalone','plugin list --standalone')) { exit 64 }
+Write-Output 'private non-JSON output'
+exit 23
+'@, $utf8)
+        foreach ($query in 'agents','plugins') {
+            $failure = $null
+            try { $null = Invoke-QualificationDiscovery $query } catch { $failure = $_.Exception.Message }
+            Check "R0_DISCOVERY_FAILURE_$query" ($failure -ceq "OPENCODE_DISCOVERY_FAILED: $query exited with code 23.")
+        }
+        Copy-Item -LiteralPath $fixtureMock -Destination $mockScript -Force
         Write-Output 'RUNTIME_OPEN_CODE: local stub responses; no live OpenCode session or authority smoke.'
     }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -501,11 +534,11 @@ try {
 
         Push-Location $target
         try {
-            $agents = (& opencode debug agents 2>&1 | Out-String) | ConvertFrom-Json -Depth 100
-            Check 'R3_EFFECTIVE_AGENTS' ($LASTEXITCODE -eq 0 -and @($agents | Where-Object id -in $currentRoles).Count -eq 6 -and
+            $agents = Invoke-QualificationDiscovery agents
+            Check 'R3_EFFECTIVE_AGENTS' (@($agents | Where-Object id -in $currentRoles).Count -eq 6 -and
                 @($agents | Where-Object id -in @('maintenance','sorin','aegis','orin','argus','helios','nox','thales')).Count -eq 0)
-            $plugins = (& opencode plugin list 2>&1 | Out-String)
-            Check 'R9_HUD_DISCOVERY' ($LASTEXITCODE -eq 0 -and $plugins -match 'olympus-activity')
+            $plugins = Invoke-QualificationDiscovery plugins
+            Check 'R9_HUD_DISCOVERY' ($plugins -match 'olympus-activity')
         } finally { Pop-Location }
         $expected = @{
             kael=@('gpt-6-luna', 'medium','primary'); atlas=@('gpt-6.3-astra', 'low','all')
@@ -526,7 +559,7 @@ try {
         Write-Output 'REVALIDATION_START: R4_PERMISSION_CHECKS (R1-R4 discovery gates already collected; no gate assertions rerun).'
         if ($first.Code -ne 0) { throw 'Fixture setup failed while restoring permission check context.' }
         Push-Location $target
-        try { $agents = (& opencode debug agents 2>&1 | Out-String) | ConvertFrom-Json -Depth 100; if ($LASTEXITCODE -ne 0) { throw 'OpenCode stub fixture setup failed.' } }
+        try { $agents = Invoke-QualificationDiscovery agents }
         finally { Pop-Location }
     }
     $k = @($agents | Where-Object id -eq kovan)[0]

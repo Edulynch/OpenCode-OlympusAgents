@@ -104,43 +104,75 @@ def _preferences():
                  for path in (config, config.with_name("profiles.json")))
 
 
+def _windows_processes():
+    """Snapshot parent IDs and accessible executable paths without a shell or WMI."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    class Entry(ctypes.Structure):  # PROCESSENTRY32W
+        _fields_ = [
+            ("size", w.DWORD), ("usage", w.DWORD), ("pid", w.DWORD),
+            ("heap", ctypes.c_size_t), ("module", w.DWORD), ("threads", w.DWORD),
+            ("parent", w.DWORD), ("priority", w.LONG), ("flags", w.DWORD),
+            ("name", w.WCHAR * w.MAX_PATH),
+        ]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateToolhelp32Snapshot.argtypes = (w.DWORD, w.DWORD)
+    kernel.CreateToolhelp32Snapshot.restype = w.HANDLE
+    kernel.Process32FirstW.argtypes = kernel.Process32NextW.argtypes = (w.HANDLE, ctypes.POINTER(Entry))
+    kernel.OpenProcess.argtypes = (w.DWORD, w.BOOL, w.DWORD)
+    kernel.OpenProcess.restype = w.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = (w.HANDLE, w.DWORD, w.LPWSTR, w.LPDWORD)
+    kernel.CloseHandle.argtypes = (w.HANDLE,)
+    snapshot = kernel.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot == w.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        entry = Entry(ctypes.sizeof(Entry))
+        path = ctypes.create_unicode_buffer(32768)
+        more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            handle = kernel.OpenProcess(0x1000, False, entry.pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if handle:
+                try:
+                    size = w.DWORD(len(path))
+                    if kernel.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size)):
+                        yield entry.pid, entry.parent, Path(path.value)
+                finally:
+                    kernel.CloseHandle(handle)
+            more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+        if ctypes.get_last_error() != 18:  # ERROR_NO_MORE_FILES
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(snapshot)
+
+
+def _other_users(tool, launcher, processes):
+    parent = None
+    matches = {}
+    for pid, ppid, path in processes:
+        if pid == os.getpid():
+            parent = ppid
+        elif path == launcher or path.is_relative_to(tool):
+            matches[pid] = (ppid, path)
+    if parent is None:
+        raise UpdateError("Cannot identify the Windows updater process.")
+    # Only this invocation's venv redirector and uv launcher are exempt.
+    if parent in matches and matches[parent][1] == tool / "Scripts/python.exe":
+        parent, _ = matches.pop(parent)
+    if parent in matches and matches[parent][1] == launcher:
+        del matches[parent]
+    return [f"PID {pid} ({path.name})" for pid, (_, path) in sorted(matches.items())]
+
+
 def _windows_users(tool, launcher):
-    """Return other executables in this uv installation, never their arguments."""
     if os.name != "nt":
         return []
-    # The uv launcher and the venv redirector can both be parents of the
-    # running Python process. Exclude only this invocation's launch chain.
-    powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    query = r"""
-$ErrorActionPreference = 'Stop'
-$rows = Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,ExecutablePath
-$self = $rows | Where-Object ProcessId -eq $env:OLYMPUS_UPDATE_PID
-if (!$self) { throw 'Missing updater' }
-$parent = $rows | Where-Object ProcessId -eq $self.ParentProcessId
-$skip = @($self.ProcessId)
-if ($parent.ExecutablePath -eq $env:OLYMPUS_UPDATE_PYTHON) {
-    $skip += $parent.ProcessId
-    $parent = $rows | Where-Object ProcessId -eq $parent.ParentProcessId
-}
-if ($parent.ExecutablePath -eq $env:OLYMPUS_UPDATE_BIN) { $skip += $parent.ProcessId }
-foreach ($row in $rows) {
-    $path = $row.ExecutablePath
-    if (!$path -or $row.ProcessId -in $skip) { continue }
-    if ($path -eq $env:OLYMPUS_UPDATE_BIN -or $path.StartsWith($env:OLYMPUS_UPDATE_DIR, 'OrdinalIgnoreCase')) {
-        $name = [IO.Path]::GetFileName($path) -replace '[^a-zA-Z0-9_.-]', '_'
-        "PID $($row.ProcessId) ($name)"
-    }
-}
-"""
-    env = dict(os.environ, OLYMPUS_UPDATE_PID=str(os.getpid()), OLYMPUS_UPDATE_BIN=str(launcher),
-               OLYMPUS_UPDATE_DIR=str(tool) + os.sep, OLYMPUS_UPDATE_PYTHON=str(tool / "Scripts/python.exe"),
-               PSModulePath=str(powershell.parent / "Modules"))
     try:
-        result = subprocess.run([powershell, "-NoProfile", "-NonInteractive", "-Command", query],
-                                env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=10, check=True)
-    except (OSError, subprocess.SubprocessError) as error:
+        return _other_users(tool, launcher, _windows_processes())
+    except OSError as error:
         raise UpdateError("Cannot check Windows processes using this installation.") from error
-    return result.stdout.decode("ascii").splitlines()
 
 
 def _wait_for_users(tool, launcher, wait, notify=None):

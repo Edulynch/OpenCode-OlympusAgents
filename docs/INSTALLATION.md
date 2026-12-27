@@ -49,7 +49,7 @@ olympus update --execute --wait 300
 The wait budget (1 to 86400 seconds) covers contention across both checks.
 Process inspection and the update itself take additional time. The updater
 never terminates other processes. If the budget expires or you interrupt the
-wait, the launcher stays in place. The check uses Windows PowerShell and CIM
+wait, the launcher stays in place. The check uses the Windows process API
 and only sees accessible executable paths. Other file locks or a process
 starting during activation can still require recovery.
 

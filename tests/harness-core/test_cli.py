@@ -609,6 +609,24 @@ class SliceA(unittest.TestCase):
             execute.assert_called_once_with("v1.0.0", "v1.0.1", wait=3, notify=None)
             self.assertEqual(json.loads(output.getvalue())["data"]["execution"], "verified")
 
+    def test_slice_a_update_only_exempts_its_own_launcher_chain(self):
+        from olympus import updater
+
+        tool = self.target / "tools" / "olympusagents"
+        launcher = self.target / "bin" / "olympus.exe"
+        redirector = tool / "Scripts/python.exe"
+        rows = [
+            (1, 0, launcher), (2, 1, redirector), (3, 2, self.target / "base/python.exe"),
+            (4, 0, launcher), (5, 4, redirector), (6, 0, tool.with_name("olympusagents-old") / "python.exe"),
+            (7, 0, self.target / "other/olympus.exe"),
+        ]
+        with mock.patch.object(updater.os, "getpid", return_value=3):
+            self.assertEqual(updater._other_users(tool, launcher, reversed(rows)),
+                             ["PID 4 (olympus.exe)", "PID 5 (python.exe)"])
+            self.assertEqual(updater._other_users(tool, launcher, [(3, 1, redirector), rows[0]]), [])
+            with self.assertRaisesRegex(updater.UpdateError, "Cannot identify"):
+                updater._other_users(tool, launcher, [])
+
     def test_slice_a_update_wait_can_finish_time_out_or_be_interrupted(self):
         from olympus import updater
 

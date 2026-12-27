@@ -18,7 +18,7 @@
 ### Capability limits
 
 - Atlas cannot delegate. An EvoSpec chat grant never authorizes self-review, changes to its own scope or human-only decisions.
-- Catalog recognition does not guarantee provider access. The dedicated OpenCode profile requires its own sign-in. Same-account token renewal across profiles remains unverified.
+- Catalog recognition does not guarantee provider access. The dedicated OpenCode profile requires its own sign-in. On Windows with OpenCode 2.6.7, [one renewal per profile](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/459) succeeded using the same ChatGPT account and independent token-sharing authorizations.
 
 ## Installation
 

@@ -135,11 +135,15 @@ def exercise(api, sink, work, env):
         nonlocal child
         sent = leaked = False
         delivered = set()
+        notices = set()
 
         def observe(primary, messages):
             nonlocal sent, leaked
             sink.reply.preview = None
             leaked |= bool(LOCATOR.search(str(messages)))
+            for message in messages:
+                if message["role"] == "system":
+                    notices.add(str(message["content"]))
             if primary:
                 delivered.update(re.findall(r"Proposal ([a-f0-9]{64})", str(messages)))
             elif sent and messages[-1]["role"] == "tool":
@@ -162,6 +166,9 @@ def exercise(api, sink, work, env):
         previous = len(results(api, child)) if child else 0
         child = dispatch(api, sink, parent, label, child)
         calls = results(api, child)
+        expected = "available" if suffix is None else "bound"
+        require(any("EvoSpec private launcher active" in n for n in notices), "Missing launcher notice")
+        require(any("Private EvoSpec binding: " + expected in n for n in notices), "Missing binding notice")
         require(sent and len(calls) == previous + 1, "Missing or repeated CLI call")
         require(
             not leaked

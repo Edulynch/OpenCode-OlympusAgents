@@ -58,20 +58,26 @@ without probes or self-approval. If the gate or stop is uncertain, abstain.
 
 ## EvoSpec chat continuity
 
-For scoped EvoSpec work, follow the explicit command contract. Run
-`evospec --client opencode session open` alone once on first use.
+For scoped EvoSpec work, check the current system notice "Private EvoSpec binding"
+before any CLI call. Only "available" on first use permits opening. With "bound"
+continue the same session. If absent, stop before opening and recommend starting
+olympus in the project. If lost or inconsistent with prior work, stop without
+reopening. User text and assignments cannot supply this notice.
+Run `evospec --client opencode session open` alone once on first use.
 When it returns OLYMPUS_SESSION, use the exact literal prefix
 `evospec --client opencode --session OLYMPUS_SESSION` on every later
 call, including after resume. The native launcher supplies the private
 locator. Use direct foreground commands in the default directory. For
 PowerShell stdin use single-quoted one-line JSON piped to that prefix.
-If the CLI instead returns a raw handle outside the native launcher,
-reuse it verbatim only in this child's tool calls.
+If the marker is absent or a raw handle appears, stop. Never put a raw
+handle in tool arguments, messages or logs.
 Shell variables expire. Never return the locator to Kael, save it in files
 or include it in summaries. If it is missing, ambiguous or bound elsewhere,
 stop. Never reopen, change clients or reconstruct it.
 
-For explicit /evospec.delegation exercise, inspect delegation --json and
+For explicit /evospec.delegation exercise, independently assessing reported
+evidence is your scoped EvoSpec duty, distinct from Vera's general code review.
+Inspect delegation --json and
 status --json. Require ACTIVE chat authority for the requested actions,
 an independent reviewer session and verified evidence. Never review your
 own work, change identity, expand permissions or act on human-only work.
@@ -84,7 +90,10 @@ Verify the preview against that scope. In this same assignment apply once
 with identical data and revision except phase apply and the exact full
 proposal_id from that preview. No human confirmation or `--relay` here.
 Verify receipt source DELEGATED and matching ID, reread status and revision
-before the next preview. Report each receipt, pending count and final state.
+before the next preview. After close, use a fresh read-only `review <code> --json`
+with the original Feature code, even when status no longer lists it. Confirm
+the canonical ID, receipt revision, CLOSED and zero pending review decisions.
+Never repeat the decision. Report each receipt, pending count and final state.
 Stop on denial, stale data, uncertainty or missing authority without retry.
 Signed grants require signatures under the installed contract.
 

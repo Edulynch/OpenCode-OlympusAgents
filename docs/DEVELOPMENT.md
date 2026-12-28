@@ -668,16 +668,20 @@ v0.16.1 introduces the uv-managed CLI, following the pre-uv v0.15.5 release.
 Public Fast Install selects the latest immutable published stable release; source
 qualification alone does not establish public availability or lifecycle.
 
-Run `python -B tests/uv_distribution.py` for the real-uv local-source lifecycle
-fixture. It uses disposable tool/config directories and synthetic old/new
-source versions; it is not a public-release or latest-endpoint test.
-`python -B tests/uv_migration.py` is the Linux-only side-by-side qualification:
-it installs the candidate with separate `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR`
-paths, puts the new bin first on the process-local `PATH`, and verifies that
-the authentic v0.15.5 launcher, package, user settings, and global resources
-remain unchanged. It verifies those resources using the matching v0.15.5
-source; it does not migrate them. This transition does not require v0.11.1 or
-any earlier CLI release.
+Choose the fixture by the guarantee under review. All three use disposable
+roots. Public release verification remains a separate gate.
+
+| Guarantee | Local check | What it establishes |
+| --- | --- | --- |
+| Current uv lifecycle and recovery | [`python -B tests/uv_distribution.py`](../tests/uv_distribution.py) | Real uv installs local source versions. The self-update case forces a refresh failure, verifies rollback, then retries the update and checks personal data. |
+| [Linux side-by-side transition](INSTALLATION.md#one-time-linux-cli-transition-from-v0155) | [`python -B tests/uv_migration.py`](../tests/uv_migration.py) | Separate uv tool and bin directories select the candidate via process-local `PATH`. The pre-uv launcher, package, settings and resources remain intact and verifiable with their original source. |
+| Historical inventory and current installer safety | [`python -B -m unittest discover -s tests/harness-core -p test_global_linux.py -v`](../tests/harness-core/test_global_linux.py) on Linux | Read-only diagnostics require the exact historical manifest and inventory. Separate cases cover rejected inventories, ownership, locks, pending transactions, ACL checks and recovery. |
+
+The two Linux checks need the v0.15.5 Git object pinned in
+[`fast.yml`](../.github/workflows/fast.yml). Keep the source available in
+each independent job. Launcher coexistence cannot establish that diagnostics
+reject a mismatched inventory. Neither check authorizes an in-place migration
+of old manifests or requires a release earlier than v0.15.5.
 
 ## Managed installation and recovery
 

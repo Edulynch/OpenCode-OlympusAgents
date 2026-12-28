@@ -1768,27 +1768,6 @@ def _operate(source: Path, version: str, commit: str, operation: str, *,
                 raise GlobalInstallError(f"Global writer lock identity became unconfirmed: {error}", 4) from error
 
 
-def _preflight_force_update(source: Path, *, version: str, commit: str) -> None:
-    """Inspect global targets before a coordinated CLI force mutation."""
-    candidate = _candidate(source, version, commit)
-    root, root_identity = _resolve_root(create=False)
-    _check_roots(candidate.source, root)
-    lock = _existing_lock(root, root_identity)
-    if lock is None:
-        raise GlobalInstallError("Force preflight requires the existing stable global writer lock.", 4)
-    try:
-        _verify_root(root, root_identity)
-        if config_apply_transaction.pending(root):
-            raise GlobalInstallError("A pending global transaction blocks force repair.")
-        changes = _build_install(root, candidate, update=True, force=True)
-        _force_acl_preflight(root, root_identity, changes)
-    finally:
-        try:
-            source_edit._release_lock(lock)
-        except source_edit.LockError as error:
-            raise GlobalInstallError(f"Global writer lock identity is unconfirmed: {error}", 4) from error
-
-
 def install(source: Path, *, version: str = "local", commit: str = "unknown") -> LifecycleOutcome:
     """Install one staged source, refusing collisions or an unrequested transition."""
     return _operate(source, version, commit, "install")

@@ -97,7 +97,7 @@ Si le pides que corrija la API, podrías recibir mensajes como estos según el r
 | **⚖️ Vera** | Revisora | Detecta errores y regresiones. | gpt-6-luna · high |
 | **🛡️ Talos** | Centinela | Evalúa riesgos de seguridad. | gpt-6.3-astra · low |
 
-**En el código actual**, elige [Lite, Plus, Pro o Premium](docs/guide/perfiles-de-modelos.md)
+**En el código actual**, elige [Lite, Plus, Pro, Premium o Ultra](docs/guide/perfiles-de-modelos.md)
 para los seis agentes en Studio o desde la terminal. `olympus profiles list` muestra el equipo global.
 `olympus profiles plus` permite revisar Plus y `olympus profiles plus --execute` lo aplica.
 Plus es el [equipo predeterminado](olympus/core/models.toml). Los ajustes explícitos tienen prioridad.

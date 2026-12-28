@@ -33,14 +33,14 @@ function Install([string]$root, [string]$target) {
         $env:PATH = $oldPath
     }
 }
-$expected = @{ kael='gpt-6-luna#medium'; atlas='gpt-6.3-astra#low'; talos='gpt-6.3-astra#low'; veyra='gpt-6.3-astra#low'; kovan='gpt-6-luna#high'; vera='gpt-6-luna#high' }
+$expected = @{ kael='gpt-6.2-sol#medium'; atlas='gpt-6.2-sol#high'; talos='gpt-6-luna#high'; veyra='gpt-6-luna#low'; kovan='gpt-6-luna#medium'; vera='gpt-6-luna#high' }
 try {
     [IO.Directory]::CreateDirectory($run) | Out-Null
     if ($QualificationSlice -ne 'Runtime') {
     $t = [IO.File]::ReadAllText((Join-Path $source '.opencode/agents/talos.md'))
     $k = [IO.File]::ReadAllText((Join-Path $source '.opencode/agents/kael.md'))
     Check TA1 ($t -match '(?m)^mode: subagent\r?$')
-    Check TA2 ($t -match 'model: openai/gpt-6.3-astra#low')
+    Check TA2 ($t -match 'model: openai/gpt-6-luna#high')
     Check TA3 ($k -match '(?s)action: subagent\s+resource: talos\s+effect: allow')
     foreach ($pair in @(@('TA4','shell'),@('TA5','edit'),@('TA6','subagent'))) { Check $pair[0] ($t -match ('(?s)action: ' + $pair[1] + '\s+resource: "\*"\s+effect: deny')) }
     Check TA7 (@('read','glob','grep','list','lsp' | Where-Object { $t -notmatch ('(?s)action: ' + $_ + '\s+resource: "\*"\s+effect: deny') }).Count -eq 0)

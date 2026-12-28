@@ -6,21 +6,22 @@ Elige un equipo de seis agentes para OpenCode. Cada perfil fija el modelo y el
 razonamiento de cada rol hasta que decidas cambiarlos. Todos conservan las mismas
 responsabilidades y permisos. Atlas sigue en modo de solo lectura y sin delegación.
 
-## Lite, Plus, Pro y Premium
+## Lite, Plus, Pro, Premium y Ultra
 
-La matriz usa **Luna** (`openai/gpt-6-luna`) y **Astra** (`openai/gpt-6.3-astra`).
-Cada celda indica el modelo y el nivel de razonamiento.
+**Plus** es el perfil predeterminado. La matriz usa **Luna** (`openai/gpt-6-luna`),
+**Sol** (`openai/gpt-6.2-sol`) y **Astra** (`openai/gpt-6.3-astra`).
+Cada celda indica el modelo y el esfuerzo de razonamiento.
 
-| Rol | Lite | Plus | Pro | Premium |
-| --- | --- | --- | --- | --- |
-| Kael | Luna medium | Luna medium | Astra low | Astra low |
-| Atlas | Astra low | Astra low | Astra low | Astra low |
-| Kovan | Luna high | Luna high | Luna high | Astra medium |
-| Veyra | Luna max | Astra low | Astra low | Astra low |
-| Vera | Luna high | Luna high | Luna high | Astra low |
-| Talos | Luna low | Astra low | Astra low | Astra low |
+| Rol | Lite | Plus | Pro | Premium | Ultra |
+| --- | --- | --- | --- | --- | --- |
+| Kael | Luna medium | Sol medium | Sol medium | Astra medium | Astra medium |
+| Atlas | Luna xhigh | Sol high | Astra high | Astra xhigh | Astra xhigh |
+| Kovan | Luna medium | Luna medium | Luna medium | Sol medium | Astra medium |
+| Veyra | Luna low | Luna low | Luna low | Sol low | Astra low |
+| Vera | Luna high | Luna high | Sol high | Sol xhigh | Astra high |
+| Talos | Luna high | Luna high | Luna high | Sol high | Astra high |
 
-En el código actual, comprueba que `olympus profiles --help` incluya `lite`. Desde el
+En el código actual, comprueba que `olympus profiles --help` incluya `ultra`. Desde el
 repositorio con Python 3.11+ puedes usar `python -B -m olympus` en lugar de `olympus`.
 La terminal funciona sin Node.js. Los dos comandos siguientes son de solo lectura.
 
@@ -29,7 +30,7 @@ olympus profiles list
 olympus profiles plus
 ```
 
-Sustituye `plus` por `lite`, `pro` o `premium`. La vista previa muestra los seis
+Sustituye `plus` por `lite`, `pro`, `premium` o `ultra`. La vista previa muestra los seis
 roles y cuáles cambiarían. También admite `--dry-run`. Puedes añadir `--json`
 para obtener los datos en un script. Si el catálogo local no reconoce un modelo,
 comprueba tu acceso antes de aplicar. Olympus conserva el identificador exacto.
@@ -139,8 +140,8 @@ Studio consulta las versiones en GitHub y los modelos en OpenCode sin enviar men
 
 ## Perfiles de modelos en Studio
 
-Elige **Lite**, **Plus**, **Pro** o **Premium** en la sección **Perfiles oficiales**.
-Los cuatro excluyen Fast y Persistent. En Premium puedes ajustar solo el
+Elige **Lite**, **Plus**, **Pro**, **Premium** o **Ultra** en la sección **Perfiles oficiales**.
+Los cinco excluyen Fast y Persistent. En Lite y Ultra puedes ajustar solo el
 razonamiento de cada agente. Usa **Duplicar**
 para personalizar una copia. Si ya tenías una copia llamada, por ejemplo, Plus,
 conserva su nombre y el perfil integrado aparece como **Plus (Olympus 1)**.
@@ -192,6 +193,6 @@ olympus doctor --scope global
 - 🔧 Si el cambio quedó a medias, corrige el error y repite el bloque o [restaura los valores predeterminados](#restaurar-valores-predeterminados).
   Si la CLI indica una recuperación pendiente, sigue la [guía de instalación](../INSTALLATION.md) antes de continuar.
 
-🧪 Los cuatro perfiles se comprobaron en Windows con una instalación desechable y
+🧪 Los cinco perfiles se comprobaron en Windows con una instalación desechable y
 Studio en modo temporal. Las pruebas locales verifican las asignaciones y los
 archivos de los agentes. El acceso al proveedor requiere una comprobación aparte.

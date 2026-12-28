@@ -288,12 +288,12 @@ function Get-OpenCodeDiagnostics([string]$Repo) {
 
 function Assert-ModelMapping($Agents) {
     $expected = [ordered]@{
-        'atlas' = @('gpt-6.3-astra', 'low', 'primary')
-        'kael' = @('gpt-6-luna', 'medium', 'primary')
-        'kovan' = @('gpt-6-luna', 'high', 'subagent')
-        'talos' = @('gpt-6.3-astra', 'low', 'subagent')
+        'atlas' = @('gpt-6.2-sol', 'high', 'primary')
+        'kael' = @('gpt-6.2-sol', 'medium', 'primary')
+        'kovan' = @('gpt-6-luna', 'medium', 'subagent')
+        'talos' = @('gpt-6-luna', 'high', 'subagent')
         'vera' = @('gpt-6-luna', 'high', 'subagent')
-        'veyra' = @('gpt-6.3-astra', 'low', 'subagent')
+        'veyra' = @('gpt-6-luna', 'low', 'subagent')
     }
     foreach ($id in $expected.Keys) {
         $agent = Get-Agent $Agents $id
@@ -620,12 +620,12 @@ try {
             Assert-Condition (-not (Test-Path -LiteralPath (Join-Path $repo $relative))) ('Retired manifest-owned agent remains: ' + $relative) 'BOOTSTRAP_BUG'
         }
         $expectedModels = [ordered]@{
-            atlas = 'openai/gpt-6.3-astra#low'
-            kael = 'openai/gpt-6-luna#medium'
-            kovan = 'openai/gpt-6-luna#high'
-            talos = 'openai/gpt-6.3-astra#low'
+            atlas = 'openai/gpt-6.2-sol#high'
+            kael = 'openai/gpt-6.2-sol#medium'
+            kovan = 'openai/gpt-6-luna#medium'
+            talos = 'openai/gpt-6-luna#high'
             vera = 'openai/gpt-6.1-sol#high'
-            veyra = 'openai/gpt-6.3-astra#low'
+            veyra = 'openai/gpt-6-luna#low'
         }
         foreach ($role in $expectedModels.Keys) {
             $agentPath = Join-Path $repo ".opencode/agents/$role.md"

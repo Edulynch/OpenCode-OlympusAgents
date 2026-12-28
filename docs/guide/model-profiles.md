@@ -6,21 +6,22 @@ Choose a six-agent OpenCode team. Each preset fixes the model and reasoning
 effort for every role until you change them. Responsibilities and permissions
 stay the same. Atlas remains read-only with delegation disabled.
 
-## Lite, Plus, Pro and Premium
+## Lite, Plus, Pro, Premium and Ultra
 
-The matrix uses **Luna** (`openai/gpt-6-luna`) and **Astra** (`openai/gpt-6.3-astra`).
+**Plus** is the default. The matrix uses **Luna** (`openai/gpt-6-luna`),
+**Sol** (`openai/gpt-6.2-sol`) and **Astra** (`openai/gpt-6.3-astra`).
 Each cell shows the model and reasoning effort.
 
-| Role | Lite | Plus | Pro | Premium |
-| --- | --- | --- | --- | --- |
-| Kael | Luna medium | Luna medium | Astra low | Astra low |
-| Atlas | Astra low | Astra low | Astra low | Astra low |
-| Kovan | Luna high | Luna high | Luna high | Astra medium |
-| Veyra | Luna max | Astra low | Astra low | Astra low |
-| Vera | Luna high | Luna high | Luna high | Astra low |
-| Talos | Luna low | Astra low | Astra low | Astra low |
+| Role | Lite | Plus | Pro | Premium | Ultra |
+| --- | --- | --- | --- | --- | --- |
+| Kael | Luna medium | Sol medium | Sol medium | Astra medium | Astra medium |
+| Atlas | Luna xhigh | Sol high | Astra high | Astra xhigh | Astra xhigh |
+| Kovan | Luna medium | Luna medium | Luna medium | Sol medium | Astra medium |
+| Veyra | Luna low | Luna low | Luna low | Sol low | Astra low |
+| Vera | Luna high | Luna high | Sol high | Sol xhigh | Astra high |
+| Talos | Luna high | Luna high | Luna high | Sol high | Astra high |
 
-In the current source, check that `olympus profiles --help` includes `lite`. From
+In the current source, check that `olympus profiles --help` includes `ultra`. From
 the repository with Python 3.11+ you can use `python -B -m olympus` in place of
 `olympus`. The terminal works without Node.js. Both commands below are read-only.
 
@@ -29,7 +30,7 @@ olympus profiles list
 olympus profiles plus
 ```
 
-Replace `plus` with `lite`, `pro` or `premium`. The preview shows the six assignments
+Replace `plus` with `lite`, `pro`, `premium` or `ultra`. The preview shows the six assignments
 and which roles would change. It also accepts `--dry-run`. Add `--json` for scripts.
 If the local catalog does not recognize a model, check your access before applying.
 Olympus keeps the exact model ID.
@@ -147,8 +148,8 @@ Studio checks GitHub for OlympusAgents updates and reads OpenCode's model list w
 
 ## Model presets in Studio
 
-Choose **Lite**, **Plus**, **Pro** or **Premium** under **Official profiles**.
-All four exclude Fast and Persistent. Premium lets you adjust only
+Choose **Lite**, **Plus**, **Pro**, **Premium** or **Ultra** under **Official profiles**.
+All five exclude Fast and Persistent. Lite and Ultra let you adjust only
 the reasoning effort for each role. Use
 **Duplicate** to customize a copy. If you already had a personal profile
 named Plus, for example, it keeps its name and the built-in preset appears as
@@ -200,6 +201,6 @@ olympus doctor --scope global
 - 🔧 If the switch stops midway, fix the error and repeat the block or [restore defaults](#restore-defaults).
   If the CLI reports pending recovery, follow the [installation guide](../INSTALLATION.md) before continuing.
 
-🧪 All four presets were checked on Windows using a disposable installation and
+🧪 All five presets were checked on Windows using a disposable installation and
 Studio's sandbox. Local checks cover assignments and agent files. Provider
 access requires separate verification.

@@ -77,7 +77,7 @@ class StudioOperations(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call("delete", revision=first["revision"], name="Revisión")
         for name in (" revisión ", "revisión", "lite", "PLUS", "Pro",
-                     "premium", "__proto__", "x\ny"):
+                     "premium", "ultra", "__proto__", "x\ny"):
             with self.assertRaises(ValueError):
                 self.call("save", revision=saved["revision"], team=team, name=name)
         renamed = self.call("save", revision=saved["revision"], name="Trabajo", team=team, replace="Revisión")
@@ -88,13 +88,13 @@ class StudioOperations(unittest.TestCase):
     def test_existing_personal_names_survive_new_presets(self):
         team = self.call("load")["current"]
         path = self.folder / "profiles.json"
-        saved = dict.fromkeys(("lite", "Lite (Olympus 1)", "PLUS", "Pro", "Premium"), team)
+        saved = dict.fromkeys(("lite", "Lite (Olympus 1)", "PLUS", "Pro", "Premium", "Ultra"), team)
         path.write_text(json.dumps({"schema_version": 1, "profiles": saved}))
         before = path.read_bytes()
         data = self.call("load")
         self.assertEqual(data["saved"], saved)
         originals = profiles.templates(ROOT)
-        for name in ("Lite", "Plus", "Pro", "Premium"):
+        for name in ("Lite", "Plus", "Pro", "Premium", "Ultra"):
             label = f"{name} (Olympus {2 if name == 'Lite' else 1})"
             self.assertNotIn(name, data["templates"])
             self.assertEqual(data["templates"][label], originals[name])

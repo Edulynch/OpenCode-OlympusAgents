@@ -7,6 +7,7 @@ import {
   CircleAlert,
   CirclePlus,
   Copy,
+  Crown,
   Ellipsis,
   Feather,
   Gem,
@@ -39,6 +40,7 @@ const presetIcons = new Map([
   ['Plus', CirclePlus],
   ['Pro', Rocket],
   ['Premium', Gem],
+  ['Ultra', Crown],
 ])
 // Studio adds a suffix to a built-in label when a personal profile already uses it.
 const templateName = (label: string) => label.split(' (Olympus ')[0]
@@ -434,9 +436,9 @@ function App() {
 
   const presets = Object.keys(state.templates)
   const preset = presets.includes(selection)
-  const premium = preset && templateName(selection) === 'Premium'
+  const fixedModel = preset && ['Lite', 'Ultra'].includes(templateName(selection))
   const variantsFor = (id: string) => catalog?.models[id]?.filter((v) => !preset || !excludedFromPreset(v))
-  const models = premium ? [] : Object.keys(catalog?.models ?? {}).filter(
+  const models = fixedModel ? [] : Object.keys(catalog?.models ?? {}).filter(
     (id) => !preset || (!excludedFromPreset(id) && variantsFor(id)?.length),
   ).sort()
   function nav(item: string) {
@@ -464,7 +466,7 @@ function App() {
     const variants = variantsFor(pair.model)
     const options = isModel
       ? models
-      : premium
+      : fixedModel
         ? (variants ?? (catalog?.live ? [] : efforts)).filter((id) => efforts.includes(id))
         : (variants ?? [])
     const values = Array.from(new Set([pair[key], ...options]))
@@ -486,7 +488,7 @@ function App() {
           aria-label={label}
           value={pair[key]}
           title={pair[key]}
-          disabled={!catalog || (premium && isModel)}
+          disabled={!catalog || (fixedModel && isModel)}
           onChange={(event) => change(event.target.value)}
         >
           {values.map((id) => (
@@ -629,7 +631,7 @@ function App() {
         <p className="text catalog-hint">
           <span aria-live="polite">
             {sandbox ? t.bundled : refreshing ? t.fetching : catalog?.live
-              ? <><strong>{t.catalogLive}</strong> {premium ? t.premiumHint : t.choose}</>
+              ? <><strong>{t.catalogLive}</strong> {fixedModel ? t.fixedModelHint : t.choose}</>
               : t.fallback}
           </span>
           {!sandbox && !refreshing && !catalog?.live && (

@@ -109,8 +109,8 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         if change_kael:
             path = source / "olympus/core/models.toml"
             text = path.read_text(encoding="utf-8")
-            path.write_text(text.replace("[roles.kael]\nfamily = \"luna\"\neffort = \"medium\"",
-                                         "[roles.kael]\nfamily = \"luna\"\neffort = \"high\"", 1), encoding="utf-8")
+            path.write_text(text.replace("[roles.kael]\nfamily = \"sol\"\neffort = \"medium\"",
+                                         "[roles.kael]\nfamily = \"sol\"\neffort = \"high\"", 1), encoding="utf-8")
         return source
 
     def _files(self) -> dict[str, tuple[bytes, int]]:
@@ -670,7 +670,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         self.assertEqual("committed", result.result)
         after_kael = (self.root / "agents/kael.md").read_bytes()
         self.assertNotEqual(before_kael, after_kael)
-        self.assertIn(b"openai/gpt-6-luna#high", after_kael)
+        self.assertIn(b"openai/gpt-6.2-sol#high", after_kael)
         manifest = json.loads((self.root / "olympus/orchestrator-install.json").read_text(encoding="utf-8"))
         self.assertEqual(("v1.1.0", "source-two"),
                          (manifest["installed_version"], manifest["installed_from_commit"]))

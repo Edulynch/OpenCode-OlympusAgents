@@ -94,7 +94,7 @@ If you ask Kael to fix the API, here’s what you might hear depending on the ou
 | **⚖️ Vera** | Reviewer | Checks for bugs and regressions. | gpt-6-luna · high |
 | **🛡️ Talos** | Sentinel | Assesses security risks. | gpt-6.3-astra · low |
 
-**In the current source**, choose [Lite, Plus, Pro or Premium](docs/guide/model-profiles.md)
+**In the current source**, choose [Lite, Plus, Pro, Premium or Ultra](docs/guide/model-profiles.md)
 for all six agents in Studio or the terminal. `olympus profiles list` shows the global team.
 Use `olympus profiles plus` to preview Plus and `olympus profiles plus --execute` to apply it.
 Plus is the [default team](olympus/core/models.toml). Explicit overrides take precedence.

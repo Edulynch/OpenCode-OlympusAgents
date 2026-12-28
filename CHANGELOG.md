@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## v0.26.0
+
+### Highlights
+
+- On Windows, the new updater keeps running Olympus terminals on their original package and OpenCode configuration. New launches use the updated release.
+- Studio protects saved profiles and team settings during updates. Reopen an older tab with `olympus ui` before editing the updated team.
+
+### Capability limits
+
+- Upgrading from an older Windows updater requires closing sessions once. Subsequent updates retain packages inside the uv tool directory until removal and require compatible Python, OpenCode and storage versions.
+- Atlas remains read-only with delegation disabled. Linux keeps its existing update workflow.
+
+## Installation
+
+When upgrading from v0.25.x on Windows, close Studio and finish active Olympus work first. Run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For Fast Install, Fast Uninstall and recovery, see the [v0.26.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.26.0/docs/INSTALLATION.md).
+
+## Verify installation
+
+Confirm that `olympus version` reports `v0.26.0`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.26.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+
 ## v0.25.6
 
 ### Highlights

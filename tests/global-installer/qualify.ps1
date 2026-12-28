@@ -840,12 +840,12 @@ try {
         @($rosterManifest.managed_files | ForEach-Object { [string]$_.path } | Sort-Object)
     } else { @() }
     $rosterModels = [ordered]@{
-        atlas = 'openai/gpt-6.3-astra#low'
-        kael = 'openai/gpt-6-luna#medium'
-        kovan = 'openai/gpt-6-luna#high'
-        talos = 'openai/gpt-6.3-astra#low'
+        atlas = 'openai/gpt-6.2-sol#high'
+        kael = 'openai/gpt-6.2-sol#medium'
+        kovan = 'openai/gpt-6-luna#medium'
+        talos = 'openai/gpt-6-luna#high'
         vera = 'openai/gpt-6.1-sol#high'
-        veyra = 'openai/gpt-6.3-astra#low'
+        veyra = 'openai/gpt-6-luna#low'
     }
     $rosterOutputsValid = $null -ne $rosterManifest
     foreach ($role in $rosterModels.Keys) {

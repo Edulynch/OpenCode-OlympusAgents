@@ -298,12 +298,13 @@ class GlobalPreferenceResetChecks:
         roles = ("kael", "atlas", "kovan", "veyra", "vera", "talos")
         luna = "openai/gpt-6-luna#"
         astra = "openai/gpt-6.3-astra#"
-        low = astra + "low"
+        sol = "openai/gpt-6.2-sol#"
         expected = {
-            "Lite": (luna + "medium", low, luna + "high", luna + "max", luna + "high", luna + "low"),
-            "Plus": (luna + "medium", low, luna + "high", low, luna + "high", low),
-            "Pro": (low, low, luna + "high", low, luna + "high", low),
-            "Premium": (low, low, astra + "medium", low, low, low),
+            "Lite": (luna + "medium", luna + "xhigh", luna + "medium", luna + "low", luna + "high", luna + "high"),
+            "Plus": (sol + "medium", sol + "high", luna + "medium", luna + "low", luna + "high", luna + "high"),
+            "Pro": (sol + "medium", astra + "high", luna + "medium", luna + "low", sol + "high", luna + "high"),
+            "Premium": (astra + "medium", astra + "xhigh", sol + "medium", sol + "low", sol + "xhigh", sol + "high"),
+            "Ultra": (astra + "medium", astra + "xhigh", astra + "medium", astra + "low", astra + "high", astra + "high"),
         }
 
         def command(*args):
@@ -335,10 +336,10 @@ class GlobalPreferenceResetChecks:
                 for role, pair in zip(roles, pairs, strict=True):
                     # The entire file, including Atlas's delegation denials, survives except for model#effort.
                     self.assertEqual(agent(role), re.sub(r"(?m)^model: .*?$", f'model: "{pair}"', initial[role]))
-        self.assertFalse(command("premium", "--execute")["changed"])
-        self.assertEqual(command("restore")["assignments"], profiles.templates(source)["Pro"])
-        self.assertTrue(command("restore", "--execute")["changed"])
+        self.assertFalse(command("ultra", "--execute")["changed"])
         self.assertEqual(command("restore")["assignments"], profiles.templates(source)["Premium"])
+        self.assertTrue(command("restore", "--execute")["changed"])
+        self.assertEqual(command("restore")["assignments"], profiles.templates(source)["Ultra"])
         self._reset_cli(source, "doctor", "--scope", "global")
 
     @models_catalog.warning_scope()
@@ -349,14 +350,14 @@ class GlobalPreferenceResetChecks:
         builtins = profiles.templates(source)
         original = profiles.current(source)
         self.assertEqual(original, builtins["Plus"])
-        self.assertEqual(list(builtins), ["Lite", "Plus", "Pro", "Premium"])
+        self.assertEqual(list(builtins), ["Lite", "Plus", "Pro", "Premium", "Ultra"])
         self.assertEqual(profiles.validate(source, original), [])
-        premium = builtins[profiles.PREMIUM]
-        self.assertEqual(set(premium), set(original))
-        self.assertEqual({pair["model"] for pair in premium.values()}, {"openai/gpt-6.3-astra"})
-        self.assertTrue(profiles.apply(source, premium, original))
-        self.assertEqual(profiles.current(source), premium)
-        self.assertTrue(profiles.apply(source, original, premium))
+        ultra = builtins["Ultra"]
+        self.assertEqual(set(ultra), set(original))
+        self.assertEqual({pair["model"] for pair in ultra.values()}, {"openai/gpt-6.3-astra"})
+        self.assertTrue(profiles.apply(source, ultra, original))
+        self.assertEqual(profiles.current(source), ultra)
+        self.assertTrue(profiles.apply(source, original, ultra))
         balanced = builtins["Pro"]
         self.assertTrue(profiles.apply(source, balanced, original))
         self.assertEqual(profiles.current(source), balanced)

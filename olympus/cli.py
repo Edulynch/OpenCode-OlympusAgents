@@ -48,7 +48,7 @@ class RootParser(Parser):
         return "Olympus global CLI  |  " + self.format_usage() + """
   olympus             Open the isolated OpenCode profile
   olympus ui          Open Studio in your browser (alias: studio)
-  olympus profiles    list, restore, --saved NAME, lite, plus, pro, premium
+  olympus profiles    list, restore, --saved NAME, lite, plus, pro, premium, ultra
 
   agents              list, set-model
   <role>              set-model, set-effort, reset-model, reset-effort

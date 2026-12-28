@@ -13,19 +13,19 @@ opencode = "openai/gpt-6.3-astra"
 
 # OpenCode defaults match the Plus preset.
 [roles.kael]
-family = "luna"
+family = "sol"
 effort = "medium"
 
 [roles.atlas]
-family = "astra"
-effort = "low"
+family = "sol"
+effort = "high"
 
 [roles.kovan]
 family = "luna"
-effort = "high"
+effort = "medium"
 
 [roles.veyra]
-family = "astra"
+family = "luna"
 effort = "low"
 
 [roles.vera]
@@ -33,8 +33,8 @@ family = "luna"
 effort = "high"
 
 [roles.talos]
-family = "astra"
-effort = "low"
+family = "luna"
+effort = "high"
 
 # Preserve the independent experimental adapter contract.
 [adapter_roles.codex]

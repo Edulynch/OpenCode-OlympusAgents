@@ -336,13 +336,13 @@ class WebTests(unittest.TestCase):
         with patch.object(profiles.models_catalog, "select_catalog", return_value=(None, catalog)):
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                self.assertEqual(cli.main(["profiles", "premium", "--dry-run", "--json"]), 0)
+                self.assertEqual(cli.main(["profiles", "ultra", "--dry-run", "--json"]), 0)
             self.assertEqual(json.loads(out.getvalue())["data"]["unverified_models"], [astra])
             self.assertEqual(err.getvalue().count(astra), 1)
             catalog["models"][astra] = {"tool_call": True, "reasoning": True, "efforts": ["low"]}
             for mode in ("--dry-run", "--execute"):
                 with self.subTest(mode=mode), contextlib.redirect_stdout(io.StringIO()) as output:
-                    self.assertEqual(cli.main(["profiles", "premium", mode, "--json"]), 1)
+                    self.assertEqual(cli.main(["profiles", "ultra", mode, "--json"]), 1)
                     self.assertEqual(json.loads(output.getvalue())["result"], "failed")
         self.assertFalse(self.settings.parent.exists())
 

@@ -28,18 +28,21 @@ def main():
     roles = sorted({case["role"] for case in cases.values()})
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("configs", nargs="*", type=configuration)
-    parser.add_argument("--premium", action="store_true", help="use Studio's Premium team")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from olympus.profiles import PRESETS
+
+    teams = parser.add_mutually_exclusive_group()
+    teams.add_argument("--profile", choices=PRESETS, type=str.capitalize)
+    teams.add_argument("--premium", dest="profile", action="store_const", const="Premium")
     parser.add_argument("--role", choices=roles)
     parser.add_argument("--full", action="store_true", help="all three cases per role")
     parser.add_argument("--rounds", type=int, default=1)
     args = parser.parse_args()
-    if bool(args.configs) == args.premium:
-        parser.error("choose --premium or explicit configurations")
-    if args.premium:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-        from olympus.profiles import PREMIUM_MODEL, PREMIUM_EFFORTS
-
-        by_role = {role: configuration(f"{PREMIUM_MODEL}#{PREMIUM_EFFORTS[role]}") for role in roles}
+    if bool(args.configs) == bool(args.profile):
+        parser.error("choose a profile or explicit configurations")
+    if args.profile:
+        by_role = {role: configuration(f"{model}#{effort}")
+                   for role, (model, effort) in PRESETS[args.profile].items()}
     if len(set(args.configs)) != len(args.configs) or args.rounds < 1:
         parser.error("use distinct configurations and at least one round")
     keys = list(cases) if args.full else suite["screen"]
@@ -47,7 +50,7 @@ def main():
         keys = [k for k in keys if cases[k]["role"] == args.role]
 
     # Rotate each case's starting model and reverse order in paired rounds.
-    size = 1 if args.premium else len(args.configs)
+    size = 1 if args.profile else len(args.configs)
     stride = 3 if math.gcd(3, size) == 1 else 1
     digest = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
     for iteration in range(args.rounds):
@@ -59,7 +62,7 @@ def main():
                 print(json.dumps({
                     "suite": suite["version"], "sha256": digest,
                     "round": iteration + 1, "case": key, "role": case["role"],
-                    "configuration": by_role[case["role"]] if args.premium else args.configs[offset],
+                    "configuration": by_role[case["role"]] if args.profile else args.configs[offset],
                     "prompt": case["prompt"],
                 }))
     print(f"{len(keys) * size * args.rounds} planned, 0 submitted", file=sys.stderr)

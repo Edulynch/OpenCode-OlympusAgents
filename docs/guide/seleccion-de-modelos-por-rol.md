@@ -36,28 +36,22 @@ Mantén planes y resultados fuera del proyecto evaluado y de Git.
 
 ## Cuatro perfiles de comparación
 
-La [matriz de Lite, Plus, Pro y Premium](perfiles-de-modelos.md) define
-cuatro equipos seleccionables para el mismo trabajo. Premium
-fija la última versión de Astra verificada para la entrega y solo permite
-variar el razonamiento. Los cuatro deben superar las mismas pruebas y límites
-de autoridad, sin cambiar de perfil según la dificultad. Premium no presupone
-una calidad superior. Al aparecer una versión nueva, comprueba su identificador,
-sus variantes y los seis roles antes de actualizar la [plantilla](../../olympus/profiles.py).
+La [matriz de perfiles](perfiles-de-modelos.md) define cinco equipos para el
+mismo trabajo. Lite usa Luna y Ultra fija la última generación de Astra aprobada
+para la entrega. Plus es el predeterminado. Los cinco mantienen los mismos
+límites de autoridad y se eligen de forma explícita. Antes de cambiar la
+[plantilla](../../olympus/profiles.py), comprueba el identificador, las variantes
+y los resultados de los seis roles. Validar el catálogo y los permisos no mide
+la calidad del trabajo ni el consumo real.
 
-La matriz fija las combinaciones que se pueden elegir. Solo Premium coincide
-íntegramente con uno de los equipos evaluados. Lite cambió el modelo de Atlas
-tras la comparación inicial. Plus y Pro combinan roles de equipos distintos.
-Las pruebas de configuración verifican las asignaciones y los permisos.
-La calidad del trabajo del equipo se mide por separado.
-
-Para preparar 18 intentos con los esfuerzos de [Premium en Studio](perfiles-de-modelos.md#premium-en-studio),
-sin leer las preferencias personales ni enviar solicitudes, ejecuta
+Para preparar 18 casos de Ultra sin leer preferencias ni enviar solicitudes, ejecuta
 
 ```sh
-python -B tests/prompt-book/role_benchmark.py --premium --full > premium.jsonl
+python -B tests/prompt-book/role_benchmark.py --profile ultra --full > ultra.jsonl
 ```
 
-Usa `--premium` por separado de las configuraciones explícitas. Para ajustar
+Sustituye `ultra` por `lite`, `plus`, `pro` o `premium` para comparar los demás
+equipos. Usa `--profile` por separado de las configuraciones explícitas. Para ajustar
 un rol, compara variantes del mismo identificador con `--role` y los pares
 explícitos. Excluye Fast y Persistent también en la validación operativa.
 

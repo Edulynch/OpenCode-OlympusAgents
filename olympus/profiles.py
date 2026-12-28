@@ -8,31 +8,34 @@ from pathlib import Path
 from . import models_catalog, source_edit, user_config as prefs
 
 
-PREMIUM = "Premium"
-PREMIUM_MODEL = "openai/gpt-6.3-astra"
-PREMIUM_EFFORTS = {
-    "kael": "low", "atlas": "low", "kovan": "medium",
-    "veyra": "low", "vera": "low", "talos": "low",
-}
 CURRENT = "Current"
 
-# These are complete teams. Selection never depends on the task or the live catalog.
+# Complete, pinned teams. A catalog refresh cannot silently change Ultra.
 _LUNA = "openai/gpt-6-luna"
-_ASTRA_LOW = (PREMIUM_MODEL, "low")
+_SOL = "openai/gpt-6.2-sol"
+_ASTRA = "openai/gpt-6.3-astra"
 _LITE = {
     "kael": (_LUNA, "medium"),
-    "atlas": _ASTRA_LOW,
-    "kovan": (_LUNA, "high"),
-    "veyra": (_LUNA, "max"),
+    "atlas": (_LUNA, "xhigh"),
+    "kovan": (_LUNA, "medium"),
+    "veyra": (_LUNA, "low"),
     "vera": (_LUNA, "high"),
-    "talos": (_LUNA, "low"),
+    "talos": (_LUNA, "high"),
 }
-_PLUS = {**_LITE, "veyra": _ASTRA_LOW, "talos": _ASTRA_LOW}
+_PLUS = {**_LITE, "kael": (_SOL, "medium"), "atlas": (_SOL, "high")}
+_ULTRA = {role: (_ASTRA, effort) for role, (_, effort) in _LITE.items()}
 PRESETS = {
     "Lite": _LITE,
     "Plus": _PLUS,
-    "Pro": {**_PLUS, "kael": _ASTRA_LOW},
-    PREMIUM: {role: (PREMIUM_MODEL, effort) for role, effort in PREMIUM_EFFORTS.items()},
+    "Pro": {**_PLUS, "atlas": (_ASTRA, "high"), "vera": (_SOL, "high")},
+    "Premium": {
+        **_ULTRA,
+        "kovan": (_SOL, "medium"),
+        "veyra": (_SOL, "low"),
+        "vera": (_SOL, "xhigh"),
+        "talos": (_SOL, "high"),
+    },
+    "Ultra": _ULTRA,
 }
 
 

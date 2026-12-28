@@ -224,11 +224,11 @@ def main() -> int:
 
     check("MODEL_FAMILIES_ADAPTER_IDS", all({"opencode"} <= set(family) <= {"opencode", "codex"} for family in models["families"].values()))
     check("SOL_OPENCODE_MODEL", models["families"]["sol"]["opencode"] == "openai/gpt-6.2-sol")
-    check("LUNA_REMAINS_LUNA", models["families"]["luna"]["opencode"].endswith("gpt-6-luna") and all(models["roles"][r]["family"] == "luna" for r in ("kael", "kovan", "vera")))
+    check("LUNA_REMAINS_LUNA", models["families"]["luna"]["opencode"].endswith("gpt-6-luna") and all(models["roles"][r]["family"] == "luna" for r in ("kovan", "veyra", "vera", "talos")))
     check("NO_STALE_GPT_6_SOL_OUTPUT", all("gpt-6-sol" not in path.read_text(encoding="utf-8") for path in [*opencode_files.values(), ROOT / "opencode.jsonc"]))
     check("EFFORTS_CANONICAL", {role: (intent["family"], intent["effort"]) for role, intent in models["roles"].items()} == {
-        "kael": ("luna", "medium"), "kovan": ("luna", "high"), "vera": ("luna", "high"),
-        "atlas": ("astra", "low"), "veyra": ("astra", "low"), "talos": ("astra", "low"),
+        "kael": ("sol", "medium"), "kovan": ("luna", "medium"), "vera": ("luna", "high"),
+        "atlas": ("sol", "high"), "veyra": ("luna", "low"), "talos": ("luna", "high"),
     })
 
     check("MAX_CHILDREN_CANONICAL_DEFAULT", orchestration["max_children"] == 10)

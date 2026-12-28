@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## v0.25.6
+
+### Highlights
+
+- Kael and Kovan use shorter OpenCode instructions for assigning work, checking permissions and reporting results. Their combined role text is about 16% shorter than in v0.25.5 when measured with o200k_base.
+- The installer drops an unused check from the former CLI manager. Active ownership checks, write locks, repair and rollback remain in place.
+
+### Capability limits
+
+- The reduction measures role text only. Actual token usage depends on the model, tools and session history.
+- Atlas remains read-only with delegation disabled. Existing EvoSpec approvals and permission boundaries still apply.
+
+## Installation
+
+Close Studio and finish any work using the installed CLI. From v0.25.5, run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For Fast Install, Fast Uninstall, older versions and recovery, see the [v0.25.6 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.6/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.25.6`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.6/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.25.5
 
 ### Highlights

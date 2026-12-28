@@ -297,14 +297,49 @@ def activate(exe, env):
             yield url, client, after
 
 
+@contextmanager
+def pinned_profile(env):
+    """Keep the server's config and agents stable for its entire lifetime."""
+    from ... import package_resources
+
+    version = package_resources.installed_version()
+    if os.name != "nt" or version is None:
+        yield env
+        return
+    root = Path(env["OPENCODE_CONFIG_DIR"])
+    receipt = global_readonly.verified_profile(root)
+    require(json.loads(receipt)["installed_version"] == version, "Olympus changed. Launch again.")
+    with tempfile.TemporaryDirectory(prefix="olympus-profile-") as tmp:
+        snapshot = Path(tmp).resolve()
+        for base, dirs, files in os.walk(root, onerror=_copy_error):
+            folder = global_readonly._root(Path(base))
+            for name in dirs:
+                global_readonly._root(folder / name)
+            relative = folder.relative_to(root)
+            (snapshot / relative).mkdir(exist_ok=True)
+            for name in files:
+                if name == ".olympus-cli-edit.lock":
+                    continue
+                raw = global_readonly._read(root, (relative / name).as_posix())
+                require(raw is not None, "Olympus changed. Launch again.")
+                (snapshot / relative / name).write_bytes(raw)
+        require(global_readonly.verified_profile(snapshot) == receipt, "Olympus changed. Launch again.")
+        yield {**env, "OPENCODE_CONFIG_DIR": str(snapshot)}
+
+
+def _copy_error(error):
+    raise error
+
+
 def run(check):
     exe = executable()
     try:
-        with activate(exe, profile_environment()) as (url, client, agents):
+        profile = profile_environment()
+        with pinned_profile(profile) as env, activate(exe, env) as (url, client, agents):
             require(all(role in agents for role in OLYMPUS), "Incomplete Olympus team.")
             if check:
                 print("Verified Build, Plan, Kael and Atlas in the isolated Olympus profile.")
-                print(f"Config: {client['OPENCODE_CONFIG_DIR']}")
+                print(f"Config: {profile['OPENCODE_CONFIG_DIR']}")
                 print(f"Database: {client['OPENCODE_DB']}")
                 return 0
             return subprocess.call([exe, "--server", url], env=client)

@@ -73,8 +73,10 @@ You can edit with the local catalog while Studio checks the Olympus OpenCode pro
 check fails, **Retry** refreshes the catalog without discarding your edits. Verify model access
 before applying a local selection.
 
-To update, close the release notes, select **End web session** and run `olympus update --execute`
-in your terminal. See the [upgrade guide](../INSTALLATION.md#update-the-cli-and-opencode-together).
+Run `olympus update --execute` in your terminal. With the Windows v0.26.0
+updater or later, Studio can stay open. Reopen it with `olympus ui` before
+editing the updated team. Earlier Windows updaters require ending the session
+first. See the [upgrade guide](../INSTALLATION.md#update-the-cli-and-opencode-together).
 
 ```sh
 olympus ui

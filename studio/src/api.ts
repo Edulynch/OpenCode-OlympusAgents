@@ -56,6 +56,8 @@ export async function rpc<T>(action: string, payload: object = {}): Promise<T> {
     body: JSON.stringify(request),
   })
   if (response.status === 403) throw new StudioError('privateLink')
+  if (response.status === 409) throw new StudioError('newVersion')
+  if (response.status === 423) throw new StudioError('updateBusy')
   if (response.status === 410) throw new StudioError('closed')
   if (response.status === 422) {
     if (action === 'save') throw new StudioError('saveError')

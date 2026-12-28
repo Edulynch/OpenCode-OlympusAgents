@@ -878,7 +878,8 @@ def _update_result(source: Path | None, as_json: bool, *, execute: bool = False,
             emit(response, True)
         else:
             print(f"Updated OlympusAgents and global OpenCode resources: {local} → {latest}")
-            print(f"Previous CLI backup: {backup}")
+            label = "Retained previous package" if sys.platform == "win32" else "Previous CLI backup"
+            print(f"{label}: {backup}")
         return 0
     if as_json:
         emit(response, True)
@@ -1733,6 +1734,15 @@ def _run_global_recovery(source: Path, args, response: dict) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if sys.platform == "win32" and argv is None:
+        from . import live_update
+        try:
+            status = live_update.dispatch()
+        except (OSError, RuntimeError, ValueError) as error:
+            print(f"Cannot select Olympus release: {error}", file=sys.stderr)
+            return 4
+        if status is not None:
+            return status
     from .models_catalog import warning_scope
 
     # Keep the notice scope local to this command, including its nested checks.

@@ -31,16 +31,24 @@ Only the second command installs a newer immutable stable release. It requires
 Git, uv, a healthy matching global installation, and the build dependency
 (setuptools 68 or later) in the offline uv cache or a local wheel directory
 specified by `UV_FIND_LINKS`. It fetches the official Git tag and builds the wheel
-offline before moving the current launcher. The launcher and uv tools must
-share a filesystem. Keep the printed backup directory. It contains the previous
-CLI and the wheel used by uv. Each upgrade keeps a separate directory.
+offline. The launcher and uv tools must share a filesystem.
 
-On Windows, if `olympus update --help` lists `--wait`, the updater checks for
-other processes running the verified launcher or an executable inside its
-uv environment before staging and again before switching versions. By default
-it stops and reports the PID and executable name. Finish the work in that
-process, or give it time to exit naturally. For example, to wait up to five
-minutes and then continue automatically if the installation is free, run
+**Windows, starting with the v0.26.0 updater.** The first upgrade from an
+older CLI still runs the old updater. Close those sessions once. Subsequent
+`olympus update --execute` runs keep the uv entry point and Python in place.
+Each running terminal keeps its own configuration snapshot. New launches
+select the package matching the global installation receipt. Reopen Studio
+with `olympus ui` to edit after an update. A concurrent save or update can
+report contention. Retry after the operation finishes.
+
+Use `olympus version` for the active release. `uv tool list` identifies the
+bootstrap version. Packages stay inside the uv tool directory until tool
+removal so long-running processes can still import their code. Do not remove
+the tool or reinstall it manually while it is running. This mechanism covers
+Olympus packages using the same Python, OpenCode and storage format. It does
+not migrate databases or keep a resumed conversation on an earlier release.
+
+For an exclusive Windows update, request a wait of up to five minutes with
 
 ```powershell
 olympus update --execute --wait 300
@@ -65,7 +73,10 @@ OpenCode databases are outside this operation. Use a new session after updating.
   and `olympus doctor --scope global`. Resolve pending operations first. If only
   the resources are older, review `olympus install --dry-run` before refreshing.
   Avoid forcing a downgrade.
-- A power loss or forced termination can interrupt the launcher swap. Look for
+- On Windows the old package stays in place. If a refresh stops midway,
+  inspect the receipt and run the global doctor before retrying. Keep all
+  version directories until the installation is healthy.
+- On Linux a power loss or forced termination can interrupt the launcher swap. Look for
   `.olympus-v*` beside the directory reported by `uv tool dir`. If the launcher
   is missing, use the verified wheel in that backup with
   `uv tool install --offline --no-index <wheel-path>`, then check the global doctor.

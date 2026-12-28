@@ -467,7 +467,7 @@ class UvDistributionQualification(unittest.TestCase):
             stream.write(f"\n_REPO = {self.newer_source.as_uri()!r}\n"
                          "_real_run = _run\n"
                          "def _run(*args, **kwargs):\n"
-                         "    if args[1:] == ('install', '--execute') and os.getenv('TEST_FAIL_REFRESH'):\n"
+                         "    if args[-2:] == ('install', '--execute') and os.getenv('TEST_FAIL_REFRESH'):\n"
                          "        raise UpdateError('simulated refresh failure')\n"
                          "    return _real_run(*args, **kwargs)\n")
         self._install_source(self.baseline_source, self.current_version)
@@ -489,7 +489,7 @@ class UvDistributionQualification(unittest.TestCase):
                 cwd=self.outside, env=self.env, stdin=subprocess.PIPE,
             ) as worker:
                 try:
-                    busy = self._cli("update", "--execute", "--json")
+                    busy = self._cli("update", "--execute", "--wait", "1", "--json")
                     self.assertEqual(busy.returncode, 1, busy.stderr)
                     self.assertEqual(json.loads(busy.stdout)["data"]["execution"], "blocked")
                     self.assertIn(f"PID {worker.pid} (python.exe)", busy.stdout)
@@ -517,13 +517,56 @@ class UvDistributionQualification(unittest.TestCase):
         self.assertEqual(self._tool_version(), self.current_version[1:])
         self._require_success(self._cli("doctor", "--scope", "global"), "rollback")
         del self.env["TEST_FAIL_REFRESH"]
-        updated = self._cli("update", "--execute", "--json")
+        if os.name == "nt":
+            # Hold a real installed Studio handler and the same private profile
+            # snapshot as a terminal, without requiring a provider or a browser.
+            probe = """
+import json
+from pathlib import Path
+from olympus import cli, studio_web, package_resources
+from olympus.harnesses.opencode import native_session as native
+with native.pinned_profile(native.profile_environment()) as env, studio_web.Preview(
+        cli.source_root(None), {"index.html": b"<html >"}, None) as server:
+    handler = object.__new__(studio_web.Handler)
+    handler.server = server
+    path = Path(env["OPENCODE_CONFIG_DIR"]) / "olympus/orchestrator-install.json"
+    before = path.read_bytes()
+    assert handler._api_response({"action":"load"})[0] == 200
+    print("ready", flush=True)
+    input()
+    assert before == path.read_bytes()
+    assert json.loads(before)["installed_version"] == package_resources.installed_version()
+    for action in ("save", "delete", "apply"):
+        assert handler._api_response({"action":action})[0] == 409
+    assert handler._api_response({"action":"close"})[0] == 200
+    print(package_resources.installed_version())
+"""
+            worker = subprocess.Popen(
+                [python, "-I", "-c", probe], cwd=self.outside, env=self.env,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            if os.name == "nt":
+                self.assertEqual(worker.stdout.readline().strip(), "ready")
+            updated = self._cli("update", "--execute", "--json")
+        finally:
+            if os.name == "nt":
+                result = worker.communicate("\n", timeout=20)[0]
+                self.assertEqual(worker.returncode, 0)
+                self.assertEqual(result.strip(), self.current_version)
         self._require_success(updated, "self-update")
         self.assertEqual(json.loads(updated.stdout)["data"]["execution"], "verified")
-        self.assertEqual(self._tool_version(), self.newer_version[1:])
+        self.assertEqual(self._tool_version(), (self.current_version if os.name == "nt" else self.newer_version)[1:])
+        self.assertEqual(self._cli("version").stdout.strip(), "olympus " + self.newer_version)
         self._require_success(self._cli("doctor", "--scope", "global"), "updated resources")
         self.assertEqual((prefs, saved, b"preserved"),
                          (self.preferences.read_bytes(), personal.read_bytes(), note.read_bytes()))
+        if os.name == "nt":
+            self._require_success(self._cli("uninstall", "--execute"), "remove updated resources")
+            self._require_success(self._run([self.uv, "tool", "uninstall", "olympusagents"]), "remove runtime")
+            self.tool_installed = False
+            self.assertFalse((self.tool_dir / "olympusagents").exists())
+            self.assertEqual((prefs, saved, b"preserved"),
+                             (self.preferences.read_bytes(), personal.read_bytes(), note.read_bytes()))
 
     def test_real_uv_distribution_and_lifecycle(self) -> None:
         # Exercise the current uv source and a synthetic next-patch upgrade.

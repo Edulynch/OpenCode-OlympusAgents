@@ -680,11 +680,12 @@ class SliceA(unittest.TestCase):
               mock.patch.object(updater, "_snapshot", return_value=b"same"),
               mock.patch.object(updater, "_preferences", return_value=()),
               mock.patch.object(updater, "_windows_users", side_effect=[[], ["PID 321 (python.exe)"]]),
+              mock.patch.object(updater.time, "monotonic", side_effect=[0, 1]),
               mock.patch.object(updater, "_run"), mock.patch.object(updater, "_check"),
               mock.patch.object(updater, "_stage") as stage,
               mock.patch.object(updater, "_activate") as activate,
               self.assertRaisesRegex(updater.UpdateError, "PID 321")):
-            updater.execute("v1.0.0", "v1.0.1")
+            updater.execute("v1.0.0", "v1.0.1", wait=1)
         stage.assert_called_once()
         activate.assert_not_called()
         self.assertFalse(list(self.target.glob(".olympus-v*")))
@@ -726,6 +727,21 @@ class SliceA(unittest.TestCase):
             with self.assertRaisesRegex(updater.UpdateError, "does not match"):
                 updater._stage("uv", self.target, "v1.0.1", {})
             run.assert_not_called()
+
+    def test_slice_a_update_live_late_failure_preserves_committed_profile(self):
+        from olympus import live_update, updater
+
+        with (mock.patch.object(live_update, "stage", return_value=self.target),
+              mock.patch.object(updater, "_run") as run,
+              mock.patch.object(updater, "_check", side_effect=OSError("late failure")),
+              mock.patch.object(updater, "_preferences", return_value=()),
+              mock.patch.object(updater, "_snapshot", side_effect=[b"old", b"new", b"new"]),
+              self.assertRaises(updater.UpdateError) as caught):
+            updater._activate_live("uv", self.target, "olympus", self.target / "release.whl",
+                                   self.target, b"old", (), "v1.0.0", "v1.0.1", {})
+        self.assertEqual(caught.exception.state, "unconfirmed")
+        self.assertEqual([call.args[-2:] for call in run.call_args_list],
+                         [("install", "--dry-run"), ("install", "--execute")])
 
     def test_slice_a_update_does_not_undo_new_or_unknown_managed_state(self):
         from olympus import updater

@@ -238,6 +238,34 @@ def _activate(uv, tool, launcher, wheel, root, before, preferences, local, versi
         raise UpdateError(f"Update failed ({exc}). Restored and verified {local}.", "rolled_back") from exc
 
 
+def _activate_live(uv, tool, launcher, wheel, root, before, preferences, local, version, env):
+    from . import live_update
+
+    work = wheel.parent
+    folder = live_update.stage(uv, tool, wheel, version, env, _run)
+    candidate = live_update.command(folder)
+    _run(*candidate, "install", "--dry-run", env=env, cwd=work)
+    if _snapshot(root, local) != before or _preferences() != preferences:
+        raise UpdateError("OpenCode settings changed during preparation.")
+    try:
+        _run(*candidate, "install", "--execute", env=env, cwd=work)
+        _snapshot(root, version)
+        _check(launcher, version, env, work)
+        _run(launcher, "doctor", "--scope", "global", env=env, cwd=work)
+        if _preferences() != preferences:
+            raise UpdateError("Personal settings changed during the update.")
+    except (Exception, KeyboardInterrupt) as error:
+        # Never overwrite a committed or partially modified profile on a late failure.
+        try:
+            if _snapshot(root, local) != before or _preferences() != preferences:
+                raise UpdateError("Managed state changed.")
+            _check(launcher, local, env, work)
+            _run(launcher, "doctor", "--scope", "global", env=env, cwd=work)
+        except (Exception, KeyboardInterrupt) as recovery:
+            raise UpdateError(f"Inspect {root} and {folder} before retrying.", "unconfirmed") from recovery
+        raise UpdateError(f"Update failed ({error}). Verified {local} remains active.", "rolled_back") from error
+
+
 def execute(local, version, *, wait=0, notify=None):
     from .cli import _RELEASE_VERSION, _version_parts
 
@@ -253,7 +281,8 @@ def execute(local, version, *, wait=0, notify=None):
     try:
         before = _snapshot(root, local)
         preferences = _preferences()
-        remaining = _wait_for_users(tool, launcher, wait, notify)
+        live = sys.platform == "win32"
+        remaining = _wait_for_users(tool, launcher, wait, notify) if wait or not live else wait
         if remaining != wait and (_layout(uv, local) != (tool, launcher) or
                                   _snapshot(root, local) != before or _preferences() != preferences):
             raise UpdateError("Installation changed while waiting.")
@@ -262,10 +291,14 @@ def execute(local, version, *, wait=0, notify=None):
             _check(launcher, local, env, work)
             _run(launcher, "doctor", "--scope", "global", env=env, cwd=work)
             built = _stage(uv, work, version, env)
-            _wait_for_users(tool, launcher, remaining, notify)
+            if wait or not live:
+                _wait_for_users(tool, launcher, remaining, notify)
             if (_layout(uv, local) != (tool, launcher) or _snapshot(root, local) != before
                     or _preferences() != preferences):
                 raise UpdateError("Installation changed during preparation.")
+            if live:
+                _activate_live(uv, tool, launcher, built, root, before, preferences, local, version, env)
+                return str(Path(__file__).resolve().parent.parent)
             backup = Path(tempfile.mkdtemp(prefix=f".olympus-{local}-", dir=tool.parent.parent))
             wheel = Path(shutil.copyfile(built, backup / built.name))
         _activate(uv, tool, launcher, wheel, root, before, preferences, local, version, env)

@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import cli, profiles, studio_assets, studio_bridge as bridge, user_config
+from . import cli, profiles, source_edit, studio_assets, studio_bridge as bridge, user_config
 from .project_version import read_project_version
 
 ACTIONS = frozenset({"load", "catalog", "check", "validate", "save", "delete", "apply"})
@@ -309,8 +309,13 @@ class Handler(BaseHTTPRequestHandler):
                 elif platform == "codex":
                     data = server.codex.dispatch(server.source, request)
                 elif platform == "opencode" and request.get("action") in ACTIONS:
-                    if request["action"] == "apply" and not server.sandbox:
-                        data = _apply(server, request, received)
+                    if request["action"] in ("apply", "save", "delete") and not server.sandbox:
+                        from .live_update import studio_write
+                        with studio_write() as current:
+                            if not current:
+                                return 409, b""
+                            data = (_apply(server, request, received) if request["action"] == "apply"
+                                    else server.dispatch(server.source, request))
                     else:
                         data = server.dispatch(server.source, request)
                 else:
@@ -318,6 +323,8 @@ class Handler(BaseHTTPRequestHandler):
             return 200, json.dumps({"data": data}).encode()
         except (KeyError, TypeError, AttributeError, RecursionError):
             return 400, b""
+        except source_edit.LockBusy:
+            return 423, b""
         except (ValueError, cli.CLIError):
             # The client localizes the status and action without exposing exception details.
             return 422, b""

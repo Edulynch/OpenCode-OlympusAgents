@@ -73,8 +73,10 @@ Puedes editar con el catálogo local mientras Studio consulta el perfil de Olymp
 Si la consulta falla, **Reintentar** actualiza el catálogo y conserva tus cambios. Verifica el
 acceso a los modelos antes de aplicar una selección del catálogo local.
 
-Para actualizar, cierra las notas de la versión, pulsa **Cerrar sesión web** y ejecuta
-`olympus update --execute` en la terminal. Consulta la [guía de actualización](../INSTALLATION.md#update-the-cli-and-opencode-together).
+Ejecuta `olympus update --execute` en la terminal. Con el actualizador de Windows
+v0.26.0 o posterior puedes dejar Studio abierto. Vuelve a abrirlo con `olympus ui`
+antes de editar el equipo actualizado. Con versiones anteriores en Windows,
+cierra primero la sesión. Consulta la [guía de actualización](../INSTALLATION.md#update-the-cli-and-opencode-together).
 
 ```sh
 olympus ui

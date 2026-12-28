@@ -515,8 +515,8 @@ class GlobalPreferenceResetChecks:
             # Reverting the model would leave an unsupported 'none' effort on Atlas's Core model.
             invalid_model_reset = b'{"schema_version":1,"overrides":{"atlas":{"model":"openai/gpt-6-luna","effort":"none"}}}'
             # Reverting effort would leave 'low' on a model that requires at least 'medium'.
-            invalid_effort_reset = b'{"schema_version":1,"overrides":{"talos":{"model":"openai/gpt-5.2-pro","effort":"high"}}}'
-            for raw, role, field in ((invalid_model_reset, "atlas", "model"), (invalid_effort_reset, "talos", "effort")):
+            invalid_effort_reset = b'{"schema_version":1,"overrides":{"veyra":{"model":"openai/gpt-5.2-pro","effort":"high"}}}'
+            for raw, role, field in ((invalid_model_reset, "atlas", "model"), (invalid_effort_reset, "veyra", "effort")):
                 settings.write_bytes(raw)
                 self.assertIn(f"Invalid effective configuration for {role}",
                               self._reset_cli(source, role, f"reset-{field}", "--scope", "global", expected=None))

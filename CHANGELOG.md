@@ -20,7 +20,7 @@ When upgrading from v0.25.x on Windows, close Studio and finish active Olympus w
 
 ## Verify installation
 
-Confirm that `olympus version` reports `v0.26.0`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.26.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+For a read-only check, confirm that `olympus version` reports `v0.26.0`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.26.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
 
 
 ## v0.25.6

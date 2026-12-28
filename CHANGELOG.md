@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## v0.25.5
+
+### Highlights
+
+- Installed Studio reuses its compiled interface across launches. It checks the source files, images and dependency lockfile before reuse and rebuilds when they change.
+- You can edit profiles with the local catalog as soon as they appear. Studio checks the Olympus OpenCode profile in the background and shows when its models are ready. If discovery fails, select **Retry** to refresh the catalog without losing your edits.
+- Catalog and release checks can run while you review or apply a profile. Studio still asks for confirmation before changing the active team. The update dialog shows how to close Studio and update from the terminal.
+
+### Capability limits
+
+- The first launch and a rebuild still require Node.js and npm. Preparation time depends on the machine and which dependencies npm has cached.
+- A local catalog entry does not guarantee access to a model. Check provider availability before applying a selection. Atlas remains read-only with delegation disabled.
+
+## Installation
+
+Select **End web session** in Studio and finish work that uses the installed CLI. From v0.25.4, run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For Fast Install, Fast Uninstall, older versions and recovery, see the [v0.25.5 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.5/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.25.5`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. Open `olympus ui`, end the web session and reopen it to check startup and the catalog. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.5/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.25.4
 
 ### Highlights

@@ -17,7 +17,6 @@ with patch.object(sys, "path", [str(ROOT), str(LAB), *sys.path]):
     import supervisor_410 as supervisor
     import shadow_410 as shadow
     import shadow_cases_410 as paired
-    from scripts.render_harnesses import experimental_outputs
 
 
 class TaskLabels(unittest.TestCase):
@@ -27,7 +26,7 @@ class TaskLabels(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
-        guard = ROOT / "olympus/harnesses/codex/pilot_guard.py"
+        guard = LAB / "lab_410/pilot_guard.py"
         (self.base / "pilot_guard.py").write_bytes(guard.read_bytes())
         for key, value in (("valid-kael", "parent"), ("turn-kael", "turn"), ("session", "session")):
             (self.base / key).write_text(value)
@@ -410,14 +409,8 @@ class L3Contracts(unittest.TestCase):
 
     def test_d_guide_is_scoped_and_never_grants_writes(self):
         scope = lab.Scope("D")
-        files = scope.render(ROOT, experimental_outputs, vars(supervisor))
-        self.assertIn(scope.guide, files["AGENTS.md"].decode())
         self.assertIn(scope.guide, scope.base)
         self.assertNotIn("set_flag", scope.base)
-        self.assertNotIn("set_flag", files["AGENTS.md"].decode())
-        child = tomllib.loads(files[".codex/agents/kovan.toml"].decode())
-        self.assertNotIn("sandbox_mode", child)
-        self.assertNotIn("permissions", child)
         cfg = tomllib.loads(lab.config(ROOT, "offline", "http://127.0.0.1:1234/v1"))
         fs = cfg["permissions"][cfg["default_permissions"]]["filesystem"]
         self.assertEqual(fs, {":minimal": "read", ":workspace_roots": "read"})
@@ -452,17 +445,6 @@ class L3Contracts(unittest.TestCase):
             shadow.compare([{"error": "snapshot"}])
         with self.assertRaises(ValueError):
             shadow.compare([{"current": "error"}])
-
-    def test_pinned_inputs(self):
-        for name, roles in lab.ROLES.items():
-            with self.subTest(name=name):
-                files = lab.Scope(name).render(ROOT, experimental_outputs, vars(supervisor))
-                self.assertEqual(lab.fingerprint(files), lab.PINS[name])
-                self.assertEqual(b'collaboration.wait_agent with exactly {"timeout_ms":10000}' in files["AGENTS.md"],
-                                 name == "D")
-                self.assertEqual({Path(k).stem for k in files if k.endswith(".toml")}, set(roles))
-                self.assertEqual([k for k, v in files.items() if b"set_flag" in v],
-                                 [".codex/agents/kovan.toml"] if name == "D" else [])
 
     def test_recovery_scope_and_limits(self):
         self.assertEqual(lab.LIMITS["D"], (6, 60000, 3000))

@@ -18,7 +18,7 @@ No client, provider, credentials, pilot attempt or personal installation used fo
   at each dependency boundary while separating [exercise grading](l3_410.py) from
   native event collection. Kael retains routing decisions. Preserve the current
   [writer checks](support-412.md#writer-review) and [effect exclusion](d_effects_410.py).
-- [Trace](../../olympus/harnesses/codex/qualification.py) models synthetic result
+- [Trace](lab_410/qualification.py) models synthetic result
   reconciliation. Its completion predicate can hold with two loaded threads and
   zero spare slots. The supervisor separately checks archive and unload. Preserve
   that distinction. The replay does not demonstrate a live client defect.

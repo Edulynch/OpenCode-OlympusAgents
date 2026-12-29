@@ -1,9 +1,16 @@
 """Synthetic observations only. Never load a user configuration or start Codex."""
 
+import sys
 import unittest
+from pathlib import Path
 from dataclasses import replace
 
-from olympus.harnesses.codex.qualification import Assignment, Authority, Host, Request, Result, Trace
+LAB = Path(__file__).resolve().parents[2] / "specs/009-shared-olympus-core-for-opencode-and-codex"
+sys.path.insert(0, str(LAB))
+try:
+    from lab_410.qualification import Assignment, Authority, Host, Request, Result, Trace
+finally:
+    sys.path.pop(0)
 
 
 class PermissionTests(unittest.TestCase):

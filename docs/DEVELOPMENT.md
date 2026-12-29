@@ -458,9 +458,10 @@ Olympus Core defines canonical role responsibilities, model intent, routing, aut
 ### Current support and adapter contract
 
 - **OpenCode — only supported runtime.** Preserve the installed contract and generated outputs.
-- **Codex — experimental project files.** Keep [adapter changes](HARNESSES.md#reversible-codex-project-cli)
-  isolated. Use the shared Core and check the [support decision](../specs/009-shared-olympus-core-for-opencode-and-codex/support-412.md)
-  before making claims about a client or platform.
+- **Codex — native global delegation.** Follow the [adapter lifecycle](HARNESSES.md#native-codex-coordinator)
+  and test in a temporary Codex home. The FAST renderer suite owns global ownership, discovery
+  collisions, rollback, agent schema and the absence of parent overrides. Studio covers server-bound
+  previews and stale requests. uv verifies packaged discovery and the update lifecycle.
 - Public install/update/uninstall is global/OpenCode-only. Project-scoped OpenCode configuration, overrides, apply/recovery, status, and read-only doctor remain separate CLI behavior, not project installation.
 - Use current OpenCode evidence for runtime qualification; static checks do not establish live runtime behavior.
 

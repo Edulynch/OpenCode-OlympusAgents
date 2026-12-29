@@ -12,7 +12,7 @@ ROOT = HERE.parents[1]
 if __name__ == "__main__":
     sys.path[:0] = [str(HERE), str(ROOT)]
 
-from olympus.harnesses.codex import pilot_guard
+from lab_410 import pilot_guard
 import shadow_410
 from l3_410 import LIMITS, ROLES
 

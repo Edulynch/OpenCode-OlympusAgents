@@ -65,7 +65,7 @@ def prepare(case, project, client, cfg):
 
 
 def probe(case, cwd, requests, guide, **transport):
-    from olympus.harnesses.codex import kovan
+    from lab_410 import kovan
 
     host = runpy.run_path(str(Path(__file__).with_name("supervisor_410.py")))
     base, prompt = host["FIFTH_BASE"], host["FIFTH_PROMPT"]

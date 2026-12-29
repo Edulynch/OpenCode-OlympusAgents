@@ -14,10 +14,15 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from olympus.harnesses.codex.pilot_guard import (
-    ATLAS_CONTRACT, ATLAS_ORDER, AssignmentError, AtlasMatrixError, SpecialistBinding, check_question, correlate, deny_pre_tool, natural_assignment,
-    record_denial, reference_shape, role_evidence, root_response, validate_atlas, validate_matrix, validate_positions,
-)
+LAB = Path(__file__).resolve().parents[2] / "specs/009-shared-olympus-core-for-opencode-and-codex"
+sys.path.insert(0, str(LAB))
+try:
+    from lab_410.pilot_guard import (
+        ATLAS_CONTRACT, ATLAS_ORDER, AssignmentError, AtlasMatrixError, SpecialistBinding, check_question, correlate, deny_pre_tool, natural_assignment,
+        record_denial, reference_shape, role_evidence, root_response, validate_atlas, validate_matrix, validate_positions,
+    )
+finally:
+    sys.path.pop(0)
 
 
 class DenialTests(unittest.TestCase):
@@ -132,7 +137,7 @@ class SpawnHookTests(unittest.TestCase):
         ):
             with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp:
                 base = Path(tmp)
-                shutil.copyfile(root / "olympus/harnesses/codex/pilot_guard.py", base / "pilot_guard.py")
+                shutil.copyfile(LAB / "lab_410/pilot_guard.py", base / "pilot_guard.py")
                 shutil.copyfile(hook, base / "hook.py")
                 for name, value in (("valid-kael", "private-root"), ("session", "private-session"),
                                     ("turn-kael", "private-turn"), ("role-evidence", '{"atlas":{"approved":true}}')):
@@ -166,7 +171,7 @@ class StatusReadTests(unittest.TestCase):
         src = root / "specs/009-shared-olympus-core-for-opencode-and-codex/pilot_hook_410.py"
         self.source = src.read_text(encoding="utf8")
         self.script = self.base / "probe.py"
-        shutil.copyfile(root / "olympus/harnesses/codex/pilot_guard.py", self.base / "pilot_guard.py")
+        shutil.copyfile(LAB / "lab_410/pilot_guard.py", self.base / "pilot_guard.py")
         self.configure((("kovan",), 6, 60000, 3000))
         for name, value in {"valid-kael": "root", "turn-kael": "turn", "session": "s",
                             "valid-kovan": "child", "turn-kovan": "child-turn",

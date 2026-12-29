@@ -36,16 +36,14 @@ effort = "high"
 family = "luna"
 effort = "high"
 
-# Preserve the independent experimental adapter contract.
+# Only the five advisors select a model. The coordinator inherits its session.
 [adapter_roles.codex]
-kael = { family = "sol", effort = "high" }
-atlas = { family = "sol", effort = "high" }
-kovan = { family = "luna", effort = "max" }
-veyra = { family = "luna", effort = "max" }
-vera = { family = "luna", effort = "max" }
-talos = { family = "sol", effort = "high" }
+atlas = { family = "luna", effort = "xhigh" }
+kovan = { family = "luna", effort = "medium" }
+talos = { family = "luna", effort = "high" }
+vera = { family = "luna", effort = "high" }
+veyra = { family = "luna", effort = "low" }
 
-# Canonical rendering only. User profile validation belongs to the runtime catalog.
 [efforts.opencode]
 "openai/gpt-6.3-astra" = ["low", "medium", "high", "xhigh", "max"]
 "openai/gpt-6.2-sol" = ["low", "medium", "high", "xhigh", "max"]

@@ -25,7 +25,7 @@ personal credentials or installation changes.
 ### Input independence finding
 
 The [hook](pilot_hook_410.py) passes the question separately from the frozen
-evidence to [natural_assignment](../../olympus/harnesses/codex/pilot_guard.py).
+evidence to [natural_assignment](lab_410/pilot_guard.py).
 It rejects references and structured data, but ordinary prose can still convey
 a row or conclusion. The [supervisor](supervisor_410.py) checks the call,
 native identity, a question digest and the expected evidence digest. A digest

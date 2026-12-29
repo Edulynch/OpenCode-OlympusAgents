@@ -5,6 +5,7 @@ from argparse import Namespace
 import json
 import os
 import secrets
+import tomllib
 import subprocess
 import sys
 import threading
@@ -60,26 +61,21 @@ class Sandbox:
 
 
 class CodexSession:
-    """One operator-selected project. The browser cannot provide paths, teams or commands."""
+    """Bind the global destination on the server. The browser never supplies paths."""
 
     def __init__(self, sandbox, options):
         self.pending = None
+        self.sandbox = sandbox is not None
         if sandbox is not None:
             if options:
-                raise ValueError("Sandbox cannot use real project settings")
-            target = sandbox.folder / "codex-project"
+                raise ValueError("Sandbox cannot use global settings")
+            target = sandbox.folder / "codex-home"
             target.mkdir()
-            host = sandbox.folder / "codex-host.toml"
-            host.write_text('trusted_root = true\ndiscovery = true\nlaunch_dir = "."\n'
-                            'project_doc_max_bytes = 32768\n[models]\ngpt-6-luna = ["low","medium","high"]\n',
-                            encoding="utf-8")
-            options = (target, host, None, None, None)
+            options = (target, None)
         self.options = options
-        self.sandbox = sandbox is not None
 
     def dispatch(self, source, request):
         from .harnesses.codex import project
-        from .harnesses.codex.integrations import EvidenceError
 
         previous, self.pending = self.pending, None
         op = request["action"]
@@ -95,13 +91,16 @@ class CodexSession:
         if set(request) != required:
             raise ValueError("Invalid Codex request")
         renderer = cli.load_renderer(source)
-        result = {"model": "gpt-6-luna", "efforts": renderer.EXPERIMENTAL_EFFORTS,
-                  "target": None, "installed": False, "rollback": False, "integrations": {}}
+        files = renderer.codex_profiles(source)
+        profiles = [tomllib.loads(content) for name, content in files.items() if name != project.GUIDE]
+        result = {"model": profiles[0]["model"],
+                  "efforts": {doc["name"].removeprefix("codex-"): doc["model_reasoning_effort"] for doc in profiles},
+                  "target": None, "installed": False, "rollback": False}
         if not self.options:
             if op != "load":
-                raise ValueError("No project selected")
+                raise ValueError("No global Codex home selected")
             return result
-        target, host, prior, evidence, candidate = self.options
+        target, prior = self.options
         result["target"] = target.name if self.sandbox else str(target)
         if not self.sandbox:
             config = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -110,22 +109,20 @@ class CodexSession:
                               Path(os.getenv("OPENCODE_CONFIG_DIR") or config / "opencode")):
                 if renderer._paths_overlap(target.resolve(), protected.resolve()):
                     raise ValueError("Overlapping OpenCode configuration")
-        args = Namespace(target=target, host=host, evidence=evidence, candidate=candidate, read=None)
+        args = Namespace(target=target, adopt=False)
         try:
-            info = {}
-            args.action = "integrations"
-            project.plan(args, source, renderer, info)
-            result.update(installed=bool(info["owned"]), rollback=bool(prior and info["rollback_available"]),
-                          integrations=info["integrations"], needsPrevious=bool(not prior and info["rollback_available"]))
             if op == "load":
-                args.action = "update" if result["installed"] else "install"
+                installed = (target / project.STATE).is_file()
+                args.action = "update" if installed else "install"
                 status = {}
                 try:
-                    project.plan(args, source, renderer, status)
-                    result["compatible"] = True
-                    result["matches"] = status["matches_source"]
+                    project.plan(args, source, renderer, status, sandbox=self.sandbox)
+                    result.update(compatible=True, matches=status["matches_source"],
+                                  rollback=bool(prior and status["rollback_available"]),
+                                  needsPrevious=bool(not prior and status["rollback_available"]))
                 except (project.Blocked, renderer.RenderError, OSError, ValueError):
                     result["compatible"] = False
+                result["installed"] = installed
                 return result
             if op == "commit":
                 if not previous or request["ticket"] != previous[0]:
@@ -133,14 +130,14 @@ class CodexSession:
                 operation = previous[1]
             else:
                 operation = request["operation"]
-            if operation == "rollback" and result["rollback"]:
+            if operation == "rollback" and prior:
                 source = cli.source_root(prior)
                 renderer = cli.load_renderer(source)
-            elif operation not in (("update", "uninstall") if result["installed"] else ("install",)):
+            elif operation not in (("update", "uninstall") if (target / project.STATE).is_file() else ("install",)):
                 raise ValueError("Unsupported Codex operation")
             args.action = operation
             report = {}
-            prepared = project.plan(args, source, renderer, report)
+            prepared = project.plan(args, source, renderer, report, sandbox=self.sandbox)
             if op == "commit":
                 if prepared != previous[2]:
                     raise ValueError("Stale Codex preview")
@@ -149,7 +146,7 @@ class CodexSession:
             ticket = secrets.token_urlsafe(24)
             self.pending = (ticket, operation, prepared)
             return {"ticket": ticket, "changes": report["changes"], "target": result["target"]}
-        except (project.Blocked, EvidenceError, renderer.RenderError, OSError, AttributeError) as error:
+        except (project.Blocked, ValueError, renderer.RenderError, OSError, AttributeError) as error:
             raise ValueError("Codex preflight or publication failed") from error
 
 
@@ -339,7 +336,7 @@ def launch(source: Path, *, sandbox: bool, browser: bool, codex=None) -> int:
             assets = studio_assets.build_ui(source, work, cache=not sandbox and not codex)
             with Preview(source, assets, Sandbox(work) if sandbox else None, codex) as server:
                 url = server.origin + "/#" + server.token
-                mode = "Sandbox" if sandbox else "Codex project" if codex else "OpenCode global"
+                mode = "Sandbox" if sandbox else "Codex global" if codex else "OpenCode global"
                 print(f"Studio Web Preview · {mode} · "
                       "Ctrl+C to stop · 30 min idle timeout", flush=True)
                 if not browser or not webbrowser.open(url):

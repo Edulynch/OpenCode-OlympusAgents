@@ -233,8 +233,8 @@ env.update(NO_PROXY="127.0.0.1,localhost", NO_COLOR="1")
 root = Path.cwd()
 if attached:
     sys.path[:0] = [str(root), str(Path(__file__).resolve().parent)]
-    from olympus.harnesses.codex import kovan, kovan_windows
-    from olympus.harnesses.codex.qualification import Assignment, Host
+    from lab_410 import kovan, kovan_windows
+    from lab_410.qualification import Assignment, Host
 
     if observe:
         from l3_410 import EXE_HASH
@@ -446,7 +446,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             item = independent.reply(data, num, fn)
         elif team:
             if narrow:
-                from olympus.harnesses.codex.tool_catalog import project_request
+                from lab_410.tool_catalog import project_request
 
                 # Scripted fixture routing only. The host gate still checks native identity.
                 recipients = {
@@ -582,7 +582,7 @@ cfg = locked.replace("127.0.0.1:1/", f"127.0.0.1:{server.server_port}/").replace
 if independent or (pilot_two and os.environ.get("OLYMPUS_410_AUTO_ONLY") == "1"):
     cfg = cfg.replace("multi_agent_v2=true", "multi_agent_v2={enabled=true,disable_direct_message=true}")
 if denial or third:
-    from olympus.harnesses.codex import pilot_guard
+    from lab_410 import pilot_guard
 
     probe = runpy.run_path(str(Path(__file__).with_name("denial_410.py")))
     cfg = probe["configure"](cfg, lab, client, runtime, exe, env, project, supervised=bool(third))

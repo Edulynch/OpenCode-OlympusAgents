@@ -1,7 +1,7 @@
 # #410 · Source tasks with reviewed Git patches
 
 [Feature 009](spec.md) · [T012](tasks.md) · [Support decision](support-412.md) ·
-[English instructions](../../docs/guide/codex.md#work) · [Instrucciones](../../docs/guide/codex-es.md#work)
+[English instructions](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/docs/guide/codex.md#work) · [Instrucciones](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/docs/guide/codex-es.md#work)
 
 **Decision on 2026-12-19** — Ship the opt-in source workflow for supervised evaluation.
 Keep OpenCode as the supported runtime. Native six-role support remains unqualified.
@@ -48,7 +48,7 @@ py -3 -I -B "$spec/work_demo_410.py"
 py -3 -B -m unittest discover -s tests/harness-core -p "test_renderer_work.py"
 ```
 
-The [demo](work_demo_410.py) uses the installed executable in a disposable environment with
+The [demo](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/specs/009-shared-olympus-core-for-opencode-and-codex/work_demo_410.py) uses the installed executable in a disposable environment with
 a scripted loopback provider and no account. It sends native collaboration and Code Mode calls.
 It checks that existing instructions, configuration and a sentinel outside the selection remain
 unchanged. Only the demo applies an exact fixture patch and executes the verified fixture bytes.

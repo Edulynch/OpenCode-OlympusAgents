@@ -60,8 +60,8 @@ reject malformed arguments before a hook runs.
 | Kael unmapped name | Halt | Halt and retain a sanitized fingerprint |
 
 See the [hook](pilot_hook_410.py), [supervisor](supervisor_410.py),
-[diagnostics](../../olympus/harnesses/codex/pilot_guard.py) and
-[editor gate](../../olympus/harnesses/codex/kovan.py).
+[diagnostics](lab_410/pilot_guard.py) and
+[editor gate](lab_410/kovan.py).
 
 ## Proposed effect boundaries
 

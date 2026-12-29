@@ -6,7 +6,7 @@ Use the **existing Kovan child as the only eligible requester** for a scoped edi
 A fixed, isolated editor performs the physical write. Kael remains the only orchestrator.
 The Codex host enforces the grant and returns evidence. It has no authority to assign work.
 
-The default adapter remains read-only. The [opt-in host API](../../docs/HARNESSES.md#kovan-isolation-for-experimental-app-server-hosts)
+The default adapter remains read-only. The [opt-in host API](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/docs/HARNESSES.md#kovan-isolation-for-experimental-app-server-hosts)
 implements the mediated path for a trusted disposable Windows project.
 See [candidate evidence](pilot-410.md#official-adapter-candidate) for its measured limits.
 The [feature contract](spec.md), [execution limits](plan.md) and [task status](tasks.md)

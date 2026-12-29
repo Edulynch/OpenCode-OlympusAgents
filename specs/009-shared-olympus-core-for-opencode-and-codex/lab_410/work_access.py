@@ -65,7 +65,7 @@ def subscription(client, model):
     account = client.rpc("account/read", refreshToken=False)
     owner = account.get("account") if isinstance(account, dict) else None
     if not isinstance(owner, dict) or owner.get("type") != "chatgpt":
-        raise WorkError("Run olympus codex login --execute. Only the separate ChatGPT profile is supported.")
+        raise WorkError("The qualification lab requires an isolated profile.")
     snapshot = client.rpc("account/rateLimits/read")
     _usage(snapshot, model, complete=True)
     identity = (account.get("userId"), _workspace(account, snapshot), owner.get("planType"))

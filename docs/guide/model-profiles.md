@@ -97,33 +97,18 @@ active team before deciding whether another change is needed.
 
 <a id="codex-studio"></a>
 
-## 🔀 Switch platforms in Studio
+## Manage Codex in Studio
 
-🧪 From this checkout, run `python -B -m olympus profiles --web --sandbox`. Select **Codex**
-in the sidebar. See the [Codex guide](codex.md) for verified commands and platform limits.
-The temporary project uses simulated host observations. Switch back to **OpenCode**
-to resume your draft. The global library and its extensions stay separate.
+Run `olympus profiles --codex-global` to review the global team. Codex retains its main thread tools,
+model and effort. See [the guide](codex.md) for the five roles and how to adopt existing files.
+Use `olympus profiles --sandbox` to try the lifecycle on temporary files.
 
-🌙 **Codex Experimental** has one fixed profile. Kael inherits the session model and effort.
-All five specialists use GPT-6 Luna. Custom models, copies and live execution are unavailable.
-Without a bound project, the regular Codex view is read-only.
-
-📂 To manage files, use an existing disposable project and a reviewed
-[host file](../HARNESSES.md#preview-the-experimental-codex-team-offline).
-Replace the example paths with your own. Use the checkout if the installed version lacks these flags.
-
-```sh
-python -B -m olympus profiles --web --codex-target "D:/staging/demo" --codex-host "./host.toml"
+```powershell
+olympus profiles --codex-global --codex-previous "D:/trusted/previous"
 ```
 
-🔍 Review the project path and list of files before confirming. **Remove profile** undoes a first install.
-For one-step rollback after updating, start with `--codex-previous` and the absolute path to the trusted
-previous checkout. After a conflict, reload and preview again. See the
-[ownership and recovery limits](../HARNESSES.md#reversible-codex-project-cli).
-
-🔌 Add `--codex-evidence ./evidence.toml --codex-candidate demo-01` to show available
-[offline evidence](../HARNESSES.md#optional-codex-evidence-from-engram-and-evospec).
-Studio never displays the contents. Live connections remain disabled.
+Supply `--codex-previous` for rollback. Check the preview before applying.
+Open a fresh session to verify activation.
 
 ## 🌙 Appearance and profiles
 

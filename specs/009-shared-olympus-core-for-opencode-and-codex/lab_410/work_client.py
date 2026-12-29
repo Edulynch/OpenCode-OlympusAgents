@@ -1,4 +1,4 @@
-"""Local Codex App Server transport for the opt-in Windows development workflow."""
+"""Pinned transport fixture for the historical Windows qualification lab."""
 
 from collections import deque
 from contextlib import contextmanager
@@ -8,28 +8,24 @@ from itertools import islice
 import os
 from pathlib import Path
 import queue
-import shutil
 import subprocess
 import threading
 import time
 
 from .changes import WorkError
 from .work_access import account_event, subscription
-from .work_session import MODEL, require
+
+# The archived offline qualification fixtures bind to this exact client and model.
+MODEL = "gpt-6-luna"
+
+
+def require(condition, message="Incomplete Codex protocol evidence."):
+    if not condition:
+        raise WorkError(message)
 
 
 VERSION = "0.179.0"
 WINDOWS_SHA256 = "a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213"
-
-
-def binary():
-    # The native event contract is qualified against one Windows build.
-    require(os.name == "nt", "Running a task requires the qualified Windows Codex CLI.")
-    found = shutil.which("codex.exe", path=os.environ["PATH"])
-    require(found, "Install Codex CLI 0.179.0 for Windows first.")
-    exe = Path(found).resolve(strict=True)
-    verify_binary(exe)
-    return exe
 
 
 def verify_binary(exe):
@@ -38,64 +34,11 @@ def verify_binary(exe):
                 "Unrecognized Codex executable. This preview requires the tested Windows 0.179.0 build.")
 
 
-def profile(renderer, *, create=False):
-    location = os.environ.get("LOCALAPPDATA", "")
-    require(os.name == "nt" and Path(location).is_absolute(), "A local Windows profile is required.")
-    home = Path(location) / "OlympusAgents" / "codex-work"
-    renderer._validate_output_path(home, directory=True)
-    if create:
-        home.mkdir(parents=True, exist_ok=True)
-    require(home.is_dir(), "Run olympus codex login --execute to sign in to the separate work profile.")
-    for name in ("config.toml", "AGENTS.md", "AGENTS.override.md", "hooks.json", "agents",
-                 "rules", ".codex", "plugins", "instructions.md"):
-        require(not os.path.lexists(home / name), "Unexpected configuration in the isolated work profile.")
-    skills = home / "skills"
-    renderer._validate_output_path(skills / ".system", directory=True)
-    if skills.exists():
-        require(all(item.name == ".system" for item in skills.iterdir()),
-                "Unexpected custom skill in the isolated work profile.")
-    renderer._validate_output_path(home / "auth.json", directory=False)
-    return home
-
-
-def environment(home, lab):
-    env = {k: v for k, v in os.environ.items() if k.upper() in {
-        "SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "SYSTEMDRIVE", "COMSPEC",
-        "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA"}}
-    for key in ("USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP"):
-        directory = lab / key
-        directory.mkdir()
-        env[key] = str(directory)
-    env.update(HOME=env["USERPROFILE"], TMP=env["TEMP"], CODEX_HOME=str(home),
-               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, NO_COLOR="1")
-    return env
+DISABLED_FEATURES = ("shell_tool", "apps", "plugins", "memories", "request_permissions_tool")
 
 
 def options(values):
     return [arg for pair in values.items() for arg in ("-c", "=".join(pair))]
-
-
-AUTH = {"forced_login_method": '"chatgpt"', "cli_auth_credentials_store": '"file"'}
-DISABLED_FEATURES = ("shell_tool", "apps", "plugins", "memories", "request_permissions_tool")
-
-
-def authenticate(action, renderer, lab):
-    exe = binary()
-    home = profile(renderer, create=action == "login")
-    result = subprocess.run([str(exe), action, *options(AUTH)], env=environment(home, lab), cwd=lab)
-    require(result.returncode == 0, "The native Codex account command did not complete.")
-
-
-def settings(project):
-    return {**AUTH, "model": json.dumps(MODEL), "model_reasoning_effort": '"low"',
-            "model_provider": '"openai"', "default_permissions": '"scope"', "approval_policy": '"never"',
-            "web_search": '"disabled"', "check_for_update_on_startup": "false", "analytics.enabled": "false",
-            "projects": "{" + json.dumps(str(project)) + '={trust_level="trusted"}}',
-            "windows.sandbox": '"mxc"', "agents.max_depth": "1", "agents.max_concurrent_threads_per_session": "2",
-            "permissions.scope.filesystem": '{":minimal"="read",":workspace_roots"="read"}',
-            "features.multi_agent_v2": "{enabled=true,disable_direct_message=true}",
-            "features.multi_agent_v2_dynamic_tools": "true",
-            **{"features." + name: "false" for name in DISABLED_FEATURES}}
 
 
 class Client:
@@ -308,41 +251,3 @@ def connect(exe, home, project, env, config, *, budget=None):
                 watchdog.cancel()
                 watchdog.join()
                 reader.join(timeout=2)
-
-
-def run(session, lab, project, renderer):
-    exe = binary()
-    home = profile(renderer)
-    return execute(session, lab, project, exe, home, environment(home, lab), settings(project))
-
-
-def execute(session, lab, project, exe, home, env, config, *, offline=False, trial=None):
-    require(callable(session.recheck), "Missing preflight for the isolated Codex session.")
-    session.recheck()
-    require(config.get("projects") == settings(project)["projects"],
-            "The isolated Codex work root is not trusted. Check the project binding.")
-    budget = session.budget
-    require(budget is not None, "Missing request admission controls.")
-    require(session.trial is None, "Cannot reuse a verification session.")
-    if trial is not None:
-        require(offline is True, "Verification is for isolated offline qualification only.")
-        trial.reserve(session, exe, project, home, config)
-        session.trial = trial
-    budget.prepare(lab, config)
-    with connect(exe, home, project, env, config, budget=budget):
-        budget.trust(config)
-    with connect(exe, home, project, env, config, budget=budget) as client:
-        if offline:
-            require(config["model_provider"] == '"offline"'
-                    and client.rpc("account/read", refreshToken=False)["account"] is None)
-        else:
-            client.check_account()
-        try:
-            result = session.start(client, project, "offline" if offline else "openai")
-            budget.finish(session.roles)
-        finally:
-            budget.stop(client.process)
-    if trial is not None:
-        # The provider, all native turns and the meter must be closed before any effect.
-        trial.finish(session)
-    return result

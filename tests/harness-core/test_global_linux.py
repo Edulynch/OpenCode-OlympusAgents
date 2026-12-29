@@ -1049,6 +1049,124 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         committed.assert_called_once()
         self.assertEqual(before, self._files())
 
+    def _interrupt_journal_boundary(self, *, committed):
+        self.root.mkdir()
+        foreign = self.root / "personal.txt"
+        foreign.write_bytes(b"untouched")
+        make_directory = source_edit._make_directory
+        safe_remove = global_install._safe_remove
+
+        def after_mkdir(path, *args, **kwargs):
+            make_directory(path, *args, **kwargs)
+            if path.parent == self.root:
+                raise KeyboardInterrupt()
+
+        def after_remove(root, relative, *args, **kwargs):
+            safe_remove(root, relative, *args, **kwargs)
+            if Path(relative).name == global_install._RECORD:
+                raise KeyboardInterrupt()
+
+        hook = (mock.patch.object(global_install, "_safe_remove", after_remove) if committed
+                else mock.patch.object(source_edit, "_make_directory", after_mkdir))
+        with hook, self.assertRaises(KeyboardInterrupt):
+            global_install.install(ROOT, version="local", commit="fixture-local")
+        manifest = self.root / "olympus/orchestrator-install.json"
+        self.assertEqual(manifest.exists(), committed)
+        for _ in range(2):
+            self.assertEqual("no_changes", config_apply_transaction.recover_global(
+                self.root, ROOT, load_renderer=load_renderer))
+            self.assertFalse(config_apply_transaction.pending(self.root))
+        result = global_install.install(ROOT, version="local", commit="fixture-local")
+        self.assertEqual("no_changes" if committed else "committed", result.result)
+        self.assertEqual(foreign.read_bytes(), b"untouched")
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux lifecycle recovery")
+    def test_journal_boundary_after_directory_creation(self):
+        self._interrupt_journal_boundary(committed=False)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux lifecycle recovery")
+    def test_journal_boundary_after_committed_record_removal(self):
+        self._interrupt_journal_boundary(committed=True)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux lifecycle recovery")
+    def test_journal_boundary_publication_preserves_foreign_empty_directory(self):
+        active = self.root / global_install._SCRATCH
+        move = global_install._move_journal
+        foreign = None
+
+        def occupy_destination(source, destination, *args):
+            nonlocal foreign
+            self.assertEqual(destination, active)
+            active.mkdir()
+            foreign = active.stat()
+            move(source, destination, *args)
+
+        with mock.patch.object(global_install, "_move_journal", occupy_destination):
+            with self.assertRaises(global_install.GlobalInstallError):
+                global_install.install(ROOT, version="local", commit="fixture-local")
+        self.assertTrue(os.path.samestat(foreign, active.stat()))
+        self.assertEqual([], list(active.iterdir()))
+        with self.assertRaises(config_apply_transaction.TransactionError):
+            config_apply_transaction.recover_global(self.root, ROOT, load_renderer=load_renderer)
+        self.assertTrue(os.path.samestat(foreign, active.stat()))
+        self.assertFalse((self.root / "olympus/orchestrator-install.json").exists())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux lifecycle recovery")
+    def test_journal_boundary_interrupted_update_before_retirement(self):
+        first = self._source("source-v1")
+        second = self._source("source-v2", change_kael=True)
+        global_install.install(first, version="v1.0.0", commit="source-one")
+        move = global_install._move_journal
+
+        def interrupt_retirement(source, destination, *args):
+            if source == self.root / global_install._SCRATCH:
+                raise KeyboardInterrupt()
+            move(source, destination, *args)
+
+        with mock.patch.object(global_install, "_move_journal", interrupt_retirement):
+            with self.assertRaises(KeyboardInterrupt):
+                global_install.update(second, version="v1.1.0", commit="source-two")
+        self.assertTrue(config_apply_transaction.pending(self.root))
+        self.assertEqual("committed_cleanup", config_apply_transaction.recover_global(
+            self.root, second, load_renderer=load_renderer))
+        self.assertEqual("verified", global_install.verify(
+            second, version="v1.1.0", commit="source-two").result)
+        self.assertEqual("no_changes", global_install.recover(second).result)
+        self.assertFalse(list(self.root.glob(".olympus-lifecycle-*")))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux lifecycle recovery")
+    def test_journal_boundary_after_retirement_leaves_only_private_evidence(self):
+        self._reset_source()
+        lock = self.root / source_edit._LOCK_NAME
+        original_lock = lock.stat()
+        foreign = self.root / ".olympus-lifecycle-foreign"
+        foreign.mkdir()
+        (foreign / "personal").write_bytes(b"keep")
+        move = global_install._move_journal
+
+        def interrupt_after_move(source, destination, *args):
+            move(source, destination, *args)
+            if source == self.root / global_install._SCRATCH:
+                raise KeyboardInterrupt()
+
+        with mock.patch.object(global_install, "_move_journal", interrupt_after_move):
+            with self.assertRaises(KeyboardInterrupt):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        retired, = set(self.root.glob(".olympus-lifecycle-*")) - {foreign}
+        self.assertEqual(0, retired.stat().st_mode & 0o077)
+        record = json.loads((retired / global_install._RECORD).read_bytes())
+        self.assertEqual("COMMITTED", record["state"])
+        self.assertEqual(retired.stat().st_ino, record["scratch_identity"]["st_ino"])
+        self.assertFalse(config_apply_transaction.pending(self.root))
+        for _ in range(2):
+            self.assertEqual("no_changes", config_apply_transaction.recover_global(
+                self.root, ROOT, load_renderer=load_renderer))
+        self.assertEqual("no_changes", global_install.uninstall(
+            ROOT, version="local", commit="fixture-local").result)
+        self.assertTrue(os.path.samestat(original_lock, lock.stat()))
+        self.assertEqual(b"keep", (foreign / "personal").read_bytes())
+        self.assertEqual(self._safe_user_config(), (self.root / "opencode.jsonc").read_bytes())
+
     def test_interrupted_first_publish_recovers_to_the_old_state(self):
         original_sync = source_edit._sync_directory
         interrupted = False

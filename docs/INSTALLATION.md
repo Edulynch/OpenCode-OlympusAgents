@@ -291,7 +291,7 @@ Public installation accepts only the global OpenCode route. Project targets and 
 
 ### Ownership of the global default agent
 
-An existing `opencode.json` or `opencode.jsonc` remains user-owned. Olympus changes only its root `default_agent`, preserving other bytes, comments, encoding, and preferences. An optional `default_agent_receipt` in the existing installation manifest records actual prior presence/value; it never assumes `consultant`. If the value was already `kael`, an intact manifest-owned Kael agent must prove ownership first.
+An existing `opencode.json` or `opencode.jsonc` remains user-owned. Olympus changes only its root `default_agent`, preserving other bytes, comments, encoding, and preferences. Current global OpenCode manifests require a valid `default_agent_receipt`. It records whether the field was present and its previous value. Olympus never assumes `consultant`. If the value was already `kael`, an intact manifest-owned Kael agent must prove ownership first.
 
 Uninstall restores another prior value only while the field is still `kael`. It removes a previously absent or already-`kael` field rather than restoring a reference to the deleted agent. Later user choices and deleted configs are preserved. A new minimal config may be wholly manifest-owned; the permissions template itself is unchanged.
 

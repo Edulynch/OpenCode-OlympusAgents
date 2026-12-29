@@ -9,6 +9,7 @@ import re
 import stat
 import sys
 import uuid
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -878,18 +879,25 @@ def _check_journal_directory(path: Path, record: dict, contents: set[str]) -> No
         raise GlobalInstallError("Lifecycle scratch changed during publication or cleanup.", 4)
 
 
+def _rename_noreplace(source_fd: int, source: str, destination_fd: int, destination: str) -> None:
+    """Move one entry between pinned Linux directories without replacing any destination."""
+    import ctypes
+
+    rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+    if rename is None:
+        raise GlobalInstallError("Atomic no-replace rename is unavailable.", 4)
+    rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    rename.restype = ctypes.c_int
+    if rename(source_fd, os.fsencode(source), destination_fd, os.fsencode(destination), 1):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+
+
 def _move_journal(source: Path, destination: Path, record: dict, contents: set[str],
                   lock, identity, root_identity) -> None:
     """Linux: expose only complete journals. Never replace an unrelated empty directory."""
-    import ctypes
-
     root = source.parent
     try:
-        rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
-        if rename is None:
-            raise GlobalInstallError("Atomic no-replace journal rename is unavailable.", 4)
-        rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
-        rename.restype = ctypes.c_int
         _verify_root(root, root_identity)
         source_edit._lock_identity(lock, identity)
         _check_journal_directory(source, record, contents)
@@ -898,10 +906,7 @@ def _move_journal(source: Path, destination: Path, record: dict, contents: set[s
             metadata = os.fstat(fd)
             if (metadata.st_dev, metadata.st_ino) != root_identity or destination.parent != root:
                 raise GlobalInstallError("Lifecycle journal root changed.", 4)
-            # RENAME_NOREPLACE. Plain POSIX rename can silently replace an empty directory.
-            if rename(fd, os.fsencode(source.name), fd, os.fsencode(destination.name), 1):
-                error = ctypes.get_errno()
-                raise OSError(error, os.strerror(error))
+            _rename_noreplace(fd, source.name, fd, destination.name)
             os.fsync(fd)
         finally:
             os.close(fd)
@@ -970,10 +975,70 @@ def _persist_record(root: Path, scratch: Path, record: dict, lock, identity,
         raise GlobalInstallError(f"Cannot persist lifecycle journal: {error}", 4) from error
 
 
+def _publish_absent(source: Path, destination: Path) -> None:
+    with ExitStack() as stack:
+        src, _ = user_config._open_parent_directory(source)
+        stack.callback(os.close, src)
+        dst, _ = user_config._open_parent_directory(destination)
+        stack.callback(os.close, dst)
+        _rename_noreplace(src, source.name, dst, destination.name)
+
+
+def _remove_checked(root: Path, relative: str, raw: bytes, metadata: os.stat_result, *,
+                    journal: dict | None = None, index: int | None = None) -> None:
+    """Keep public removals in the journal until retirement. Only unlink private entries."""
+    path = root / relative
+    if not sys.platform.startswith("linux"):
+        os.unlink(path)
+        return
+
+    with ExitStack() as stack:
+        parent, parent_id = user_config._open_parent_directory(path)
+        stack.callback(os.close, parent)
+        pinned = os.open(path.name, os.O_PATH | os.O_NOFOLLOW, dir_fd=parent)
+        stack.callback(os.close, pinned)
+        if not os.path.samestat(os.fstat(pinned), metadata):
+            raise GlobalInstallError(f"Removal target changed: {relative}", 4)
+        if journal is None:
+            private, private_id = parent, parent_id
+            held = path.with_name(f".removing-{uuid.uuid4().hex}")
+        else:
+            held = root / _SCRATCH / f"removed-{index}-{metadata.st_dev}-{metadata.st_ino}"
+            private, private_id = user_config._open_parent_directory(held)
+            stack.callback(os.close, private)
+            if private_id != (journal["st_dev"], journal["st_ino"]):
+                raise GlobalInstallError("Removal journal changed.", 4)
+        directory = os.fstat(private)
+        if directory.st_uid != os.geteuid() or directory.st_mode & 0o077:
+            raise GlobalInstallError("Removal directory is not private.", 4)
+        _rename_noreplace(parent, path.name, private, held.name)
+        try:
+            user_config._verify_parent_directory(path, parent_id)
+            user_config._verify_parent_directory(held, private_id)
+            placed = os.stat(held.name, dir_fd=private, follow_symlinks=False)
+            if not os.path.samestat(placed, metadata):
+                raise GlobalInstallError(f"Removal captured a different entry: {relative}", 4)
+            current, checked = _read(root, held.relative_to(root).as_posix())
+            if (current != raw or checked is None or not os.path.samestat(checked, metadata)
+                    or checked.st_mode != metadata.st_mode or checked.st_nlink != 1):
+                raise GlobalInstallError(f"Removal content changed: {relative}", 4)
+        except (GlobalInstallError, OSError):
+            try:
+                _rename_noreplace(private, held.name, parent, path.name)
+            except OSError as error:
+                raise GlobalInstallError(f"Cannot restore {relative}; preserve {held}: {error}", 4) from error
+            raise
+        if journal is None:
+            os.unlink(held.name, dir_fd=private)
+        else:
+            os.fsync(private)
+
+
 def _safe_remove(root: Path, relative: str, raw: bytes, mode: int, lock, identity,
-                 root_identity: tuple[int, int]) -> None:
+                 root_identity: tuple[int, int], *, expected: os.stat_result) -> None:
     current, metadata = _read(root, relative)
-    if current != raw or metadata is None or stat.S_IMODE(metadata.st_mode) != mode:
+    if (current != raw or metadata is None or not os.path.samestat(metadata, expected)
+            or stat.S_IMODE(metadata.st_mode) != mode):
         raise GlobalInstallError(f"Refusing to remove changed lifecycle evidence: {relative}", 4)
     _verify_root(root, root_identity)
     source_edit._lock_identity(lock, identity)
@@ -983,7 +1048,7 @@ def _safe_remove(root: Path, relative: str, raw: bytes, mode: int, lock, identit
         raise GlobalInstallError(f"Lifecycle evidence changed before cleanup: {relative}", 4)
     _verify_root(root, root_identity)
     try:
-        os.unlink(root / relative)
+        _remove_checked(root, relative, raw, metadata)
     except OSError as error:
         raise GlobalInstallError(f"Cannot remove lifecycle evidence {relative}: {error}", 4) from error
 
@@ -1056,8 +1121,7 @@ def _validate_record(root: Path, candidate: _Candidate, lock, record: Any, scrat
             or (scratch_record["st_dev"], scratch_record["st_ino"])
             != (scratch_metadata.st_dev, scratch_metadata.st_ino)):
         raise GlobalInstallError("Lifecycle scratch identity changed or is unsafe.", 4)
-    if top - {_RECORD, ".record.json.tmp", "backups", "staged"}:
-        raise GlobalInstallError("Lifecycle scratch contains unenumerated resources.", 4)
+    removals = top - {_RECORD, ".record.json.tmp", "backups", "staged"}
     if record["state"] != "PREPARING" and set(("backups", "staged")) - top:
         raise GlobalInstallError("Lifecycle scratch is incomplete; preserve its evidence.", 4)
 
@@ -1342,6 +1406,30 @@ def _validate_record(root: Path, candidate: _Candidate, lock, record: Any, scrat
                 raise GlobalInstallError(f"Unchanged resource differs from the staged source: {relative}", 4)
 
     artifacts: dict[str, tuple[bytes, os.stat_result] | None] = {}
+    # A PREPARED operation can stop immediately after moving the public entry.
+    # Accept only the original inode and bytes of a deletion or a rolled-back creation.
+    seen = set()
+    for name in removals:
+        match = re.fullmatch(r"removed-([0-9]+)-([0-9]+)-([0-9]+)", name)
+        if not match or not sys.platform.startswith("linux") or record["state"] == "PREPARING":
+            raise GlobalInstallError("Lifecycle scratch contains unenumerated resources.", 4)
+        index, device, inode = map(int, match.groups())
+        if index >= len(files) or index in seen:
+            raise GlobalInstallError("Invalid removal inventory.", 4)
+        seen.add(index)
+        item = files[index]
+        if (item["old_present"] == item["new_present"]
+                or item["new_present"] and record["state"] != "PREPARED"):
+            raise GlobalInstallError("Unexpected lifecycle removal.", 4)
+        prefix = "old" if item["old_present"] else "new"
+        relative = f"{_SCRATCH}/{name}"
+        artifact = _read_artifact(root, relative, item[f"{prefix}_sha256"], item[f"{prefix}_mode"],
+                                  required=True)
+        if (artifact[1].st_dev, artifact[1].st_ino) != (device, inode):
+            raise GlobalInstallError(f"Removed entry identity changed; preserve {relative}.", 4)
+        if item["new_present"] and _target_state(root, item["path"], item) != "old":
+            raise GlobalInstallError("A rolled-back path was occupied again; preserve both entries.", 4)
+        artifacts[relative] = artifact
     for relative, item in file_map.items():
         for field, present, digest, mode in (
             ("backup", item["old_present"], item["old_sha256"], item["old_mode"]),
@@ -1401,7 +1489,7 @@ def _cleanup(root: Path, lock, identity, root_identity: tuple[int, int],
         raw, metadata = value
         relative = f"{scratch.name}/{Path(relative).relative_to(_SCRATCH).as_posix()}"
         _safe_remove(root, relative, raw, stat.S_IMODE(metadata.st_mode), lock, identity,
-                     root_identity)
+                     root_identity, expected=metadata)
     for directory in ("staged", "backups"):
         path = scratch / directory
         _verify_root(root, root_identity)
@@ -1417,7 +1505,7 @@ def _cleanup(root: Path, lock, identity, root_identity: tuple[int, int],
             (metadata.st_dev, metadata.st_ino) != (record_meta.st_dev, record_meta.st_ino)):
         raise GlobalInstallError("Lifecycle record changed during cleanup.", 4)
     _safe_remove(root, f"{scratch.name}/{_RECORD}", record_raw, stat.S_IMODE(record_meta.st_mode),
-                 lock, identity, root_identity)
+                 lock, identity, root_identity, expected=record_meta)
     _check_journal_directory(scratch, record, set())
     _verify_root(root, root_identity)
     source_edit._lock_identity(lock, identity)
@@ -1426,8 +1514,8 @@ def _cleanup(root: Path, lock, identity, root_identity: tuple[int, int],
 
 
 def _rollback(root: Path, lock, identity, root_identity: tuple[int, int],
-              file_map: dict[str, dict], *, guard_acl: bool = False) -> None:
-    for relative, entry in reversed(list(file_map.items())):
+              file_map: dict[str, dict], journal: dict, *, guard_acl: bool = False) -> None:
+    for index, (relative, entry) in reversed(list(enumerate(file_map.items()))):
         state = _target_state(root, relative, entry)
         if state == "foreign":
             raise GlobalInstallError(f"Lifecycle target has foreign bytes; preserve it: {relative}", 4)
@@ -1455,7 +1543,10 @@ def _rollback(root: Path, lock, identity, root_identity: tuple[int, int],
                     )
                 _require_no_posix_acl(root / backup_relative, "access", code=4)
             try:
-                os.replace(root / backup_relative, root / relative)
+                if sys.platform.startswith("linux") and not entry["new_present"]:
+                    _publish_absent(root / backup_relative, root / relative)
+                else:
+                    os.replace(root / backup_relative, root / relative)
             except OSError as error:
                 raise GlobalInstallError(f"Cannot restore lifecycle target {relative}: {error}", 4) from error
             if guard_acl:
@@ -1470,7 +1561,8 @@ def _rollback(root: Path, lock, identity, root_identity: tuple[int, int],
                 )
         else:
             raw, metadata = _read(root, relative)
-            if raw is None or metadata is None or _digest(raw) != entry["new_sha256"]:
+            if (raw is None or metadata is None or _digest(raw) != entry["new_sha256"]
+                    or stat.S_IMODE(metadata.st_mode) != entry["new_mode"]):
                 raise GlobalInstallError(f"Lifecycle target changed before rollback: {relative}", 4)
             _verify_root(root, root_identity)
             source_edit._lock_identity(lock, identity)
@@ -1480,7 +1572,7 @@ def _rollback(root: Path, lock, identity, root_identity: tuple[int, int],
                     expected_identity=(metadata.st_dev, metadata.st_ino), code=4,
                 )
             try:
-                os.unlink(root / relative)
+                _remove_checked(root, relative, raw, metadata, journal=journal, index=index)
             except OSError as error:
                 raise GlobalInstallError(f"Cannot remove newly created lifecycle target {relative}: {error}", 4) from error
         source_edit._sync_directory((root / relative).parent)
@@ -1511,7 +1603,7 @@ def _recover_locked(root: Path, candidate: _Candidate, lock, context,
         _cleanup(root, lock, identity, root_identity, record, record_raw, record_meta,
                  top, artifacts)
         return "committed_cleanup"
-    _rollback(root, lock, identity, root_identity, file_map, guard_acl=guard_acl)
+    _rollback(root, lock, identity, root_identity, file_map, record["scratch_identity"], guard_acl=guard_acl)
     if any(_target_state(root, relative, entry) != "old" for relative, entry in file_map.items()):
         raise GlobalInstallError("Lifecycle rollback left a non-old target state.", 4)
     context = _record_context(root, lock)
@@ -1669,13 +1761,16 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
                 source_edit._lock_identity(lock, identity)
                 if item.new is None:
                     try:
-                        os.unlink(root / item.path)
+                        _remove_checked(root, item.path, current, metadata,
+                                        journal=record["scratch_identity"], index=index)
                     except OSError as error:
                         raise GlobalInstallError(f"Cannot remove global resource {item.path}: {error}", 4) from error
                 else:
                     staged = root / _SCRATCH / "staged" / f"file-{index:04d}.new"
                     try:
-                        if item.old is None:
+                        if item.old is None and sys.platform.startswith("linux"):
+                            _publish_absent(staged, root / item.path)
+                        elif item.old is None:
                             os.link(staged, root / item.path)
                             os.unlink(staged)
                         else:

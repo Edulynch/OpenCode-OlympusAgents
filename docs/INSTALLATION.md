@@ -505,6 +505,15 @@ manifest-owned OpenCode resources and leaves the CLI package installed.
 leaves OpenCode resources untouched. Use the matching public bootstrap
 uninstaller when both are to be removed.
 
+On Linux, the global installer moves files selected for removal into its private
+journal and verifies their identity, content and permissions before cleanup.
+If another writer substitutes a file, Olympus attempts to put it back without
+overwriting a newer entry. If restoration conflicts or recovery reports a
+different file identity, stop competing writers and preserve both the target
+and the reported journal for inspection. The writer lock coordinates Olympus
+operations. Other processes running as the same user can still modify private
+files, so avoid concurrent edits during installation, removal and recovery.
+
 ## Olympus CLI
 
 The CLI package and managed OpenCode resources share one canonical product

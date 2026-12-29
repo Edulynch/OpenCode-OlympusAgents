@@ -865,11 +865,57 @@ def _record_for(root: Path, candidate: _Candidate, operation: str,
     }
 
 
+def _private_journal(root: Path) -> Path:
+    return root / f".olympus-lifecycle-{uuid.uuid4().hex}"
+
+
+def _check_journal_directory(path: Path, record: dict, contents: set[str]) -> None:
+    metadata = os.lstat(path)
+    expected = record["scratch_identity"]
+    if (not stat.S_ISDIR(metadata.st_mode)
+            or (metadata.st_dev, metadata.st_ino) != (expected["st_dev"], expected["st_ino"])
+            or set(os.listdir(path)) != contents):
+        raise GlobalInstallError("Lifecycle scratch changed during publication or cleanup.", 4)
+
+
+def _move_journal(source: Path, destination: Path, record: dict, contents: set[str],
+                  lock, identity, root_identity) -> None:
+    """Linux: expose only complete journals. Never replace an unrelated empty directory."""
+    import ctypes
+
+    root = source.parent
+    try:
+        rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+        if rename is None:
+            raise GlobalInstallError("Atomic no-replace journal rename is unavailable.", 4)
+        rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+        rename.restype = ctypes.c_int
+        _verify_root(root, root_identity)
+        source_edit._lock_identity(lock, identity)
+        _check_journal_directory(source, record, contents)
+        fd = os.open(root, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+        try:
+            metadata = os.fstat(fd)
+            if (metadata.st_dev, metadata.st_ino) != root_identity or destination.parent != root:
+                raise GlobalInstallError("Lifecycle journal root changed.", 4)
+            # RENAME_NOREPLACE. Plain POSIX rename can silently replace an empty directory.
+            if rename(fd, os.fsencode(source.name), fd, os.fsencode(destination.name), 1):
+                error = ctypes.get_errno()
+                raise OSError(error, os.strerror(error))
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        _verify_root(root, root_identity)
+        _check_journal_directory(destination, record, contents)
+    except OSError as error:
+        raise GlobalInstallError(f"Cannot move lifecycle journal safely: {error}", 4) from error
+
+
 def _persist_record(root: Path, scratch: Path, record: dict, lock, identity,
                     previous: tuple[dict, bytes, os.stat_result] | None = None,
                     *, force: bool = False):
-    temporary_relative = f"{_SCRATCH}/.record.json.tmp"
-    record_relative = f"{_SCRATCH}/{_RECORD}"
+    temporary_relative = f"{scratch.name}/.record.json.tmp"
+    record_relative = f"{scratch.name}/{_RECORD}"
     temporary = root / temporary_relative
     payload = _canonical(record)
     try:
@@ -904,7 +950,11 @@ def _persist_record(root: Path, scratch: Path, record: dict, lock, identity,
             _require_no_posix_acl(temporary, "access", code=4)
         source_edit._lock_identity(lock, identity)
         os.replace(temporary, root / record_relative)
-        source_edit._sync_directory(scratch)
+        if previous is None and sys.platform.startswith("linux"):
+            expected = record["scratch_identity"]
+            config_apply_transaction._settings_sync_directory(scratch, (expected["st_dev"], expected["st_ino"]))
+        else:
+            source_edit._sync_directory(scratch)
         written, metadata = _read(root, record_relative)
         if written != payload or metadata is None:
             raise GlobalInstallError("Persisted lifecycle record failed verification.", 4)
@@ -1333,15 +1383,27 @@ def _target_state(root: Path, relative: str, entry: dict) -> str:
 
 def _cleanup(root: Path, lock, identity, root_identity: tuple[int, int],
              record: dict, record_raw: bytes, record_meta: os.stat_result,
-             file_map: dict[str, dict], artifacts):
+             top: set[str], artifacts):
+    scratch = root / _SCRATCH
+    if sys.platform.startswith("linux"):
+        # Retire intact evidence before deleting even the first backup. A crash may
+        # leave a private directory, but never a partially dismantled active journal.
+        current, metadata = _read(root, f"{_SCRATCH}/{_RECORD}")
+        if (current != record_raw or metadata is None or
+                (metadata.st_dev, metadata.st_ino) != (record_meta.st_dev, record_meta.st_ino)):
+            raise GlobalInstallError("Lifecycle record changed before retirement.", 4)
+        retired = _private_journal(root)
+        _move_journal(scratch, retired, record, top, lock, identity, root_identity)
+        scratch = retired
     for relative, value in artifacts.items():
         if value is None:
             continue
         raw, metadata = value
+        relative = f"{scratch.name}/{Path(relative).relative_to(_SCRATCH).as_posix()}"
         _safe_remove(root, relative, raw, stat.S_IMODE(metadata.st_mode), lock, identity,
                      root_identity)
     for directory in ("staged", "backups"):
-        path = root / _SCRATCH / directory
+        path = scratch / directory
         _verify_root(root, root_identity)
         source_edit._lock_identity(lock, identity)
         try:
@@ -1350,21 +1412,16 @@ def _cleanup(root: Path, lock, identity, root_identity: tuple[int, int],
             continue
         except OSError as error:
             raise GlobalInstallError(f"Cannot remove lifecycle evidence directory {directory}: {error}", 4) from error
-    current, metadata = _read(root, f"{_SCRATCH}/{_RECORD}")
+    current, metadata = _read(root, f"{scratch.name}/{_RECORD}")
     if (current != record_raw or metadata is None or
             (metadata.st_dev, metadata.st_ino) != (record_meta.st_dev, record_meta.st_ino)):
         raise GlobalInstallError("Lifecycle record changed during cleanup.", 4)
-    _safe_remove(root, f"{_SCRATCH}/{_RECORD}", record_raw, stat.S_IMODE(record_meta.st_mode),
+    _safe_remove(root, f"{scratch.name}/{_RECORD}", record_raw, stat.S_IMODE(record_meta.st_mode),
                  lock, identity, root_identity)
-    scratch_meta = os.lstat(root / _SCRATCH)
-    if (os.listdir(root / _SCRATCH) or
-            (scratch_meta.st_dev, scratch_meta.st_ino) != (
-                record["scratch_identity"]["st_dev"], record["scratch_identity"]["st_ino"]
-            )):
-        raise GlobalInstallError("Lifecycle scratch changed during final cleanup.", 4)
+    _check_journal_directory(scratch, record, set())
     _verify_root(root, root_identity)
     source_edit._lock_identity(lock, identity)
-    os.rmdir(root / _SCRATCH)
+    os.rmdir(scratch)
     source_edit._sync_directory(root)
 
 
@@ -1446,13 +1503,13 @@ def _recover_locked(root: Path, candidate: _Candidate, lock, context,
         if any(state != "old" for state in states.values()):
             raise GlobalInstallError("PREPARING lifecycle journal unexpectedly changed targets.", 4)
         _cleanup(root, lock, identity, root_identity, record, record_raw, record_meta,
-                 file_map, artifacts)
+                 top, artifacts)
         return "discarded_incomplete_prepare"
     if record["state"] == "COMMITTED":
         if any(state != "new" for state in states.values()):
             raise GlobalInstallError("COMMITTED lifecycle journal has an incomplete target set.", 4)
         _cleanup(root, lock, identity, root_identity, record, record_raw, record_meta,
-                 file_map, artifacts)
+                 top, artifacts)
         return "committed_cleanup"
     _rollback(root, lock, identity, root_identity, file_map, guard_acl=guard_acl)
     if any(_target_state(root, relative, entry) != "old" for relative, entry in file_map.items()):
@@ -1462,7 +1519,7 @@ def _recover_locked(root: Path, candidate: _Candidate, lock, context,
         raise GlobalInstallError("Lifecycle journal disappeared after rollback.", 4)
     file_map, artifacts = _validate_record(root, candidate, lock, context[0], context[3], context[4])
     _cleanup(root, lock, identity, root_identity, context[0], context[1], context[2],
-             file_map, artifacts)
+             context[4], artifacts)
     return "rolled_back"
 
 
@@ -1506,7 +1563,7 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
             ):
                 raise GlobalInstallError(f"Global target changed before lifecycle preparation: {item.path}")
         record = _record_for(root, candidate, operation, changes, identity)
-        scratch = root / _SCRATCH
+        scratch = _private_journal(root) if sys.platform.startswith("linux") else root / _SCRATCH
         _verify_root(root, root_identity)
         try:
             source_edit._make_directory(scratch, root, lock, identity)
@@ -1520,6 +1577,9 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
         record, record_raw, record_meta = _persist_record(
             root, scratch, record, lock, identity, force=preserve_acl,
         )
+        if sys.platform.startswith("linux"):
+            _move_journal(scratch, root / _SCRATCH, record, {_RECORD}, lock, identity, root_identity)
+            scratch = root / _SCRATCH
         try:
             _verify_root(root, root_identity)
             if preserve_acl:
@@ -1645,7 +1705,7 @@ def _commit(root: Path, root_identity: tuple[int, int], candidate: _Candidate, o
             context = _record_context(root, lock)
             file_map, artifacts = _validate_record(root, candidate, lock, context[0], context[3], context[4])
             _cleanup(root, lock, identity, root_identity, record, record_raw, record_meta,
-                     file_map, artifacts)
+                     context[4], artifacts)
             return "committed"
         except Exception as error:
             try:

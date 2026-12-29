@@ -1,6 +1,6 @@
 """Exercise native global file ownership without starting a client or a provider."""
 
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import chdir, redirect_stdout, redirect_stderr
 from io import StringIO
 import json
 import os
@@ -221,6 +221,38 @@ class CodexProjectTests(unittest.TestCase):
         before = snapshot(self.home)
         self.invoke("uninstall", "--execute", ok=False)
         self.assertEqual(before, snapshot(self.home))
+
+    def test_context_only_edit_request_is_rejected_before_dispatch(self):
+        workspace = self.area / "project"
+        workspace.mkdir()
+        (workspace / "price.py").write_text("def total(price, count): return price\n", encoding="utf-8")
+        before = snapshot(self.area)
+        # The bare action with valid global scope must also fail, independently of the options.
+        for options in (["--global"], ["--target", ".", "--context", "price.py",
+                                      "--task", "Fix total to multiply price by count"]):
+            with self.subTest(options=options), chdir(workspace), patch.object(project, "run") as dispatch:
+                output = StringIO()
+                with redirect_stdout(output), redirect_stderr(output):
+                    code = cli.main(["codex", "work", "--json", *options])
+                dispatch.assert_not_called()
+                self.assertEqual(2, code, output.getvalue())
+                report = json.loads(output.getvalue())
+                self.assertEqual("arguments", report["operation"])
+                self.assertEqual("invalid_arguments", report["issues"][0]["code"])
+                self.assertEqual({}, report["data"])
+                self.assertEqual(before, snapshot(self.area))
+
+    def test_read_only_actions_produce_no_patch_or_receipt(self):
+        self.invoke("install", "--execute")
+        before = snapshot(self.area)
+        for action in ("doctor", "profiles"):
+            with self.subTest(action=action), patch.object(project, "commit") as commit:
+                report = self.invoke(action)
+                commit.assert_not_called()
+                self.assertEqual("read-only", report["mode"])
+                self.assertNotIn("patch", report)
+                self.assertNotIn("proposal_receipt", report)
+                self.assertEqual(before, snapshot(self.area))
 
     def test_removed_entrypoints_and_invalid_flags_never_dispatch(self):
         for args in (["install"], ["install", "--global", "--default"], ["install", "--kael-skill"],

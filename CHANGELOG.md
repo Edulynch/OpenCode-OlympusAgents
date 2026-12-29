@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## v0.27.0
+
+### Highlights
+
+- Choose from five team profiles in the CLI and Studio. Lite uses Luna for all six roles. Plus, the default for new teams, pairs Kael and Atlas with Sol and keeps the other four roles on Luna.
+- Pro adds Astra for Atlas and Sol for Vera. Premium pairs Astra with Sol. The new Ultra profile uses Astra for all six roles.
+
+### Capability limits
+
+- Existing role overrides take precedence over the new defaults. A team using an earlier preset can appear as Custom when its assignments differ from the new presets.
+- Each profile fixes the model and reasoning effort for each role. Check model access with your provider before applying a profile.
+
+## Installation
+
+Run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources together. For Fast Install, Fast Uninstall and recovery, see the [v0.27.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.27.0` and `olympus profiles list` includes Ultra. Run `olympus doctor --scope global` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+
 ## v0.26.0
 
 ### Highlights

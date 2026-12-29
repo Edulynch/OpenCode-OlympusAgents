@@ -1049,6 +1049,189 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         committed.assert_called_once()
         self.assertEqual(before, self._files())
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_preserves_substitution_after_last_target_read(self):
+        self._reset_source()
+        target = self.root / "agents/atlas.md"
+        replacement = self.root / "personal"
+        replacement.write_bytes(b"unmanaged")
+        original = replacement.stat()
+        ensure = global_install._ensure_parent
+        read = global_install._read
+        ready = False
+
+        def before_change(root, relative, *args):
+            nonlocal ready
+            ensure(root, relative, *args)
+            ready = root / relative == target
+
+        def after_read(root, relative):
+            nonlocal ready
+            result = read(root, relative)
+            if ready and root / relative == target:
+                ready = False
+                replacement.replace(target)
+            return result
+
+        with mock.patch.object(global_install, "_ensure_parent", before_change), \
+                mock.patch.object(global_install, "_read", after_read):
+            with self.assertRaises(global_install.GlobalInstallError):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        self.assertTrue(os.path.samestat(original, target.stat()))
+        self.assertEqual(b"unmanaged", target.read_bytes())
+        self.assertTrue(config_apply_transaction.pending(self.root))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_capture_restores_foreign_inode_even_with_identical_bytes(self):
+        self._reset_source()
+        target = self.root / "agents/atlas.md"
+        foreign = self.root / "personal"
+        shutil.copyfile(target, foreign)
+        original = foreign.stat()
+        move = global_install._rename_noreplace
+
+        def swap(src, name, dst, held):
+            if name == target.name and held.startswith("removed-"):
+                foreign.replace(target)
+            move(src, name, dst, held)
+
+        with mock.patch.object(global_install, "_rename_noreplace", swap):
+            with self.assertRaises(global_install.GlobalInstallError):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        self.assertTrue(os.path.samestat(original, target.stat()))
+        self.assertFalse(config_apply_transaction.pending(self.root))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_capture_preserves_both_entries_if_restore_is_occupied(self):
+        self._reset_source()
+        target = self.root / "agents/atlas.md"
+        foreign = self.root / "personal"
+        foreign.write_bytes(b"first writer")
+        original = foreign.stat()
+        move = global_install._rename_noreplace
+
+        def swap(src, name, dst, held):
+            if name == target.name and held.startswith("removed-"):
+                foreign.replace(target)
+                move(src, name, dst, held)
+                target.write_bytes(b"second writer")
+            else:
+                move(src, name, dst, held)
+
+        with mock.patch.object(global_install, "_rename_noreplace", swap):
+            with self.assertRaises(global_install.GlobalInstallError):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        with self.assertRaises(global_install.GlobalInstallError):
+            global_install.recover(ROOT)
+        self.assertEqual(b"second writer", target.read_bytes())
+        held, = (self.root / global_install._SCRATCH).glob("removed-*")
+        self.assertTrue(os.path.samestat(original, held.stat()))
+        self.assertEqual(b"first writer", held.read_bytes())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_interruption_after_capture_rolls_back(self):
+        self._reset_source()
+        target = self.root / "agents/atlas.md"
+        before = target.read_bytes()
+        move = global_install._rename_noreplace
+
+        def stop(src, name, dst, held):
+            move(src, name, dst, held)
+            if name == target.name and held.startswith("removed-"):
+                raise KeyboardInterrupt()
+
+        with mock.patch.object(global_install, "_rename_noreplace", stop):
+            with self.assertRaises(KeyboardInterrupt):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        self.assertFalse(target.exists())
+        self.assertEqual("rolled_back", config_apply_transaction.recover_global(
+            self.root, ROOT, load_renderer=load_renderer))
+        self.assertEqual(before, target.read_bytes())
+        self.assertEqual("no_changes", global_install.recover(ROOT).result)
+        self.assertFalse(list(self.root.glob(".olympus-lifecycle-*")))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_cleanup_restores_substituted_private_evidence(self):
+        self._reset_source()
+        move = global_install._rename_noreplace
+        foreign = self.root / "personal"
+        foreign.write_bytes(b"foreign evidence")
+        original = foreign.stat()
+
+        def swap(src, name, dst, held):
+            if name == global_install._RECORD and held.startswith(".removing-"):
+                os.replace(foreign, name, dst_dir_fd=src)
+            move(src, name, dst, held)
+
+        with mock.patch.object(global_install, "_rename_noreplace", swap):
+            with self.assertRaises(global_install.GlobalInstallError):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        retired, = self.root.glob(".olympus-lifecycle-*")
+        saved = retired / global_install._RECORD
+        self.assertTrue(os.path.samestat(original, saved.stat()))
+        self.assertEqual(b"foreign evidence", saved.read_bytes())
+        self.assertFalse(config_apply_transaction.pending(self.root))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_interrupted_substitution_preserves_unverified_inode(self):
+        self._reset_source()
+        target = self.root / "agents/atlas.md"
+        foreign = self.root / "personal"
+        shutil.copy2(target, foreign)
+        original = foreign.stat()
+        move = global_install._rename_noreplace
+
+        def interrupt(src, name, dst, held):
+            if name == target.name and held.startswith("removed-"):
+                foreign.replace(target)
+                move(src, name, dst, held)
+                raise KeyboardInterrupt()
+            move(src, name, dst, held)
+
+        with mock.patch.object(global_install, "_rename_noreplace", interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        with self.assertRaisesRegex(global_install.GlobalInstallError, "identity changed"):
+            global_install.recover(ROOT)
+        held, = (self.root / global_install._SCRATCH).glob("removed-*")
+        self.assertTrue(os.path.samestat(original, held.stat()))
+        self.assertTrue(config_apply_transaction.pending(self.root))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_rollback_preserves_reoccupied_path_after_interruption(self):
+        target = self.root / "agents/atlas.md"
+        move = global_install._rename_noreplace
+
+        def stop_after_publish(src, name, dst, destination):
+            move(src, name, dst, destination)
+            if destination == target.name:
+                raise KeyboardInterrupt()
+
+        with mock.patch.object(global_install, "_rename_noreplace", stop_after_publish):
+            with self.assertRaises(KeyboardInterrupt):
+                global_install.install(ROOT, version="local", commit="fixture-local")
+        before = target.read_bytes()
+        mode = stat.S_IMODE(target.stat().st_mode)
+
+        def stop_rollback(src, name, dst, destination):
+            move(src, name, dst, destination)
+            if name == target.name and destination.startswith("removed-"):
+                raise KeyboardInterrupt()
+
+        with mock.patch.object(global_install, "_rename_noreplace", stop_rollback):
+            with self.assertRaises(KeyboardInterrupt):
+                global_install.recover(ROOT)
+        target.write_bytes(before)
+        target.chmod(mode)
+        replacement = target.stat()
+        with self.assertRaisesRegex(global_install.GlobalInstallError, "occupied again"):
+            global_install.recover(ROOT)
+        self.assertTrue(os.path.samestat(replacement, target.stat()))
+        self.assertTrue(config_apply_transaction.pending(self.root))
+        target.rename(self.root / "preserved")
+        self.assertEqual("rolled_back", global_install.recover(ROOT).result)
+        self.assertEqual(before, (self.root / "preserved").read_bytes())
+
     def _interrupt_journal_boundary(self, *, committed):
         self.root.mkdir()
         foreign = self.root / "personal.txt"

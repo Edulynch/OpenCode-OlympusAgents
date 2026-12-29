@@ -10,11 +10,10 @@ from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from olympus.harnesses.codex import pilot_guard as guard
-
 LAB = Path(__file__).resolve().parents[2] / "specs/009-shared-olympus-core-for-opencode-and-codex"
 sys.path.insert(0, str(LAB))
 try:
+    from lab_410 import pilot_guard as guard
     import d_effects_410 as effects
     import d_closure_410 as closure
 finally:

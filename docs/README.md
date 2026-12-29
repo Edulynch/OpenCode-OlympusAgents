@@ -23,7 +23,7 @@ Issue #91 keeps documentation versioned in this repository. Enabling or publishi
 - 🎛️ [Model profiles](guide/model-profiles.md) ·
   [Perfiles de modelos](guide/perfiles-de-modelos.md)
 - 🧪 [Try Codex](guide/codex.md) · [Prueba Codex](guide/codex-es.md) ·
-  [Support decision](../specs/009-shared-olympus-core-for-opencode-and-codex/support-412.md)
+  [Historical support decision](../specs/009-shared-olympus-core-for-opencode-and-codex/support-412.md)
 - [Workflows](WORKFLOWS.md) — use Olympus commands and follow task examples.
 - [Worktrees](WORKTREES.md) — set up Olympus in an OpenCode Git worktree.
 

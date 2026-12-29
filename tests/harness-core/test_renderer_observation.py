@@ -7,10 +7,9 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from olympus.harnesses.codex.observation import Event, Evidence, Operation, inspect, replay
-
 LAB = Path(__file__).resolve().parents[2] / "specs/009-shared-olympus-core-for-opencode-and-codex"
 with patch.object(sys, "path", [str(LAB), *sys.path]):
+    from lab_410.observation import Event, Evidence, Operation, inspect, replay
     import compare_410
     import l3_410 as exercise
     import observe_410 as bridge

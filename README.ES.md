@@ -115,28 +115,19 @@ Plus es el [equipo predeterminado](olympus/core/models.toml). Los ajustes explí
 
 <a id="codex"></a>
 
-## 🧪 Codex CLI · experimental
+## Codex CLI · coordinación nativa
 
-🧭 **Inicia con Kael** · [Elige un proyecto, todos o la skill `$kael`](docs/guide/codex-es.md#kael).
-Con la activación automática, abre `codex` y haz tu pregunta. Desktop es opcional.
-
-🧬 **EvoSpec Direct** · Retoma el trabajo sin MCP. Conecta cada proyecto por separado, incluso con Kael global.
-Las tres opciones de Kael funcionan sin crear un archivo `host.toml` a mano.
-
-🔎 **Prueba sin consumir cuota.** Cambia `README.md` por un archivo de texto de tu proyecto.
+El hilo principal de Codex conserva el modelo, las herramientas y los permisos de la sesión.
+Aplica tus instrucciones globales para consultar a cinco asesores y se encarga de los cambios y las pruebas.
 
 ```powershell
-olympus codex work --target . --file README.md --task "Aclara la instalación" --budget 8 90000 4000
+olympus codex install --global
+olympus codex install --global --execute
+olympus codex doctor --global
 ```
 
-🛠️ **Para pedir el parche**, ejecuta `olympus codex login --execute` y añade `--run` al comando anterior.
-Kael coordina y Kovan propone los cambios. Tú revisas, aplicas y pruebas el parche.
-
-🛡️ [Probamos una tarea con Luna](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428)
-en Windows x64 con Codex CLI 0.179.0. Se exige esa compilación para ejecutar la tarea.
-Falta validar los seis roles juntos. Las insignias de plataforma corresponden a OpenCode.
-
-[📖 Presupuesto, archivos permitidos y revisión del parche →](docs/guide/codex-es.md#work)
+Abre una sesión nueva de Codex. Consulta la [guía de instalación, validación y retirada](docs/guide/codex-es.md)
+si ya tienes reglas de delegación o perfiles personales.
 
 <a id="extensions"></a>
 
@@ -145,8 +136,7 @@ Falta validar los seis roles juntos. Las insignias de plataforma corresponden a 
 ## 🔌 Compatibilidad con otros proyectos
 
 ¿Usas Engram o EvoSpec con **OpenCode**? Instala cada proyecto por separado y activa su extensión
-en Olympus. Ambas vienen desactivadas. La [guía de Codex](docs/guide/codex-es.md) explica los
-datos revisados y cómo comprobar una instalación independiente de EvoSpec Direct.
+en Olympus. Ambas vienen desactivadas. Codex usa las integraciones disponibles en tu sesión.
 
 | Proyecto | Uso | Compatibilidad |
 | --- | --- | --- |

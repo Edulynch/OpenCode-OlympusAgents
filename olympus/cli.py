@@ -63,7 +63,7 @@ class RootParser(Parser):
   doctor, status      Diagnose installation or show metadata
   opencode assess     Inspect an agent listing offline
   completion          powershell, bash
-  codex               Experimental commands
+  codex               Global Codex advisors
 
 Options: --check (verify profile), --version [--json], --source CHECKOUT, --verbose
 Help: olympus help [command]  |  olympus <command> --help  |  -h
@@ -118,32 +118,14 @@ def parser() -> Parser:
                         default="discover")
     assess.add_argument("--to", choices=(*_ROLE_NAMES, "nox"), help="required for delegation")
     assess.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
-    codex = commands.add_parser("codex", allow_abbrev=False, help="Experimental Codex CLI")
-    _set_help(codex, "Start native sessions with codex. Manage offline Kael instructions here, "
-              "assess native scope offline, or use work for isolated patch proposals. Only work --run starts a turn.",
-              'olympus codex work --target . --file src/math.py --task "Fix rounding"')
-    codex.add_argument("action", choices=("install", "update", "rollback", "uninstall", "doctor", "profiles",
-                                          "integrations", "assess", "work", "login", "logout"))
-    codex.add_argument("--target", type=Path, help="project path (defaults to current project root for Kael)")
-    entry = codex.add_mutually_exclusive_group()
-    entry.add_argument("--kael-skill", action="store_true", help="install Kael as an explicit project skill")
-    entry.add_argument("--default", dest="kael_default", action="store_true",
-                       help="install automatic Kael guidance in a reversible AGENTS.md block")
-    codex.add_argument("--global", dest="global_scope", action="store_true",
-                       help="manage default Kael in CODEX_HOME instead of a project")
-    codex.add_argument("--task", help="work request in your language")
-    codex.add_argument("--file", action="append", default=[], help="allow a proposal for this relative text file")
-    codex.add_argument("--context", action="append", default=[], help="include this relative file for reading only")
-    codex.add_argument("--new", action="append", default=[], help="allow a new relative file in the proposal")
-    codex.add_argument("--budget", nargs=3, type=int, metavar=("REQUESTS", "INPUT", "OUTPUT"),
-                       help="limit work to Kael and Kovan with shared request and token thresholds")
-    codex.add_argument("--run", action="store_true", help="send work to Codex using the isolated ChatGPT profile")
-    codex.add_argument("--host", type=Path, help="optional observations for Kael, required for classic guide or assessment")
-    codex.add_argument("--evidence", type=Path, help="reviewed offline integration evidence TOML")
-    codex.add_argument("--candidate", help="expected immutable candidate ID for the evidence")
-    codex.add_argument("--read", choices=("engram", "evospec"), help="show one supplied evidence item")
-    codex.add_argument("--recipient", choices=_ROLE_NAMES, help="intended recipient for --read")
-    codex.add_argument("--execute", action="store_true", help="apply setup changes or perform isolated login/logout")
+    codex = commands.add_parser("codex", allow_abbrev=False, help="Manage native Codex advisors")
+    _set_help(codex, "Manage five global advisors. The main Codex thread coordinates and executes.",
+              "olympus codex install --global  (add --execute to apply)")
+    codex.add_argument("action", choices=("install", "update", "rollback", "uninstall", "doctor", "profiles"))
+    codex.add_argument("--global", dest="global_scope", action="store_true", required=True,
+                       help="use CODEX_HOME or ~/.codex")
+    codex.add_argument("--adopt", action="store_true", help="manage an exact existing copy and restore it on removal")
+    codex.add_argument("--execute", action="store_true", help="apply the previewed changes")
     codex.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     ui = commands.add_parser("ui", aliases=["studio"], allow_abbrev=False, help="open Olympus Studio")
     _set_help(ui, "Open Olympus Studio in your browser (Node.js 24+ and npm).", "olympus ui --sandbox")
@@ -164,11 +146,8 @@ def parser() -> Parser:
     for web in (ui, profiles):
         web.add_argument("--sandbox", action="store_true", help="try temporary profiles without changing OpenCode")
         web.add_argument("--no-browser", action="store_true", help="print the private link without opening it")
-    profiles.add_argument("--codex-target", type=Path, help="absolute disposable Codex project")
-    profiles.add_argument("--codex-host", type=Path, help="offline Codex host observations")
+    profiles.add_argument("--codex-global", action="store_true", help="manage the global Codex advisors in Studio")
     profiles.add_argument("--codex-previous", type=Path, help="trusted previous checkout for Codex rollback")
-    profiles.add_argument("--codex-evidence", type=Path, help="reviewed external integration snapshot")
-    profiles.add_argument("--codex-candidate", help="expected candidate ID for that snapshot")
     _set_help(profiles, profiles.description, "olympus profiles plus  (add --execute to apply)")
     help_command = commands.add_parser(
         "help", help="show the command map and examples", allow_abbrev=False,
@@ -1812,55 +1791,12 @@ def _main(argv: list[str] | None = None) -> int:
             return inventory.run(args)
         if args.command == "codex":
             from .harnesses.codex import project
-            for flag in ("--target", "--source", "--host", "--evidence", "--candidate", "--read", "--recipient", "--task", "--budget"):
-                if sum(item.split("=", 1)[0] == flag for item in arguments) > 1:
-                    raise CLIError(f"Repeated {flag} is ambiguous.", 2)
-            if (args.kael_skill or args.kael_default) and args.action != "install":
-                raise CLIError("Use --kael-skill or --default with install only. Later actions use the manifest.", 2)
-            if args.global_scope:
-                if (args.action not in ("install", "doctor", "profiles", "update", "rollback", "uninstall")
-                        or (args.action == "install" and not args.kael_default)
-                        or any(v is not None for v in (args.target, args.host, args.evidence, args.candidate))):
-                    raise CLIError("Use install --global --default or manage it with --global alone.", 2)
-                args.target = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-            account = args.action in ("login", "logout")
-            if args.target is None and (args.kael_skill or args.kael_default or args.action in (
-                    "doctor", "profiles", "integrations", "update", "rollback", "uninstall")):
-                here = Path.cwd()
-                if not ((here / ".git").exists() or (here / project.STATE).is_file()
-                        or (here / ".evospec/codex-resources.json").is_file()):
-                    raise CLIError("Run at the project root or supply an absolute --target.", 2)
-                args.target = here
-            if not account and args.target is None:
-                raise CLIError("--target is required for this Codex action.", 2)
-            if args.budget is not None and args.action != "work":
-                raise CLIError("--budget is only available for codex work.", 2)
-            if args.action == "assess":
-                from .harnesses.codex import scope
-                if args.run or args.execute or args.evidence or args.read or args.recipient or args.candidate:
-                    raise CLIError("Assessment is offline. Use --task, --host and one scoped file.", 2)
-                return scope.run(args, load_renderer(source_root(args.source)))
-            if args.action != "work" and (args.run or args.file or args.new or args.context or args.task is not None):
-                raise CLIError("Task options are only available for codex work.", 2)
-            if args.action == "work" or account:
-                if any(x is not None for x in (args.host, args.evidence, args.candidate, args.read, args.recipient)):
-                    raise CLIError("Don't mix project management and Codex task options.", 2)
-                if account and (args.target is not None or (args.execute and args.json)):
-                    raise CLIError("Use codex login or logout without a target or interactive JSON.", 2)
-                if not account and args.execute:
-                    raise CLIError("Use --run to start a Codex task. This consumes subscription quota.", 2)
-                from .harnesses.codex import work
-                source = source_root(args.source)
-                return work.run(args, source, load_renderer(source))
-            if args.execute and args.action in ("doctor", "profiles", "integrations"):
-                raise CLIError("Doctor, profiles and integrations are read-only.", 2)
-            if (args.evidence is not None or args.candidate is not None) and args.action not in ("doctor", "integrations"):
-                raise CLIError("Evidence is only supported by codex doctor and integrations.", 2)
-            if args.action == "integrations" and args.host is not None:
-                raise CLIError("Use --evidence for integrations. Supply --host to doctor instead.", 2)
-            if args.read or args.recipient:
-                if args.action != "integrations" or not (args.read and args.recipient and args.evidence):
-                    raise CLIError("Use codex integrations with --read, --recipient and --evidence.", 2)
+            if args.adopt and args.action != "install":
+                raise CLIError("Use --adopt only with codex install --global.", 2)
+            if args.execute and args.action in ("doctor", "profiles"):
+                raise CLIError("Doctor and profiles are read-only.", 2)
+            if sum(item.split("=", 1)[0] == "--source" for item in arguments) > 1:
+                raise CLIError("Repeated --source is ambiguous.", 2)
             source = source_root(args.source)
             return project.run(args, source, load_renderer(source))
         if operation in ("version", "update"):
@@ -1902,14 +1838,13 @@ def _main(argv: list[str] | None = None) -> int:
             print(_command_help(cli_parser, args.topic), end="")
             return 0
         if args.command == "profiles":
-            options = (args.codex_target, args.codex_host, args.codex_previous,
-                       args.codex_evidence, args.codex_candidate)
+            codex_requested = args.codex_global or args.codex_previous is not None
             if args.saved is not None and args.profile:
                 raise CLIError("Use --saved alone, without a preset, list or restore.", 2)
             if args.saved is None and (args.execute or args.dry_run) and args.profile in (None, "list"):
                 raise CLIError("Use --execute or --dry-run with a named OpenCode preset.", 2)
             if args.profile or args.saved is not None:
-                if args.web or args.no_browser or args.sandbox or any(value is not None for value in options):
+                if args.web or args.no_browser or args.sandbox or codex_requested:
                     raise CLIError("Studio options cannot be combined with a model preset or list.", 2)
                 response["data"] = _profile_result(source, args.profile, args.execute, args.saved)
                 output(response, args.json)
@@ -1920,16 +1855,12 @@ def _main(argv: list[str] | None = None) -> int:
             if args.source is not None:
                 raise CLIError("Studio manages the installed global team. Omit --source.", 2)
             from . import studio_web
-            if args.command == "profiles" and any(value is not None for value in options):
-                for flag in ("--codex-target", "--codex-host", "--codex-previous",
-                             "--codex-evidence", "--codex-candidate"):
-                    if sum(item.split("=", 1)[0] == flag for item in arguments) > 1:
-                        raise CLIError(f"Repeated {flag} is ambiguous.", 2)
-                if (args.sandbox or not args.codex_target or not args.codex_target.is_absolute()
-                        or not args.codex_host or (args.codex_evidence is None) != (args.codex_candidate is None)):
-                    raise CLIError("Use an absolute --codex-target with --codex-host outside sandbox. "
-                                   "Evidence requires a candidate.", 2)
-                return studio_web.launch(source, sandbox=False, browser=not args.no_browser, codex=options)
+            if args.command == "profiles" and codex_requested:
+                if args.sandbox or not args.codex_global or (args.codex_previous and not args.codex_previous.is_absolute()):
+                    raise CLIError("Use --codex-global outside sandbox and an absolute --codex-previous if needed.", 2)
+                from .harnesses.codex import project
+                return studio_web.launch(source, sandbox=False, browser=not args.no_browser,
+                                         codex=(project.home(), args.codex_previous))
             return studio_web.launch(source, sandbox=args.sandbox, browser=not args.no_browser)
         if args.command == "completion":
             print(_COMPLETION_POWERSHELL if args.shell == "powershell" else _COMPLETION_BASH)

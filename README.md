@@ -112,28 +112,19 @@ Plus is the [default team](olympus/core/models.toml). Explicit overrides take pr
 
 <a id="codex"></a>
 
-## 🧪 Codex CLI · experimental
+## Codex CLI · native coordination
 
-🧭 **Start with Kael** · [Choose one project, all projects or the `$kael` skill](docs/guide/codex.md#kael).
-With automatic setup, open `codex` and ask your question. Desktop is optional.
-
-🧬 **EvoSpec Direct** · Resume work without MCP. Connect each project separately, even with global Kael.
-All three Kael options work without a manual `host.toml`.
-
-🔎 **Preview without using quota.** Replace `README.md` with a text file in your project.
+Your main Codex thread keeps its session model, tools and permissions. It follows the global
+instructions to consult five advisors, then edits files and runs checks itself.
 
 ```powershell
-olympus codex work --target . --file README.md --task "Clarify installation" --budget 8 90000 4000
+olympus codex install --global
+olympus codex install --global --execute
+olympus codex doctor --global
 ```
 
-🛠️ **To request the patch**, run `olympus codex login --execute` and add `--run` to the previous command.
-Kael coordinates and Kovan proposes changes. You review, apply and test the patch.
-
-🛡️ [One task with Luna](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428) passed on
-Windows x64 with Codex CLI 0.179.0. Live tasks require that exact build. Six-role execution
-still needs validation. The platform badges apply to OpenCode.
-
-[📖 Budgets, file access and patch review →](docs/guide/codex.md#work)
+Start a new Codex session. See [setup, validation and removal](docs/guide/codex.md)
+if you already have delegation rules or personal agents.
 
 <a id="extensions"></a>
 
@@ -142,8 +133,7 @@ still needs validation. The platform badges apply to OpenCode.
 ## 🔌 Project compatibility
 
 Using Engram or EvoSpec with **OpenCode**? Install each project separately and enable its extension
-in Olympus. Both are off by default. The [Codex guide](docs/guide/codex.md) explains reviewed
-snapshots and how to check a separate EvoSpec Direct installation.
+in Olympus. Both are off by default. Codex uses the integrations available in your own session.
 
 | Project | Purpose | Compatibility |
 | --- | --- | --- |

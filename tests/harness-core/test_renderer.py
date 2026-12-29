@@ -79,96 +79,23 @@ class CandidateRendererTests(unittest.TestCase):
     def assert_source_outputs_absent(self):
         self.assertTrue(all(not path.exists() for path in self.expected))
 
-    HOST = """trusted_root = true
-discovery = true
-launch_dir = "."
-project_doc_max_bytes = 32768
-[models]
-gpt-6-luna = ["low", "medium", "high"]
-"""
-
-    def experimental(self, action="render", host=None):
-        fixture = self.sandbox / "host.toml"
-        fixture.write_text(self.HOST if host is None else host, encoding="utf-8")
-        return self.invoke(action, "--harness", "codex", "--experimental-host", str(fixture),
-                           "--output-root", str(self.destination))
-
-    def test_experimental_native_schema_and_shared_sources(self):
-        self.assertEqual(self.experimental()[0], 0)
-        before = self.snapshot(self.destination)
-        self.assertEqual(self.experimental("check")[0], 0)
-        self.assertEqual(self.experimental()[0], 0)
-        self.assertEqual(before, self.snapshot(self.destination))
-        guide = (self.destination / "AGENTS.md").read_text(encoding="utf-8")
-        roles = self.source / "olympus/roles"
-        self.assertIn((roles / "kael.md").read_text(encoding="utf-8").strip(), guide)
-        routing = self.source / "olympus/policies/routing.md"
-        self.assertIn(renderer.markdown_section(routing.read_text(encoding="utf-8"),
-                                               "# Canonical routing policy", routing), guide)
-        expected = dict(atlas="medium", veyra="low", kovan="medium", vera="high", talos="high")
-        self.assertEqual({k for k, v in before.items() if v[0] == "file"},
-                         {"AGENTS.md", *(f".codex/agents/{role}.toml" for role in expected)})
-        descriptions = set()
-        for role, effort in expected.items():
-            doc = tomllib.loads((self.destination / f".codex/agents/{role}.toml").read_text(encoding="utf-8"))
-            self.assertEqual(doc.pop("features"), dict(shell_tool=False, apps=False, plugins=False,
-                                                       memories=False, request_permissions_tool=False))
-            self.assertEqual(doc.pop("skills"), {"include_instructions": False, "bundled": {"enabled": False}})
-            self.assertEqual(set(doc), {"name", "description", "developer_instructions", "model",
-                                        "model_reasoning_effort"})
-            self.assertTrue(all(isinstance(v, str) and v.strip() for v in doc.values()))
-            self.assertEqual((doc["name"], doc["model"], doc["model_reasoning_effort"]),
-                             (role, "gpt-6-luna", effort))
-            self.assertIn((roles / f"{role}.md").read_text(encoding="utf-8").strip(),
-                          doc["developer_instructions"])
-            self.assertIn(doc["description"], guide)
-            descriptions.add(doc["description"])
-        self.assertEqual(len(descriptions), 5)
-        for entry in before.values():
-            if entry[0] == "file":
-                self.assertNotRegex(entry[1].decode(), r"(?i)opencode|task_id:|todowrite|task_status|task_cancel|\{\{")
+    def test_global_codex_profiles_match_runtime_contract(self):
+        output = renderer.codex_profiles(self.source)
+        contract = json.loads(next(iter(renderer.outputs_for(self.source, "codex").values())))
+        self.assertEqual(contract["primary"], "inherited")
+        self.assertEqual(set(output), {"AGENTS.md", *(f"agents/{name}.toml" for name in contract["roles"])})
+        self.assertNotIn("kael", contract["roles"])
+        self.assertNotIn("kael", output["AGENTS.md"].casefold())
+        self.assertEqual(set(contract["roles"]), {f"codex-{name}" for name in renderer.CODEX_ADVISORS})
+        for name, info in contract["roles"].items():
+            agent = tomllib.loads(output[f"agents/{name}.toml"])
+            self.assertEqual((agent["name"], agent["model"], agent["model_reasoning_effort"]),
+                             (name, info["model"], info["effort"]))
+            self.assertEqual(agent["features"], dict(shell_tool=False, apps=False, plugins=False,
+                                                     memories=False, request_permissions_tool=False))
+            self.assertEqual(agent["skills"], {"include_instructions": False, "bundled": {"enabled": False}})
+            self.assertNotIn("sandbox_mode", agent)
         self.assertEqual(renderer.outputs_for(self.source, "opencode", include_docs=True), self.expected)
-
-    def test_experimental_requires_verified_profile(self):
-        for host in ("", self.HOST.replace("trusted_root = true", "trusted_root = false"),
-                     self.HOST.replace("discovery = true", "discovery = false"),
-                     self.HOST.replace("gpt-6-luna", "other"), self.HOST.replace('"high"', '"max"'),
-                     self.HOST + '[overrides.kael]\nmodel = "other"',
-                     self.HOST + '[overrides.vera]\nmodel = "other"',
-                     self.HOST + '[overrides.atlas]\nmodel_reasoning_effort = "low"',
-                     self.HOST + '[overrides.unknown]\nmodel = "gpt-6-luna"'):
-            with self.subTest(host=host):
-                self.assertEqual(self.experimental(host=host)[0], 2)
-                self.assertFalse(self.destination.exists())
-        self.assertEqual(self.experimental(host=self.HOST + '[overrides.atlas]\nmodel = "gpt-6-luna"')[0], 0)
-
-    def test_experimental_discovery_budget_and_drift(self):
-        self.assertEqual(self.experimental()[0], 0)
-        guide = self.destination / "AGENTS.md"
-        size = guide.stat().st_size
-        self.assertEqual(self.experimental("check", self.HOST.replace("32768", str(size)))[0], 0)
-        self.assertEqual(self.experimental("check", self.HOST.replace("32768", str(size - 1)))[0], 2)
-        nested = self.destination / "sub/AGENTS.override.md"
-        nested.parent.mkdir()
-        nested.write_text("local", encoding="utf-8")
-        self.assertEqual(self.experimental("check", self.HOST.replace('"."', '"sub"'))[0], 2)
-        guide.write_bytes(guide.read_bytes()[:-1])
-        before = self.snapshot(self.destination)
-        self.assertEqual(self.experimental("check")[0], 1)
-        self.assertEqual(self.experimental()[0], 2)
-        self.assertEqual(self.snapshot(self.destination), before)
-
-    def test_experimental_conflicts_block_before_writes(self):
-        for name in ("AGENTS.md", "AGENTS.override.md", "CODEX.md", ".codex/config.toml",
-                     ".codex/agents/vera.toml", ".codex/agents/duplicate.toml"):
-            with self.subTest(name=name):
-                path = self.destination / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text('name = "vera"', encoding="utf-8")
-                before = self.snapshot(self.destination)
-                self.assertEqual(self.experimental()[0], 2)
-                self.assertEqual(self.snapshot(self.destination), before)
-                path.unlink()
 
     def test_legacy_sources_render_identical_opencode_bytes(self):
         models = self.source / "olympus/core/models.toml"
@@ -190,10 +117,10 @@ gpt-6-luna = ["low", "medium", "high"]
         directory = self.destination / "olympus-contracts/codex"
         contract = directory / "contract.json"
         data = json.loads(contract.read_bytes())
-        self.assertEqual("gpt-6-luna", data["roles"]["kovan"]["model"])
-        self.assertEqual("max", data["roles"]["kovan"]["effort"])
+        self.assertEqual("gpt-6-luna", data["roles"]["codex-kovan"]["model"])
+        self.assertEqual("medium", data["roles"]["codex-kovan"]["effort"])
         self.assertEqual("GAP", data["capabilities"]["DENY"])
-        self.assertEqual(set(data["roles"]), renderer.role_ids(self.source))
+        self.assertEqual(set(data["roles"]), {"codex-" + role for role in renderer.CODEX_ADVISORS})
         self.assertFalse((self.destination / ".codex").exists())
         before = self.snapshot(self.destination)
         for flags in (codex, args):
@@ -227,13 +154,12 @@ gpt-6-luna = ["low", "medium", "high"]
     def test_codex_mapping_changes_do_not_change_opencode_output(self):
         models = self.source / "olympus/core/models.toml"
         before = renderer.outputs_for(self.source, "opencode", include_docs=True)
-        isolated = models.read_text(encoding="utf-8").replace('"gpt-6.2-sol"', '"fixture-sol"')
+        isolated = models.read_text(encoding="utf-8").replace('"gpt-6-luna"', '"fixture-luna"')
         models.write_text(isolated, encoding="utf-8")
         self.assertEqual(before, renderer.outputs_for(self.source, "opencode", include_docs=True))
-        codex = renderer.outputs_for(self.source, "codex")
-        contract = json.loads(next(iter(codex.values())))
-        self.assertEqual("fixture-sol", contract["roles"]["kael"]["model"])
-        self.assertEqual("gpt-6-luna", contract["roles"]["kovan"]["model"])
+        contract = json.loads(next(iter(renderer.outputs_for(self.source, "codex").values())))
+        self.assertEqual("inherited", contract["primary"])
+        self.assertEqual({"fixture-luna"}, {row["model"] for row in contract["roles"].values()})
 
     def test_invalid_adapter_inputs_fail_before_writes(self):
         models = self.source / "olympus/core/models.toml"

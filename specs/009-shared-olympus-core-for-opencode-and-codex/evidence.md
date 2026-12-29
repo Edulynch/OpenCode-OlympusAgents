@@ -39,7 +39,7 @@ Feature closure remain separate. The earlier #404 research is in [research.md](r
 
 Implementation `591efe4b6e09e13f794d5826503486fe5c07c07d` against master
 `78d0ea432fb1055fb657d6af2debf23f57b8a4a3`. Reproduce with the
-[offline fixture](../../docs/HARNESSES.md#preview-the-experimental-codex-team-offline)
+[offline fixture](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/docs/HARNESSES.md#preview-the-experimental-codex-team-offline)
 and `python -B -m unittest discover -s tests/harness-core -p test_renderer.py`.
 
 - AC03. The detached root guide was 7,934 UTF-8 bytes. It includes Core routing,
@@ -63,7 +63,7 @@ EvoSpec T002 and both reviews were reported. Human acceptance remains pending.
 
 Implementation `6096da880bda897f765fcab857174993b453343d` against master
 `e465164cba05f02b84d6551f9e0247242c52aa87`. The
-[role matrix and entry gates](../../docs/HARNESSES.md#experimental-isolation-and-pilot-gates)
+[role matrix and entry gates](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/docs/HARNESSES.md#experimental-isolation-and-pilot-gates)
 distinguish static, simulated and blocked checks.
 
 - AC05. Five parsed specialist files reduce features and skills. Kael receives
@@ -88,7 +88,7 @@ sessions. EvoSpec recorded T003 and both evidence reports for human review.
 
 Implementation `f8f6d7eafb5009165fe94476cf046a13c529984a` against master
 `09f4f5e87373d3159222f2a38df136a8a0ff5273`. See the
-[project CLI guide](../../docs/HARNESSES.md#reversible-codex-project-cli).
+[project CLI guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/docs/HARNESSES.md#reversible-codex-project-cli).
 
 - AC07. Seven local Windows tests in `tests/harness-core/test_renderer_project.py`
   used synthetic homes and paths with spaces and non-ASCII characters. Preview,
@@ -114,7 +114,7 @@ effective containment remain unverified. No global or combined adapter install.
 
 Implementation `dac3099cd05109d1c8ef42ff9ee55cb6fb91579b` against master
 `ba3879abdd152ea2f191cdfb97641fb47880a3f9`. See the
-[setup, role and removal boundaries](../../docs/HARNESSES.md#optional-codex-evidence-from-engram-and-evospec).
+[setup, role and removal boundaries](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/docs/HARNESSES.md#optional-codex-evidence-from-engram-and-evospec).
 
 | AC08 fixture | Explicit disclosure | Added client tools |
 | --- | --- | --- |

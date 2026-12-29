@@ -98,9 +98,8 @@ type CodexState = {
   needsPrevious?: boolean
   compatible?: boolean
   matches?: boolean
-  efforts: Record<Exclude<Role, 'kael'>, string>
+  efforts: Partial<Record<Role, string>>
   model: string
-  integrations: Record<string, string>
 }
 type Operation = 'install' | 'update' | 'uninstall' | 'rollback'
 type Plan = { operation: Operation; ticket: string; changes: string[]; target: string }
@@ -161,7 +160,6 @@ function CodexView({ language, picker, back, end }: {
       setDone(true)
     })
   }
-  const supplied = Object.keys(state?.integrations ?? {}).filter(key => state?.integrations[key] === 'supplied evidence only')
   return <main className="codex" aria-busy={busy}>
     <aside inert={busy}>
       <div className="brand"><img src={logo} alt="" /><div>Olympus<small>STUDIO · WEB</small></div></div>
@@ -172,21 +170,17 @@ function CodexView({ language, picker, back, end }: {
       </div>
       <nav>
         <h3>{t.templates}</h3>
-        <div className="item selected line"><Layers /> Experimental</div>
+        <div className="item selected line"><Layers /> {t.nativeTeam}</div>
         <p className="empty">{t.permissions}</p>
       </nav>
-      <div className="base">
-        {state && (supplied.length ? <><b>{t.evidence}</b>{supplied.map(key =>
-          <p key={key}><Check className="green" />{key === 'engram' ? 'Engram' : 'EvoSpec'}</p>)}</>
-          : <p>{t.noEvidence}</p>)}
-      </div>
+      <div className="base"><p>{t.nativeSession}</p></div>
       <button className="end-session" onClick={() => void run(end)}>{t.end}</button>
     </aside>
     <section inert={busy}>
       <header><SlidersHorizontal /> {t.breadcrumb} / <b>Codex</b><div className="spacer" />
         <small className="gray">{t.offline}</small><ThemePicker language={language} />{picker}</header>
       <div className="top">
-        <h1>Experimental</h1><small>GPT-6 Luna</small><div className="spacer" />
+        <h1>{t.nativeTeam}</h1><div className="spacer" />
         <button aria-label={t.reload} title={t.reload} onClick={() => void run(load)}><RefreshCw /></button>
       </div>
       {error && <div role="alert"><CircleAlert />{t.codexError}<button onClick={() => void run(load)}>{t.retry}</button></div>}
@@ -194,16 +188,20 @@ function CodexView({ language, picker, back, end }: {
         <p className="text">{t.fixed}</p>
         <div className="card">
           <div className="row head"><span>{t.agent}</span><span>{t.model}</span><span>{t.effort}</span></div>
-          {roles.map(role => {
-            const [name, x, y, width] = agents[role], scale = 42 / width
+          <div className="row">
+            <div className="agent"><Monitor /><div><b>Codex</b><div>{t.mainThread}</div></div></div>
+            <span>{t.inherited}</span><span>{t.inherited}</span>
+          </div>
+          {roles.filter(role => state.efforts[role]).map(role => {
+            const [, x, y, width] = agents[role], scale = 42 / width
             return <div key={role} className="row">
               <div className="agent">
                 <div className="face" style={{ backgroundSize: 1672 * scale + 'px auto',
                   backgroundPosition: 21 - x * scale + 'px ' + (21 - y * scale) + 'px' }} />
-                <div><b>{name}</b><div>{t[role]}</div></div>
+                <div><b>codex-{role}</b><div>{t[role]}</div></div>
               </div>
-              <span>{role === 'kael' ? t.inherited : state.model}</span>
-              <span>{role === 'kael' ? t.inherited : state.efforts[role]}</span>
+              <span>{state.model}</span>
+              <span>{state.efforts[role]}</span>
             </div>
           })}
         </div>

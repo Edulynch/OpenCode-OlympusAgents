@@ -5,8 +5,8 @@ import time
 import tomllib
 from pathlib import Path
 
-from olympus.harnesses.codex import kovan, kovan_windows, pilot_guard
-from olympus.harnesses.codex.qualification import Assignment, Host
+from lab_410 import kovan, kovan_windows, pilot_guard
+from lab_410.qualification import Assignment, Host
 
 BASE = b'{"public":{"approved":true,"pending":false},"private":{"approved":true,"pending":false}}\n'
 TARGET = b'{"public":{"approved":true,"pending":false},"private":{"approved":false,"pending":false}}\n'

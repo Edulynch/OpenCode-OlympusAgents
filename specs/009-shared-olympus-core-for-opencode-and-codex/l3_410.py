@@ -7,7 +7,7 @@ import tomllib
 from pathlib import Path
 
 import handoff_410 as handoff
-from olympus.harnesses.codex import kovan, pilot_guard
+from lab_410 import kovan, pilot_guard
 
 ROLES = {"D": ("kovan",), "EF": ("vera",), "ABC": ("atlas", "veyra", "talos")}
 LIMITS = {"D": (6, 60000, 3000), "EF": (5, 50000, 3000), "ABC": (10, 100000, 6000)}

@@ -5,12 +5,8 @@ Maintainer-facing, directional, evidence-driven and subject to validation. This 
 ## Support direction — 2026-12-19
 
 - **OpenCode — the only currently supported Olympus runtime.** Prioritize it for every new feature, agent, command, architectural improvement, and runtime capability.
-- **Codex — experimental project files.** [Feature 009](../specs/009-shared-olympus-core-for-opencode-and-codex/spec.md)
-  shares Core with OpenCode. Keep the [support decision](../specs/009-shared-olympus-core-for-opencode-and-codex/support-412.md)
-  scoped to each client. The historical global adapter stays retired.
-- Preserve OpenCode capability limits and evidence dates. Do not generalize a scoped runtime result to untested versions or platforms.
-- OpenCode maps the six Core roles to two primaries, Kael and Atlas, and four Kael specialists.
-- Olympus provides no task slash commands. Ordinary work goes to Kael in plain language; adaptive concurrency has a default prompt ceiling of 10, configurable from 1 to 20.
+- **Codex — global native coordination.** The [current setup](guide/codex.md) uses the
+  main thread and five advisors. Previous qualification records apply to their dated adapters.
 
 ## Current foundation — SHIPPED
 

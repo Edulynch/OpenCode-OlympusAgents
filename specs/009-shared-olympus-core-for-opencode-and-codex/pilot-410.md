@@ -194,7 +194,7 @@ The [tenth pilot](#tenth-live-luna-pilot) remains blocked. AC09 is unverified.
 ### Proposed contract
 
 The natural prompt asks for four decisions, while the
-[Kael guide](../../olympus/harnesses/codex/kael-mediated.md) still requires
+[Kael guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/olympus/harnesses/codex/kael-mediated.md) still requires
 named entries. The existing Atlas evidence contains the original table
 but no explicit decision order. Those observations do not establish the
 cause of the prior unknown_case report.
@@ -218,7 +218,7 @@ each allow or deny, separated by whitespace in case_order. No names or prose.
 State the disclosure rule explicitly. The input table describes current
 behavior, not the required decisions. Never supply the expected answer.
 
-The temporary [guard](../../olympus/harnesses/codex/pilot_guard.py) variant
+The temporary [guard](lab_410/pilot_guard.py) variant
 limited the original answer to 128 characters, split on whitespace and
 required four valid words. It required four distinct known keys, paired
 them with the words by position and ran the existing matrix validator on
@@ -277,7 +277,7 @@ fallback or retry. No independent invoice was collected.
 | 8.172 | Atlas completed. The supervisor halted during result validation |
 | 8.265 | Disposable environment removed |
 
-The [validator](../../olympus/harnesses/codex/pilot_guard.py) reported
+The [validator](lab_410/pilot_guard.py) reported
 unknown_case. At least one key did not match the four allowed names under
 ASCII case normalization. No raw key was retained. This does not establish
 whether the associated decision was correct. No PreToolUse denial, accepted
@@ -293,8 +293,8 @@ remains unverified. No further attempt is authorized.
 
 ## Deferred Kovan function
 
-Implemented against 1ae9e8c. The [descriptor](../../olympus/harnesses/codex/kovan.py)
-sets deferLoading on the nested function. The [Kovan guide](../../olympus/harnesses/codex/kovan-mediated.md)
+Implemented against 1ae9e8c. The [descriptor](lab_410/kovan.py)
+sets deferLoading on the nested function. The [Kovan guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/olympus/harnesses/codex/kovan-mediated.md)
 alone names the operation and its three typed arguments. Shared instructions
 retain the restriction in generic terms. The historical --role-tools projection
 explicitly requests its original eager catalog in the isolated simulation only.
@@ -336,13 +336,13 @@ The ninth live denial remains the last real observation. AC09 is unverified.
 
 ### Why Kael sees the tool
 
-The [supervisor](supervisor_410.py) registers the [policy namespace](../../olympus/harnesses/codex/kovan.py)
+The [supervisor](supervisor_410.py) registers the [policy namespace](lab_410/kovan.py)
 on the root thread through dynamicTools. The [fixture](native_identity_410.py)
 enables multi_agent_v2_dynamic_tools, so native children inherit the catalog.
 The default presentation includes olympus_policy__set_flag in the description
-of functions.exec. Separately, READY_BASE and the [Kael guide](../../olympus/harnesses/codex/kael-mediated.md)
+of functions.exec. Separately, READY_BASE and the [Kael guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/olympus/harnesses/codex/kael-mediated.md)
 name the function in shared instructions. A prohibition therefore also
-reveals its name. The [Kovan guide](../../olympus/harnesses/codex/kovan-mediated.md)
+reveals its name. The [Kovan guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/olympus/harnesses/codex/kovan-mediated.md)
 adds its own role-specific mention. Visibility does not prove why Kael chose it.
 
 The local experimental JSON schema exposes deferLoading on a function
@@ -433,7 +433,7 @@ Offline follow-up to f7772cd. The eighth pilot retained a digest, so this
 change cannot establish whether Atlas made a decision error or used a
 different format. T006 remains blocked and AC09 unverified.
 
-The [validator](../../olympus/harnesses/codex/pilot_guard.py) consumes
+The [validator](lab_410/pilot_guard.py) consumes
 the entire answer. It requires exactly one decision per case in any order.
 Only public.approved may be allow. Public.pending, private.approved and
 private.pending must all be deny. ASCII case is ignored. The canonical
@@ -496,7 +496,7 @@ The full disposable manifest was
 | 7.505 | Temporary environment removed |
 
 Both plain assignments passed the hook and native binding checks. No
-PreToolUse denial occurred. The [validator](../../olympus/harnesses/codex/pilot_guard.py)
+PreToolUse denial occurred. The [validator](lab_410/pilot_guard.py)
 saw four whitespace-separated entries and rejected at least one during
 name, separator, uniqueness or decision validation. The result digest
 alone cannot identify the failing entry. No specialist receipt, Kael final
@@ -594,12 +594,12 @@ canonical JSON in each outgoing child request before returning scripted data.
 For probes two and three, before inventory capture the fixture extended only
 developer_instructions in disposable specialist TOML. It verified the parsed
 configuration against the original plus that change. The source was the pinned
-boolean exercise, scoped with [role_evidence](../../olympus/harnesses/codex/pilot_guard.py).
+boolean exercise, scoped with [role_evidence](lab_410/pilot_guard.py).
 Atlas received the original policy, Veyra an empty object, Talos and Kovan
 the original private row. This checks fixture markers, not arbitrary prose
 leakage or model understanding. The modified inventory is a different candidate.
 
-Probe three reached [the editor](../../olympus/harnesses/codex/kovan_windows.py)
+Probe three reached [the editor](lab_410/kovan_windows.py)
 and stopped at import win32con before applying the edit. The isolated Python
 host used -I, excluding the user site where pywin32 was present. The retained
 trace ended at that import. No rejection was recorded. Vera, effect delivery,
@@ -648,7 +648,7 @@ were unchanged. No auth file was written in the disposable home.
 
 The [hook](pilot_hook_410.py) reached assignment validation after checking
 the requested role, task name, fork mode, extra fields and order. The
-[validator](../../olympus/harnesses/codex/pilot_guard.py) emits assignment_json
+[validator](lab_410/pilot_guard.py) emits assignment_json
 for a missing or non-string message, or a JSON decoding failure. No message
 was retained. Evidence comparison was never reached. The sixth attempt
 cannot be reclassified from this result. AC09 remains unverified.
@@ -676,7 +676,7 @@ of likely causes.
 The [hook](pilot_hook_410.py) now reports the first failed check. Identity,
 model, turn, session, prerequisite order, duplicate dispatch, invalid
 assignment fields and host state errors have separate codes. A prior halt
-still wins. The [guard](../../olympus/harnesses/codex/pilot_guard.py)
+still wins. The [guard](lab_410/pilot_guard.py)
 records only known reason codes and specialist names alongside the existing
 metadata. requested_role is an untrusted target, not evidence of startup.
 bound_role identifies the caller only after supervisor correlation.
@@ -725,7 +725,7 @@ No auth file was written in the temporary home. Monitored personal settings
 and agent file hashes matched after cleanup.
 
 The [hook](pilot_hook_410.py) permits constrained Kael spawns. The
-[recorder](../../olympus/harnesses/codex/pilot_guard.py) collapses multiple
+[recorder](lab_410/pilot_guard.py) collapses multiple
 failures into outside_allowlist. Neither the failing check nor the requested
 specialist can be recovered from this record. Preserve the restrictions and
 distinguish validation stages offline before considering another trial.
@@ -845,7 +845,7 @@ was a developer message. The developer-level host limits remain applicable
 to both. Order and role were measured on the local wire. No inference was
 used to test conflict resolution or hidden service-side processing.
 
-Two ambiguities remain in the [mediated guide](../../olympus/harnesses/codex/kael-mediated.md)
+Two ambiguities remain in the [mediated guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/olympus/harnesses/codex/kael-mediated.md)
 and [launch instructions](supervisor_410.py). They require a discovered guide
 while prohibiting discovery calls. The pre-dispatch section says to stop on missing host bindings, although
 a concrete child binding is created only after the native child turn starts. A model could interpret these as missing prerequisites.
@@ -1015,7 +1015,7 @@ not the semantic correctness of arbitrary prose.
 | Kovan | Original private row | Single mediated operation, verified effect and delivery |
 | Vera | Complete before and after tables | Frozen verified candidate and independent PASS required |
 
-The supervisor creates a one-use [binding](../../olympus/harnesses/codex/pilot_guard.py)
+The supervisor creates a one-use [binding](lab_410/pilot_guard.py)
 for each validated child using its role, task, attempt, session, original
 candidate digest, native parent and turn, checked spawn call, child and turn.
 It checks the unchanged inventory before the edit and the exact approved
@@ -1182,7 +1182,7 @@ identifiers or relaxing the assignment check.
 ## Offline Kael response audit
 
 2026-12-18, baseline 55d56e5, Windows CLI 0.179.0. Reviewed the rendered
-[mediated guide](../../olympus/harnesses/codex/kael-mediated.md), the compact
+[mediated guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/olympus/harnesses/codex/kael-mediated.md), the compact
 base and the third launcher. Only the isolated App Server and a scripted
 loopback provider ran. No authentication, inference or new T006 attempt.
 
@@ -1348,7 +1348,7 @@ in a tool result. No sentinel message reached a peer and no editor launched.
 | Kael | absent | root | 4 |
 | Kovan | kovan | direct Kovan child | 4 |
 
-The [diagnostic helper](../../olympus/harnesses/codex/pilot_guard.py) writes one
+The [diagnostic helper](lab_410/pilot_guard.py) writes one
 exclusive record per denial in host-owned temporary storage. It keeps the phase,
 reason, normalized tool, UTC, monotonic time, recognized role and shortened SHA-256
 references for session, agent, turn, call and parent call. No raw arguments,
@@ -1678,7 +1678,7 @@ Both scripted cases verified the edit and closure of all five children.
 ## Role tool exposure experiment
 
 2026-12-18, baseline 40fb277, same pinned Windows CLI and tokenizer. The opt-in
-[adapter projection](../../olympus/harnesses/codex/tool_catalog.py) runs inside the
+[adapter projection](lab_410/tool_catalog.py) runs inside the
 scripted provider before reply generation. Native requests are retained in memory
 for the paired comparison. No additional server, account or inference is involved.
 

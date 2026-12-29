@@ -6,7 +6,7 @@ import time
 import tomllib
 from datetime import UTC, datetime
 
-from olympus.harnesses.codex.pilot_guard import STOP_CODES, check_question, reference_shape, role_evidence, validate_atlas
+from lab_410.pilot_guard import STOP_CODES, check_question, reference_shape, role_evidence, validate_atlas
 
 EFFORT = {
     "atlas": "medium",

@@ -374,69 +374,39 @@ class UvDistributionQualification(unittest.TestCase):
     def _codex(self, action: str, *, execute: bool = False, previous: bool = False) -> dict:
         # Use the installed entry point outside both source trees. No provider or client.
         args = ["--source", str(self.baseline_source)] if previous else []
-        root = self.sandbox / "Codex staging"
-        args.extend(["codex", action, "--target", str(root), "--json"])
-        if action not in ("uninstall", "profiles"):
-            args.extend(["--host", str(self.sandbox / "host.toml")])
+        args.extend(["codex", action, "--global", "--json"])
         if execute:
             args.append("--execute")
-        result = self._cli(*args)
+        with patch.object(self, "env", self._codex_env):
+            result = self._cli(*args)
         self._require_success(result, f"packaged Codex {action}")
         report = json.loads(result.stdout)
-        self.assertEqual("blocked", report["pilot"])
+        self.assertEqual("inherited", report["primary"])
         self.assertEqual([], report["settings_changed"])
         return report
 
     def _install_codex_fixture(self) -> dict[str, bytes]:
         root = self.sandbox / "Codex staging"
         root.mkdir()
-        (root / "opencode.jsonc").write_bytes(b"{}\n")
-        # Exercise all native entrypoints without the classic host fixture.
-        codex_home = self.home / ".codex"
-        codex_home.mkdir(exist_ok=True)
-        baseline = _tree_snapshot(codex_home)
-        for entry, scope in (("--kael-skill", ["--target", str(root)]),
-                             ("--default", ["--target", str(root)]), ("--default", ["--global"])):
-            for action, flags in (("install", [entry, "--execute"]), ("doctor", []),
-                                  ("uninstall", ["--execute"])):
-                result = self._cli("codex", action, *scope, "--json", *flags)
-                self._require_success(result, f"packaged {entry} {scope[0]} {action}")
-                if action == "doctor":
-                    report = json.loads(result.stdout)
-                    self.assertTrue(report["matches_source"])
-                    self.assertEqual(report["evospec_direct"]["handoff"], "unavailable")
-            self.assertEqual(baseline, _tree_snapshot(codex_home))
-        self.assertEqual({"opencode.jsonc": b"{}\n"}, _tree_snapshot(root))
-        (self.sandbox / "host.toml").write_text(
-            'trusted_root=true\ndiscovery=true\nlaunch_dir="."\nproject_doc_max_bytes=32768\n'
-            '[models]\ngpt-6-luna=["low","medium","high"]\n', encoding="utf8",
-        )
-        initial = _tree_snapshot(root)
-        preview = self._cli("codex", "work", "--target", str(root), "--context", "opencode.jsonc",
-                            "--task", "Inspect the configuration", "--json")
-        self._require_success(preview, "packaged Codex work preview")
-        scope = json.loads(preview.stdout)
-        self.assertEqual("preview", scope["mode"])
-        self.assertEqual("context", scope["files"][0]["access"])
+        self._codex_env = dict(self.env, CODEX_HOME=str(root))
+        (root / "AGENTS.md").write_bytes(b"personal instructions")
+        (root / "config.toml").write_bytes(b"# settings\n")
+        self.codex_original = _tree_snapshot(root)
         self.assertEqual(7, len(self._codex("install")["changes"]))
-        self.assertEqual(initial, _tree_snapshot(root))
+        self.assertEqual(self.codex_original, _tree_snapshot(root))
         self._codex("install", execute=True)
-        doctor = self._codex("doctor")
-        self.assertEqual(6, len(doctor["owned"]))
-        self.assertTrue(doctor["matches_source"])
-        self.assertEqual("disabled", doctor["live_integrations"])
-        self.assertEqual("gpt-6-luna", self._codex("profiles")["model"])
+        self.assertTrue(self._codex("doctor")["matches_source"])
+        profiles = self._codex("profiles")["specialists"]
+        self.assertEqual(set(profiles), {"codex-atlas", "codex-kovan", "codex-vera", "codex-veyra", "codex-talos"})
         files = _tree_snapshot(root)
-        self.assertEqual(set(files), {
-            "opencode.jsonc", "AGENTS.md", ".olympus-codex.json",
-            *(f".codex/agents/{role}.toml" for role in ("atlas", "veyra", "talos", "kovan", "vera")),
-        })
+        self.assertEqual(set(files), {"config.toml", "AGENTS.md", ".olympus-codex.json",
+                                      *(f"agents/{role}.toml" for role in profiles)})
         return files
 
     def _migrate_codex_fixture(self, baseline: dict[str, bytes]) -> None:
         root = self.sandbox / "Codex staging"
         self.assertEqual(baseline, _tree_snapshot(root))
-        self.assertEqual(7, len(self._codex("update")["changes"]))
+        self.assertEqual(["AGENTS.md", ".olympus-codex.json"], self._codex("update")["changes"])
         self.assertEqual(baseline, _tree_snapshot(root))
         self._codex("update", execute=True)
         self.assertTrue(self._codex("doctor")["rollback_available"])
@@ -444,8 +414,7 @@ class UvDistributionQualification(unittest.TestCase):
         self._codex("rollback", execute=True, previous=True)
         self.assertEqual(baseline, _tree_snapshot(root))
         self._codex("uninstall", execute=True)
-        self.assertEqual({"opencode.jsonc": b"{}\n"}, _tree_snapshot(root))
-        self.assertFalse((root / ".codex").exists())
+        self.assertEqual(self.codex_original, _tree_snapshot(root))
 
     def test_self_update_and_rollback_with_real_uv(self):
         # Only the fixture release discovery and remote are substituted. The
@@ -585,9 +554,9 @@ with native.pinned_profile(native.profile_environment()) as env, studio_web.Prev
                 "from importlib.resources import files\n"
                 "from contextlib import redirect_stdout\n"
                 "from io import StringIO\n"
-                "from unittest.mock import patch\n"
                 "from olympus import cli, package_resources\n"
                 "from olympus.package_resources import is_materialized_source, source_root\n"
+                "from unittest.mock import patch\n"
                 "assert package_resources._materialized_root is None\n"
                 "with patch.object(package_resources, '_materialize_source_root', side_effect=AssertionError('unnecessary staging')) as stage:\n"
                 "    with patch.object(cli, 'latest_published_version', return_value=None) as lookup:\n"
@@ -605,6 +574,7 @@ with native.pinned_profile(native.profile_environment()) as env, studio_web.Prev
                 "            assert cli.main(['update']) == 1\n"
                 "        lookup.assert_called_once_with()\n"
                 "    stage.assert_not_called()\n"
+                "from unittest.mock import patch\n"
                 "assert package_resources._materialized_root is None\n"
                 "bundled_atlas = files('olympus.source').joinpath('.opencode').joinpath('agents').joinpath('atlas.md').read_bytes()\n"
                 "assert b'\\r\\n' in bundled_atlas, 'fixture must package a CRLF Windows checkout'\n"
@@ -617,8 +587,6 @@ with native.pinned_profile(native.profile_environment()) as env, studio_web.Prev
                 "atlas = (source / '.opencode/agents/atlas.md').read_bytes()\n"
                 "assert b'\\r\\n' not in atlas and b'\\n' in atlas, 'materialized renderer output must use LF'\n"
                 "assert is_materialized_source(source), source\n"
-                "from olympus.harnesses.codex.observation import Evidence, replay\n"
-                "assert not replay(frozenset({'vera'}), (), Evidence()).complete\n"
                 "from olympus.studio_web import CodexSession\n"
                 "view = CodexSession(None, None).dispatch(source, dict(action='load', platform='codex'))\n"
                 "assert view['model'] == 'gpt-6-luna' and len(view['efforts']) == 5 and not view['installed']\n"
@@ -717,9 +685,8 @@ with native.pinned_profile(native.profile_environment()) as env, studio_web.Prev
         snapshots = [_tree_snapshot(path) for path in protected]
         codex_baseline = self._install_codex_fixture()
         self.assertEqual(snapshots, [_tree_snapshot(path) for path in protected])
-        for template in ("primary", "specialist"):
-            with (self.newer_source / "olympus/harnesses/codex" / f"{template}.md").open("a", encoding="utf8") as dst:
-                dst.write("\nSynthetic adapter update.\n")
+        with (self.newer_source / "olympus/harnesses/codex/coordinator.md").open("a", encoding="utf8") as dst:
+            dst.write("\nSynthetic global guidance update.\n")
         self._install_source(self.newer_source, self.newer_version)
         self._migrate_codex_fixture(codex_baseline)
         self.assertEqual(snapshots, [_tree_snapshot(path) for path in protected])

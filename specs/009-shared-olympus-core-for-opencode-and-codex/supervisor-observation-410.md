@@ -18,8 +18,8 @@ extraction also passed the D status, EF intent, ABC overlap and six-role control
   capacity, authorization, request limits, cancellation, receipts and unload checks.
   The [exercise evaluator](l3_410.py) grades results synchronously before collection
   and dependent work. The original team verdict checks still precede reconciliation.
-- The [adapter](../../olympus/harnesses/codex/observation.py) replays up to 64 events using
-  the existing [Trace](../../olympus/harnesses/codex/qualification.py). It sees role aliases,
+- The [adapter](lab_410/observation.py) replays up to 64 events using
+  the existing [Trace](lab_410/qualification.py). It sees role aliases,
   bounded labels, local receipt numbers and checks supplied by the lab. It has no client,
   dispatch, credential, editor or journal handle. A wait expiration never releases a slot.
   Collection and archive are distinct. A new activity invalidates stale closure.

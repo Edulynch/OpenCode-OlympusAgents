@@ -5,7 +5,7 @@ import re
 
 import handoff_410 as handoff
 from l3_410 import LIMITS, ROLES
-from olympus.harnesses.codex.observation import Event, Evidence, replay
+from lab_410.observation import Event, Evidence, replay
 
 GROUPS = {**ROLES, "team": (*ROLES["ABC"], *ROLES["D"], *ROLES["EF"])}
 BUDGETS = {**LIMITS, "team": (16, 120000, 6000)}

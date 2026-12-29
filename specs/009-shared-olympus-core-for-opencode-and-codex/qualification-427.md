@@ -1,7 +1,7 @@
 # Codex CLI workflow qualification · #427
 
 [CLI First #423](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/423) ·
-[Matrix runner](cli_workflow_427.py) · [Support decision](support-412.md)
+[Matrix runner](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/specs/009-shared-olympus-core-for-opencode-and-codex/cli_workflow_427.py) · [Support decision](support-412.md)
 
 **2026-12-20 · Offline workflow passed. Native execution authority remains unverified.**
 Olympus base [0e749f1](https://github.com/Edulynch/OpenCode-OlympusAgents/commit/0e749f1eb067b46d441a9429d2c52d981f7e047c)
@@ -20,7 +20,7 @@ python -I -B "$spec/cli_workflow_427.py" "$evo"
 ```
 
 Use a writable local temporary directory that supports hard links and a loopback listener.
-The runner uses the [offline fixture](work_demo_410.py) and substitutes the transport before
+The runner uses the [offline fixture](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/specs/009-shared-olympus-core-for-opencode-and-codex/work_demo_410.py) and substitutes the transport before
 invoking the work CLI. It runs only the scenarios below. No account, API key or external model
 is required. A different client binary fails the existing binary check.
 

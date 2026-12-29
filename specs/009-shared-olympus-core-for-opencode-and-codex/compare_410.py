@@ -11,8 +11,8 @@ if __name__ == "__main__":
 
 import handoff_410 as handoff
 from l3_410 import ROLES
-from olympus.harnesses.codex import pilot_guard
-from olympus.harnesses.codex.observation import Operation, inspect
+from lab_410 import pilot_guard
+from lab_410.observation import Operation, inspect
 
 
 def compare(case, current, facts):

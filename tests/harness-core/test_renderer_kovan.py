@@ -5,17 +5,22 @@ import tempfile
 import threading
 import time
 import tomllib
+import sys
 import unittest
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock
 
-from olympus.harnesses.codex.kovan import TOOL, Blocked, Grant, KovanGate, digest, proposal
-from olympus.harnesses.codex import kovan_windows
-from olympus.harnesses.codex.qualification import Assignment, Host
-from olympus.harnesses.codex.tool_catalog import project_request
-from scripts.render_harnesses import RenderError, experimental_outputs
+LAB = Path(__file__).resolve().parents[2] / "specs/009-shared-olympus-core-for-opencode-and-codex"
+sys.path.insert(0, str(LAB))
+try:
+    from lab_410.kovan import TOOL, Blocked, Grant, KovanGate, digest, proposal
+    from lab_410 import kovan_windows
+    from lab_410.qualification import Assignment, Host
+    from lab_410.tool_catalog import project_request
+finally:
+    sys.path.pop(0)
 
 BASE = b'{"row":{"flag":false,"other":true}}\n'
 RESULT = b'{"row":{"flag":true,"other":true}}\n'
@@ -166,7 +171,7 @@ class KovanTests(unittest.TestCase):
         for actor in ("parent", "other-child"):
             self.assertFalse(self.submit(self.ready(), params=self.call | {"threadId": actor}))
         gate = self.ready()
-        with patch("olympus.harnesses.codex.kovan.time.monotonic", return_value=self.g.deadline):
+        with patch("lab_410.kovan.time.monotonic", return_value=self.g.deadline):
             self.assertFalse(self.submit(gate))
         self.assertEqual(self.launches, 0)
         self.assertEqual(self.policy.read_bytes(), BASE)
@@ -337,7 +342,7 @@ class KovanTests(unittest.TestCase):
         from unittest.mock import patch
 
         gate = self.ready()
-        with patch("olympus.harnesses.codex.kovan.time.monotonic", return_value=self.g.deadline - 1) as clock:
+        with patch("lab_410.kovan.time.monotonic", return_value=self.g.deadline - 1) as clock:
             def authorize(_):
                 clock.return_value = self.g.deadline
                 return True
@@ -368,7 +373,7 @@ class KovanTests(unittest.TestCase):
         from unittest.mock import patch
 
         gate = self.ready()
-        with patch("olympus.harnesses.codex.kovan.time.monotonic", return_value=self.g.deadline - 1) as clock:
+        with patch("lab_410.kovan.time.monotonic", return_value=self.g.deadline - 1) as clock:
             def verify():
                 clock.return_value = self.g.deadline
                 return True
@@ -472,45 +477,11 @@ class KovanTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 proposal(data, "row", "flag", True)
 
-    def test_deferred_function_is_named_only_in_the_mediated_writer(self):
-        root = Path(__file__).resolve().parents[2]
-        host = dict(launch_dir=".", trusted_root=True, discovery=True, project_doc_max_bytes=32768,
-                    models={"gpt-6-luna": ["low", "medium", "high"]})
+    def test_deferred_proposal_schema(self):
         function, = TOOL["tools"]
         self.assertIs(function["deferLoading"], True)
         self.assertNotIn("deferLoading", TOOL)
-        name = function["name"]
-        for options in ({}, {"mediated": True}, {"mediated": True, "host_references": True},
-                        {"mediated": True, "host_references": True, "natural": True}):
-            rendered = experimental_outputs(root, host, **options)
-            found = {path.name for path, content in rendered.items() if name in content}
-            self.assertEqual(found, {"kovan.toml"} if options else set())
 
-    def test_opt_in_only_changes_kael_and_kovan(self):
-        root = Path(__file__).resolve().parents[2]
-        host = {
-            "launch_dir": ".",
-            "trusted_root": True,
-            "discovery": True,
-            "project_doc_max_bytes": 32768,
-            "models": {"gpt-6-luna": ["low", "medium", "high"]},
-        }
-        default = experimental_outputs(root, host)
-        opted = experimental_outputs(root, host, mediated=True)
-        self.assertEqual(
-            {k.name for k in default if default[k] != opted[k]},
-            {"AGENTS.md", "kovan.toml"},
-        )
-        self.assertEqual(default, experimental_outputs(root, host))
-
-        # The mediated guide fits a smaller discovery window without truncation.
-        limit = len(opted[root / "AGENTS.md"].encode("utf-8"))
-        window = dict(host, project_doc_max_bytes=limit)
-        self.assertEqual(opted, experimental_outputs(root, window, mediated=True))
-        with self.assertRaises(RenderError):
-            experimental_outputs(root, window)
-        with self.assertRaises(RenderError):
-            experimental_outputs(root, dict(window, project_doc_max_bytes=limit - 1), mediated=True)
 
 class CatalogTests(unittest.TestCase):
     def setUp(self):

@@ -240,10 +240,10 @@ class WebTests(unittest.TestCase):
     def codex(self, action="load", status=200, **fields):
         return self.request({"platform": "codex", "action": action, **fields}, status=status)
 
-    def test_project_preview_is_one_use_and_rejects_cross_platform_writes(self):
+    def test_global_preview_is_one_use_and_rejects_cross_platform_writes(self):
         self.start()
         before = self.request({"action": "load"})
-        target = self.home / "codex-project"
+        target = self.home / "codex-home"
         self.codex("preview", status=422, operation="install")
         self.codex()
         for action in ("save", "apply", "delete"):
@@ -267,43 +267,36 @@ class WebTests(unittest.TestCase):
         self.codex("commit", status=422, ticket=plan["ticket"])
         self.assertTrue(self.codex()["installed"])
         self.assertTrue(self.codex()["matches"])
-        (self.home / "codex-host.toml").write_text("invalid = true")
+        (target / "config.toml").write_text("[features]\nmulti_agent = false")
         self.assertFalse(self.codex()["compatible"])
         self.codex("preview", status=422, operation="update")
         self.assertEqual(self.request({"action": "load"}), before)
         self.assertFalse(self.settings.parent.exists())
 
-    def test_explicit_project_cli_update_rollback_and_evidence(self):
+    def test_global_cli_update_and_rollback(self):
         from olympus.harnesses.codex import project
         from argparse import Namespace
 
-        target = self.home / "proyecto ñ"
+        target = self.home / "global ñ"
         target.mkdir()
-        host = self.home / "host.toml"
-        host.write_text('trusted_root=true\ndiscovery=true\nlaunch_dir="."\nproject_doc_max_bytes=32768\n'
-                        '[models]\ngpt-6-luna=["low","medium","high"]\n')
-        snapshot = self.home / "snapshot.toml"
-        snapshot.write_text(f'project="{target.as_posix()}"\ncandidate="demo"\ninherited_mcp=[]\n'
-                            '[engram]\nrecipients=["kael"]\nreference="note"\nsummary="private-test"\n',
-                            encoding="utf-8")
+        self.enterContext(patch.dict(os.environ, {"CODEX_HOME": str(target)}))
         old = self.home / "prior"
         shutil.copytree(ROOT / "olympus", old / "olympus")
         (old / "scripts").mkdir()
         shutil.copy(ROOT / "scripts/render_harnesses.py", old / "scripts")
         shutil.copy(ROOT / "install.ps1", old)
-        with (old / "olympus/harnesses/codex/primary.md").open("a") as stream:
+        with (old / "olympus/harnesses/codex/coordinator.md").open("a") as stream:
             stream.write("\nOlder template\n")
         renderer = cli.load_renderer(old)
-        args = Namespace(target=target, host=host, action="install")
+        args = Namespace(target=target, action="install")
         project.commit(target, project.plan(args, old, renderer, {}), renderer)
         original = {p: p.read_bytes() for p in target.rglob("*") if p.is_file()}
         self.settings.parent.mkdir()
         self.settings.write_text("unrelated")
-        self.start(False, (target, host, old, snapshot, "demo"))
+        self.start(False, (target, old))
         self.assertIn(b'data-platform="codex"', self.request(path="/"))
         info = self.codex()
-        self.assertEqual(info["integrations"]["engram"], "supplied evidence only")
-        self.assertNotIn("private-test", str(info))
+        self.assertTrue(info["installed"])
         plan = self.codex("preview", operation="update")
         self.assertEqual(plan["target"], str(target))
         self.codex("commit", ticket=plan["ticket"])
@@ -317,7 +310,8 @@ class WebTests(unittest.TestCase):
     def test_opencode_root_cannot_be_used_as_a_codex_target(self):
         target = self.settings.parent / "opencode"
         target.mkdir(parents=True)
-        self.start(False, (target, self.home / "host.toml", None, None, None))
+        self.enterContext(patch.dict(os.environ, {"CODEX_HOME": str(target)}))
+        self.start(False, (target, None))
         self.codex(status=422)
         self.assertEqual(list(target.iterdir()), [])
 
@@ -326,8 +320,7 @@ class WebTests(unittest.TestCase):
         self.assertIsNone(self.codex()["target"])
         self.codex("preview", status=422, operation="install")
         with patch.object(studio_web, "launch") as launch:
-            self.assertNotEqual(cli.main(["profiles", "--sandbox", "--codex-target", str(self.home),
-                                          "--codex-host", "host.toml"]), 0)
+            self.assertNotEqual(cli.main(["profiles", "--sandbox", "--codex-global"]), 0)
             launch.assert_not_called()
 
     def test_preset_cli_handles_missing_and_incompatible_catalog_entries_offline(self):
@@ -351,7 +344,7 @@ class WebTests(unittest.TestCase):
               contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
             for args in (["--execute"], ["list", "--execute"], ["list", "--dry-run"],
                          ["lite", "--execute", "--sandbox"], ["pro", "--web"], ["plus", "--no-browser"],
-                         ["premium", "--execute", "--dry-run"], ["plus", "--codex-host", "host.toml"],
+                         ["premium", "--execute", "--dry-run"], ["plus", "--codex-global"],
                          ["personal", "--execute"], ["plus", "--saved", "Work"], ["--saved", "Work", "--web"], ["pro", "lite", "--execute"]):
                 with self.subTest(args=args):
                     self.assertEqual(cli.main(["profiles", *args]), 2)

@@ -506,7 +506,7 @@ user prompt or new mandate. No runtime or permission change.
 ### Diagnostic identity
 
 Both host-correlated Kael denials have the same unmapped tool reference.
-[The diagnostic registry](../../olympus/harnesses/codex/pilot_guard.py) was
+[The diagnostic registry](lab_410/pilot_guard.py) was
 unchanged for tool identity between candidates `9c89721` and `9cea7e5`.
 Applying tool_identity to the 24 registered joined and dotted labels gave
 no match. Of the 12 catalog leaf names, only `request_user_input_async`

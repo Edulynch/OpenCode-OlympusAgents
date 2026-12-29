@@ -8,7 +8,7 @@ from pathlib import Path
 def configure(cfg, lab, client, runtime, exe, env, project, *, supervised=False, scope=None, observe=False):
     """Trust only this temporary hook in the disposable client."""
     import shutil
-    from olympus.harnesses.codex import pilot_guard
+    from lab_410 import pilot_guard
 
     shutil.copyfile(pilot_guard.__file__, lab / "pilot_guard.py")
     hook = lab / "probe.py"

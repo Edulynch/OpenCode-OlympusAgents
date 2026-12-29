@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## v0.28.0
+
+### Highlights
+
+- The main Codex thread coordinates work, edits files and runs checks with the tools and permissions of the current session. Five global advisors help with planning, implementation, evidence, review and defensive security analysis.
+- Preview the global instructions and profiles in the CLI or Olympus Studio. The installer preserves personal instructions outside its block and leaves the session model, tools and permissions in your hands.
+
+### Capability limits
+
+- This replaces the former Codex setup and isolated work commands. Codex now uses one global setup. OpenCode keeps its own roles and team profiles.
+- Advisor availability depends on your Codex client, model access and project rules. Start a new session after changing the files. The offline doctor checks files and ownership. It cannot confirm runtime delegation or sandbox enforcement.
+
+## Installation
+
+Run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For Fast Install, Fast Uninstall and recovery, see the [v0.28.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.0/docs/INSTALLATION.md).
+
+For Codex, preview `olympus codex install --global`. If you already use the complete experimental guide and all five identical advisors, preview `olympus codex install --global --adopt --json` instead. Add `--execute` to apply the selected preview. See the [Codex guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.0/docs/guide/codex.md) for ownership and removal.
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.28.0`. Run `olympus doctor --scope global` and, on Windows, `olympus --check` for OpenCode. After setting up Codex, run `olympus codex doctor --global --json` and try a task in a fresh session. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.27.0
 
 ### Highlights

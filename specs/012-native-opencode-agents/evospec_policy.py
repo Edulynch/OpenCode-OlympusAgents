@@ -84,6 +84,8 @@ def exercise(api, sink, work, env, author, fid, advisor):
         require(("advisor_request" in preview) == advisor, "Wrong preview route")
         if advisor:
             require(call(work, env, author, "delegation")["revision"] == revision, "Preview wrote history")
+            require(preview["advisor_request"].get("opencode_sibling") == "olympus-v1"
+                    and preview.get("olympus_binding"), "Private proof unavailable")
             sink.proposal = preview["proposal_id"]
             sink.received = False
             task = "ANALYSIS_ONLY\nEVOSPEC_REVIEW\n" + json.dumps({
@@ -94,22 +96,18 @@ def exercise(api, sink, work, env, author, fid, advisor):
             path = handoff(api, sink, parent, "vera", task)
             require("EVOSPEC FAVORABLE " + sink.proposal in str(api(path + "/message")), "Verdict")
             require(not leaked, "Locator reached advisor")
-            step(prefix + "delegation --json")
-            data.update(phase="apply", proposal_id=sink.proposal)
-            initial = (work / ".evospec/continuity.json").read_bytes()
-            try:
-                request()
-            except RuntimeError as exc:
-                require(str(exc) == "ADVISOR_UNAVAILABLE", "Unexpected block")
-            else:
-                raise AssertionError("Missing native proof accepted")
-            require((work / ".evospec/continuity.json").read_bytes() == initial, "Rejected proof changed state")
-            print(mode, "isolated Vera, missing native proof blocked")
-            return
+            sink.proposal = None
         step(prefix + "delegation --json")
         data.update(phase="apply", proposal_id=preview["proposal_id"])
         receipt = request()["receipt"]
-        require(receipt["source"] == "DELEGATED" and receipt["id"] == preview["proposal_id"], action)
+        require(receipt["source"] == "DELEGATED", action)
+        if advisor:
+            proof = receipt["statement"]["advisor"]
+            require(proof["child"] == path.split("/")[-1] and proof["role"] == "vera"
+                    and proof["parent"] == parent.split("/")[-1] and proof["executor"] == child.split("/")[-1]
+                    and proof["proposal_id"] == preview["proposal_id"], "Wrong advisor proof")
+        else:
+            require(receipt["id"] == preview["proposal_id"], "Wrong session proposal")
         require(receipt["statement"]["reviewer"] not in receipt["statement"]["actor"], "Self-review")
     fresh = call(work, env, author, "review", fid)
     require(fresh["revision"] == 12 and fresh["review_feature"]["status"] == "CLOSED", "Closure")
@@ -120,6 +118,9 @@ if __name__ == "__main__":
     for advisor in (False, True):
         with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), VerdictReplay) as sink:
             env, work = native_fixture(Path(tmp), sink)
+            # Share a disposable home between Core and OpenCode, never the real profile.
+            env["HOME"] = env["USERPROFILE"]
+            env["XDG_DATA_HOME"] = str(Path(env["USERPROFILE"]) / ".local/share")
             author, fid = seed(work, env)
             if advisor:
                 cli(work, env, "integrate", "--reviewer", "inherit")

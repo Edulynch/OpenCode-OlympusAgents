@@ -263,7 +263,9 @@ Signed grants keep their signature contract. Manual decisions stay manual.
   data. Only after an exact EVOSPEC FAVORABLE <proposal_id> from that
   tool-free child, resume the same Kovan once for the matching apply.
   Check receipt.statement.advisor.proposal_id and distinct reviewer.
-  Without host support for this proof, stop at the preview.
+  Require advisor_request.opencode_sibling=olympus-v1 and olympus_binding
+  before dispatch. Without them, stop at the preview. Never forward the
+  binding or private locator to Vera.
 
 For review, accept and close in authorized order, require fresh evidence,
 revision, authority, preview and DELEGATED receipt per action. No --relay

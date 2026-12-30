@@ -107,6 +107,37 @@ function checkDelegation(binding, command, id) {
     return
   }
   if (policy.advisor ? data.advisor !== true : "advisor" in data) throw new Error(policyError)
+  if (data.phase === "preview") {
+    delete binding.proposal
+    if (policy.advisor) binding.preview = id
+  } else if (policy.advisor) {
+    const proposal = binding.proposal
+    delete binding.proposal
+    if (!proposal || data.phase !== "apply" || data.proposal_id !== proposal) throw new Error(policyError)
+  }
+}
+
+// Bind the native preview to this executor and root without publishing the
+// private locator. Only Core can admit a matching isolated advisor record.
+function bindPreview(binding, event) {
+  delete binding.preview
+  delete binding.proposal
+  if (outcome(event) !== 0 || event.result?.metadata?.truncated) return
+  try {
+    const part = event.result.content[0]
+    const response = JSON.parse(part.text)
+    const preview = response.continuity
+    const nonce = binding.handle.split(".")[1]
+    if (preview.advisor_request?.opencode_sibling !== "olympus-v1" ||
+        preview.statement?.session_id !== "cli:opencode:" + nonce ||
+        preview.statement?.reviewer !== "INDEPENDENT_ADVISOR" ||
+        !/^[0-9a-f]{64}$/.test(preview.proposal_id)) return
+    preview.olympus_binding = createHash("sha256")
+      .update(["olympus-v1", binding.parent, event.sessionID, nonce, preview.proposal_id].join(":"))
+      .digest("hex")
+    part.text = JSON.stringify(response)
+    binding.proposal = preview.proposal_id
+  } catch { /* Only a complete, compatible preview can be applied. */ }
 }
 
 function capturePolicy(binding, event) {
@@ -132,6 +163,7 @@ async function installEvoSpecSession(ctx) {
     const binding = bindings.get(event.sessionID)
     if (!binding || !event.id) return
     if (binding.inspect === event.id) return capturePolicy(binding, event)
+    if (binding.preview === event.id) return bindPreview(binding, event)
     if (binding.opening !== event.id) return
     delete binding.opening
     const result = event.result

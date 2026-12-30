@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
@@ -522,10 +523,11 @@ test("EvoSpec binds the effective route to a fresh inspection in this worker", a
     sessionID, agent: "kovan", id: String(++serial), tool: "shell", codemode: false, input: { command },
   })
   const prefix = "evospec --client opencode --session OLYMPUS_SESSION delegation "
-  const finish = (event, text, truncated = false) => hooks["execute.after"]({
-    ...event, status: "completed",
-    result: { content: [{ type: "text", text }], output: { exitCode: 0 }, metadata: { exit: 0, truncated } },
-  })
+  const finish = (event, text, truncated = false) => {
+    const result = { content: [{ type: "text", text }], output: { exitCode: 0 }, metadata: { exit: 0, truncated } }
+    hooks["execute.after"]({ ...event, status: "completed", result })
+    return result.content[0].text
+  }
   const before = hooks["execute.before"]
   for (const child of ["a", "b"]) {
     const open = call("evospec --client opencode session open", child)
@@ -563,6 +565,37 @@ test("EvoSpec binds the effective route to a fresh inspection in this worker", a
   }
   await inspect({}, true)
   await assert.rejects(before(decision(flag)), unavailable)
+  const proposal_id = "e".repeat(64)
+  const nonce = "a".repeat(32)
+  const apply = { ...flag, phase: "apply", proposal_id }
+  async function preview(version, truncated = false) {
+    await inspect()
+    const event = decision(flag)
+    await before(event)
+    const response = finish(event, JSON.stringify({ continuity: {
+      proposal_id, advisor_request: { opencode_sibling: version },
+      statement: { reviewer: "INDEPENDENT_ADVISOR", session_id: "cli:opencode:" + nonce },
+    } }), truncated)
+    assert.ok(!response.includes("oc1."))
+    return JSON.parse(response).continuity.olympus_binding
+  }
+  for (const args of [[undefined], ["olympus-v1", true]]) {
+    assert.equal(await preview(...args), undefined)
+    await inspect()
+    await assert.rejects(before(decision(apply)), unavailable)
+  }
+  assert.equal(await preview("olympus-v1"), createHash("sha256")
+    .update(["olympus-v1", "root", "a", nonce, proposal_id].join(":")).digest("hex"))
+  await inspect()
+  await assert.rejects(before(decision({ ...apply, proposal_id: "f".repeat(64) })), unavailable)
+  await preview("olympus-v1")
+  await inspect()
+  await before(decision(apply))
+  await inspect()
+  await assert.rejects(before(decision(apply)), unavailable)
+  await preview("olympus-v1")
+  await inspect({ review_policy: "INDEPENDENT_SESSION" })
+  await assert.rejects(before(decision(apply)), unavailable)
   await inspect({ review_policy: "INDEPENDENT_SESSION" })
   await before(decision())
 })

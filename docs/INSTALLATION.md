@@ -213,14 +213,20 @@ reviewer label may differ. An inspection does not replace Core validation.
   exact proposal. The receipt must link back through
   `statement.advisor.proposal_id`. Its own ID covers the completed decision.
 
-**Compatibility with EvoSpec 0.26.1.** The private launcher's advisor path
-can preview but cannot complete an advisor decision with this version.
-Core checks for a direct OpenCode `explore` child of the executor and a
-session locator in the recorded open output. Olympus keeps that locator
-private and only Kael dispatches workers. An isolated sibling verdict
-alone cannot authorize a write. Stop at the preview when this proof is
-unavailable. Never disclose a locator, reopen the session, switch policy
-or request a human decision to bypass a technical block.
+The private route requires both updated components. EvoSpec 0.26.1
+does not advertise `advisor_request.opencode_sibling = olympus-v1`.
+Upgrade all readers before creating Vera receipts. The launcher adds
+`olympus_binding` to a compatible preview. Core matches that digest to
+the recorded Kovan preview and the isolated Vera under the same Kael.
+The digest is a correlation value. It cannot authorize a write.
+If either field is missing, stop. Never disclose a locator, reopen the
+session, switch policy or request a human decision to bypass a technical block.
+
+To check both routes, put the compatible `evospec` executable on PATH and
+run `python -B specs/012-native-opencode-agents/evospec_policy.py` from
+this checkout with the supported OpenCode version. The probe runs the
+native launcher and CLI in disposable profiles. A local scripted provider
+drives the tools through review, acceptance and closure without live inference.
 
 A genuine rejection also stops the action. Manual decisions, owner
 signatures and human-only criteria retain their own requirements.

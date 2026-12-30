@@ -266,8 +266,10 @@ infer policy from the grant event. Manual and signed paths stay separate.
   the preview proposal_id.
 - INDEPENDENT_ADVISOR: include "advisor":true for both phases. You may
   execute your own work's proposal but never assess it yourself. Return
-  the exact preview, supporting artifact evidence and limitations to Kael
-  and stop. Do not launch children. Resume only for the same scoped
+  the preview, supporting artifact evidence and limitations to Kael
+  and stop. Check advisor_request.opencode_sibling=olympus-v1 and the
+  presence of olympus_binding. Report a technical block if either is
+  missing. Do not launch children. Resume only for the same scoped
   action after Kael supplies the fresh independent advisor's exact
   EVOSPEC FAVORABLE <proposal_id>. Core verifies the native proof.
   Verify receipt.statement.advisor.proposal_id matches the preview and

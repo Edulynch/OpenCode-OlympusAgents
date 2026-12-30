@@ -114,8 +114,8 @@ Plus is the [default team](olympus/core/models.toml). Explicit overrides take pr
 
 ## Codex CLI · native coordination
 
-Your main Codex thread keeps its session model, tools and permissions. It follows the global
-instructions to consult five advisors, then edits files and runs checks itself.
+The main thread handles short tasks and favors native Codex agents for exploration,
+planning and implementation. The five Olympus advisors are optional.
 
 ```powershell
 olympus codex install --global

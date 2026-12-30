@@ -16,11 +16,11 @@
 
 ## Installation
 
-After updating the CLI, preview `olympus codex update --global` and add `--execute` to apply the managed guide. See the [v0.29.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.29.0/docs/INSTALLATION.md) and [Codex setup](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.29.0/docs/guide/codex.md).
+After updating the CLI, preview `olympus codex update --global` and add `--execute` to apply the managed guide. For Fast Install, Fast Uninstall and recovery, see the [v0.29.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.29.0/docs/INSTALLATION.md) and [Codex setup](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.29.0/docs/guide/codex.md).
 
 ## Verify installation
 
-Confirm that `olympus version` reports `v0.29.0`. Run `olympus codex doctor --global --json` and check for `matches_source=true` and `delegation_policy=native_first`. Start a fresh Codex session. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.29.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+For a read-only check, confirm that `olympus version` reports `v0.29.0`. Run `olympus codex doctor --global --json` and check for `matches_source=true` and `delegation_policy=native_first`. Start a fresh Codex session. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.29.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
 
 ## v0.28.3
 

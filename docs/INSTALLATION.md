@@ -191,6 +191,42 @@ child. It grants no permissions and never replaces a proposal ID. If the
 launcher restarts or the binding is lost, stop and check the current
 EvoSpec state before planning recovery. Never replay an uncertain decision.
 
+### EvoSpec review policy in OpenCode
+
+Start the native launcher with `olympus` in an integrated project. Ask Kael
+to inspect the effective policy with `/evospec.delegation` before exercising
+an existing grant. The separate prompt metadata extension does not enable
+review or grant permissions.
+
+Kovan reads `delegation --json` using the same private binding before each
+preview and apply. The launcher checks the current revision, requested
+permission and effective `review_policy` from that inspection. Project
+overrides take precedence over the global preference. An old grant's
+reviewer label may differ. An inspection does not replace Core validation.
+
+- `INDEPENDENT_SESSION` requires an independent Kovan who did not implement
+  or report the work. That session reviews the evidence and applies the
+  exact proposal. The delegated receipt ID must match the preview.
+- `INDEPENDENT_ADVISOR` keeps the executor in the same Kovan session.
+  Kovan uses `advisor:true` and returns the preview and evidence to Kael.
+  For each action Kael needs a fresh, tool-free Vera verdict on that
+  exact proposal. The receipt must link back through
+  `statement.advisor.proposal_id`. Its own ID covers the completed decision.
+
+**Compatibility with EvoSpec 0.26.1.** The private launcher's advisor path
+can preview but cannot complete an advisor decision with this version.
+Core checks for a direct OpenCode `explore` child of the executor and a
+session locator in the recorded open output. Olympus keeps that locator
+private and only Kael dispatches workers. An isolated sibling verdict
+alone cannot authorize a write. Stop at the preview when this proof is
+unavailable. Never disclose a locator, reopen the session, switch policy
+or request a human decision to bypass a technical block.
+
+A genuine rejection also stops the action. Manual decisions, owner
+signatures and human-only criteria retain their own requirements.
+After an authorized closure verify the original Feature with
+`review FEATURE --json` and check for CLOSED and zero pending reports.
+
 For a new profile with Engram, create your own `opencode.json` in the **new**
 configuration directory before installing Olympus. Preserve a safe
 `external_directory` fallback. This minimal example leaves room for the

@@ -511,6 +511,62 @@ test("a denied native request reports no start without losing other shell result
   assert.equal(JSON.parse(text.split("Olympus Kovan shell report ")[1]).calls[0].exit, 7)
 })
 
+test("EvoSpec binds the effective route to a fresh inspection in this worker", async () => {
+  const records = new Map([["root", { id: "root", agent: "kael" }]])
+  for (const id of ["a", "b"]) records.set(id, {
+    id, agent: "kovan", parentID: "root", metadata: { olympusScopedKovan: id },
+  })
+  const hooks = await nativeHooks(records)
+  let serial = 0
+  const call = (command, sessionID = "a") => ({
+    sessionID, agent: "kovan", id: String(++serial), tool: "shell", codemode: false, input: { command },
+  })
+  const prefix = "evospec --client opencode --session OLYMPUS_SESSION delegation "
+  const finish = (event, text, truncated = false) => hooks["execute.after"]({
+    ...event, status: "completed",
+    result: { content: [{ type: "text", text }], output: { exitCode: 0 }, metadata: { exit: 0, truncated } },
+  })
+  const before = hooks["execute.before"]
+  for (const child of ["a", "b"]) {
+    const open = call("evospec --client opencode session open", child)
+    await before(open)
+    finish(open, "oc1." + child.repeat(32) + "." + "c".repeat(64))
+  }
+  async function inspect(overrides = {}, truncated = false) {
+    const event = call(prefix + "--json")
+    await before(event)
+    finish(event, JSON.stringify({ continuity: { revision: 7, delegation: {
+      state: "ACTIVE", permissions: ["review"], approval: "auto", authorization: "INTEGRATION_AUTO",
+      review_policy: "INDEPENDENT_ADVISOR", grant_reviewer: "INDEPENDENT_SESSION", ...overrides,
+    } } }), truncated)
+  }
+  const decision = (data = {}, child = "a", revision = 7) => call(
+    "'" + JSON.stringify({ phase: "preview", action: "review", ...data }) + "' | " +
+    prefix + "--revision " + revision + " --data - --json", child)
+  const unavailable = /EvoSpec review policy/
+  const flag = { advisor: true }
+  await assert.rejects(before(decision(flag)), unavailable)
+  await inspect()
+  await assert.rejects(before(decision(flag, "b")), unavailable)
+  await before(decision(flag))
+  await assert.rejects(before(decision(flag)), unavailable)
+  await inspect()
+  await assert.rejects(before(decision()), unavailable)
+  await inspect()
+  await assert.rejects(before(decision(flag, "a", 8)), unavailable)
+  await inspect()
+  await assert.rejects(before(decision({ ...flag, action: "close" })), unavailable)
+  for (const change of [{ approval: "manual" }, { state: "REVOKED" }, { review_policy: "unknown" },
+    { authorization: "OWNER_SIGNED" }, { review_policy: "INDEPENDENT_SESSION" }]) {
+    await inspect(change)
+    await assert.rejects(before(decision(flag)), unavailable)
+  }
+  await inspect({}, true)
+  await assert.rejects(before(decision(flag)), unavailable)
+  await inspect({ review_policy: "INDEPENDENT_SESSION" })
+  await before(decision())
+})
+
 test("EvoSpec references stay private to one authorized child and launcher", async () => {
   const worker = id => ({ id, agent: "kovan", parentID: "root", metadata: { olympusScopedKovan: id } })
   const records = new Map([["root", { id: "root", agent: "kael" }], ["a", worker("a")], ["b", worker("b")]])

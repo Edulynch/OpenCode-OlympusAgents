@@ -27,37 +27,42 @@ _GLOBAL_APPLY_SCRATCH = ".olympus-cli-config-apply"
 _DEFAULT_AGENT_RECEIPT = "default_agent_receipt"
 _HASH = re.compile(r"[0-9a-fA-F]{64}\Z")
 _POWERSHELL_VERSION = re.compile(r"(?m)^PowerShell ([0-9]+)\.")
-_CONFIG_PATH = re.compile(r"(?m)^\s*config\s{2,}(?P<path>.+?)\s*$")
 _REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 _GLOBAL_REINSTALL_GUIDANCE = (
     "Uninstall it with the Olympus version that created this installation, then install the current version; "
     "do not manually delete files or use --force to adopt it."
 )
 _GLOBAL_COMMANDS = frozenset({
-    "commands/olympus.ultra.md",
-    "commands/olympus.performance.md",
-    "commands/olympus.performance-ultra.md",
 })
 _CURRENT_GLOBAL_BASE = frozenset({
     "agents/atlas.md",
-    "agents/helios.md",
     "agents/kael.md",
     "agents/kovan.md",
-    "agents/nox.md",
     "agents/talos.md",
-    "agents/thales.md",
     "agents/vera.md",
     "agents/veyra.md",
     "plugins/olympus-activity/activity.ts",
     "plugins/olympus-activity/tui.tsx",
 }) | _GLOBAL_COMMANDS
-_HISTORICAL_VERSION = "v0.12.10"
-_HISTORICAL_COMMIT = "c8a4eb442b274dcf6dd6ce674d1986d7c28f3c74"
 # The v0.15.0 source predates the canonical .project-version file.
 _LEGACY_PROJECT_VERSION = "v0.15.0"
 _RETIRED_AGENTS = frozenset({"agents/argus.md", "agents/orin.md"})
-_HISTORICAL_GLOBAL_BASE = (
-    _CURRENT_GLOBAL_BASE - {"commands/olympus.performance-ultra.md"} | _RETIRED_AGENTS
+_ROSTER_MIGRATION_VERSION = "v0.16.5"
+_ROSTER_MIGRATION_RETIRED = frozenset({
+    "agents/helios.md",
+    "agents/nox.md",
+    "agents/thales.md",
+    "commands/olympus.ultra.md",
+    "commands/olympus.performance.md",
+    "commands/olympus.performance-ultra.md",
+})
+_HISTORICAL_DOCTOR_VERSION = "v0.15.5"
+_HISTORICAL_DOCTOR_COMMIT = "f4a34e89068b5bb1cff5fd370f0bf27ff719f809"
+_HISTORICAL_DOCTOR_BASE = _CURRENT_GLOBAL_BASE | _ROSTER_MIGRATION_RETIRED
+_HISTORICAL_DOCTOR_COMMANDS = frozenset(
+    path
+    for path in _ROSTER_MIGRATION_RETIRED
+    if path.startswith("commands/")
 )
 
 
@@ -231,26 +236,12 @@ def _verify_linux_directory(path: Path, expected_identity: tuple[int, int]) -> N
 
 
 def _opencode_root() -> Path:
-    override = os.environ.get("OPENCODE_CONFIG_DIR")
+    """Only Olympus can select its install root. Never write to an ambient OpenCode override."""
+    override = os.environ.get("OLYMPUS_OPENCODE_CONFIG_DIR")
     if override:
         return _root(Path(override))
-    executable = shutil.which("opencode")
-    if not executable:
-        raise GlobalFault("global_path_unavailable", "OpenCode CLI is required to resolve its global config directory.")
-    environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    try:
-        with tempfile.TemporaryDirectory(prefix="olympus-global-path-") as directory:
-            found = subprocess.run(
-                [executable, "debug", "paths"], cwd=directory, env=environment,
-                capture_output=True, text=True, encoding="utf-8", errors="replace",
-                check=False, timeout=10, shell=False,
-            )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise GlobalFault("global_path_unavailable", f"OpenCode path discovery was unavailable: {error}") from error
-    paths = [match.group("path").strip() for match in _CONFIG_PATH.finditer(found.stdout or "")]
-    if found.returncode or len(paths) != 1:
-        raise GlobalFault("global_path_unavailable", "OpenCode did not report exactly one global config path.")
-    return _root(Path(paths[0]))
+    home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return _root(home / "olympus" / "opencode")
 
 
 def resolve_roots(selected: tuple[str, ...]) -> dict[str, Path]:
@@ -260,13 +251,32 @@ def resolve_roots(selected: tuple[str, ...]) -> dict[str, Path]:
 
 
 def _expected(source: Path, renderer, selected: tuple[str, ...], *, include_default_agent: bool = False,
-              max_children: int | None = None) -> dict[str, dict[str, bytes]]:
+              max_children: int | None = None,
+              allow_historical_doctor: bool = False) -> dict[str, dict[str, bytes]]:
     if selected != ("opencode",):
         raise GlobalFault("global_harness_unsupported", "Only the OpenCode global installation is supported.")
     from . import user_config
 
-    children = user_config.max_children(source) if max_children is None else max_children
-    rendered = (renderer.outputs_for(source, "opencode") if children == 4
+    if allow_historical_doctor:
+        from .project_version import ProjectVersionError, read_project_version
+
+        try:
+            source_version = read_project_version(source)
+        except ProjectVersionError as error:
+            raise GlobalFault(
+                "source_inventory_unsupported",
+                f"Historical doctor requires the exact {_HISTORICAL_DOCTOR_VERSION} source identity.",
+            ) from error
+        if source_version != _HISTORICAL_DOCTOR_VERSION:
+            raise GlobalFault(
+                "source_inventory_unsupported",
+                f"Historical doctor supports only source version {_HISTORICAL_DOCTOR_VERSION}.",
+            )
+
+    children = (user_config.max_children(
+        source, allow_historical_roster=allow_historical_doctor,
+    ) if max_children is None else max_children)
+    rendered = (renderer.outputs_for(source, "opencode") if children == 10
                 else renderer.outputs_for(source, "opencode", children))
     outputs = {name: {} for name in selected}
     for file, content in rendered.items():
@@ -278,13 +288,17 @@ def _expected(source: Path, renderer, selected: tuple[str, ...], *, include_defa
             harness, destination = "opencode", relative.removeprefix(".opencode/")
         elif relative.startswith(".opencode/plugins/olympus-activity/"):
             harness, destination = "opencode", relative.removeprefix(".opencode/")
-        elif relative in {".opencode/" + command for command in _GLOBAL_COMMANDS}:
+        elif relative in {
+                ".opencode/" + command
+                for command in (_GLOBAL_COMMANDS | (
+                    _HISTORICAL_DOCTOR_COMMANDS if allow_historical_doctor else frozenset()
+                ))
+        }:
             harness, destination = "opencode", relative.removeprefix(".opencode/")
         elif relative.startswith(".codex/") or relative == "CODEX.md":
             raise GlobalFault("source_inventory_unsupported", f"Renderer returned an obsolete resource: {relative}")
         if harness in outputs:
-            # Preserve the checkout's newline style even when cap-specific
-            # rendering makes the expected content differ from the source.
+            # Keep source bytes available until a receipt confirms they are unchanged.
             if harness == "opencode" and file.is_file():
                 raw = file.read_bytes()
                 newline = "\r\n" if b"\r\n" in raw else "\n"
@@ -303,12 +317,68 @@ def _expected(source: Path, renderer, selected: tuple[str, ...], *, include_defa
                 raise GlobalFault("source_invalid", "Global permission guard template is not an object.", 1)
             guard = guard[:opening + 1] + b'\n  "default_agent": "kael",' + guard[opening + 1:]
         outputs["opencode"]["opencode.jsonc"] = guard
-    if frozenset(outputs["opencode"]) != _CURRENT_GLOBAL_BASE | {"opencode.jsonc"}:
+    supported_base = _HISTORICAL_DOCTOR_BASE if allow_historical_doctor else _CURRENT_GLOBAL_BASE
+    if frozenset(outputs["opencode"]) != supported_base | {"opencode.jsonc"}:
         raise GlobalFault(
             "source_inventory_unsupported",
-            "Global renderer inventory differs from the current nine-role, three-command OpenCode inventory.",
+            ("Global renderer inventory differs from the pinned historical doctor inventory."
+             if allow_historical_doctor else
+             "Global renderer inventory differs from the current six-role OpenCode inventory."),
         )
     return outputs
+
+
+def _historical_doctor_expected(source: Path, renderer) -> dict[str, dict[str, bytes]]:
+    expected = _expected(
+        source, renderer, ("opencode",), include_default_agent=True,
+        allow_historical_doctor=True,
+    )
+    from . import user_config
+
+    config = user_config.read_config(source, "global", allow_historical_roster=True)
+    rows = {
+        row["role"]: row
+        for row in user_config._canonical_rows(source, allow_historical_roster=True)
+    }
+    from . import models_catalog
+
+    for role, override in config["overrides"].items():
+        row = rows.get(role)
+        if row is None:
+            continue
+        model = override.get("model", row["models"]["opencode"])
+        effort = override.get("effort", row["effort"])
+        models_catalog.validate_assignment(model, effort, source)
+        relative = f"agents/{role}.md"
+        if relative not in expected["opencode"]:
+            raise GlobalFault(
+                "source_inventory_unsupported",
+                f"Historical renderer does not manage expected agent {role}.",
+            )
+        expected["opencode"][relative] = user_config._replace_agent_model(
+            expected["opencode"][relative], model, effort, role,
+        )
+    return expected
+
+
+def _canonicalize_expected(expected: dict[str, bytes], *,
+                           current: dict[str, bytes] | None = None,
+                           entries: dict[str, str] | None = None) -> dict[str, bytes]:
+    """Use canonical LF except for byte-identical source output verified by its receipt."""
+    if (current is None) != (entries is None):
+        raise GlobalFault("invalid_receipt_evidence", "Global newline preservation requires both files and receipts.")
+    for relative in frozenset(expected) - {"opencode.jsonc"}:
+        source_bytes = expected.get(relative)
+        if source_bytes is None:
+            continue
+        canonical = source_bytes.replace(b"\r\n", b"\n")
+        if current is not None and entries is not None:
+            installed = current.get(relative)
+            if (installed == source_bytes
+                    and entries.get(relative) == hashlib.sha256(installed).hexdigest()):
+                canonical = installed
+        expected[relative] = canonical
+    return expected
 
 
 def _read(root: Path, relative: str) -> bytes | None:
@@ -318,8 +388,8 @@ def _read(root: Path, relative: str) -> bytes | None:
     return raw
 
 
-def _parse_manifest_bytes(raw: bytes, harness: str, expected: dict[str, bytes] | None,
-                          *, allow_historical: bool = False):
+def _parse_manifest_bytes(raw: bytes, harness: str, expected: dict[str, bytes] | None, *,
+                          allow_historical_doctor: bool = False):
     def reject_duplicate_keys(pairs):
         result = {}
         for key, value in pairs:
@@ -358,20 +428,36 @@ def _parse_manifest_bytes(raw: bytes, harness: str, expected: dict[str, bytes] |
         _validate_default_agent_receipt(data[_DEFAULT_AGENT_RECEIPT])
     except GlobalFault as error:
         raise GlobalFault(error.reason, f"{error} {_GLOBAL_REINSTALL_GUIDANCE}", error.code) from error
-    historical = allow_historical and data["installed_version"] == _HISTORICAL_VERSION
-    if historical:
-        receipt = data[_DEFAULT_AGENT_RECEIPT]
-        if (set(data) != {"schema_version", "scope", "installed_harnesses", "installed_version",
-                          "installed_from_commit", "managed_files", _DEFAULT_AGENT_RECEIPT}
-                or data["installed_from_commit"] != _HISTORICAL_COMMIT
+    receipt = data[_DEFAULT_AGENT_RECEIPT]
+    historical_expected = (
+        expected is not None
+        and frozenset(expected) == _HISTORICAL_DOCTOR_BASE | {"opencode.jsonc"}
+    )
+    if historical_expected and not allow_historical_doctor:
+        raise GlobalFault(
+            "unsupported_global_inventory",
+            "Historical v0.15.5 inventory is accepted only by the pinned read-only doctor verifier. "
+            + _GLOBAL_REINSTALL_GUIDANCE,
+        )
+    if allow_historical_doctor:
+        historical_fields = {
+            "schema_version", "scope", "installed_harnesses", "installed_version",
+            "installed_from_commit", "managed_files", _DEFAULT_AGENT_RECEIPT,
+        }
+        if (not historical_expected
+                or set(data) != historical_fields
+                or data["installed_version"] != _HISTORICAL_DOCTOR_VERSION
+                or data["installed_from_commit"] != _HISTORICAL_DOCTOR_COMMIT
                 or receipt["state"] != "committed"):
-            raise GlobalFault("invalid_global_manifest", "Historical Linux manifest identity or receipt is invalid.")
-        expected = dict.fromkeys(_HISTORICAL_GLOBAL_BASE | {"opencode.jsonc"})
+            raise GlobalFault(
+                "invalid_global_manifest",
+                "Historical doctor requires the exact pinned v0.15.5 manifest identity and schema.",
+            )
     entries: dict[str, str] = {}
     for item in data["managed_files"]:
         if (not isinstance(item, dict) or not isinstance(item.get("path"), str)
                 or not isinstance(item.get("sha256"), str)
-                or historical and set(item) != {"path", "sha256"}):
+                or allow_historical_doctor and set(item) != {"path", "sha256"}):
             raise GlobalFault("invalid_global_manifest", "Global manifest has a malformed managed resource.")
         path, digest = item["path"], item["sha256"]
         if (not path or "\\" in path or path.startswith("/") or
@@ -385,26 +471,33 @@ def _parse_manifest_bytes(raw: bytes, harness: str, expected: dict[str, bytes] |
                 "unsupported_global_inventory",
                 f"Global manifest contains an obsolete resource: {path}. {_GLOBAL_REINSTALL_GUIDANCE}",
             )
-        if expected is not None and path not in expected:
+        migration_paths = (
+            _ROSTER_MIGRATION_RETIRED
+            if data["installed_version"] == _ROSTER_MIGRATION_VERSION else frozenset()
+        )
+        allowed_paths = (set(expected) if expected is not None else
+                         set(_CURRENT_GLOBAL_BASE) | {"opencode.jsonc"}) | migration_paths
+        if path not in allowed_paths:
             raise GlobalFault(
                 "unsupported_global_inventory",
                 f"Global manifest owns a resource outside the current adapter inventory: {path}. "
                 + _GLOBAL_REINSTALL_GUIDANCE,
             )
         entries[path] = digest.lower()
-    if expected is None:
-        current_inventory = {_CURRENT_GLOBAL_BASE, _CURRENT_GLOBAL_BASE | {"opencode.jsonc"}}
-    else:
-        installed = frozenset(expected)
-        current_inventory = {installed, installed - {"opencode.jsonc"}}
+    current_base = (_CURRENT_GLOBAL_BASE if expected is None else
+                    frozenset(expected) - {"opencode.jsonc"})
+    current_inventory = {current_base, current_base | {"opencode.jsonc"}}
+    if data["installed_version"] == _ROSTER_MIGRATION_VERSION:
+        migrated_inventory = current_base | _ROSTER_MIGRATION_RETIRED
+        current_inventory.update((migrated_inventory, migrated_inventory | {"opencode.jsonc"}))
     if frozenset(entries) not in current_inventory:
         raise GlobalFault("unsupported_global_inventory",
                           "Global manifest inventory is not the current OpenCode inventory. "
                           + _GLOBAL_REINSTALL_GUIDANCE)
-    if historical and "opencode.jsonc" in entries and (
+    if "opencode.jsonc" in entries and (
         receipt["config_path"] != "opencode.jsonc" or receipt["previous_present"]
     ):
-        raise GlobalFault("invalid_global_manifest", "Historical owned guard has a contradictory receipt.")
+        raise GlobalFault("invalid_global_manifest", "Owned guard has a contradictory default-agent receipt.")
     return data, entries
 
 
@@ -480,12 +573,34 @@ def _default_agent_status(root: Path, manifest: dict) -> str:
     return "kael"
 
 
-def _manifest(root: Path, harness: str, expected: dict[str, bytes] | None):
+def _manifest(root: Path, harness: str, expected: dict[str, bytes] | None, *,
+              allow_historical_doctor: bool = False):
     raw = _read(root, _MANIFEST)
     if raw is None:
         return None, {}, {}, None
-    data, entries = _parse_manifest_bytes(raw, harness, expected)
+    data, entries = _parse_manifest_bytes(
+        raw, harness, expected, allow_historical_doctor=allow_historical_doctor,
+    )
     return data, entries, {"sha256": hashlib.sha256(raw).hexdigest(), "path": _MANIFEST}, raw
+
+
+def verified_profile(root: Path) -> bytes:
+    """Return the exact committed receipt after verifying its owned inventory."""
+    from . import config_apply_transaction
+
+    if config_apply_transaction.pending(root) or _read(root, _OPENCODE_GUARD_INTENT) is not None:
+        raise GlobalFault("global_apply_recovery_pending",
+                          f"Pending Olympus operation at {root}. Inspect it before starting or migrating.")
+    manifest, entries, _, raw = _manifest(root, "opencode", None)
+    if manifest is None:
+        raise GlobalFault("global_install_absent", f"No Olympus profile at {root}. Run olympus install first.")
+    if manifest[_DEFAULT_AGENT_RECEIPT]["state"] != "committed":
+        raise GlobalFault("global_default_agent_recovery_pending",
+                          f"Incomplete Olympus installation at {root}. Run olympus doctor --scope global.")
+    _verified_files(root, entries)
+    if _unowned_opencode_guard(root) == "missing":
+        raise GlobalFault("global_external_guard_unsafe", "The recorded OpenCode configuration is missing.")
+    return raw
 
 
 def _verified_files(root: Path, entries: dict[str, str]) -> dict[str, bytes]:
@@ -674,14 +789,17 @@ def _native_failure_reason(stdout: str, harness: str) -> tuple[str, str, int]:
 
 
 def _python_verify(source: Path, root: Path, version: str,
-                   expected: dict[str, bytes] | None) -> tuple[str, str, str | None, int]:
+                   expected: dict[str, bytes] | None, *,
+                   allow_historical_doctor: bool = False) -> tuple[str, str, str | None, int]:
     from . import config_apply_transaction
 
     try:
         if config_apply_transaction.pending(root):
             raise GlobalFault("global_apply_recovery_pending",
                               "A global lifecycle/apply or source-edit journal is pending.")
-        manifest, entries, _, _ = _manifest(root, "opencode", expected)
+        manifest, entries, _, _ = _manifest(
+            root, "opencode", expected, allow_historical_doctor=allow_historical_doctor,
+        )
         if manifest is None:
             raise GlobalFault("global_install_absent", "No Olympus global OpenCode manifest exists.")
         if manifest["installed_version"] != version:
@@ -726,9 +844,12 @@ def _python_verify(source: Path, root: Path, version: str,
 
 
 def _native_verify(source: Path, root: Path, version: str,
-                   expected: dict[str, bytes] | None = None) -> tuple[str, str, str | None, int]:
+                   expected: dict[str, bytes] | None = None, *,
+                   allow_historical_doctor: bool = False) -> tuple[str, str, str | None, int]:
     if sys.platform.startswith("linux"):
-        return _python_verify(source, root, version, expected)
+        return _python_verify(
+            source, root, version, expected, allow_historical_doctor=allow_historical_doctor,
+        )
     if sys.platform != "win32":
         return "unavailable", "Global native VerifyOnly is not qualified on this platform.", "native_verify_unavailable", 3
     executable = shutil.which("pwsh")
@@ -740,7 +861,7 @@ def _native_verify(source: Path, root: Path, version: str,
         env = os.environ.copy()
         env["USERPROFILE"] = profile
         env["PYTHONDONTWRITEBYTECODE"] = "1"
-        env["OPENCODE_CONFIG_DIR"] = str(root)
+        env["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(root)
         try:
             probe = subprocess.run(
                 [executable, "-Version"], env=env, cwd=source, capture_output=True,
@@ -791,8 +912,10 @@ def inspect(source: Path, args, response: dict, *, source_query: Callable, load_
                 )
         if operation in ("config apply", "doctor") and "opencode" in roots:
             if os.path.lexists(roots["opencode"] / _WINDOWS_ROSTER_MIGRATION):
-                raise GlobalFault("global_apply_recovery_pending",
-                                  "A roster migration is pending; resume the update with the same release.")
+                raise GlobalFault(
+                    "global_apply_recovery_pending",
+                    "An unsupported legacy global migration record exists; preserve it for the originating release or maintainer guidance.",
+                )
             try:
                 os.lstat(roots["opencode"] / _GLOBAL_APPLY_SCRATCH)
             except FileNotFoundError:
@@ -802,15 +925,25 @@ def inspect(source: Path, args, response: dict, *, source_query: Callable, load_
             else:
                 raise GlobalFault("global_apply_recovery_pending", "A global apply journal is pending; use config recover --scope global --harness opencode explicitly.")
         expected = None
+        historical_doctor = False
         if operation != "status":
             source_data, issues = source_query(source, "config check", args.harness)
             if issues or not source_data.get("coherent"):
                 raise GlobalFault("source_drift", "Canonical generated source is not coherent with the renderer.")
             renderer = load_renderer(source)
-            expected = _expected(source, renderer, selected, include_default_agent=operation == "doctor")
+            historical_doctor = (
+                operation == "doctor"
+                and release_version(source) == _HISTORICAL_DOCTOR_VERSION
+            )
             from . import user_config
 
-            user_config.apply_to_expected(source, expected["opencode"])
+            if historical_doctor:
+                expected = _historical_doctor_expected(source, renderer)
+            else:
+                expected = _expected(
+                    source, renderer, selected, include_default_agent=operation == "doctor",
+                )
+                user_config.apply_to_expected(source, expected["opencode"])
         current_by_harness: dict[str, dict[str, bytes]] = {}
         apply_candidates: dict[str, dict] = {}
         changes: list[dict[str, str]] = []
@@ -820,7 +953,10 @@ def inspect(source: Path, args, response: dict, *, source_query: Callable, load_
             root = roots[harness]
             response["data"]["harnesses"][harness] = {"root": str(root), "state": "unverified"}
             try:
-                manifest, entries, meta, manifest_raw = _manifest(root, harness, expected[harness] if expected else None)
+                manifest, entries, meta, manifest_raw = _manifest(
+                    root, harness, expected[harness] if expected else None,
+                    allow_historical_doctor=(operation == "doctor" and historical_doctor),
+                )
                 if manifest is None:
                     absent.append(harness)
                     response["data"]["harnesses"][harness]["state"] = "absent"
@@ -835,6 +971,7 @@ def inspect(source: Path, args, response: dict, *, source_query: Callable, load_
                     continue
                 current = _verified_files(root, entries)
                 current_by_harness[harness] = current
+                _canonicalize_expected(expected[harness], current=current, entries=entries)
                 item["integrity"] = "hash_verified"
                 item["default_agent"] = _default_agent_status(root, manifest)
                 if operation == "config apply":
@@ -863,6 +1000,7 @@ def inspect(source: Path, args, response: dict, *, source_query: Callable, load_
                     version = "local" if manifest["installed_version"] == "local" else release_version(source)
                     state, detail, issue_code, exit_code = _native_verify(
                         source, root, version, expected=expected[harness],
+                        allow_historical_doctor=historical_doctor,
                     )
                     item.update({"state": state, "verification": detail})
                     if state != "verified":

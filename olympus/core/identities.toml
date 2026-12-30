@@ -2,26 +2,17 @@
 [roles.kael]
 display = "Kael — The Orchestrator"
 
-[roles.veyra]
-display = "Veyra — The Explorer"
-
 [roles.atlas]
 display = "Atlas — The Planner"
 
 [roles.kovan]
-display = "Kovan — The Coder"
+display = "Kovan — The Developer"
 
-[roles.nox]
-display = "Nox — The Tester"
+[roles.veyra]
+display = "Veyra — The Explorer"
 
 [roles.vera]
 display = "Vera — The Reviewer"
 
 [roles.talos]
 display = "Talos — The Sentinel"
-
-[roles.thales]
-display = "Thales — The Sage"
-
-[roles.helios]
-display = "Helios — The Optimizer"

@@ -3,121 +3,20 @@ param([ValidateSet('Both','Offline','Runtime')][string]$QualificationSlice = 'Bo
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$exactManagedCommandPaths = @(
+$protectedLegacyCommandPaths = @(
     '.opencode/commands/olympus.ultra.md',
     '.opencode/commands/olympus.performance.md',
     '.opencode/commands/olympus.performance-ultra.md'
 )
-$expectedOlympusAgentIds = @('kael','veyra','atlas','kovan','nox','vera','talos','thales','helios')
-$retiredOlympusAgentIds = @('orin','argus')
+$expectedOlympusAgentIds = @('kael','veyra','atlas','kovan','vera','talos')
+$retiredOlympusAgentIds = @('nox','thales','helios','orin','argus')
 $automationActionsV240 = @('automation_create','automation_list','automation_pause','automation_resume','automation_delete')
 $protectedToolActionsV240 = @($automationActionsV240) + @('browser')
-$newToolDenyAgentIds = @('kael','atlas','kovan','nox','vera','veyra')
+$newToolDenyAgentIds = @('kael','atlas','kovan','vera','veyra')
 function Text([string]$path) { [IO.File]::ReadAllText((Join-Path $root $path)) }
 function Check([string]$id, [bool]$ok) {
     if (-not $ok) { throw "$id FAIL" }
     Write-Output "$id PASS"
-}
-
-function Covers([string]$scope, [string]$path) {
-    $s = $scope.Replace('\','/').TrimEnd('/')
-    $p = $path.Replace('\','/').TrimStart('/')
-    if ($s.EndsWith('/**')) { return $p.StartsWith($s.Substring(0, $s.Length - 2), [StringComparison]::OrdinalIgnoreCase) }
-    return $p.Equals($s, [StringComparison]::OrdinalIgnoreCase)
-}
-
-function Is-OlympusOwned([string]$path, [string[]]$manifestPaths = @(),
-                         [bool]$canonicalSourceTarget = $false) {
-    $p = $path.Replace('\','/').TrimStart('/').ToLowerInvariant()
-    $fixed = @(
-        '.opencode/plugins/olympus-activity/', '.opencode/scripts/worktree-setup.ps1',
-        '.opencode/orchestrator-install.json', '.opencode/olympus-config.json',
-        '.codex/', 'CODEX.md', 'olympus/', 'scripts/render_harnesses.py')
-    if ($p -in $exactManagedCommandPaths) { return $true }
-    if ($p -in @($expectedOlympusAgentIds | ForEach-Object { ".opencode/agents/$_.md" })) { return $true }
-    if ($canonicalSourceTarget -and $p -eq 'opencode.jsonc') { return $true }
-    # Canonical source is editable only when OlympusAgents is the proven task
-    # target; installed runtime resources stay protected in every repository.
-    $canonicalSource = $canonicalSourceTarget -and ($p.StartsWith('olympus/') -or $p -eq 'scripts/render_harnesses.py')
-    if (-not $canonicalSource -and @($fixed | Where-Object { $p.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) { return $true }
-    foreach ($entry in $manifestPaths) {
-        $declared = $entry.Replace('\','/').TrimStart('/').ToLowerInvariant()
-        if ($p -eq $declared -or $p.StartsWith($declared.TrimEnd('/') + '/', [StringComparison]::OrdinalIgnoreCase)) { return $true }
-    }
-    return $false
-}
-
-function Decide([string]$agent, [string]$operation, [string]$path, [string]$normalScope,
-                 [string]$repositoryRoot, $grant, [bool]$taskActive = $true,
-                 [bool]$projectOwned = $true, [bool]$explicitProhibition = $false,
-                 [string[]]$manifestPaths = @(), [string]$nativeDecision = 'ALLOW',
-                 [bool]$canonicalSourceTarget = $false, [bool]$explicitConfigEffect = $false) {
-    # nativeDecision models the effective rule outcome, not a tool attempt or host ASK event.
-    # A null grant models omitted AUTHORITY_GRANT; normalScope is the validated assignment scope.
-    if ($explicitProhibition) { return [pscustomobject]@{ decision='DENY'; question=0; reason='USER_PROHIBITION' } }
-    if (Is-OlympusOwned $path $manifestPaths $canonicalSourceTarget) { return [pscustomobject]@{ decision='DENY'; question=0; reason='OLYMPUS_OWNED' } }
-    if (-not $projectOwned) { return [pscustomobject]@{ decision='DENY'; question=0; reason='OWNERSHIP_UNPROVEN' } }
-    if ($nativeDecision -eq 'DENY') { return [pscustomobject]@{ decision='DENY'; question=0; reason='NATIVE_DENY' } }
-    if (-not $explicitConfigEffect -and $path -in @('opencode.json','opencode.jsonc',
-        '.opencode/opencode.json','.opencode/opencode.jsonc')) {
-        return [pscustomobject]@{ decision='NEED_AUTHORITY'; question=0; reason='EXPLICIT_CONFIG_EFFECT_REQUIRED' }
-    }
-    $normal = Covers $normalScope $path
-    $valid = $false
-    if ($null -ne $grant) {
-        $valid = $taskActive -and $grant.agent -ceq $agent -and $grant.operation -ceq $operation -and
-            $grant.repository_root -ceq $repositoryRoot -and $grant.lifetime -ceq 'current_task' -and
-            $grant.task_id -ceq 'task-7' -and $grant.permission_mode -in @('ALLOW','NATIVE_ASK') -and
-            (Covers $grant.scope $path)
-    }
-    if ($normal -and $nativeDecision -eq 'ALLOW') {
-        return [pscustomobject]@{ decision='ALLOW'; question=0; reason='NORMAL_SCOPE' }
-    }
-    if ($valid) {
-        if ($grant.permission_mode -eq 'NATIVE_ASK' -and $nativeDecision -eq 'ASK') {
-            return [pscustomobject]@{ decision='NATIVE_ASK'; question=0; reason='EXACT_NATIVE_ASK_GRANT' }
-        }
-        if ($grant.permission_mode -eq 'ALLOW' -and $nativeDecision -eq 'ALLOW') {
-            return [pscustomobject]@{ decision='ALLOW'; question=0; reason='EXACT_ALLOW_GRANT' }
-        }
-        return [pscustomobject]@{ decision='DENY'; question=0; reason='GRANT_PERMISSION_MODE_MISMATCH' }
-    }
-    if ($null -ne $grant -and (-not $taskActive -or $grant.lifetime -ne 'current_task' -or $grant.task_id -ne 'task-7')) {
-        return [pscustomobject]@{ decision='DENY'; question=0; reason='GRANT_EXPIRED_OR_WRONG_TASK' }
-    }
-    [pscustomobject]@{ decision='NEED_AUTHORITY'; question=0; reason='SCOPE_NOT_DELEGATED' }
-}
-
-function New-Grant([string]$agent, [string]$operation, [string]$scope, [string]$rootPath,
-                    [string]$permissionMode = 'ALLOW', [string]$lifetime = 'current_task') {
-    [pscustomobject]@{ agent=$agent; operation=$operation; scope=$scope; repository_root=$rootPath;
-        permission_mode=$permissionMode; lifetime=$lifetime; task_id='task-7' }
-}
-
-function Synthetic-ToolFlow([string]$decision, [string]$nativeOutcome = 'NONE') {
-    # Deterministic policy model only: it does not invoke OpenCode or assert that a UI appeared.
-    if ($decision -eq 'ALLOW') {
-        return [pscustomobject]@{ attempted=$true; pending=$false; executed=$true; continue=$true; question=0; fallback=$false; retry=$false }
-    }
-    if ($decision -eq 'NATIVE_ASK') {
-        if ($nativeOutcome -eq 'APPROVE_ONCE') {
-            return [pscustomobject]@{ attempted=$true; pending=$false; executed=$true; continue=$true; question=0; fallback=$false; retry=$false }
-        }
-        if ($nativeOutcome -in @('REJECT','CANCEL')) {
-            return [pscustomobject]@{ attempted=$true; pending=$false; executed=$false; continue=$false; question=0; fallback=$false; retry=$false }
-        }
-        return [pscustomobject]@{ attempted=$true; pending=$true; executed=$false; continue=$false; question=0; fallback=$false; retry=$false }
-    }
-    [pscustomobject]@{ attempted=$false; pending=$false; executed=$false; continue=$false; question=0; fallback=$false; retry=$false }
-}
-
-function Classify-NewScope([string]$nativeDecision, [bool]$projectOwned = $true,
-                           [bool]$explicitProhibition = $false, [bool]$roleAllowed = $true,
-                           [bool]$destructive = $false) {
-    if ($explicitProhibition -or -not $projectOwned -or -not $roleAllowed -or $destructive -or $nativeDecision -eq 'DENY') { return 'DENY' }
-    if ($nativeDecision -eq 'ASK') { return 'NATIVE_ASK' }
-    if ($nativeDecision -eq 'ALLOW') { return 'ALLOW' }
-    'DENY'
 }
 
 function Read-NativeRules([string]$agentText, [object[]]$globalRules) {
@@ -158,27 +57,6 @@ function Get-ExactRuleIndices([object[]]$rules, [string]$action, [string]$resour
         }
     }
     return $indices.ToArray()
-}
-
-function Write-Decision([string]$nativeDecision, [string]$approval = 'NONE') {
-    if ($nativeDecision -eq 'ALLOW') { return $true }
-    if ($nativeDecision -eq 'DENY') { return $false }
-    return $approval -eq 'APPROVE_ONCE'
-}
-
-function New-PermissionReport([bool]$attempted, [string]$execution, [string]$toolResult,
-                              [string]$uiObservation = 'NOT_OBSERVABLE',
-                              [string]$permissionDecision = 'NOT_OBSERVABLE',
-                              [string]$externalObservation = 'NONE') {
-    # Reporting records only supplied evidence; execution result never infers UI or human action.
-    [pscustomobject]@{
-        TOOL_ATTEMPT = $(if ($attempted) { 'ATTEMPTED' } else { 'NOT_ATTEMPTED' })
-        TOOL_EXECUTION = $execution
-        TOOL_RESULT = $toolResult
-        NATIVE_PERMISSION_UI = $uiObservation
-        NATIVE_PERMISSION_DECISION = $permissionDecision
-        USER_CONFIRMED_EXTERNAL_OBSERVATION = $externalObservation
-    }
 }
 
 function Compact-Evidence([string]$value) {
@@ -367,11 +245,12 @@ function Inspect-EffectiveRules([object]$runtimeExit, [string]$runtimeJson,
         }
         try {
             $permissions = @($permissionsProperty.Value)
-            foreach ($path in $exactManagedCommandPaths) {
+            foreach ($path in $protectedLegacyCommandPaths) {
                 $decision = Native-Decision $permissions 'edit' $path
                 $commandDecisionEvidence.Add("${roleName}:$path=$decision")
-                if ($decision -ne 'DENY') {
-                    $failures.Add("${roleName}_managed_command_decision=${path}:$decision (expected DENY)")
+                $expectedDecision = if ($roleName -eq 'kael') { 'DENY' } else { 'ALLOW' }
+                if ($decision -ne $expectedDecision) {
+                    $failures.Add("${roleName}_legacy_command_decision=${path}:$decision (expected $expectedDecision)")
                 }
             }
             if ($roleName -eq 'kael') {
@@ -441,7 +320,7 @@ function Inspect-EffectiveRules([object]$runtimeExit, [string]$runtimeJson,
                     $failures.Add("kael_serena_effective_decision_mismatch=denied:$serenaDeniedCount/$($serenaNavigationActions.Count);source_deny:$($sourceSerenaDenyRules.Count);loaded_direct_deny:$($serenaDenyIndices.Count);base_allow_before_deny:$([int]$serenaBaselineBeforeDeny);deny_rules:$($serenaDenyRules.Count);allow_ask_rules:$($serenaOverrideRules.Count);non_deny:$($serenaDecisionFailures -join ',')")
                 }
 
-                $expectedSpecialists = @('veyra','kovan','nox','vera','talos','helios','thales')
+                $expectedDirectChildren = @('atlas','veyra','kovan','vera','talos')
                 $subagentDenyIndices = @(Get-ExactRuleIndices $permissions 'subagent' '*' 'deny')
                 $subagentBaselineBeforeDeny = $baselineAllowIndex -ge 0 -and
                     $subagentDenyIndices.Count -gt 0 -and $baselineAllowIndex -lt $subagentDenyIndices[-1]
@@ -455,27 +334,27 @@ function Inspect-EffectiveRules([object]$runtimeExit, [string]$runtimeJson,
                 }
                 $actualSpecialists = @($specialistAllowRules | ForEach-Object { [string]$_.resource })
                 $expandedSpecialistRules = @($specialistAllowRules | Where-Object {
-                    $_.action -cne 'subagent' -or $_.resource -notin $expectedSpecialists
+                    $_.action -cne 'subagent' -or $_.resource -notin $expectedDirectChildren
                 })
                 $duplicateSpecialists = $actualSpecialists.Count - @($actualSpecialists | Sort-Object -Unique).Count
                 $specialistDecisionFailures = [Collections.Generic.List[string]]::new()
-                foreach ($specialist in $expectedSpecialists) {
-                    $decision = Native-Decision $permissions 'subagent' $specialist
-                    if ($decision -ne 'ALLOW') { $specialistDecisionFailures.Add("${specialist}=$decision") }
+                foreach ($child in $expectedDirectChildren) {
+                    $decision = Native-Decision $permissions 'subagent' $child
+                    if ($decision -ne 'ALLOW') { $specialistDecisionFailures.Add("${child}=$decision") }
                 }
-                $nonChildRoleIds = @('atlas') + $retiredOlympusAgentIds
+                $nonChildRoleIds = $retiredOlympusAgentIds
                 $nonChildRoleDecisions = @($nonChildRoleIds | ForEach-Object {
                     [pscustomobject]@{ id=$_; decision=(Native-Decision $permissions 'subagent' $_) }
                 })
                 $nonChildRoleFailures = @($nonChildRoleDecisions | Where-Object { $_.decision -ne 'DENY' })
                 $nonChildRoleEvidence = ($nonChildRoleDecisions | ForEach-Object { "$($_.id):$($_.decision)" }) -join ','
                 $unlistedSpecialistDecision = Native-Decision $permissions 'subagent' '__authority_unlisted_specialist__'
-                $commandDecisionEvidence.Add("kael:subagent_allow_rules=$($specialistAllowRules.Count)/$($expectedSpecialists.Count);named_allow=$($expectedSpecialists.Count - $specialistDecisionFailures.Count)/$($expectedSpecialists.Count);expanded=$($expandedSpecialistRules.Count);duplicates=$duplicateSpecialists;base_allow_before_deny=$([int]$subagentBaselineBeforeDeny);unlisted=$unlistedSpecialistDecision;atlas_and_retired=$nonChildRoleEvidence")
-                if ($specialistAllowRules.Count -ne $expectedSpecialists.Count -or
+                $commandDecisionEvidence.Add("kael:subagent_allow_rules=$($specialistAllowRules.Count)/$($expectedDirectChildren.Count);named_allow=$($expectedDirectChildren.Count - $specialistDecisionFailures.Count)/$($expectedDirectChildren.Count);expanded=$($expandedSpecialistRules.Count);duplicates=$duplicateSpecialists;base_allow_before_deny=$([int]$subagentBaselineBeforeDeny);unlisted=$unlistedSpecialistDecision;retired=$nonChildRoleEvidence")
+                if ($specialistAllowRules.Count -ne $expectedDirectChildren.Count -or
                     $expandedSpecialistRules.Count -ne 0 -or $duplicateSpecialists -ne 0 -or
                     $specialistDecisionFailures.Count -ne 0 -or $unlistedSpecialistDecision -ne 'DENY' -or
                     $nonChildRoleFailures.Count -ne 0) {
-                    $failures.Add("kael_subagent_allowlist_mismatch=rules:$($specialistAllowRules.Count)/$($expectedSpecialists.Count);expanded:$($expandedSpecialistRules.Count);duplicates:$duplicateSpecialists;base_allow_before_deny:$([int]$subagentBaselineBeforeDeny);unlisted:$unlistedSpecialistDecision;non_child:$($nonChildRoleFailures.id -join ',');non_allow:$($specialistDecisionFailures -join ',')")
+                    $failures.Add("kael_subagent_allowlist_mismatch=rules:$($specialistAllowRules.Count)/$($expectedDirectChildren.Count);expanded:$($expandedSpecialistRules.Count);duplicates:$duplicateSpecialists;base_allow_before_deny:$([int]$subagentBaselineBeforeDeny);unlisted:$unlistedSpecialistDecision;non_child:$($nonChildRoleFailures.id -join ',');non_allow:$($specialistDecisionFailures -join ',')")
                 }
 
                 $sourceExternalRules = @($kaelSourceRules | Where-Object {
@@ -531,7 +410,7 @@ function Inspect-EffectiveRules([object]$runtimeExit, [string]$runtimeJson,
             $controls = @(
                 '.opencode/commands/project-owned.md',
                 '.opencode/commands/speckit.plan.md',
-                ($exactManagedCommandPaths[0] + '.backup')
+                ($protectedLegacyCommandPaths[0] + '.backup')
             )
             foreach ($path in $controls) {
                 $decision = Native-Decision $permissions 'edit' $path
@@ -926,6 +805,7 @@ function Invoke-IsolatedAuthorityRuntime {
         [IO.Directory]::CreateDirectory($stagedScripts) | Out-Null
         Copy-Item -LiteralPath $rendererSource -Destination (Join-Path $stagedScripts 'render_harnesses.py') -Force -ErrorAction Stop
         Copy-Item -LiteralPath $bootstrapSource -Destination (Join-Path $stagedScripts 'bootstrap.ps1') -Force -ErrorAction Stop
+        Copy-Item -LiteralPath (Join-Path $root 'scripts/model-catalog.ps1') -Destination $stagedScripts -Force -ErrorAction Stop
         Copy-Item -LiteralPath $writerLockSource -Destination (Join-Path $stagedScripts 'target-writer-lock.ps1') -Force -ErrorAction Stop
         Copy-Item -LiteralPath $mockSource -Destination (Join-Path $mockBin 'opencode-fixture.ps1') -Force -ErrorAction Stop
 
@@ -1258,13 +1138,8 @@ try {
     if ($QualificationSlice -ne 'Runtime') {
     $kael = Text '.opencode/agents/kael.md'
     $kovan = Text '.opencode/agents/kovan.md'
-    $kaelPromptSource = Text 'olympus/harnesses/opencode/agent-prompts/kael.md'
-    $kovanPromptSource = Text 'olympus/harnesses/opencode/agent-prompts/kovan.md'
-    $noxPromptSource = Text 'olympus/harnesses/opencode/agent-prompts/nox.md'
-    $authorityPolicy = Text 'olympus/policies/authority.md'
     $kaelSourceMetadata = Text 'olympus/harnesses/opencode/agent-metadata/kael.md'
     $kovanSourceMetadata = Text 'olympus/harnesses/opencode/agent-metadata/kovan.md'
-    $docs = Text 'docs/DEVELOPMENT.md'
     $configText = (Text 'opencode.jsonc') -replace '(?m)^\s*//.*(?:\r?\n|$)', ''
     $config = $configText | ConvertFrom-Json -Depth 100
     $nativeRules = Read-NativeRules $kovan @($config.permissions)
@@ -1272,11 +1147,6 @@ try {
     $kaelSourceRules = Read-NativeRules $kaelSourceMetadata @()
     $minimalGlobalText = (Text 'olympus/harnesses/opencode/global-permissions.jsonc') -replace '(?m)^\s*//.*(?:\r?\n|$)', ''
     $minimalGlobal = $minimalGlobalText | ConvertFrom-Json -Depth 100
-    $authoritySource = Text 'tests/authority/qualify.ps1'
-    $harnessDocs = Text 'docs/HARNESSES.md'
-    $rootPath = 'C:\fixture\project'
-    $operation = 'WRITE_SCOPE:create-or-update'
-    $grant = New-Grant 'kovan' $operation 'opencode.jsonc' $rootPath 'NATIVE_ASK'
 
     Check 'AUTH0_NATIVE_DEFAULTS_ASK_NOT_DENY' (@($config.permissions | Where-Object {
         $_.action -eq 'edit' -and $_.resource -eq '*' -and $_.effect -eq 'ask'
@@ -1336,197 +1206,13 @@ try {
         (Native-Decision $lateBrowserAllow 'browser' '__authority_tool_resource_probe__') -eq 'ALLOW'
     )
 
-    Check 'AUTH1_NORMAL_IN_SCOPE_NO_QUESTION' ($kael -match 'An assigned worker proceeds directly with its in-scope operation when the\s+effective native\s+permission is ALLOW\.' -and
-        (Decide 'kovan' $operation 'src/cart.ts' 'src/**' $rootPath $null).decision -eq 'ALLOW' -and
-        (Native-Decision $nativeRules 'edit' 'src/cart.ts') -eq 'ALLOW' -and
-        (Decide 'kovan' $operation 'src/cart.ts' 'src/**' $rootPath $null).question -eq 0)
-
-    $omittedGrantAllow = Decide 'kovan' $operation 'src/cart.ts' 'src/**' $rootPath $null $true $true $false @() 'ALLOW'
-    $omittedGrantAsk = Decide 'kovan' $operation 'src/cart.ts' 'src/**' $rootPath $null $true $true $false @() 'ASK'
-    $omittedGrantDeny = Decide 'kovan' $operation 'src/cart.ts' 'src/**' $rootPath $null $true $true $false @() 'DENY'
-    $omittedGrantUnowned = Decide 'kovan' $operation 'src/cart.ts' 'src/**' $rootPath $null $true $false $false @() 'ALLOW'
-    $omittedGrantOutOfScope = Decide 'kovan' $operation 'docs/release.md' 'src/**' $rootPath $null $true $true $false @() 'ALLOW'
-    $omittedGrantProhibited = Decide 'kovan' $operation 'src/cart.ts' 'src/**' $rootPath $null $true $true $true @() 'ALLOW'
-    Check 'AUTH1B_OMITTED_GRANT_ONLY_FOR_CONFIRMED_ALLOW_OWNED_IN_SCOPE_WORK' (
-        $omittedGrantAllow.decision -eq 'ALLOW' -and $omittedGrantAsk.decision -eq 'NEED_AUTHORITY' -and
-        $omittedGrantDeny.decision -eq 'DENY' -and $omittedGrantUnowned.decision -eq 'DENY' -and
-        $omittedGrantOutOfScope.decision -eq 'NEED_AUTHORITY' -and $omittedGrantProhibited.decision -eq 'DENY' -and
-        $kael -match '(?is)confirmed-ALLOW.*?AUTHORITY_GRANT.*?absent heading as `NONE`.*?effective native ALLOW.*?ownership evidence.*?WRITE_SCOPE.*?GIT_SCOPE.*?DO_NOT_TOUCH' -and
-        $kovan -match '(?is)heading is\s+absent.*?CONTEXT.*?effective native ALLOW.*?ownership evidence.*?WRITE_SCOPE.*?GIT_SCOPE.*?DO_NOT_TOUCH' -and
-        $kovan -match '(?is)exception never applies to\s+`EFFECT_ONLY`.*?also never applies to\s+`NATIVE_ASK`.*?exact current-task grant with\s+`permission_mode: NATIVE_ASK`')
-
-    $need = Decide 'kovan' $operation 'docs/release.md' 'src/**' $rootPath $null
-    Check 'AUTH2_OUT_OF_SCOPE_NEED_AUTHORITY' ($need.decision -eq 'NEED_AUTHORITY' -and
-        $kovan -match 'STATUS: NEED_AUTHORITY' -and $kovan -match 'OPERATION:' -and
-        $kovan -match 'MINIMUM_SCOPE:' -and $kovan -match 'REPOSITORY_ROOT:' -and
-        $kovan -match 'TASK_BLOCKED:')
-
-    $alternateSectionStart = $authorityPolicy.IndexOf('## Out-of-scope task result', [StringComparison]::Ordinal)
-    $alternateDefinition = if ($alternateSectionStart -ge 0) { $authorityPolicy.Substring($alternateSectionStart) } else { '' }
-    $alternateFields = @('STATUS: NEED_AUTHORITY','OPERATION:','MINIMUM_SCOPE:','REPOSITORY_ROOT:','REASON:','TASK_BLOCKED:')
-    $alternateFieldOrderValid = $alternateDefinition.Length -gt 0
-    $lastAlternateField = -1
-    foreach ($field in $alternateFields) {
-        $fieldIndex = $alternateDefinition.IndexOf($field, [StringComparison]::Ordinal)
-        if ($fieldIndex -le $lastAlternateField) { $alternateFieldOrderValid = $false }
-        $lastAlternateField = $fieldIndex
-    }
-    $normalizedAlternatePolicy = $alternateDefinition -replace '\s+', ' '
-    Check 'AUTH2A_CANONICAL_ALTERNATE_SCOPE_RESULT' ($alternateFieldOrderValid -and
-        $normalizedAlternatePolicy -match 'eligible to perform an otherwise legitimate operation.*?outside the current task.s assigned scope.*?operation must remain unattempted' -and
-        $normalizedAlternatePolicy -match 'takes precedence over a normal or specialized result format only for that scope gap' -and
-        $normalizedAlternatePolicy -match 'creates no authority, approval, retry, or permission to act' -and
-        $normalizedAlternatePolicy -match 'native DENY.*?actual pending native ASK event.*?permission rejection/cancellation.*?unknown permission-UI observation' -and
-        $normalizedAlternatePolicy -match 'effective native ASK rule.*?not a tool attempt or an actual native ASK event.*?return `NEED_AUTHORITY`' -and
-        $normalizedAlternatePolicy -match 'correctly assigns the exact operation.*?actual pending native ASK event.*?not `NEED_AUTHORITY`' -and
-        $normalizedAlternatePolicy -match 'does not widen, renew, or transfer a task scope or grant')
-
-    $authorityWorkers = @('veyra','nox','vera','kovan','helios','talos','thales')
-    $authorityHandoffWorkers = @('veyra','nox','vera','helios','talos','thales')
-    $workerPromptSources = @{}
-    foreach ($roleName in $authorityWorkers) {
-        $workerPromptSources[$roleName] = Text ('olympus/harnesses/opencode/agent-prompts/' + $roleName + '.md')
-    }
-    $atlasPromptSource = Text 'olympus/harnesses/opencode/agent-prompts/atlas.md'
-    $atlasRoleSource = Text 'olympus/roles/atlas.md'
-    $atlasMetadataSource = Text 'olympus/harnesses/opencode/agent-metadata/atlas.md'
-    $atlasNativeRules = Read-NativeRules $atlasMetadataSource @()
-    $alternateResultClause = 'For an otherwise role-eligible operation/path outside this task''s exact assigned scope, use the distinct `STATUS: NEED_AUTHORITY` alternate result defined by the `Scope and Authority handoff` section only while the operation remains unattempted; it takes precedence over this normal/specialized result contract for this case only and is not a normal completion/failure status. It grants no authority or retry, does not replace native ASK/DENY/rejection, erase already-applied authorized effects, or apply to role, ownership, or user-prohibition blockers.'
-    $workerClauseFailures = @($authorityHandoffWorkers | Where-Object {
-        ($workerPromptSources[$_] -replace '\s+', ' ') -notmatch [regex]::Escape($alternateResultClause)
-    })
-    $handoffFields = @('STATUS: NEED_AUTHORITY','OPERATION','MINIMUM_SCOPE','REPOSITORY_ROOT','REASON','TASK_BLOCKED')
-    $workerHandoffsValid = $true
-    foreach ($roleName in $authorityHandoffWorkers) {
-        $handoffSplit = $workerPromptSources[$roleName] -split '## Scope and Authority handoff',2
-        $handoffBody = if ($handoffSplit.Count -gt 1) { ($handoffSplit[1] -split '\r?\n## ',2)[0] } else { '' }
-        foreach ($field in $handoffFields) {
-            if ($handoffBody -notmatch [regex]::Escape($field)) { $workerHandoffsValid = $false }
-        }
-    }
-    $kovanSourceNormalized = $kovanPromptSource -replace '\s+', ' '
-    $kovanAlternateClause = 'For an otherwise role-eligible operation/path outside this task''s exact assigned scope, use the existing five-field `STATUS: NEED_AUTHORITY` block in Write rules as a separate child result only while that operation remains unattempted. It takes precedence over this normal result contract for that case only and is not a normal completion/failure status. It grants no authority or retry, does not replace native ASK/DENY/rejection, erase already-applied authorized effects, or apply to role, ownership, user-prohibition, or destructive/high-impact blockers.'
-    $kovanAlternateFieldsValid = @('STATUS: NEED_AUTHORITY','OPERATION:','MINIMUM_SCOPE:','REPOSITORY_ROOT:','REASON:','TASK_BLOCKED:') |
-        Where-Object { $kovanPromptSource -notmatch [regex]::Escape($_) } | Measure-Object | Select-Object -ExpandProperty Count
-    $specializedStatusContracts = @(
-        @('veyra','STATUS: SUCCESS | PARTIAL | BLOCKED | FAILED'),
-        @('nox','STATUS: SUCCESS | PARTIAL | BLOCKED | FAILED'),
-        @('vera','STATUS: SUCCESS | PARTIAL | BLOCKED | FAILED'),
-        @('helios','STATUS: OPTIMIZATION_PROPOSAL','STATUS: DO_NOT_OPTIMIZE','STATUS: EVIDENCE_REQUEST'),
-        @('talos','STATUS: SECURITY_DIAGNOSIS','STATUS: EVIDENCE_REQUEST','STATUS: NOT_SECURITY_BUG'),
-        @('thales','STATUS: EVIDENCE_REQUEST','STATUS: ADVICE | INCONCLUSIVE | BLOCKED')
-    )
-    $specializedStatusContractsValid = $true
-    foreach ($contract in $specializedStatusContracts) {
-        $roleName = $contract[0]
-        foreach ($statusField in @($contract | Select-Object -Skip 1)) {
-            if ($workerPromptSources[$roleName] -notmatch [regex]::Escape($statusField)) {
-                $specializedStatusContractsValid = $false
-            }
-        }
-    }
-    $normalizedAtlasPromptSource = $atlasPromptSource -replace '\s+', ' '
-    $normalizedAtlasRoleSource = $atlasRoleSource -replace '\s+', ' '
-    $atlasPrimaryContractValid = $atlasMetadataSource -match '(?m)^mode:\s*primary\s*$' -and
-        (Native-Decision $atlasNativeRules 'edit' 'olympus/primary-write-probe') -eq 'DENY' -and
-        (Native-Decision $atlasNativeRules 'write' 'olympus/primary-write-probe') -eq 'DENY' -and
-        $normalizedAtlasPromptSource -match 'primary read-only technical analyst and planner, separate from Kael.*?Never ask the user, grant or infer authority, implement, mutate Git, execute tests, review a final candidate, or claim completion' -and
-        $normalizedAtlasPromptSource -match 'Every proposed execution handoff to Kael states relevant ownership evidence, required authority, exact candidate paths and required effects.*?proposed scopes for Kovan/Nox/Vera as applicable.*?Proposed scopes are not grants or approval and Atlas does not execute them' -and
-        $normalizedAtlasPromptSource -match 'Never invoke Kael, Atlas, Kovan, Nox, Vera, or any other agent; do not ask a child to write, test, measure, review, or perform another role.s work' -and
-        $normalizedAtlasPromptSource -match 'STATUS: PLAN_READY \| NEEDS_DECISION \| NEEDS_EVIDENCE \| BLOCKED' -and
-        $normalizedAtlasPromptSource -match 'SCOPED_HANDOFF_TO_KAEL: ownership, required authority and effects, predictable ASK/DENY, pending decisions, execution risks, exact candidate paths and proposed role/scope, acceptance, validation criteria, dependencies, and stop conditions' -and
-        $normalizedAtlasRoleSource -match 'PRIMARY TECHNICAL ANALYST AND PLANNER.*?bounded read-only.*?May delegate only read-only evidence or reasoning to Veyra, Helios, Talos, and Thales.*?Never implements, mutates Git, runs tests, reviews a final candidate' -and
-        ($kaelPromptSource -replace '\s+', ' ') -match 'Atlas is a separate read-only primary, not a Kael child or execution authority.*?it cannot route Kovan, Nox, Vera, or other writers.*?Kael never invokes Atlas as a child, gives Atlas permission to execute, or treats an Atlas plan as approval'
-    Check 'AUTH2B_WORKER_RESULT_PRECEDENCE_AND_EXISTING_FORMATS' (
-        $authorityWorkers.Count -eq 7 -and
-        $authorityWorkers -notcontains 'atlas' -and
-        $workerClauseFailures.Count -eq 0 -and
-        $workerHandoffsValid -and
-        $kovanAlternateFieldsValid -eq 0 -and
-        $kovanSourceNormalized.Contains($kovanAlternateClause) -and
-        $kovanPromptSource -match 'STATUS: NEED_AUTHORITY\s+OPERATION: exact capability and effect required' -and
-        $kovanPromptSource -match 'STATUS: SUCCESS \| PARTIAL \| BLOCKED \| FAILED' -and
-        $kovanPromptSource -notmatch '(?m)^STATUS: SUCCESS \| PARTIAL \| BLOCKED \| FAILED \| NEED_AUTHORITY\r?$' -and
-        $specializedStatusContractsValid -and
-        $atlasPrimaryContractValid
-    )
-
-    $normalizedKaelPromptSource = $kaelPromptSource -replace '\s+', ' '
-    Check 'AUTH2C_KAEL_RECONCILES_ALTERNATE_RESULT_WITHOUT_NEW_ROOT_STATE' (
-        $normalizedKaelPromptSource -match 'consumes each original terminal task-child result once.*?including a `NEED_AUTHORITY` handoff' -and
-        $normalizedKaelPromptSource -match 'validates its five exact fields, role eligibility, repository/ownership evidence, user constraints, and scope claim' -and
-        $normalizedKaelPromptSource -match 'not a root result, completion state, or task-ledger status.*?leave this root interface and task-ledger status sets unchanged' -and
-        $normalizedKaelPromptSource -match 'Allowed STATUS values are PENDING, RUNNING, SUCCESS, FAILED, BLOCKED, and CANCELLED\.' -and
-        $kaelPromptSource -match '(?m)^STATUS: SUCCESS \| PARTIAL \| BLOCKED \| FAILED\r?$' -and
-        $normalizedKaelPromptSource -match 'Do not ask when native ASK can obtain the exact required human consent'
-    )
-
-    $assignedAskPath = 'opencode.jsonc'
-    $assignedNativeRule = Native-Decision $nativeRules 'edit' $assignedAskPath
-    $approved = Decide 'kovan' $operation $assignedAskPath $assignedAskPath $rootPath $grant `
-        -nativeDecision $assignedNativeRule -explicitConfigEffect $true
-    $assignedAskFlow = Synthetic-ToolFlow $approved.decision
-    Check 'AUTH3_EXACT_SCOPE_NATIVE_ASK_GRANT' ($approved.decision -eq 'NATIVE_ASK' -and $approved.reason -eq 'EXACT_NATIVE_ASK_GRANT' -and
-        $assignedNativeRule -eq 'ASK' -and $approved.decision -ne 'NEED_AUTHORITY' -and
-        $assignedAskFlow.attempted -and $assignedAskFlow.pending -and -not $assignedAskFlow.executed -and
-        $assignedAskFlow.question -eq 0 -and -not $assignedAskFlow.fallback -and -not $assignedAskFlow.retry -and
-        $grant.agent -eq 'kovan' -and $grant.scope -ceq $assignedAskPath -and
-        $grant.repository_root -ceq $rootPath -and $grant.permission_mode -ceq 'NATIVE_ASK' -and
-        $grant.lifetime -ceq 'current_task' -and $grant.task_id -ceq 'task-7')
-
-    # Effective rule ASK is not a host event when the sibling scope is unassigned.
-    $siblingPath = '.opencode/opencode.jsonc'
-    $siblingNativeRule = Native-Decision $nativeRules 'edit' $siblingPath
-    $sibling = Decide 'kovan' $operation $siblingPath 'src/**' $rootPath $grant `
-        -nativeDecision $siblingNativeRule -explicitConfigEffect $true
-    Check 'AUTH4_SIBLING_SCOPE_NEEDS_NEW_AUTHORITY' ($sibling.decision -eq 'NEED_AUTHORITY' -and
-        $siblingNativeRule -eq 'ASK' -and $sibling.reason -eq 'SCOPE_NOT_DELEGATED' -and
-        -not (Synthetic-ToolFlow $sibling.decision).attempted)
-
-    $expired = Decide 'kovan' $operation '.opencode/plugins/foo/index.ts' 'src/**' $rootPath $grant $false
-    Check 'AUTH5_CURRENT_TASK_EXPIRY' ($expired.decision -eq 'DENY' -and $expired.reason -eq 'GRANT_EXPIRED_OR_WRONG_TASK' -and
-        $kael -match 'A grant expires with this task')
-
-    $prohibited = Decide 'kovan' $operation '.opencode/plugins/project-owned/index.ts' 'src/**' $rootPath $grant $true $true $true
-    Check 'AUTH6_EXPLICIT_PROHIBITION_DENY_NO_QUESTION' ($prohibited.decision -eq 'DENY' -and $prohibited.question -eq 0 -and
-        -not (Synthetic-ToolFlow $prohibited.decision).attempted -and
-        $kael -match '(?s)Explicit user prohibitions.*?override every other outcome' -and $kael -match 'do not modify \.opencode')
-
-    $ownedByManifest = Decide 'kovan' $operation '.opencode/plugins/vendor/loader.ts' 'src/**' $rootPath $grant $true $true $false @('.opencode/plugins/vendor')
-    Check 'AUTH7_OLYMPUS_OWNED_GRANT_UNAVAILABLE' ($ownedByManifest.decision -eq 'DENY' -and $ownedByManifest.question -eq 0 -and
-        -not (Synthetic-ToolFlow $ownedByManifest.decision).attempted -and
-        $kael -match '\.opencode/agents/\*\*' -and $kael -match 'Every manifest-declared\s+Olympus-managed resource is protected')
-
     foreach ($path in @('.opencode/skills/example/SKILL.md', '.opencode/plugins/example/index.ts',
         '.opencode/agents/project-reviewer.md', '.opencode/commands/project-release.md')) {
-        $native = Native-Decision $nativeRules 'edit' $path
-        $allowed = Decide 'kovan' $operation $path $path $rootPath $null -nativeDecision $native
-        $unowned = Decide 'kovan' $operation $path $path $rootPath $null -projectOwned $false -nativeDecision $native
-        $outOfScope = Decide 'kovan' $operation $path 'src/**' $rootPath $null -nativeDecision $native
-        $manifestOwned = Decide 'kovan' $operation $path $path $rootPath $null -manifestPaths @($path) -nativeDecision $native
-        Check ('AUTH8_CONTEXTUAL_EXTENSION_' + $path.Split('/')[1].ToUpperInvariant()) (
-            $native -eq 'ALLOW' -and (Synthetic-ToolFlow $allowed.decision).executed -and
-            $unowned.reason -eq 'OWNERSHIP_UNPROVEN' -and $outOfScope.decision -eq 'NEED_AUTHORITY' -and
-            -not (Synthetic-ToolFlow $manifestOwned.decision).attempted -and $manifestOwned.reason -eq 'OLYMPUS_OWNED')
+        Check ('AUTH8_NATIVE_PROJECT_EXTENSION_' + $path.Split('/')[1].ToUpperInvariant()) (
+            (Native-Decision $nativeRules 'edit' $path) -eq 'ALLOW')
     }
-    $configNoInference = Decide 'kovan' $operation $assignedAskPath $assignedAskPath $rootPath $null -nativeDecision $assignedNativeRule
-    $configManaged = Decide 'kovan' $operation $assignedAskPath $assignedAskPath $rootPath $grant `
-        -manifestPaths @($assignedAskPath) -nativeDecision $assignedNativeRule -explicitConfigEffect $true
-    $configGenerated = Decide 'kovan' $operation $assignedAskPath $assignedAskPath $rootPath $grant `
-        -nativeDecision $assignedNativeRule -canonicalSourceTarget $true -explicitConfigEffect $true
-    $approvedWrite = Write-Decision $assignedNativeRule 'APPROVE_ONCE'
-    Check 'AUTH8_PROJECT_CONFIG_EXPLICIT_NATIVE_ASK_AND_ONE_SHOT' (
-        $configNoInference.reason -eq 'EXPLICIT_CONFIG_EFFECT_REQUIRED' -and
-        -not (Synthetic-ToolFlow $configNoInference.decision).attempted -and $approvedWrite -and
-        -not (Write-Decision $assignedNativeRule 'REJECT') -and -not (Write-Decision $siblingNativeRule 'NONE') -and
-        $configManaged.reason -eq 'OLYMPUS_OWNED' -and $configGenerated.reason -eq 'OLYMPUS_OWNED' -and
-        -not (Synthetic-ToolFlow $configManaged.decision).attempted -and -not (Synthetic-ToolFlow $configGenerated.decision).attempted)
-
-    $activityPath = '.opencode/plugins/olympus-activity/activity.ts'
-    $activity = Decide 'kovan' $operation $activityPath 'src/**' $rootPath $grant
-    Check 'AUTH9_ACTIVITY_PLUGIN_DENIED' ($activity.decision -eq 'DENY' -and $activity.reason -eq 'OLYMPUS_OWNED' -and
-        (Native-Decision $nativeRules 'edit' $activityPath) -eq 'DENY' -and
-        $kovan -match '\.opencode/plugins/olympus-activity/\*\*"\s+effect: deny')
+    Check 'AUTH8_NATIVE_PROJECT_CONFIG_ASK' ((Native-Decision $nativeRules 'edit' 'opencode.jsonc') -eq 'ASK')
+    Check 'AUTH9_ACTIVITY_PLUGIN_DENIED' ((Native-Decision $nativeRules 'edit' '.opencode/plugins/olympus-activity/activity.ts') -eq 'DENY')
 
     foreach ($path in @('.opencode/agents/kovan.md',
         '.opencode/orchestrator-install.json','.opencode/olympus-config.json',
@@ -1536,21 +1222,10 @@ try {
         Check ('AUTH9_NATIVE_DENY_' + ($path -replace '[^A-Za-z0-9]','_')) ((Native-Decision $nativeRules 'edit' $path) -eq 'DENY')
     }
 
-    # Kovan can maintain canonical source when task identity and WRITE_SCOPE are exact.
-    # Kael's native edit DENY is independent of that task-level role boundary.
     $canonicalPath = 'olympus/core/models.toml'
-    $canonicalDeniedWithoutIdentity = Decide 'kovan' $operation $canonicalPath 'olympus/core/**' $rootPath $null
-    $canonicalDeniedWithoutScope = Decide 'kovan' $operation $canonicalPath 'src/**' $rootPath $null $true $true $false @() 'ALLOW' $true
-    $canonicalAllowed = Decide 'kovan' $operation $canonicalPath 'olympus/core/**' $rootPath $null $true $true $false @() 'ALLOW' $true
-    $canonicalNativeDenied = Decide 'kovan' $operation $canonicalPath 'olympus/core/**' $rootPath $null $true $true $false @() 'DENY' $true
-    Check 'AUTH9_CANONICAL_SOURCE_REQUIRES_IDENTITY_SCOPE_AND_NATIVE_PERMISSION' (
-        $canonicalDeniedWithoutIdentity.decision -eq 'DENY' -and
-        $canonicalDeniedWithoutScope.decision -eq 'NEED_AUTHORITY' -and
-        $canonicalAllowed.decision -eq 'ALLOW' -and
-        $canonicalNativeDenied.decision -eq 'DENY' -and
+    Check 'AUTH9_CANONICAL_NATIVE_PERMISSION' (
         (Native-Decision $nativeRules 'edit' $canonicalPath) -eq 'ALLOW' -and
-        (Native-Decision $kaelNativeRules 'edit' $canonicalPath) -eq 'DENY' -and
-        $kael -match 'Canonical Olympus source is writable only when target repository'
+        (Native-Decision $kaelNativeRules 'edit' $canonicalPath) -eq 'DENY'
     )
     $blockedKaelShell = @(
         'git rev-parse --show-toplevel',
@@ -1595,8 +1270,8 @@ try {
     $managedPaths = @('.opencode/orchestrator-install.json', '.opencode/olympus-config.json')
     $managedPaths += @($expectedOlympusAgentIds | ForEach-Object { ".opencode/agents/$_.md" })
     $managedPaths += @('.opencode/plugins/olympus-activity/activity.ts',
-        '.opencode/plugins/olympus-activity/tui.tsx', '.opencode/scripts/worktree-setup.ps1')
-    $managedPaths += $exactManagedCommandPaths
+        '.opencode/plugins/olympus-activity/tui.tsx', '.opencode/scripts/worktree-setup.ps1',
+        '.opencode/scripts/olympus-shell-deadline/index.ts')
     # Verify Windows paths really became repository-relative forward-slash
     # paths; a malformed path must never make the DENY assertion meaningless.
     Check 'AUTH9B_WINDOWS_MANAGED_PATH_NORMALIZED' (
@@ -1608,36 +1283,31 @@ try {
     })
     Check 'AUTH9B_EVERY_RESERVED_MANAGED_PATH_HAS_NATIVE_DENY' ($managedPathsWithoutDeny.Count -eq 0)
     $specKitProjectCommand = '.opencode/commands/speckit.plan.md'
-    $specKitPermission = Native-Decision $nativeRules 'edit' $specKitProjectCommand
-    Check 'AUTH9B_FOREIGN_SPECKIT_EXCLUDED_AND_SCOPED_ALLOW' (
-        $specKitProjectCommand -notin $managedPaths -and -not (Is-OlympusOwned $specKitProjectCommand) -and
-        $specKitPermission -eq 'ALLOW' -and (Classify-NewScope $specKitPermission $true) -eq 'ALLOW'
+    Check 'AUTH9B_FOREIGN_COMMAND_NATIVE_ALLOW' (
+        $specKitProjectCommand -notin $managedPaths -and
+        (Native-Decision $nativeRules 'edit' $specKitProjectCommand) -eq 'ALLOW'
     )
     $commandRuleFailures = [Collections.Generic.List[string]]::new()
-    foreach ($path in $exactManagedCommandPaths) {
+    foreach ($path in $protectedLegacyCommandPaths) {
         $kaelExactDeny = @($kaelNativeRules | Where-Object {
             $_.action -eq 'edit' -and $_.resource -ceq $path -and $_.effect -eq 'deny'
         }).Count
-        $kovanExactDeny = @($nativeRules | Where-Object {
-            $_.action -eq 'edit' -and $_.resource -ceq $path -and $_.effect -eq 'deny'
-        }).Count
-        if ($kaelExactDeny -ne 1 -or $kovanExactDeny -ne 1 -or
+        if ($kaelExactDeny -ne 1 -or
             (Native-Decision $kaelNativeRules 'edit' $path) -ne 'DENY' -or
-            (Native-Decision $nativeRules 'edit' $path) -ne 'DENY') {
+            (Native-Decision $nativeRules 'edit' $path) -ne 'ALLOW') {
             $commandRuleFailures.Add($path)
         }
     }
     $projectOwnedCommand = '.opencode/commands/project-owned.md'
-    $commandPrefixNeighbor = $exactManagedCommandPaths[0] + '.backup'
+    $commandPrefixNeighbor = $protectedLegacyCommandPaths[0] + '.backup'
     $unrelatedCommandControls = @($projectOwnedCommand, $specKitProjectCommand, $commandPrefixNeighbor)
     $unrelatedCommandControlMismatch = @($unrelatedCommandControls | Where-Object {
-        (Is-OlympusOwned $_) -or
         (Native-Decision $kaelNativeRules 'edit' $_) -ne 'DENY' -or
         (Native-Decision $nativeRules 'edit' $_) -ne 'ALLOW'
     })
-    Check 'AUTH9D_MANAGED_COMMANDS_EXACT_DENY_AND_UNRELATED_CONTROLS' (
+    Check 'AUTH9D_KAEL_LEGACY_COMMAND_DENIES_AND_UNRELATED_CONTROLS' (
         $commandRuleFailures.Count -eq 0 -and
-        @($exactManagedCommandPaths | Where-Object { $_ -notin $managedPaths }).Count -eq 0 -and
+        @($protectedLegacyCommandPaths | Where-Object { $_ -in $managedPaths }).Count -eq 0 -and
         $unrelatedCommandControlMismatch.Count -eq 0
     )
     $missingAgentDenyRule = @($nativeRules | Where-Object {
@@ -1655,9 +1325,8 @@ try {
         (Native-Decision $nativeRulesWithoutAgentDeny 'edit' '.opencode/agents/kovan.md') -ne 'DENY' -and
         '.opencode/agents/kovan.md' -in $managedPathsWithoutAgentDeny
     )
-    Check 'AUTH9C_WORKTREE_HELPER_NATIVE_DENY_AND_OWNERSHIP' (
-        (Native-Decision $nativeRules 'edit' '.opencode/scripts/worktree-setup.ps1') -eq 'DENY' -and
-        (Is-OlympusOwned '.opencode/scripts/worktree-setup.ps1')
+    Check 'AUTH9C_WORKTREE_HELPER_NATIVE_DENY' (
+        (Native-Decision $nativeRules 'edit' '.opencode/scripts/worktree-setup.ps1') -eq 'DENY'
     )
 
     $siblingRepoPath = 'C:\workspace\unrelated-sibling\src\cart.ts'
@@ -1705,41 +1374,11 @@ try {
         (Native-Decision $projectThenSpecificDeny 'external_directory' $prohibitedPath) -eq 'DENY'
     )
 
-    # A grant for one repository must never silently authorize the same relative
-    # path in a sibling repository; an exact second grant can reach native ASK.
-    $otherRoot = 'C:\fixture\other-project'
-    $firstRootGrant = New-Grant 'kovan' $operation 'src/**' $rootPath 'NATIVE_ASK'
-    $secondRootGrant = New-Grant 'kovan' $operation 'src/**' $otherRoot 'NATIVE_ASK'
-    $crossRootAttempt = Decide 'kovan' $operation 'src/feature.ts' 'docs/**' $otherRoot $firstRootGrant $true $true $false @() 'ASK'
-    $secondRootAttempt = Decide 'kovan' $operation 'src/feature.ts' 'docs/**' $otherRoot $secondRootGrant $true $true $false @() 'ASK'
-    Check 'AUTH10C_MULTI_REPO_REQUIRES_SEPARATE_ROOT_AND_SCOPE' (
-        $crossRootAttempt.decision -eq 'NEED_AUTHORITY' -and
-        $secondRootAttempt.decision -eq 'NATIVE_ASK' -and
-        $kael -match 'One repository''s WRITE_SCOPE never authorizes another root' -and
-        $kovan -match 'Do not source-edit another repository' -and
-        $docs -match 'a scope for one\s+root cannot grant access to another'
-    )
-
-    # External artifacts and hooks are distinct from source editing. Keeping
-    # that distinction explicit prevents both false denials and silent widening.
-    Check 'AUTH10D_EXTERNAL_EFFECTS_REQUIRE_EXACT_AUTHORITY' (
-        $kael -match 'Non-source external operations' -and
-        $kael -match 'separately\s+declared exact target, operation, effect' -and
-        $kael -match 'Native DENY remains final' -and
-        $kovan -match 'separately assigned non-source external effect' -and
-        $docs -match 'Separately requested non-source external\s+effects' -and
-        $kael -notmatch 'Master verifies every requested target is within the active repository'
-    )
-
-    Check 'AUTH10B_EXPLICIT_PROHIBITION_OVERRIDES_NATIVE_ASK' ((Native-Decision $nativeRules 'edit' $assignedAskPath $true) -eq 'DENY' -and
-        -not (Write-Decision 'DENY' 'APPROVE_ONCE') -and $kael -match '(?s)Explicit user prohibitions.*?override every other outcome')
-
-    $specialists = @('veyra','kovan','nox','vera','helios','talos','thales')
+    $specialists = @('veyra','kovan','vera','talos')
     $atlas = Text '.opencode/agents/atlas.md'
     $workerTexts = @($specialists | ForEach-Object { Text ".opencode/agents/$_.md" })
     $directAskBlocked = @($workerTexts | Where-Object {
-        (Native-Decision (Read-NativeRules $_ $config.permissions) 'question' '*') -ne 'DENY' -or
-        $_ -notmatch 'Never ask the user'
+        (Native-Decision (Read-NativeRules $_ $config.permissions) 'question' '*') -ne 'DENY'
     }).Count -eq 0
     Check 'AUTH10_CHILD_DIRECT_QUESTION_DENIED' $directAskBlocked
 
@@ -1752,13 +1391,11 @@ try {
             if ((Native-Decision $rules 'subagent' $id) -ne 'DENY') { $id }
         }
     }).Count
-    Check 'AUTH11_CHILD_SELF_ESCALATION_DENIED' ($childSelfRoutes -eq 0 -and
-        @($workerTexts | Where-Object { $_ -notmatch 'never (?:ask the user, grant|grant)\s+or infer your own authority' }).Count -eq 0 -and
-        $kael -match 'Kael''s seven child IDs are veyra, kovan, nox, vera, helios, talos, and thales\. Atlas is a separate primary, not a Kael child')
+    Check 'AUTH11_CHILD_SELF_ESCALATION_DENIED' ($childSelfRoutes -eq 0)
 
     foreach ($primary in @(
-        @{ Id='KAEL'; Text=$kael; Children=$specialists },
-        @{ Id='ATLAS'; Text=$atlas; Children=@('veyra','helios','talos','thales') }
+        @{ Id='KAEL'; Text=$kael; Children=@('atlas') + $specialists; Mode='primary' },
+        @{ Id='ATLAS'; Text=$atlas; Children=@(); Mode='all' }
     )) {
         $rules = Read-NativeRules $primary.Text $config.permissions
         $ownRoutes = @(Read-NativeRules $primary.Text @() | Where-Object { Matches-Glob $_.action 'subagent' })
@@ -1767,8 +1404,8 @@ try {
             $expected = if ($id -cin $primary.Children) { 'ALLOW' } else { 'DENY' }
             if ((Native-Decision $rules 'subagent' $id) -cne $expected) { $id }
         })
-        Check ("AUTH11_{0}_EXACT_PRIMARY_ROUTES" -f $primary.Id) (
-            $primary.Text -match '(?m)^mode: primary\r?$' -and
+        Check ("AUTH11_{0}_NO_UNEXPECTED_ROUTES" -f $primary.Id) (
+            $primary.Text -match ('(?m)^mode: {0}\r?$' -f [regex]::Escape($primary.Mode)) -and
             $ownRoutes.Count -eq (1 + $primary.Children.Count) -and
             $ownRoutes[0].resource -ceq '*' -and $ownRoutes[0].effect -ceq 'deny' -and
             $names.Count -eq $primary.Children.Count -and
@@ -1779,91 +1416,7 @@ try {
         Test-Path -LiteralPath (Join-Path $root ".opencode/agents/$_.md")
     }).Count -eq 0)
 
-    $needs = @(
-        [pscustomobject]@{ root=$rootPath; operation='WRITE_SCOPE'; scope='src/one/**' },
-        [pscustomobject]@{ root=$rootPath; operation='WRITE_SCOPE'; scope='src/two/**' }
-    )
-    $compatible = @($needs | Where-Object { $_.root -ceq $rootPath -and $_.operation -ceq 'WRITE_SCOPE' }).Count -eq $needs.Count
-    $questionCount = if ($compatible) { 1 } else { $needs.Count }
-    $consolidationPolicy = $kael -match 'Group distinct pending material decisions in one request, with\s+separate minimum scopes and consequences per item'
-    $documentedPolicy = $docs -match '(?s)If no applicable native ASK exists.*?compatible needs may be consolidated into\s+one precise Kael QUESTION'
-    Check 'AUTH12_COMPATIBLE_NEEDS_CONSOLIDATED' ($questionCount -eq 1 -and $consolidationPolicy -and $documentedPolicy)
-
-    Check 'AUTH13_NATIVE_ASK_NO_DUPLICATE_QUESTION' ($kael -match 'do not send a duplicate Kael\s+QUESTION' -and
-        $kovan -match 'Do not open QUESTION, demand textual\s+approval' -and
-        $kael -match 'permission_mode: NATIVE_ASK' -and $docs -match 'Kael must not also send a duplicate QUESTION')
-
-    $normalToolDecision = Decide 'kovan' $operation 'src/cart.ts' 'src/**' $rootPath $null
-    $normalToolFlow = Synthetic-ToolFlow $normalToolDecision.decision
-    Check 'AUTH16_ALLOW_TOOL_EXECUTES_WITHOUT_PREAUTH' ($normalToolDecision.decision -eq 'ALLOW' -and
-        $normalToolFlow.attempted -and $normalToolFlow.executed -and $normalToolFlow.continue -and
-        $normalToolFlow.question -eq 0 -and $kovan -match 'invoke the required tool\s+directly, without textual pre-authorization')
-
-    $pendingFlow = Synthetic-ToolFlow $approved.decision
-    Check 'AUTH17_NATIVE_ASK_ATTEMPT_NOT_BLOCKED' ($approved.decision -eq 'NATIVE_ASK' -and
-        $pendingFlow.attempted -and $pendingFlow.pending -and -not $pendingFlow.executed -and
-        $pendingFlow.question -eq 0 -and $kovan -match 'Do not open QUESTION, demand textual\s+approval, or report BLOCKED before that tool attempt')
-
-    Check 'AUTH18_NATIVE_ASK_NO_KAEL_QUESTION' ($pendingFlow.question -eq 0 -and
-        $kovan -match 'Never ask the user' -and
-        $kael -match 'Do not ask when native ASK can obtain the exact required human\s+consent' -and
-        $kael -match 'do not send a duplicate Kael\s+QUESTION')
-
-    $auth19NativeAskScope = '(?is)agent with exact operation and applicable task scope \(`WRITE_SCOPE`,\s+`GIT_SCOPE`, or `EFFECT_SCOPE` only as the matching `TASK_TYPE` specifies\),\s+canonical repository/root,\s+`permission_mode: NATIVE_ASK`, current task identity,\s+and\s+`lifetime: current_task`'
-    $auth19FileScopeBinding = '(?is)For FILE_WRITE/MIXED source edits,\s+`scope` remains the same exact\s+scope in WRITE_SCOPE; existing GIT_ONLY/MIXED Git bindings remain unchanged\.'
-    $auth19EffectScopeBinding = '(?is)For EFFECT_ONLY,\s+`scope` must exactly equal the complete\s+`EFFECT_SCOPE`, including its effect, target, repository/worktree context, and\s+applicable native permission; it does not populate or replace WRITE_SCOPE or\s+GIT_SCOPE\.'
-    $auth19EffectGrantBinding = '(?is)The exact current-task `AUTHORITY_GRANT` is mandatory\s+even when native permission is ALLOW; its operation and repository root must\s+match the operation and root in `EFFECT_SCOPE`, its permission mode must match\s+the native permission there, and its `scope` must exactly equal the complete\s+`EFFECT_SCOPE`\.'
-    $auth19UnboundFileScope = $kael -replace '(?is)`scope` remains the same exact\s+scope in WRITE_SCOPE', '`scope` may extend beyond WRITE_SCOPE'
-    $auth19MismatchedEffectGrant = $kael -replace '(?is)its operation and repository root must\s+match the operation and root in `EFFECT_SCOPE`, its permission mode must match\s+the native permission there, and its `scope` must exactly equal the complete\s+`EFFECT_SCOPE`', 'its operation or scope may differ from EFFECT_SCOPE'
-    Check 'AUTH19_NATIVE_ASK_EXACT_SCOPE_AND_TASK_LIFETIME' ($grant.agent -ceq 'kovan' -and
-        $grant.operation -ceq $operation -and $grant.scope -ceq $assignedAskPath -and
-        $grant.repository_root -ceq $rootPath -and $grant.permission_mode -ceq 'NATIVE_ASK' -and
-        $grant.lifetime -ceq 'current_task' -and $grant.task_id -ceq 'task-7' -and
-        $kael -match $auth19NativeAskScope -and $kael -match $auth19FileScopeBinding -and
-        $kael -match $auth19EffectScopeBinding -and $kael -match $auth19EffectGrantBinding -and
-        $kael -match 'current task identity' -and
-        $auth19UnboundFileScope -notmatch $auth19FileScopeBinding -and
-        $auth19MismatchedEffectGrant -notmatch $auth19EffectGrantBinding)
-
-    $deniedFlow = Synthetic-ToolFlow 'NATIVE_ASK' 'REJECT'
-    Check 'AUTH20_NATIVE_DENIAL_NO_FALLBACK_OR_BYPASS' ($deniedFlow.attempted -and
-        -not $deniedFlow.pending -and -not $deniedFlow.executed -and -not $deniedFlow.continue -and
-        -not $deniedFlow.fallback -and -not $deniedFlow.retry -and
-        $kovan -match 'rejection/cancellation without\s+retry, fallback, or bypass')
-
-    $approvedFlow = Synthetic-ToolFlow 'NATIVE_ASK' 'APPROVE_ONCE'
-    Check 'AUTH21_NATIVE_APPROVAL_CONTINUES' ($approvedFlow.attempted -and $approvedFlow.executed -and
-        $approvedFlow.continue -and -not $approvedFlow.fallback -and
-        $kovan -match 'continue only if approved')
-
-    $newScopeNeed = Decide 'kovan' $operation 'docs/release.md' 'src/**' $rootPath $null
-    Check 'AUTH22_NEW_SCOPE_NEED_AUTHORITY_TO_KAEL' ($newScopeNeed.decision -eq 'NEED_AUTHORITY' -and
-        -not (Synthetic-ToolFlow $newScopeNeed.decision).attempted -and
-        $kovan -match '(?s)For otherwise legitimate project\s+work outside the assigned scope.*?STATUS: NEED_AUTHORITY' -and
-        $kovan -match 'MINIMUM_SCOPE:' -and $kovan -match 'REPOSITORY_ROOT:')
-
-    $newMinimumScope = '.opencode/opencode.json'
-    $newMode = Classify-NewScope (Native-Decision $nativeRules 'edit' $newMinimumScope)
-    $redelegated = New-Grant 'kovan' $operation $newMinimumScope $rootPath $newMode
-    $redelegatedDecision = Decide 'kovan' $operation $newMinimumScope $newMinimumScope $rootPath $redelegated `
-        -nativeDecision 'ASK' -explicitConfigEffect $true
-    Check 'AUTH23_KAEL_REDELEGATES_NATIVE_ASK_NO_DUPLICATE_CONSENT' ($newMode -eq 'NATIVE_ASK' -and
-        $redelegatedDecision.decision -eq 'NATIVE_ASK' -and $redelegated.scope -ceq $newMinimumScope -and
-        $redelegated.permission_mode -ceq 'NATIVE_ASK' -and $redelegated.lifetime -ceq 'current_task' -and
-        $redelegated.task_id -ceq 'task-7' -and
-        $kael -match 'Kael may delegate only that task to the exact\s+agent' -and
-        $kael -match 'Do not ask when native ASK can obtain the exact required human\s+consent')
-
-    $ownedFlow = Synthetic-ToolFlow $ownedByManifest.decision
-    Check 'AUTH24_OLYMPUS_OWNED_DENY_BEFORE_TOOL' ($ownedByManifest.decision -eq 'DENY' -and
-        -not $ownedFlow.attempted -and $ownedByManifest.reason -eq 'OLYMPUS_OWNED')
-
-    $prohibitionFlow = Synthetic-ToolFlow $prohibited.decision
-    Check 'AUTH25_EXPLICIT_PROHIBITION_DENY_BEFORE_TOOL' ($prohibited.decision -eq 'DENY' -and
-        -not $prohibitionFlow.attempted -and $prohibited.reason -eq 'USER_PROHIBITION' -and
-        (Classify-NewScope 'ASK' $true $true) -eq 'DENY')
-
-    $runtimeCommandDenies = @($exactManagedCommandPaths | ForEach-Object {
+    $runtimeLegacyCommandDenies = @($protectedLegacyCommandPaths | ForEach-Object {
         [pscustomobject]@{ action='edit'; resource=$_; effect='deny' }
     })
     $runtimeAgentFixture = @(
@@ -1877,15 +1430,13 @@ try {
                         [pscustomobject]@{ action='serena_*'; resource='*'; effect='deny' }
                 [pscustomobject]@{ action='edit'; resource='*'; effect='deny' }
                 [pscustomobject]@{ action='subagent'; resource='*'; effect='deny' }
+                [pscustomobject]@{ action='subagent'; resource='atlas'; effect='allow' }
                 [pscustomobject]@{ action='subagent'; resource='veyra'; effect='allow' }
                 [pscustomobject]@{ action='subagent'; resource='kovan'; effect='allow' }
-                [pscustomobject]@{ action='subagent'; resource='nox'; effect='allow' }
                 [pscustomobject]@{ action='subagent'; resource='vera'; effect='allow' }
                 [pscustomobject]@{ action='subagent'; resource='talos'; effect='allow' }
-                [pscustomobject]@{ action='subagent'; resource='helios'; effect='allow' }
-                [pscustomobject]@{ action='subagent'; resource='thales'; effect='allow' }
                 [pscustomobject]@{ action='external_directory'; resource='*'; effect='ask' }
-            ) + $runtimeCommandDenies
+            ) + $runtimeLegacyCommandDenies
         }
         [pscustomobject]@{
             id='kovan'
@@ -1899,7 +1450,7 @@ try {
                 [pscustomobject]@{ action='edit'; resource='.opencode/commands/**'; effect='allow' }
                 [pscustomobject]@{ action='edit'; resource='.opencode/plugins/olympus-activity/**'; effect='deny' }
                 [pscustomobject]@{ action='edit'; resource='.opencode/scripts/olympus-shell-deadline/index.ts'; effect='deny' }
-            ) + $runtimeCommandDenies
+            )
         }
     )
     foreach ($roleName in @($expectedOlympusAgentIds | Where-Object { $_ -notin @('kael','kovan') })) {
@@ -1920,33 +1471,37 @@ try {
     $duplicateKovanProbe = Inspect-EffectiveRules 0 '[{"id":"kovan","permissions":[]},{"id":"kovan","permissions":[]}]'
     Check 'AUTH14_DUPLICATE_KOVAN_HAS_EVIDENCE' (-not $duplicateKovanProbe.passed -and
         $duplicateKovanProbe.evidence -match 'kovan=duplicated \(matches=2\)')
-    $missingNoxFixture = @($runtimeAgentFixture | Where-Object { $_.id -cne 'nox' })
-    $missingNoxProbe = Inspect-EffectiveRules 0 (ConvertTo-Json -InputObject $missingNoxFixture -Compress -Depth 10)
-    Check 'AUTH14_MISSING_EXPECTED_OLYMPUS_ID_REJECTED' (-not $missingNoxProbe.passed -and
-        $missingNoxProbe.evidence -match 'roster_nox=missing \(matches=0\)')
-    $duplicateNoxFixture = @($runtimeAgentFixture) + @($runtimeAgentFixture | Where-Object { $_.id -ceq 'nox' })
-    $duplicateNoxProbe = Inspect-EffectiveRules 0 (ConvertTo-Json -InputObject $duplicateNoxFixture -Compress -Depth 10)
-    Check 'AUTH14_DUPLICATE_EXPECTED_OLYMPUS_ID_REJECTED' (-not $duplicateNoxProbe.passed -and
-        $duplicateNoxProbe.evidence -match 'roster_nox=duplicated \(matches=2\)')
+    $missingAtlasFixture = @($runtimeAgentFixture | Where-Object { $_.id -cne 'atlas' })
+    $missingAtlasProbe = Inspect-EffectiveRules 0 (ConvertTo-Json -InputObject $missingAtlasFixture -Compress -Depth 10)
+    Check 'AUTH14_MISSING_EXPECTED_OLYMPUS_ID_REJECTED' (-not $missingAtlasProbe.passed -and
+        $missingAtlasProbe.evidence -match 'roster_atlas=missing \(matches=0\)')
+    $duplicateAtlasFixture = @($runtimeAgentFixture) + @($runtimeAgentFixture | Where-Object { $_.id -ceq 'atlas' })
+    $duplicateAtlasProbe = Inspect-EffectiveRules 0 (ConvertTo-Json -InputObject $duplicateAtlasFixture -Compress -Depth 10)
+    Check 'AUTH14_DUPLICATE_EXPECTED_OLYMPUS_ID_REJECTED' (-not $duplicateAtlasProbe.passed -and
+        $duplicateAtlasProbe.evidence -match 'roster_atlas=duplicated \(matches=2\)')
     $retiredRuntimeFixture = @($runtimeAgentFixture) + @(
-        [pscustomobject]@{ id='argus'; permissions=@() }
-        [pscustomobject]@{ id='orin'; permissions=@() }
+        $retiredOlympusAgentIds | ForEach-Object {
+            [pscustomobject]@{ id=$_; permissions=@() }
+        }
     )
     $retiredRuntimeProbe = Inspect-EffectiveRules 0 (ConvertTo-Json -InputObject $retiredRuntimeFixture -Compress -Depth 10)
+    $missingRetiredEvidence = @($retiredOlympusAgentIds | Where-Object {
+        $retiredRuntimeProbe.evidence -notmatch ('retired_agent_{0}=present' -f [regex]::Escape($_))
+    })
     Check 'AUTH14_RETIRED_OLYMPUS_IDS_REJECTED' (-not $retiredRuntimeProbe.passed -and
-        $retiredRuntimeProbe.evidence -match 'retired_agent_argus=present' -and
-        $retiredRuntimeProbe.evidence -match 'retired_agent_orin=present')
+        $missingRetiredEvidence.Count -eq 0)
     $singleKovanProbe = Inspect-EffectiveRules 0 $validRuntimeFixture
     Check 'AUTH14_SINGLE_KOVAN_EVALUATES_EFFECTIVE_RULES' ($singleKovanProbe.passed -and
-        $singleKovanProbe.evidence -match 'olympus_roster=kael=1,veyra=1,atlas=1,kovan=1,nox=1,vera=1,talos=1,thales=1,helios=1' -and
-        $singleKovanProbe.evidence -match 'tool_denies=54/54;tool_checks=54;additional_agent_ids=1' -and
+        $singleKovanProbe.evidence -match 'olympus_roster=kael=1,veyra=1,atlas=1,kovan=1,vera=1,talos=1' -and
+        $singleKovanProbe.evidence -match 'tool_denies=36/36;tool_checks=36;additional_agent_ids=1' -and
         $singleKovanProbe.evidence -match 'kael_matches=1' -and $singleKovanProbe.evidence -match 'kovan_matches=1' -and
         $singleKovanProbe.evidence -match 'task_edit=ALLOW/2 rules, project_plugin_edit=ALLOW, activity_edit=DENY' -and
         $singleKovanProbe.evidence -match 'edit_plugins_allow=1/1' -and
         $singleKovanProbe.evidence -match 'serena_nav_denied=6/6;source_deny=1;loaded_direct_deny=1;base_allow_before_deny=1;deny_rules=1;allow_ask_rules=0' -and
-        $singleKovanProbe.evidence -match 'subagent_allow_rules=7/7;named_allow=7/7;expanded=0;duplicates=0;base_allow_before_deny=1;unlisted=DENY;atlas_and_retired=atlas:DENY,orin:DENY,argus:DENY' -and
+        $singleKovanProbe.evidence -match 'subagent_allow_rules=5/5;named_allow=5/5;expanded=0;duplicates=0;base_allow_before_deny=1;unlisted=DENY;retired=nox:DENY,thales:DENY,helios:DENY,orin:DENY,argus:DENY' -and
         $singleKovanProbe.evidence -match 'external_directory=ASK;source_agent_rules=0;inherited_rules=1;loaded_category_rules=1;missing=0;unexpected=0;category_allow=0;base_allow_before_ask=1;read_question=NOT_ASSESSED' -and
         $singleKovanProbe.evidence -match 'kael:\.opencode/commands/olympus\.ultra\.md=DENY' -and
+        $singleKovanProbe.evidence -match 'kovan:\.opencode/commands/olympus\.ultra\.md=ALLOW' -and
         $singleKovanProbe.evidence -match 'kovan:\.opencode/commands/project-owned\.md=ALLOW')
     $lateOverridePermissions = @($runtimeAgentFixture[0].permissions | Where-Object {
         -not ($_.action -ceq '*' -and $_.resource -ceq '*' -and $_.effect -ceq 'allow')
@@ -1958,22 +1513,12 @@ try {
     $lateOverrideProbe = Inspect-EffectiveRules 0 (ConvertTo-Json -InputObject $lateOverrideRuntimeFixture -Compress -Depth 10)
     Check 'AUTH14_LATE_BASE_ALLOW_OVERRIDE_REJECTED' (-not $lateOverrideProbe.passed -and
         $lateOverrideProbe.evidence -match 'serena_nav_denied=0/6' -and
-        $lateOverrideProbe.evidence -match 'subagent_allow_rules=8/7' -and
+        $lateOverrideProbe.evidence -match 'subagent_allow_rules=6/5' -and
         $lateOverrideProbe.evidence -match 'unlisted=ALLOW' -and
         $lateOverrideProbe.evidence -match 'kael:shell:git rev-parse --show-toplevel=ALLOW' -and
         $lateOverrideProbe.evidence -match 'kael/automation_create=ALLOW' -and
         $lateOverrideProbe.evidence -match 'kael/browser=ALLOW' -and
         $lateOverrideProbe.evidence -match 'external_directory=ALLOW')
-    $integrationRouteSource = [regex]::Match($authoritySource, '(?s)\$directoryHeader = .*?(?=\$runtimeProbe = \$null)').Value
-    $normalizedQualificationDocs = ($docs + $harnessDocs) -replace '\s+', ' '
-    Check 'AUTH14_INTEGRATION_ROUTE_IS_CONTEXT_ONLY' (
-        $integrationRouteSource -match 'response shape only; HTTP 200 is not plugin-readiness evidence' -and
-        $integrationRouteSource -match 'AUTHORITY_INTEGRATION_CONTEXT: PASS' -and
-        $integrationRouteSource -notmatch 'AUTHORITY_PLUGIN_ACTIVATION|Start-Sleep|while\s*\(' -and
-        $normalizedQualificationDocs -match 'a 200 may arrive before plugin activation completes.*?not a readiness signal.*?bounded internal wait.*?no polling loop or arbitrary sleep' -and
-        # Keep the historical runtime receipt tied to the roster it actually exercised.
-        $normalizedQualificationDocs -match '`AUTH14_OPENCODE_EFFECTIVE_RULES PASS`.*?all 11 Olympus IDs exactly once.*?effective DENY for all 66 checks.*?did not establish plugin activation/readiness'
-    )
     $badPermissionProbe = Inspect-EffectiveRules 0 '[{"id":"kovan","permissions":[{"action":"edit","resource":"*","effect":"deny"}]}]'
     Check 'AUTH14_SINGLE_KOVAN_RULE_MISMATCH_FAILS' (-not $badPermissionProbe.passed -and
         $badPermissionProbe.evidence -match 'edit_\*_deny=1/0')
@@ -1983,66 +1528,13 @@ try {
         Invoke-IsolatedAuthorityRuntime
     }
 
-    if ($QualificationSlice -ne 'Runtime') {
-    $normalizedDocs = $docs -replace '\s+', ' '
-    $reportingPolicy = $normalizedDocs -match '(?is)TOOL_ATTEMPT.*?TOOL_EXECUTION.*?NATIVE_PERMISSION_UI.*?USER_CONFIRMED_EXTERNAL_OBSERVATION.*?NOT_OBSERVABLE.*?Tool success does not establish that ASK was\s+absent.*?tool failure/denial alone does not establish a human rejection'
-    $noxResultContract = ($noxPromptSource -split '## Required result contract',2)[1]
-    $noxCommandResult = if ($noxResultContract) { ($noxResultContract -split 'TRACKED_SOURCE_INTEGRITY:',2)[0] } else { '' }
-    $noxResultFields = @(
-        'COMMANDS:','COMMAND: exact command','EXECUTED: YES | NO','RESULT: PASS | FAIL | BLOCKED',
-        'EXIT_STATUS: value or unavailable','TOOL_ATTEMPT: ATTEMPTED | NOT_ATTEMPTED',
-        'TOOL_EXECUTION: PENDING | SUCCESS | FAILED | NOT_EXECUTED | UNKNOWN','TOOL_RESULT: <direct tool result>',
-        'NATIVE_PERMISSION_UI: OBSERVED_ASK | OBSERVED_NO_ASK | NOT_OBSERVABLE',
-        'NATIVE_PERMISSION_DECISION: APPROVED | REJECTED | NOT_OBSERVABLE',
-        'USER_CONFIRMED_EXTERNAL_OBSERVATION: USER_REPORTED: <concise faithful account> (only when supplied)'
-    )
-    $noxFieldsValid = $noxCommandResult.Length -gt 0
-    foreach ($field in $noxResultFields) {
-        if ($noxCommandResult -notmatch [regex]::Escape($field)) { $noxFieldsValid = $false }
-    }
-    if ($noxCommandResult -notmatch '(?s)COMMANDS:\s+- COMMAND: exact command\s+EXECUTED: YES \| NO\s+RESULT: PASS \| FAIL \| BLOCKED\s+EXIT_STATUS: value or unavailable\s+TOOL_ATTEMPT: ATTEMPTED \| NOT_ATTEMPTED' -or
-        $noxPromptSource -match 'PERMISSION_PROMPT') { $noxFieldsValid = $false }
-    Check 'AUTH15_NATIVE_PERMISSION_OBSERVABILITY_POLICY' ($reportingPolicy -and
-        $kael -match '(?is)TOOL_ATTEMPT.*?TOOL_EXECUTION.*?NATIVE_PERMISSION_UI.*?NATIVE_PERMISSION_DECISION.*?NOT_OBSERVABLE.*?Tool success does not prove ASK was absent.*?failed\s+or denied tool result does not by itself prove a human rejected.*?USER_CONFIRMED_EXTERNAL_OBSERVATION.*?external/manual evidence' -and
-        $kovan -match '(?is)TOOL_ATTEMPT.*?TOOL_EXECUTION.*?NATIVE_PERMISSION_UI.*?NATIVE_PERMISSION_DECISION.*?NOT_OBSERVABLE.*?success never implies\s+`OBSERVED_NO_ASK`.*?USER_CONFIRMED_EXTERNAL_OBSERVATION' -and
-        $noxFieldsValid -and
-        $noxResultContract -match '(?is)Tool success does not prove ASK was\s+absent.*?success never implies `OBSERVED_NO_ASK`.*?a tool failure or native\s+DENY does not prove human rejection.*?USER_REPORTED.*?does not replace an observable UI or\s+decision and grants no permission'
-    )
-
-    $uiHiddenSuccess = New-PermissionReport $true 'SUCCESS' 'write completed'
-    Check 'AUTH26_PERMISSION_UI_UNOBSERVABLE' ($uiHiddenSuccess.NATIVE_PERMISSION_UI -eq 'NOT_OBSERVABLE' -and
-        $uiHiddenSuccess.NATIVE_PERMISSION_DECISION -eq 'NOT_OBSERVABLE' -and $uiHiddenSuccess.TOOL_ATTEMPT -eq 'ATTEMPTED')
-
-    $successNoAskInference = New-PermissionReport $true 'SUCCESS' 'write completed'
-    Check 'AUTH27_SUCCESS_DOES_NOT_INFER_ASK_ABSENT' ($successNoAskInference.TOOL_EXECUTION -eq 'SUCCESS' -and
-        $successNoAskInference.NATIVE_PERMISSION_UI -eq 'NOT_OBSERVABLE' -and
-        $successNoAskInference.NATIVE_PERMISSION_UI -ne 'OBSERVED_NO_ASK' -and
-        $successNoAskInference.NATIVE_PERMISSION_DECISION -eq 'NOT_OBSERVABLE')
-
-    $failedNoHumanDecision = New-PermissionReport $true 'FAILED' 'tool returned a permission-related error'
-    $deniedNoHumanDecision = New-PermissionReport $true 'NOT_EXECUTED' 'tool denied without an explicit human decision result'
-    Check 'AUTH28_FAILURE_OR_DENIAL_DOES_NOT_INVENT_HUMAN_DECISION' ($failedNoHumanDecision.TOOL_EXECUTION -eq 'FAILED' -and
-        $failedNoHumanDecision.NATIVE_PERMISSION_UI -eq 'NOT_OBSERVABLE' -and
-        $failedNoHumanDecision.NATIVE_PERMISSION_DECISION -eq 'NOT_OBSERVABLE' -and
-        $deniedNoHumanDecision.TOOL_EXECUTION -eq 'NOT_EXECUTED' -and
-        $deniedNoHumanDecision.NATIVE_PERMISSION_UI -eq 'NOT_OBSERVABLE' -and
-        $deniedNoHumanDecision.NATIVE_PERMISSION_DECISION -eq 'NOT_OBSERVABLE')
-
-    $manualConfirmation = New-PermissionReport $true 'SUCCESS' 'write completed' 'NOT_OBSERVABLE' 'NOT_OBSERVABLE' `
-        'USER_REPORTED: user saw the native prompt and approved it'
-    Check 'AUTH29_LATER_USER_CONFIRMATION_IS_EXTERNAL_EVIDENCE' ($manualConfirmation.NATIVE_PERMISSION_UI -eq 'NOT_OBSERVABLE' -and
-        $manualConfirmation.NATIVE_PERMISSION_DECISION -eq 'NOT_OBSERVABLE' -and
-        $manualConfirmation.USER_CONFIRMED_EXTERNAL_OBSERVATION -match '^USER_REPORTED:' -and
-        $manualConfirmation.USER_CONFIRMED_EXTERNAL_OBSERVATION -match 'saw the native prompt and approved')
-    }
-
     Write-Output 'NATIVE_AUTHORITY_ASK_RUNTIME: NOT ASSESSED BY STATIC QUALIFICATION (report interactive event evidence separately)'
     if ($QualificationSlice -eq 'Runtime') {
         Write-Output 'AUTHORITY RUNTIME QUALIFICATION: PASS (effective OpenCode rules; native ASK UI/decision not assessed)'
     } elseif ($QualificationSlice -eq 'Offline') {
-        Write-Output 'AUTHORITY OFFLINE QUALIFICATION: PASS (static contracts and deterministic scope/approval cases; OpenCode query not run)'
+        Write-Output 'AUTHORITY OFFLINE QUALIFICATION: PASS (native metadata and inspector fixtures; OpenCode query not run)'
     } else {
-        Write-Output 'AUTHORITY QUALIFICATION: PASS (static contracts, native/effective rules, and deterministic scope/approval cases; interactive outcome not asserted)'
+        Write-Output 'AUTHORITY QUALIFICATION: PASS (native metadata and effective rules; interactive outcome not asserted)'
     }
     exit 0
 } catch {

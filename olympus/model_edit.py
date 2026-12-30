@@ -92,8 +92,8 @@ def _validate_model_data(models: object) -> tuple[dict[str, Any], dict[str, Any]
     for family_name, family in families.items():
         if not isinstance(family_name, str) or not isinstance(family, dict):
             raise ModelEditError("Model families must be named tables")
-        if set(family) != {"opencode"}:
-            raise ModelEditError(f"Family {family_name!r} must contain only its OpenCode model ID")
+        if set(family) not in ({"opencode"}, {"opencode", "codex"}):
+            raise ModelEditError(f"Family {family_name!r} must contain an OpenCode model ID and only known adapter IDs")
         _validate_id(family["opencode"], f"existing OpenCode ID in family {family_name!r}")
 
     efforts: set[str] = set()
@@ -108,6 +108,13 @@ def _validate_model_data(models: object) -> tuple[dict[str, Any], dict[str, Any]
                 or any(ord(character) < 32 or ord(character) == 127 for character in effort)):
             raise ModelEditError(f"Role {role!r} has an invalid canonical effort")
         efforts.add(effort)
+    # A preset need not use every supported effort. The renderer checks the target model.
+    catalogs = models.get("efforts", {})
+    catalog = catalogs.get("opencode", {}) if isinstance(catalogs, dict) else {}
+    if isinstance(catalog, dict):
+        for levels in catalog.values():
+            if isinstance(levels, list):
+                efforts.update(level for level in levels if isinstance(level, str))
     return families, roles, efforts
 
 
@@ -431,6 +438,7 @@ def _load_renderer(source: Path):
 
 def _compose_outputs(renderer: Any, source: Path, models: dict[str, Any], policies: dict[str, Any],
                      capabilities: dict[str, Any], identities: dict[str, str], roles: set[str]) -> dict[Path, str]:
+    renderer.validate_models(models, capabilities, roles)
     outputs = renderer.opencode_outputs(source, models, policies, identities, roles)
     outputs[source / "docs" / "HARNESS-CAPABILITIES.md"] = renderer.capability_doc(capabilities)
     return outputs
@@ -478,8 +486,6 @@ def _make_candidate(source_root: str | Path, operation: str,
     try:
         old_models, policies, capabilities, identities, roles = renderer.checked_sources(source)
         roles = set(roles)
-        if len(roles) != 9:
-            raise ModelEditError(f"Expected nine canonical roles, found {len(roles)}")
         if set(identities) != roles or set(old_models.get("roles", {})) != roles:
             raise ModelEditError("Source roster, identities, and model roles are ambiguous")
         old_models = dict(old_models)
@@ -515,7 +521,7 @@ def _make_candidate(source_root: str | Path, operation: str,
         if requested_family is not None and requested_family not in old_families:
             raise ModelEditError(f"Unknown model family: {requested_family}")
         if requested_effort is not None and requested_effort not in old_efforts:
-            raise ModelEditError(f"Effort is not present in the canonical role set: {requested_effort}")
+            raise ModelEditError(f"Unknown canonical effort: {requested_effort}")
         current = old_role_data[role]
         updates = {}
         if requested_family is not None:

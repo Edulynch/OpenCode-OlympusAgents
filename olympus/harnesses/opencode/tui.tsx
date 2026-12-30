@@ -1,56 +1,56 @@
 import { Plugin } from "@opencode/plugin/tui"
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createRoot, createSignal, For, onCleanup, Show } from "solid-js"
 import {
   activitySnapshot,
-  subscribeActivityBoundary,
-  type ActivityEventSource,
-  type ActivitySession,
-  type ActivityState,
-  type Job,
+  createActivityObserver,
+  type ActivityObservationSource,
 } from "./activity.ts"
 
 export default Plugin.define({
   id: "olympus.activity",
   setup(context) {
-    context.ui.slot({
-      append: "session.composer.top",
-      render({ sessionID }) {
-        // Reading the native reactive store in a memo tracks session and job
-        // transitions. No polling, commands, or child-session actions.
-        // Older TUI Data types lack this optional job list.
-        // Counts are view-local observations, not persisted session telemetry.
-        let state: ActivityState = { observedChildren: new Set(), peakActive: 0, attribution: "initial" }
+    // Observe the current native route even while its composer slot is absent.
+    // Route navigation disposes the observer; there is no cross-view or disk history.
+    const viewScope = createRoot((dispose) => {
+      const currentSession = createMemo(() => {
+        const route = context.ui.router.current()
+        return route.type === "session" ? route.sessionID : undefined
+      })
+      const currentView = createMemo(() => {
+        const sessionID = currentSession()
+        if (!sessionID) return undefined
         const [boundaryRevision, setBoundaryRevision] = createSignal(0)
-        const readSnapshot = (
-          sessions: readonly ActivitySession[] = context.data.session.list(),
-          deliveredUserInput = false,
-        ) => activitySnapshot(
+        const observer = createActivityObserver(
           sessionID,
-          sessions,
-          (id) => context.data.session.status(id),
-          (context.data as unknown as { job?: { list: (id: string) => Job[] } }).job?.list(sessionID) ?? [],
-          state,
-          deliveredUserInput,
-        )
-        const unsubscribe = subscribeActivityBoundary(
-          sessionID,
-          context.data as unknown as ActivityEventSource,
-          () => state,
-          readSnapshot,
-          (next) => { state = next },
+          context.data as unknown as ActivityObservationSource,
           () => setBoundaryRevision((revision) => revision + 1),
         )
-        onCleanup(unsubscribe)
+        onCleanup(observer.dispose)
         const activity = createMemo(() => {
           boundaryRevision()
-          const snapshot = readSnapshot()
-          state = snapshot.state
-          return snapshot
+          return observer.snapshot()
+        })
+        return { sessionID, activity }
+      })
+      // Keep the reactive native-store subscription live regardless of rendering.
+      createEffect(() => { currentView()?.activity() })
+      return { currentView, dispose }
+    })
+    context.ui.slot({
+      append: "session.composer.top",
+      render(input) {
+        const activity = createMemo(() => {
+          // OpenCode can reuse a mounted slot and update its input getter.
+          const sessionID = input.sessionID
+          const view = viewScope.currentView()
+          return view?.sessionID === sessionID
+            ? view.activity()
+            : activitySnapshot(sessionID, [], () => "idle")
         })
         return (
-          <Show when={activity().observed > 0 || activity().attribution === "trusted"}>
+          <Show when={activity().observed > 0}>
             <box flexShrink={0} paddingLeft={1} paddingBottom={1}>
-              <text fg={context.theme.text.muted}>⚡ Olympus · Active {activity().active} · {activity().attribution === "trusted" ? "Turn" : "View"} {activity().observed} · Peak {activity().peak}{activity().active > activity().visibleRows.length ? ` · +${activity().active - activity().visibleRows.length} more` : ""}</text>
+              <text fg={context.theme.text.muted}>⚡ Olympus · Active {activity().active} · {activity().state.attribution === "trusted" ? "Turn" : "View"} {activity().observed} · Peak {activity().peak}{activity().active > activity().visibleRows.length ? ` · +${activity().active - activity().visibleRows.length} more` : ""}</text>
               <For each={activity().visibleRows}>{(child) =>
                 <text fg={context.theme.text.base}>● {child.agent} · {child.title}</text>
               }</For>
@@ -59,5 +59,6 @@ export default Plugin.define({
         )
       },
     })
+    return viewScope.dispose
   },
 })

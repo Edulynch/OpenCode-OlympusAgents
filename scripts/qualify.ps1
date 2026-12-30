@@ -78,23 +78,10 @@ function Invoke-FastSlice {
     }
     Invoke-Check 'Local pre-push gate' $script:Python @('-B','-m','unittest','discover','-s','tests/pre-push','-p','test_pre_push.py','-v')
     Invoke-PythonCheck 'Harness Core (read-only root)' 'tests/harness-core/qualify.py'
-    Invoke-Check 'Renderer candidates (isolated)' $script:Python @('-B','-m','unittest','discover','-s','tests/harness-core','-p','test_renderer.py','-v')
+    Invoke-Check 'Renderer candidates (isolated)' $script:Python @('-B','-m','unittest','discover','-s','tests/harness-core','-p','test_renderer*.py','-v')
 
-    $offlineSuites = @(
-        'tests/bootstrap-source-validation/qualify.ps1',
-        'tests/adaptive-concurrency/qualify.ps1',
-        'tests/completion-gates/qualify.ps1',
-        'tests/preflight/qualify.ps1',
-        'tests/question-barrier/qualify.ps1',
-        'tests/result-reconciliation/qualify.ps1',
-        'tests/role-purity/qualify.ps1',
-        'tests/routing-constraints/qualify.ps1',
-        'tests/trivial-fast-path/qualify.ps1'
-    )
-    foreach ($suite in $offlineSuites) { Invoke-PwshCheck $suite $suite }
+    Invoke-PwshCheck 'Bootstrap source validation' 'tests/bootstrap-source-validation/qualify.ps1'
     Invoke-PythonCheck 'Contextual maintenance contract' 'tests/maintenance-scope/qualify.py'
-    Invoke-PwshCheck 'Structured task output contract' 'tests/structured-output/qualify.ps1'
-    Invoke-PwshCheck 'External-work ownership static contracts' 'tests/external-work-ownership/qualify.ps1' @('-StaticOnly')
 }
 
 function Invoke-FullAdditions {
@@ -127,9 +114,7 @@ function Invoke-FullAdditions {
         @('Activity HUD','tests/activity-hud/qualify.ps1'),
         @('Retired roster','tests/argus/qualify.ps1'),
         @('Atlas','tests/atlas/qualify.ps1'),
-        @('Helios','tests/helios/qualify.ps1'),
         @('Talos','tests/talos/qualify.ps1'),
-        @('Thales','tests/thales/qualify.ps1'),
         @('Phase 4C','tests/phase4c/qualify.ps1'),
         @('Autonomy','tests/autonomy/qualify.ps1')
     )
@@ -140,16 +125,13 @@ function Invoke-FullAdditions {
 
 function Invoke-RuntimeSlice {
     Write-Output "`n######## RUNTIME — runtime boundaries only; no FULL slice ########"
-    Invoke-PwshCheck 'External-work ownership disposable processes only' 'tests/external-work-ownership/qualify.ps1' @('-ProcessesOnly')
 
     if (-not (Get-Command opencode -ErrorAction SilentlyContinue)) {
         foreach ($suite in @(
             @('Authority effective rules','tests/authority/qualify.ps1'),
             @('Activity plugin discovery','tests/activity-hud/qualify.ps1'),
             @('Atlas effective agent','tests/atlas/qualify.ps1'),
-            @('Helios effective agent','tests/helios/qualify.ps1'),
             @('Talos effective agent','tests/talos/qualify.ps1'),
-            @('Thales effective agent','tests/thales/qualify.ps1'),
             @('Phase 4C runtime scenarios','tests/phase4c/qualify.ps1'),
             @('Autonomy effective permissions','tests/autonomy/qualify.ps1')
         )) {
@@ -162,9 +144,7 @@ function Invoke-RuntimeSlice {
     Invoke-PwshCheck 'Activity plugin discovery' 'tests/activity-hud/qualify.ps1' @('-QualificationSlice','Runtime')
     foreach ($slice in @(
         @('Atlas effective agent','tests/atlas/qualify.ps1'),
-        @('Helios effective agent','tests/helios/qualify.ps1'),
         @('Talos effective agent','tests/talos/qualify.ps1'),
-        @('Thales effective agent','tests/thales/qualify.ps1'),
         @('Phase 4C runtime scenarios','tests/phase4c/qualify.ps1'),
         @('Autonomy effective permissions','tests/autonomy/qualify.ps1')
     )) {

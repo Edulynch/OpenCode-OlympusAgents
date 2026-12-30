@@ -20,15 +20,14 @@ jobs:
     runs-on: windows-2025
     needs:
       - global-cli-windows
-      - global-cli-shard-1
-      - global-cli-shard-2
-      - global-cli-shard-3
+      - global-cli-shards
       - default-agent-windows
       - default-agent-shard-1
       - default-agent-shard-2
       - permission-guard-windows
       - permission-guard-preferences-windows
       - release-qualification-windows
+      - uv-distribution
     if: ${{ always() }}
     timeout-minutes: 20
     steps:
@@ -36,14 +35,13 @@ jobs:
         shell: bash
         env:
           GLOBAL_CLI_RESULT: ${{ needs.global-cli-windows.result }}
-          GLOBAL_CLI_SHARD_1_RESULT: ${{ needs.global-cli-shard-1.result }}
-          GLOBAL_CLI_SHARD_2_RESULT: ${{ needs.global-cli-shard-2.result }}
-          GLOBAL_CLI_SHARD_3_RESULT: ${{ needs.global-cli-shard-3.result }}
+          GLOBAL_CLI_SHARDS_RESULT: ${{ needs.global-cli-shards.result }}
           DEFAULT_AGENT_RESULT: ${{ needs.default-agent-windows.result }}
           DEFAULT_AGENT_SHARD_1_RESULT: ${{ needs.default-agent-shard-1.result }}
           DEFAULT_AGENT_SHARD_2_RESULT: ${{ needs.default-agent-shard-2.result }}
           PERMISSION_GUARD_RESULT: ${{ needs.permission-guard-windows.result }}
           PERMISSION_GUARD_PREFERENCES_RESULT: ${{ needs.permission-guard-preferences-windows.result }}
+          UV_DISTRIBUTION_RESULT: ${{ needs.uv-distribution.result }}
           RELEASE_QUALIFICATION_REQUIRED: ${{ github.event_name == 'pull_request' && (github.base_ref == 'master' || startsWith(github.head_ref, 'release/')) }}
           RELEASE_QUALIFICATION_RESULT: ${{ needs.release-qualification-windows.result }}
         run: |
@@ -53,16 +51,8 @@ jobs:
             printf 'Global CLI lane result was %q; expected success.\n' "$GLOBAL_CLI_RESULT" >&2
             failed=1
           fi
-          if [[ "$GLOBAL_CLI_SHARD_1_RESULT" != success ]]; then
-            printf 'Global CLI shard 1 result was %q; expected success.\n' "$GLOBAL_CLI_SHARD_1_RESULT" >&2
-            failed=1
-          fi
-          if [[ "$GLOBAL_CLI_SHARD_2_RESULT" != success ]]; then
-            printf 'Global CLI shard 2 result was %q; expected success.\n' "$GLOBAL_CLI_SHARD_2_RESULT" >&2
-            failed=1
-          fi
-          if [[ "$GLOBAL_CLI_SHARD_3_RESULT" != success ]]; then
-            printf 'Global CLI shard 3 result was %q; expected success.\n' "$GLOBAL_CLI_SHARD_3_RESULT" >&2
+          if [[ "$GLOBAL_CLI_SHARDS_RESULT" != success ]]; then
+            printf 'Global CLI shards result was %q; expected success.\n' "$GLOBAL_CLI_SHARDS_RESULT" >&2
             failed=1
           fi
           if [[ "$DEFAULT_AGENT_RESULT" != success ]]; then
@@ -85,6 +75,10 @@ jobs:
             printf 'Permission guard preferences lane result was %q; expected success.\n' "$PERMISSION_GUARD_PREFERENCES_RESULT" >&2
             failed=1
           fi
+          if [[ "$UV_DISTRIBUTION_RESULT" != success ]]; then
+            printf 'uv distribution lane result was %q; expected success.\n' "$UV_DISTRIBUTION_RESULT" >&2
+            failed=1
+          fi
           if [[ "$RELEASE_QUALIFICATION_REQUIRED" == true ]]; then
             if [[ "$RELEASE_QUALIFICATION_RESULT" != success ]]; then
               printf 'Required release qualification result was %q; expected success.\n' "$RELEASE_QUALIFICATION_RESULT" >&2
@@ -95,6 +89,74 @@ jobs:
             failed=1
           fi
           exit "$failed"
+
+  uv-distribution:
+    name: uv package lifecycle / ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows
+            runner: windows-2025
+          - platform: Linux
+            runner: ubuntu-24.04
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Python 3.11 (minimum supported)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.11'
+
+      - name: Install uv on the ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check uv
+          uv --version
+
+      - name: Real uv distribution, migration, and removal
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B tests/uv_distribution.py
+
+      - name: Fetch pinned v0.15.5 source for Linux migration
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=f4a34e89068b5bb1cff5fd370f0bf27ff719f809
+          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            git fetch --depth=1 --no-tags origin "$base"
+          fi
+          test "$(git rev-parse "${base}^{commit}")" = "$base"
+
+      - name: v0.15.5 global manager beside uv CLI (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B tests/uv_migration.py
+
+      - name: Confirm source checkout unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(uname -s)" == Linux ]]; then
+            changes=$(git -c core.filemode=true status --porcelain --untracked-files=all --ignored)
+          else
+            changes=$(git status --porcelain --untracked-files=all --ignored)
+          fi
+          if [ -n "$changes" ]; then
+            printf '%s\n' "$changes"
+            exit 1
+          fi
 
   release-qualification-windows:
     name: Release qualification / Windows (mocked)
@@ -113,6 +175,15 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
+
+      - name: Install uv on the ephemeral runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --disable-pip-version-check uv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Qualify release candidate before merge (mocked OpenCode)
         shell: pwsh
@@ -156,18 +227,31 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
+      - &fast_checkout_full_history
+        name: Checkout (read-only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
 
-      - name: Python 3.12
+      - &fast_python_312
+        name: Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
 
-      - name: Prepare isolated Windows temp directory
+      - &fast_install_uv_windows
+        name: Install uv on the ephemeral runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --disable-pip-version-check uv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - &fast_isolated_windows_temp
+        name: Prepare isolated Windows temp directory
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -183,10 +267,8 @@ jobs:
           pwsh -NoProfile -File ./tests/global-cli/smoke.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: v0.12.10 roster migration (isolated Windows, controlled release transport)
-        run: python -B tests/release/qualify-roster-migration.py
-
-      - name: Confirm source checkout unchanged
+      - &fast_verify_windows_checkout
+        name: Confirm source checkout unchanged
         shell: pwsh
         run: |
           $changes = @(git status --porcelain)
@@ -196,34 +278,26 @@ jobs:
             throw 'FAST modified the source checkout'
           }
 
-  global-cli-shard-1:
-    name: Global CLI lifecycle shard 1 / Windows
+  global-cli-shards:
+    name: Global CLI lifecycle shard ${{ matrix.shard }} / Windows
     runs-on: windows-2025
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
+      - *fast_checkout_full_history
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_isolated_windows_temp
 
-      - name: Global CLI lifecycle tests (shard 1)
+      - name: Global CLI lifecycle tests (shard ${{ matrix.shard }})
         shell: pwsh
         env:
           OLYMPUS_TEST_ROOT: ${{ runner.temp }}/opencode
-          OLYMPUS_GLOBAL_CLI_SHARD: '1'
+          OLYMPUS_GLOBAL_CLI_SHARD: ${{ matrix.shard }}
         run: |
           $ErrorActionPreference = 'Stop'
           $testOutput = @(& python -B -m unittest discover -s tests/harness-core -p test_global_cli.py -v 2>&1)
@@ -233,147 +307,32 @@ jobs:
           $transcript = $testOutput -join "`n"
           if ($transcript -notmatch '(?m)^Ran [1-9]\d* tests? in ' -or
               $transcript -notmatch '(?m)^OK$') {
-            throw 'Global CLI shard 1 did not run a nonempty, complete test group without skips.'
+            throw 'Global CLI shard did not run a nonempty, complete test group without skips.'
           }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
-
-  global-cli-shard-2:
-    name: Global CLI lifecycle shard 2 / Windows
-    runs-on: windows-2025
-    timeout-minutes: 20
-    steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
-
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
-
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
-
-      - name: Global CLI lifecycle tests (shard 2)
-        shell: pwsh
-        env:
-          OLYMPUS_TEST_ROOT: ${{ runner.temp }}/opencode
-          OLYMPUS_GLOBAL_CLI_SHARD: '2'
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $testOutput = @(& python -B -m unittest discover -s tests/harness-core -p test_global_cli.py -v 2>&1)
-          $testExitCode = $LASTEXITCODE
-          $testOutput | Out-Host
-          if ($testExitCode -ne 0) { exit $testExitCode }
-          $transcript = $testOutput -join "`n"
-          if ($transcript -notmatch '(?m)^Ran [1-9]\d* tests? in ' -or
-              $transcript -notmatch '(?m)^OK$') {
-            throw 'Global CLI shard 2 did not run a nonempty, complete test group without skips.'
-          }
-
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
-
-  global-cli-shard-3:
-    name: Global CLI lifecycle shard 3 / Windows
-    runs-on: windows-2025
-    timeout-minutes: 20
-    steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
-
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
-
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
-
-      - name: Global CLI lifecycle tests (shard 3)
-        shell: pwsh
-        env:
-          OLYMPUS_TEST_ROOT: ${{ runner.temp }}/opencode
-          OLYMPUS_GLOBAL_CLI_SHARD: '3'
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $testOutput = @(& python -B -m unittest discover -s tests/harness-core -p test_global_cli.py -v 2>&1)
-          $testExitCode = $LASTEXITCODE
-          $testOutput | Out-Host
-          if ($testExitCode -ne 0) { exit $testExitCode }
-          $transcript = $testOutput -join "`n"
-          if ($transcript -notmatch '(?m)^Ran [1-9]\d* tests? in ' -or
-              $transcript -notmatch '(?m)^OK$') {
-            throw 'Global CLI shard 3 did not run a nonempty, complete test group without skips.'
-          }
-
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   default-agent-windows:
     name: Default Agent and offline checks / Windows
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
+      - *fast_checkout_full_history
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_install_uv_windows
+
+      - *fast_isolated_windows_temp
 
       - name: Olympus FAST (offline only)
         shell: pwsh
         run: |
           pwsh -NoProfile -File ./scripts/qualify.ps1 -Profile FAST
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: OpenCode shell reports and private EvoSpec binding (offline hooks)
+        run: node --test specs/012-native-opencode-agents/shell-reports.test.mjs
 
       - name: Release promotion and publication policy (offline)
         shell: pwsh
@@ -416,38 +375,18 @@ jobs:
           pwsh -NoProfile -File ./tests/worktree-activation/qualify.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   default-agent-shard-1:
     name: Default Agent lifecycle shard 1 / Windows
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
+      - *fast_checkout_full_history
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_isolated_windows_temp
 
       - name: Default Agent lifecycle tests (shard 1)
         shell: pwsh
@@ -466,38 +405,18 @@ jobs:
             throw 'Default Agent shard 1 did not run its complete six-test group without skips.'
           }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   default-agent-shard-2:
     name: Default Agent lifecycle shard 2 / Windows
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # Maintenance Handoff compares a historical baseline commit.
+      - *fast_checkout_full_history
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_isolated_windows_temp
 
       - name: Default Agent lifecycle tests (shard 2)
         shell: pwsh
@@ -516,38 +435,23 @@ jobs:
             throw 'Default Agent shard 2 did not run its complete five-test group without skips.'
           }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   permission-guard-windows:
     name: Global OpenCode permission guard / Windows
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
+      - &fast_checkout_full
+        name: Checkout (read-only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_isolated_windows_temp
 
       - name: Global OpenCode permission guard (isolated Windows fixtures)
         shell: pwsh
@@ -557,38 +461,18 @@ jobs:
           pwsh -NoProfile -File ./tests/global-installer/qualify.ps1 -Mode Main
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   permission-guard-preferences-windows:
     name: Global OpenCode permission guard preferences / Windows
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
+      - *fast_checkout_full
 
-      - name: Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
+      - *fast_python_312
 
-      - name: Prepare isolated Windows temp directory
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $approvedTemp = Join-Path $env:TEMP 'opencode'
-          New-Item -ItemType Directory -Force -Path $approvedTemp | Out-Null
+      - *fast_isolated_windows_temp
 
       - name: Global OpenCode permission guard preferences (isolated Windows fixtures)
         shell: pwsh
@@ -597,15 +481,7 @@ jobs:
           pwsh -NoProfile -File ./tests/global-installer/qualify.ps1 -Mode Preferences
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Confirm source checkout unchanged
-        shell: pwsh
-        run: |
-          $changes = @(git status --porcelain)
-          if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
-          if ($changes.Count -gt 0) {
-            $changes | Out-Host
-            throw 'FAST modified the source checkout'
-          }
+      - *fast_verify_windows_checkout
 
   slice-a-linux:
     name: Read-only and integrated CLI coverage / Linux
@@ -637,6 +513,7 @@ jobs:
           python -B -c 'import sys; assert sys.version_info >= (3, 11)'
           sh -n scripts/olympus
           test -x scripts/olympus
+          python -B -m unittest discover -s tests/harness-core -p test_renderer_project.py -v
           python -B -m unittest discover -s tests/harness-core -p test_cli.py -k slice_a -v
           test -x scripts/olympus
 
@@ -772,6 +649,17 @@ jobs:
           grep -Eq '^Ran 1 test in ' <<<"$preview_output"
           grep -qx 'OK' <<<"$preview_output"
 
+      - name: Fetch pinned v0.15.5 source for Linux historical inventory test
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit=f4a34e89068b5bb1cff5fd370f0bf27ff719f809
+          if ! git cat-file -e "${commit}^{commit}" 2>/dev/null; then
+            git fetch --depth=1 --no-tags origin "$commit"
+          fi
+          test "$(git rev-parse "${commit}^{commit}")" = "$commit"
+
       - name: Linux global installer backend lifecycle (Python fixtures)
         if: runner.os == 'Linux'
         shell: bash
@@ -791,7 +679,7 @@ jobs:
             printf '%s\n' "$test_output"
             exit "$status"
           fi
-          grep -Eq '^Ran 15 tests in ' <<<"$test_output"
+          grep -Eq '^Ran 17 tests in ' <<<"$test_output"
           grep -q 'test_slice_c5_windows_bootstrap_rejects_v010_before_lock_without_writes.*skipped' <<<"$test_output"
           grep -q 'test_slice_c5_windows_project_uninstall_preserves_unmanaged_and_blocks_drift.*skipped' <<<"$test_output"
           grep -qx 'OK (skipped=2)' <<<"$test_output"
@@ -808,23 +696,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          uv_venv="$RUNNER_TEMP/olympus-launcher-uv"
+          python -m venv "$uv_venv"
+          "$uv_venv/bin/python" -m pip install --disable-pip-version-check uv
+          export PATH="$uv_venv/bin:$PATH"
+          uv --version
           python -B -m unittest discover -s tests/harness-core -p test_linux_release_launcher.py -v
           sh -n scripts/olympus
           sh -n install-olympus.sh
           test -x scripts/olympus
-
-      - name: v0.12.10 roster migration (isolated Linux, controlled release transport)
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          OLYMPUS_MIGRATION_TAG_REF: refs/olympus-fixtures/oa239
-          OLYMPUS_MIGRATION_RELEASE_TAG_REF: refs/olympus-fixtures/oa284-v0150
-        run: |
-          set -euo pipefail
-          git fetch --depth=1 --no-tags origin \
-            "refs/tags/v0.12.10:${OLYMPUS_MIGRATION_TAG_REF}" \
-            "refs/tags/v0.15.0:${OLYMPUS_MIGRATION_RELEASE_TAG_REF}"
-          python -B tests/release/qualify-roster-migration.py
 
       - name: Windows project doctor (read-only)
         if: runner.os == 'Windows'
@@ -836,7 +716,7 @@ jobs:
           $testOutput | Out-Host
           if ($testExitCode -ne 0) { exit $testExitCode }
           $transcript = $testOutput -join "`n"
-          if ($transcript -notmatch '(?m)^Ran 4 tests in ' -or
+          if ($transcript -notmatch '(?m)^Ran 5 tests in ' -or
               $transcript -notmatch '(?m)^OK$') {
             throw 'Windows project doctor checks did not all pass.'
           }
@@ -851,9 +731,9 @@ jobs:
           $testOutput | Out-Host
           if ($testExitCode -ne 0) { exit $testExitCode }
           $transcript = $testOutput -join "`n"
-          if ($transcript -notmatch '(?m)^Ran 15 tests in ' -or
+          if ($transcript -notmatch '(?m)^Ran 17 tests in ' -or
               $transcript -notmatch '(?m)^OK$') {
-            throw 'Windows install, update, and uninstall routing tests did not all pass without skips.'
+            throw 'Windows install, update, and uninstall routing tests did not all pass without skips (17 expected).'
           }
 
       - name: Windows global diagnostics and project inventory isolation

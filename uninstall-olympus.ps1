@@ -101,7 +101,8 @@ try {
     Invoke-WebRequest -Uri $launcherUrl -OutFile $ownedLauncher -Headers $headers -ErrorAction Stop
     $launcherText = [IO.File]::ReadAllText($ownedLauncher)
     $requiredLauncherMarkers = @('Assert-ReleaseBoolean', 'LATEST_RELEASE_MUTABLE',
-        'LATEST_RELEASE_NOT_PUBLISHED', 'LATEST_RELEASE_IDENTITY_MISMATCH', "'global'", "'opencode'", 'published_at')
+        'LATEST_RELEASE_NOT_PUBLISHED', 'LATEST_RELEASE_IDENTITY_MISMATCH', "'global'", "'opencode'", 'published_at',
+        'UV_TOOL_INSTALL', 'UV_TOOL_UNINSTALL')
     $missingLauncherMarkers = @($requiredLauncherMarkers | Where-Object { -not $launcherText.Contains($_) })
     if ($missingLauncherMarkers.Count -gt 0) {
         throw "LAUNCHER_BOOTSTRAP_CONTRACT_MISSING: Release '$tag' launcher lacks immutable global/OpenCode checks ($($missingLauncherMarkers -join ', ')); no older launcher fallback is attempted."

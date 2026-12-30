@@ -2,6 +2,10 @@
 
 This register separates proposals, evaluations, and open bugs from capabilities already present in v0.4.9. Inclusion here does not authorize implementation or create tasks, a plan, or acceptance criteria. Issue statuses in the initial snapshot were checked on 2026-10-14; #28 was updated with the approved decision of 2026-11-07.
 
+## Under review
+
+- [#410 · Codex supervisor responsibilities](codex-native-supervisor.md) — [offline observation implemented](../009-shared-olympus-core-for-opencode-and-codex/supervisor-observation-410.md). Live changes remain under review.
+
 ## Approved implementation decision
 
 | Issue | Direction | Status |

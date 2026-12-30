@@ -2,6 +2,804 @@
 
 ## [Unreleased]
 
+## v0.28.1
+
+### Highlights
+
+- On Linux, Olympus now publishes the recovery journal only when it is complete and retires it before cleanup. An interruption during either step can no longer expose a partially built or partially deleted journal as an active one.
+- Before deleting a managed file on Linux, Olympus moves it into the private journal and checks its identity, contents and permissions. If another process replaced the file, Olympus tries to restore it without overwriting a newer file.
+
+### Capability limits
+
+- Linux global changes require atomic moves without replacement (`renameat2` with `RENAME_NOREPLACE`). File removal also requires `O_PATH`.
+- Avoid concurrent edits by other processes running as your user. If restoration conflicts, preserve both the destination and the reported journal for inspection.
+
+## Installation
+
+Run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For Fast Install, Fast Uninstall and recovery, see the [v0.28.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.1/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.28.1`. Run `olympus doctor --scope global` and, on Windows, `olympus --check` for OpenCode. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.28.0
+
+### Highlights
+
+- The main Codex thread coordinates work, edits files and runs checks with the tools and permissions of the current session. Five global advisors help with planning, implementation, evidence, review and defensive security analysis.
+- Preview the global instructions and profiles in the CLI or Olympus Studio. The installer preserves personal instructions outside its block and leaves the session model, tools and permissions in your hands.
+
+### Capability limits
+
+- This replaces the former Codex setup and isolated work commands. Codex now uses one global setup. OpenCode keeps its own roles and team profiles.
+- Advisor availability depends on your Codex client, model access and project rules. Start a new session after changing the files. The offline doctor checks files and ownership. It cannot confirm runtime delegation or sandbox enforcement.
+
+## Installation
+
+Run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For Fast Install, Fast Uninstall and recovery, see the [v0.28.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.0/docs/INSTALLATION.md).
+
+For Codex, preview `olympus codex install --global`. If you already use the complete experimental guide and all five identical advisors, preview `olympus codex install --global --adopt --json` instead. Add `--execute` to apply the selected preview. See the [Codex guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.0/docs/guide/codex.md) for ownership and removal.
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.28.0`. Run `olympus doctor --scope global` and, on Windows, `olympus --check` for OpenCode. After setting up Codex, run `olympus codex doctor --global --json` and try a task in a fresh session. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.27.0
+
+### Highlights
+
+- Choose from five team profiles in the CLI and Studio. Lite uses Luna for all six roles. Plus, the default for new teams, pairs Kael and Atlas with Sol and keeps the other four roles on Luna.
+- Pro adds Astra for Atlas and Sol for Vera. Premium pairs Astra with Sol. The new Ultra profile uses Astra for all six roles.
+
+### Capability limits
+
+- Existing role overrides take precedence over the new defaults. A team using an earlier preset can appear as Custom when its assignments differ from the new presets.
+- Each profile fixes the model and reasoning effort for each role. Check model access with your provider before applying a profile.
+
+## Installation
+
+Run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources together. For Fast Install, Fast Uninstall and recovery, see the [v0.27.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.27.0` and `olympus profiles list` includes Ultra. Run `olympus doctor --scope global` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.27.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+
+## v0.26.0
+
+### Highlights
+
+- On Windows, the new updater keeps running Olympus terminals on their original package and OpenCode configuration. New launches use the updated release.
+- Studio protects saved profiles and team settings during updates. Reopen an older tab with `olympus ui` before editing the updated team.
+
+### Capability limits
+
+- Upgrading from an older Windows updater requires closing sessions once. Subsequent updates retain packages inside the uv tool directory until removal and require compatible Python, OpenCode and storage versions.
+- Atlas remains read-only with delegation disabled. Linux keeps its existing update workflow.
+
+## Installation
+
+When upgrading from v0.25.x on Windows, close Studio and finish active Olympus work first. Run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For Fast Install, Fast Uninstall and recovery, see the [v0.26.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.26.0/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.26.0`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.26.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+
+## v0.25.6
+
+### Highlights
+
+- Kael and Kovan use shorter OpenCode instructions for assigning work, checking permissions and reporting results. Their combined role text is about 16% shorter than in v0.25.5 when measured with o200k_base.
+- The installer drops an unused check from the former CLI manager. Active ownership checks, write locks, repair and rollback remain in place.
+
+### Capability limits
+
+- The reduction measures role text only. Actual token usage depends on the model, tools and session history.
+- Atlas remains read-only with delegation disabled. Existing EvoSpec approvals and permission boundaries still apply.
+
+## Installation
+
+Close Studio and finish any work using the installed CLI. From v0.25.5, run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For Fast Install, Fast Uninstall, older versions and recovery, see the [v0.25.6 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.6/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.25.6`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.6/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.25.5
+
+### Highlights
+
+- Installed Studio reuses its compiled interface across launches. It checks the source files, images and dependency lockfile before reuse and rebuilds when they change.
+- You can edit profiles with the local catalog as soon as they appear. Studio checks the Olympus OpenCode profile in the background and shows when its models are ready. If discovery fails, select **Retry** to refresh the catalog without losing your edits.
+- Catalog and release checks can run while you review or apply a profile. Studio still asks for confirmation before changing the active team. The update dialog shows how to close Studio and update from the terminal.
+
+### Capability limits
+
+- The first launch and a rebuild still require Node.js and npm. Preparation time depends on the machine and which dependencies npm has cached.
+- A local catalog entry does not guarantee access to a model. Check provider availability before applying a selection. Atlas remains read-only with delegation disabled.
+
+## Installation
+
+Select **End web session** in Studio and finish work that uses the installed CLI. From v0.25.4, run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For Fast Install, Fast Uninstall, older versions and recovery, see the [v0.25.5 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.5/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.25.5`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. Open `olympus ui`, end the web session and reopen it to check startup and the catalog. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.5/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.25.4
+
+### Highlights
+
+- Kael now previews EvoSpec chat grants, replacements and revocations in two lines. A question explains the permission changes and duration. A trust note explains who relays consent. The revision and proposal ID stay private.
+- Veyra and Vera can still search and read permitted files. OpenCode now denies session and worktree management, media generation, classification and direct writes for both investigators.
+- The OpenCode launcher checks the full response header block before forwarding it. A malformed field produces a single error response without exposing upstream data.
+- Kael and Kovan use OpenCode's native exit status for standalone EvoSpec commands. The launcher distinguishes an invalid command from a lost session. A rejected call stays stopped.
+- On Windows, the updater reports the process ID and executable name when the verified uv installation is in use. With this version installed, `olympus update --execute --wait 300` can wait up to five minutes for those processes to exit on their own.
+- The English and Spanish guides show how to open Studio with `olympus ui` and finish the web session before an update.
+
+### Capability limits
+
+- Investigator restrictions use native action names. Review third-party tools separately or start a fresh analysis-only session for work on supplied evidence.
+- The Windows check covers accessible executable paths. It cannot identify every file lock. Keep the backup directory and check the reported recovery state if activation fails.
+- EvoSpec decisions require an active grant, an independent reviewer and verified evidence. A lost binding requires a fresh state check before recovery. Atlas remains read-only with delegation disabled.
+
+## Installation
+
+Close Studio and finish work that uses the installed CLI. From v0.25.3, run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. The optional wait flag becomes available after this upgrade. For Fast Install, Fast Uninstall, older versions and recovery, see the [v0.25.4 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.4/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.25.4`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.4/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.25.3
+
+### Highlights
+
+- Kael and Kovan reuse current EvoSpec readiness checks or run `evospec doctor` separately. The native launcher keeps the private workflow session out of diagnostics.
+- Kovan recognizes a successful session opening and continues with the same binding when Kael resumes the review. Delegated reviews, acceptance and closure now have separate instructions for the fields each action requires.
+
+### Capability limits
+
+- Start `olympus` in the project and keep the launcher running. If the private binding is lost, stop and check the Feature before recovery. Delegated decisions still require an active grant, independent review and verified evidence.
+- Atlas remains read-only with delegation disabled.
+
+## Installation
+
+From v0.25.2, run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources together. Keep the backup directory shown by the updater. For Fast Install, Fast Uninstall, earlier versions and recovery, see the [v0.25.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.3/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.25.3`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.25.2
+
+### Highlights
+
+- Open Studio with `olympus ui`, `olympus studio` or `olympus profiles`. Use `olympus help` for the command map and `olympus help config apply` for a specific action.
+- Studio shows progress during global profile changes and reports stage timings in the terminal. It reuses the renderer during each change and avoids starting a second CLI to read the version. File checks, backups and recovery remain in place.
+- Kael and Kovan check for private EvoSpec session support before delegated evidence review. Kovan verifies the closed Feature directly, including its revision and pending reports.
+
+### Capability limits
+
+- Start `olympus` in the project and keep the launcher running for EvoSpec continuity. Standalone OpenCode lacks the private binding. Stop if it is lost and verify state before recovery.
+- Atlas remains read-only with delegation disabled. Studio timings vary by machine. If the browser disconnects, reload and check the active team before making another change.
+
+## Installation
+
+From v0.25.1, run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources together. Keep the backup directory shown by the updater. For Fast Install, Fast Uninstall, earlier versions and recovery, see the [v0.25.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.2/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.25.2`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.25.1
+
+### Highlights
+
+- Run `olympus update` to check the latest stable version. Starting with this CLI, `olympus update --execute` upgrades an existing uv installation and its global OpenCode resources together. It checks the installed version, managed files, preferences and saved profiles.
+- Studio closes disconnected browser requests without sending a second response or repeating an operation. If the connection drops while saving, reload Studio to check whether the profile was saved.
+
+### Capability limits
+
+- The updater requires Git, uv, a healthy global installation and locally available build dependencies. It builds offline after fetching the official tag. It keeps a backup for each upgrade and restores the previous CLI when the previous managed state is verified. A late failure or forced interruption can require [manual recovery](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.1/docs/INSTALLATION.md#update-the-cli-and-opencode-together).
+- Atlas remains read-only with delegation disabled. Existing personal profiles and role settings stay in place.
+
+## Installation
+
+For Fast Install and Fast Uninstall, see the [v0.25.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.1/docs/INSTALLATION.md). From v0.24.0 or earlier, use the public installer or upgrade the CLI manually once. After a manual CLI upgrade, preview with `olympus install --dry-run` and refresh global resources with `olympus install --execute`.
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.25.1`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.25.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.24.0
+
+### Highlights
+
+- Studio groups Lite, Plus, Pro and Premium under Official profiles. My profiles holds personal copies. The active team stays visible while you review another profile.
+- List saved teams with `olympus profiles list`. Preview a personal team with `olympus profiles --saved "My team"` and add `--execute` to apply it. A personal copy can share a name with an official profile.
+- Restore the previous six model and reasoning assignments after restarting Studio or switching from the terminal. Preview with `olympus profiles restore` and confirm with `olympus profiles restore --execute`. See the [profile guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.24.0/docs/guide/model-profiles.md#terminal).
+
+### Capability limits
+
+- Each profile change keeps one previous team. Restoring swaps the two teams. The sandbox forgets changes when its server stops.
+- Balanced and Token Efficient retire as templates. Active assignments stay in place. Use **Save as…** in the updated Studio to keep a named copy before switching. Older readers cannot load the new restore field after a switch.
+- Atlas remains read-only with delegation disabled. Profile selection preserves permissions, extensions and the parallelism limit.
+
+## Installation
+
+For Fast Install and Fast Uninstall, see the [v0.24.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.24.0/docs/INSTALLATION.md). After upgrading the CLI, preview the global refresh with `olympus install --dry-run` and apply it with `olympus install --execute`.
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.24.0`. Run `olympus doctor --scope global`, `olympus profiles list` and, on Windows, `olympus --check`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.24.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.23.0
+
+### Highlights
+
+- Choose [Lite, Plus, Pro or Premium](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.23.0/docs/guide/model-profiles.md) for all six OpenCode roles in Studio or with `olympus profiles`. Preview a preset by name and add `--execute` to apply it globally.
+- Roles without explicit overrides inherit Plus. Existing overrides and saved profiles are preserved. The bundled offline catalog recognizes GPT-6.3 Astra. Token Efficient remains available in Studio.
+
+- Run `olympus` to open a dedicated OpenCode 2.6.7 profile on Windows. `opencode` keeps the ordinary client. Both retain Build and Plan. Use `olympus --check` to verify the dedicated profile without submitting a prompt.
+- [Migrate an existing global installation](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.23.0/docs/INSTALLATION.md#isolated-opencode-profile) with an explicit preview and execution. The two profiles keep separate OpenCode credentials and histories.
+- Build and Plan cannot start or resume Olympus specialists in the dedicated profile. Atlas remains read-only with delegation disabled.
+- Kael and Kovan distinguish exercising an active EvoSpec 0.23.0 chat grant from human approvals and grant changes. Each delegated action requires independent evidence review and its own verified receipt.
+- Enabling an extension preserves canonical line endings even in mixed Windows checkouts.
+
+### Capability limits
+
+- Atlas cannot delegate. An EvoSpec chat grant never authorizes self-review, changes to its own scope or human-only decisions.
+- Catalog recognition does not guarantee provider access. The dedicated OpenCode profile requires its own sign-in. On Windows with OpenCode 2.6.7, [one renewal per profile](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/459) succeeded using the same ChatGPT account and independent token-sharing authorizations.
+
+## Installation
+
+For Fast Install and Fast Uninstall, see the [v0.23.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.23.0/docs/INSTALLATION.md). For existing global installations, review the migration preview before switching profiles.
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.23.0`. Run `olympus doctor --scope global` and, on Windows, `olympus --check`. Inspect assignments with `olympus profiles list`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.23.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.22.0
+
+### Highlights
+
+- On Windows with OpenCode 2.6.7, use the [optional native launcher](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.22.0/docs/WORKFLOWS.md#start-kael-on-build-and-atlas-on-plan) to run Kael on Build and Atlas on Plan. Check the configuration without sending a prompt with `olympus opencode native --check`.
+- Kael routes multi-file investigations to Veyra, reuses findings and passes Kovan’s edit and test evidence to Vera. Independent investigations can overlap. The activity display tracks active and peak work.
+- The native launcher isolates evidence-only assignments in fresh sessions. For recognized persistent shell operations, the permission dialog shows the command, risk and working directory. Kovan reports observed exit codes to Kael.
+- In EvoSpec chat, Kael can resume the same Kovan for report review and Feature closure. Each action requires its own preview and explicit confirmation. Use [EvoSpec commands with the closure preview fix](https://github.com/Edulynch/OpenCode-EvoSpec/pull/283).
+
+### Capability limits
+
+- Atlas remains read-only and cannot delegate. The native terminal blocks a switch to Atlas while tracked work or approvals remain open. Processes detached from OpenCode can outlive that check.
+- The launcher is opt-in and requires OpenCode 2.6.7. Standard launches keep the installed agents. The model defaults are unchanged.
+
+## Installation
+
+For Fast Install and Fast Uninstall, see the [v0.22.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.22.0/docs/INSTALLATION.md). After upgrading the CLI, run `olympus install` to refresh global OpenCode resources.
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.22.0` and run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.22.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.21.0
+
+### Highlights
+
+- Start Codex CLI with Kael automatically. Preview one project with `olympus codex install --default` or all projects with `olympus codex install --global --default`. Review the paths before adding `--execute`.
+- Prefer to ask for Kael by name? Use `olympus codex install --kael-skill` to preview the optional `$kael` skill. All three options include five native specialists and work without a manual `host.toml`.
+- Keep your own instructions outside the managed block in `AGENTS.md`. Updates and removal preserve that text. Switch modes by uninstalling the old setup first.
+- Resume work with EvoSpec Direct in the current project without MCP. Connect each project separately, even when Kael is global.
+- [English guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.21.0/docs/guide/codex.md#kael) · [Guía en español](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.21.0/docs/guide/codex-es.md#kael)
+
+### Capability limits
+
+- Codex remains experimental. [Windows discovery checks](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.21.0/specs/010-default-kael-for-codex-cli/evidence.md) confirmed the guide and five specialist definitions on Codex CLI 0.179.0 without running a model. Six-role execution and autonomous writes remain unqualified.
+- Kael inherits the session model and permissions. Protected EvoSpec decisions still require human review. OpenCode remains the supported runtime.
+
+## Installation
+
+For Fast Install and Fast Uninstall, see the [v0.21.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.21.0/docs/INSTALLATION.md). Install the CLI with uv. For OpenCode, run `olympus install` to refresh global resources. For Codex, choose one setup in the guide above.
+
+## Verify installation
+
+For a read-only version check, confirm `olympus version` reports `v0.21.0`. From the project root, run `olympus codex doctor --json` for a local profile or `olympus codex doctor --global --json` for global Kael. For OpenCode, run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.21.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.20.0
+
+### Highlights
+
+- Try Codex CLI from a project without replacing local instructions. Preview the optional Kael skill or ask for a Git patch with `olympus codex work`. You review, apply and test the patch.
+- Add `--budget 8 90000 4000` to share up to eight model requests between Kael and Kovan. Token thresholds apply between responses. The final response can exceed them.
+- Preview independent Codex profiles in Studio Web and check an optional EvoSpec Direct integration separately from OpenCode.
+- [English guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/docs/guide/codex.md) · [Guía en español](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/docs/guide/codex-es.md)
+
+### Capability limits
+
+- Codex remains experimental. [One Windows x64 pilot](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/428#issuecomment-7884416204) used Codex CLI 0.179.0 and GPT-6 Luna. The live path checks the exact client build and a separate ChatGPT profile. Six-role execution and autonomous writes remain unqualified.
+- OpenCode remains the supported runtime. No personal migration is required.
+
+## Installation
+
+For Fast Install and Fast Uninstall, see the [v0.20.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/docs/INSTALLATION.md). Install the CLI with uv. For OpenCode, run `olympus install` to refresh global resources. For Codex CLI, skip the OpenCode setup.
+
+## Verify installation
+
+For a read-only check, confirm `olympus version` reports `v0.20.0`. For Codex, preview a task without `--run`. For OpenCode, run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.20.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.19.2
+
+### Highlights
+
+- Olympus Studio Web now supports English and Spanish. Use **EN / ES** beside the theme controls to switch languages without losing unsaved edits or changing your theme.
+- Try `olympus profiles --sandbox` with temporary profiles or open your global team with `olympus profiles`. Studio translates agent roles, dialogs, accessible labels, notices and errors. Your profile names, model identifiers and release notes stay as written.
+- See the [English guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.2/docs/guide/model-profiles.md) or [guía en español](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.2/docs/guide/perfiles-de-modelos.md).
+
+### Capability limits
+
+- Studio uses the first supported browser language and defaults to English. Reloading keeps your choice when browser storage is available. A new port starts with the browser preference.
+- Studio requires Node.js 24+ and npm and may download dependencies. Keep the local session link private. End the web session from the sidebar or press Ctrl+C.
+
+## Installation
+
+For Fast Install and Fast Uninstall, follow the [v0.19.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.2/docs/INSTALLATION.md). For an existing uv installation, install the v0.19.2 tag and run `olympus install` to refresh global resources.
+
+## Verify installation
+
+For read-only verification, confirm `olympus version` reports `v0.19.2` and run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.19.1
+
+### Highlights
+
+- Olympus Studio Web opens in your browser with `olympus profiles`. Try `olympus profiles --sandbox` to experiment with temporary profiles. Both commands still accept `--web`.
+- Choose **Sistema** (system), **Claro** (light) or **Oscuro** (dark mode) in the header without losing unsaved changes. The theme survives a reload. A new browser port starts with the system theme.
+- Studio now runs entirely in your browser and a local Python process. Review all six assignments before applying a profile. See the [English guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.1/docs/guide/model-profiles.md) or [guía en español](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.1/docs/guide/perfiles-de-modelos.md).
+
+### Capability limits
+
+- Studio requires Node.js 24+ and npm and may download dependencies. Keep the local session link private. Choose **Cerrar sesión web** or press Ctrl+C to stop the server.
+- Studio displays release notes. Install updates from your terminal. Upgrades preserve profile settings, extensions and the parallelism limit.
+
+## Installation
+
+For Fast Install and Fast Uninstall, follow the [v0.19.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.1/docs/INSTALLATION.md). For an existing uv installation, install the v0.19.1 tag and run `olympus install` to refresh global resources.
+
+## Verify installation
+
+For read-only verification, confirm `olympus version` reports `v0.19.1` and run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.19.0
+
+### Highlights
+
+- Try Olympus Studio Web Preview with `olympus profiles --web --sandbox`. Save, rename, apply and restore temporary profiles without changing your OpenCode team.
+- Run `olympus profiles --web` to manage saved profiles, compare model and reasoning changes for all six agents, and confirm before applying them. Existing overrides, extensions and the parallelism limit are preserved during upgrades.
+- See your installed version, check for updates and browse model variants from OpenCode. Read the [English guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.0/docs/guide/model-profiles.md) or [guía en español](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.0/docs/guide/perfiles-de-modelos.md).
+
+### Capability limits
+
+- The optional web client requires Node.js 24+ and npm. It prepares React locally and may download dependencies. It listens only on loopback. Keep the session link private and stop the server with **Cerrar sesión web** or Ctrl+C.
+- Web Preview checks for updates without installing them.
+
+## Installation
+
+For Fast Install and Fast Uninstall, follow the [v0.19.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.0/docs/INSTALLATION.md). For an existing uv installation, install the v0.19.0 tag and run `olympus install` to refresh global resources.
+
+## Verify installation
+
+For read-only verification, confirm `olympus version` reports `v0.19.0` and run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.19.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.18.4
+
+### Highlights
+
+- You can now select `persistent` for GPT-6.3 Astra and Astra Fast in OpenCode. If Kael already uses either model, run `olympus kael set-effort persistent --scope global` to opt in for Kael only.
+- The CLI and Windows installer preserve the variant across updates even when Models.dev lists efforts only up to `max`. The CLI keeps the source column aligned for longer variant names.
+
+### Capability limits
+
+- Token Efficient and Balanced keep their existing settings. Upgrading leaves your model and effort overrides in place.
+- OpenCode and your provider determine variant availability. Olympus validates configuration without checking account access or quota.
+
+## Installation
+
+For Fast Install and Fast Uninstall, follow the [v0.18.4 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.4/docs/INSTALLATION.md). For an existing uv installation, install the v0.18.4 tag and run `olympus install` to refresh global resources.
+
+## Verify installation
+
+For read-only verification, confirm `olympus version` reports `v0.18.4` and run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.4/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.18.3
+
+### Highlights
+
+- Compare Token Efficient and Balanced in the [English](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.3/docs/guide/model-profiles.md) and [Spanish](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.3/docs/guide/perfiles-de-modelos.md) guides. Both include commands for switching profiles while keeping your extensions.
+- Valid draft pull requests now wait for review. The promotion check ignores outdated commits and reads the current pull request state.
+- Authenticated promotion and release requests now reject redirects. The Windows installation test selects the latest immutable release and verifies its tag, installer, CLI version and cleanup.
+
+### Capability limits
+
+- Balanced remains in testing. This patch leaves the default profile and installed configuration unchanged.
+- The Windows lifecycle test uses a simulated OpenCode host. Native V2 permission checks run separately.
+
+## Installation
+
+For Fast Install and Fast Uninstall, follow the [v0.18.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.3/docs/INSTALLATION.md). For an existing uv installation, install the v0.18.3 tag and run `olympus install` to refresh global resources.
+
+## Verify installation
+
+For read-only verification, confirm `olympus version` reports `v0.18.3` and run `olympus doctor --scope global`. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
+## v0.18.2
+
+### Highlights
+
+- On Linux, when the global installer refuses a directory because other users can write to it, the error now shows the full path of the affected directory, including a parent directory. Thanks to [Han Ming](https://github.com/hanming5) for [#349](https://github.com/Edulynch/OpenCode-OlympusAgents/pull/349).
+- The installer suggests `chmod go-w` only for a non-root user's final directory under a private parent they own, with neither the sticky nor setgid bit on the directory. Use that advice only for a directory intended for your exclusive use.
+
+### Capability limits
+
+- The installer still rejects unsafe permissions and never changes them automatically. For shared paths, choose a private configuration directory. The diagnostic does not suggest changing permissions on ancestors or when running as root.
+
+## Installation
+
+Use the [v0.18.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.2/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.18.2 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.18.2 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+
+## v0.18.1
+
+### Highlights
+
+- Run OpenCode permission checks, project deadlines and shell cancellation on separate Windows runners so cleanup can verify process ownership independently.
+- Require all three native jobs to confirm the same source, workflow, runtime and run attempt before publication.
+
+### Capability limits
+
+- This patch changes CI and release verification. Agent behavior, models, installer commands and extension defaults remain unchanged.
+- Native checks use isolated fixtures and a local model stub. They do not exercise hosted inference or interactive permission dialogs.
+
+## Installation
+
+Use the [v0.18.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.1/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.18.1 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.18.1 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+
+## v0.18.0
+
+### Highlights
+
+- Manage optional Engram and EvoSpec integrations with `olympus config enable-extension` and `disable-extension`. Both start disabled. See the [extension guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.0/docs/reference/extensions.md) for setup and scope.
+- Kael reassesses independent work as results arrive. Kael and Kovan now have clearer guidance for bounded tasks, preserving test outcomes and checking local documentation before external lookups.
+- Windows CI runs independent shell probes concurrently and distributes CLI lifecycle checks across five runners.
+
+### Capability limits
+
+- Engram restrictions apply to managed global Kael permissions. EvoSpec continuity filtering requires a compatible prompt API client and adapter. OpenCode 2.5.1's built-in delegation forwards only text.
+- Agent guidance does not guarantee parallel execution or lower costs. Model and effort defaults are unchanged.
+
+## Installation
+
+Use the [v0.18.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.0/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.18.0 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.18.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.18.0 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+
+## v0.17.6
+
+### Highlights
+
+- Hide the Olympus activity HUD when Kael has no child sessions. Refresh the counters when switching sessions and when OpenCode batches activity events (#350, #351).
+- Keep the completed turn summary visible after delegated work finishes. Hide it on the next turn without delegation and after submitting a Build or Plan message.
+
+### Capability limits
+
+- OpenCode 2.5.1 keeps agent selection local until submission. A previous Kael summary can remain visible while drafting a Build or Plan message.
+- Returning to a session can show historical children under View. The live turn peak is not persisted across navigation.
+
+## Installation
+
+Use the [v0.17.6 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.6/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.17.6 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.6/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.17.6 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+
+## v0.17.5
+
+### Highlights
+
+- Show the activity HUD only for Kael sessions and remove redundant role prefixes from child task labels (#344, #345).
+- Kael can assign independent work to isolated native worktrees when the expected benefit justifies setup and integration. It reassesses ready work as individual results arrive and keeps coupled edits with one writer (#268, #346).
+- Kovan checks the destination before editing after a move. On a confirmed patch context mismatch with no applied changes, it rereads the affected lines and tries one smaller correction.
+- Carry offline constraints through delegation and verification. Check tool attempts separately from functional results.
+
+### Capability limits
+
+- Concurrency depends on the task, native permissions and available isolation. There is no guaranteed speedup. Offline instructions do not enforce network isolation. The four-stream Windows trial used additional project-local tool denials and an external grader.
+
+## Installation
+
+Use the [v0.17.5 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.5/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.17.5 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.5/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.17.5 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+
+## v0.17.4
+
+### Highlights
+
+- Supersede unpublished v0.17.3. Authenticate repository-bound proof metadata reads in the isolated tag, draft and publish jobs with minimal Actions read permission; keep exact proof, source, runtime, immutable release and write-boundary checks unchanged. The job token is never sent to npm or forwarded on redirects.
+
+- Preserve observed Activity HUD turn and peak metrics while the composer slot is temporarily unavailable, without polling, persistent state, or new dependencies. Dispose the observer on a genuine route change (#268, #342).
+- Identify independent ready assignments before the first non-trivial delegation and reassess demand after relevant results or decisions. Dispatch eligible work without forced fan-out or unsafe overlapping writers (#268, #342).
+- Render the exact Kovan delegation contract from one canonical source for Kael and Kovan. Clarify applicable effect scopes, excluded targets, role-specific result reconciliation, writer isolation, and truthful scope reporting (#268, #342).
+
+### Capability limits
+
+- A live OpenCode 2.5.1 bounded read-only probe of the HUD and adaptive dispatch change observed two specialist sessions overlapping for about 27.5 seconds and a final `Active 0 · Turn 2 · Peak 2`. This does not establish arbitrary-mission decomposition, rolling refill, or a guaranteed concurrency level. The final contract clarifications are renderer-verified; the earlier probe did not execute those clarifications. #268 remains open for real-workload acceptance.
+
+## Installation
+
+Use the [v0.17.4 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.4/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.17.4 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.4/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.17.4 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+
+## v0.17.3
+
+### Highlights
+
+- Preserve observed Activity HUD turn and peak metrics while the composer slot is temporarily unavailable, without polling, persistent state, or new dependencies. Dispose the observer on a genuine route change (#268, #342).
+- Identify independent ready assignments before the first non-trivial delegation and reassess demand after relevant results or decisions. Dispatch eligible work without forced fan-out or unsafe overlapping writers (#268, #342).
+- Render the exact Kovan delegation contract from one canonical source for Kael and Kovan. Clarify applicable effect scopes, excluded targets, role-specific result reconciliation, writer isolation, and truthful scope reporting (#268, #342).
+
+### Capability limits
+
+- A live OpenCode 2.5.1 bounded read-only probe of the HUD and adaptive dispatch change observed two specialist sessions overlapping for about 27.5 seconds and a final `Active 0 · Turn 2 · Peak 2`. This does not establish arbitrary-mission decomposition, rolling refill, or a guaranteed concurrency level. The final contract clarifications are renderer-verified; the earlier probe did not execute those clarifications. #268 remains open for real-workload acceptance.
+
+## Installation
+
+Use the [v0.17.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.3/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.17.3 tag, then run `olympus install` to refresh global resources. Preserve user configuration and explicitly preview and apply any intended managed project updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.17.3 and run `olympus doctor --scope global`. Observe fresh OpenCode sessions; a configured ceiling is not proof of parallel execution.
+
+## v0.17.2
+
+### Highlights
+
+- Remove the remaining NORMAL child-count heuristics from Kael's default adaptive, latency-first delegation policy. Preserve the configurable direct-child ceiling and safe independent-work, writer, authority, and result-reconciliation boundaries. Reuse reconciled worker sessions without needlessly serializing independent ready work (#268, #341).
+- Keep observed Activity HUD peaks through temporary root-data gaps and same-route slot reattachment, without carrying trusted turn attribution across an unobserved gap. Correct the display of `Turn` versus `View`; reset turn-local metrics only on verified new user input (#268, #341).
+
+### Capability limits
+
+- The child ceiling is a policy limit, not a guaranteed native concurrency level or a target to fill. The HUD reports observed activity, not durable session telemetry or total delegation attempts. Focused regressions cover the corrected reducer and presentation paths; live interactive peak retention and rolling native parallelism remain subject to real-use acceptance under #268.
+
+## Installation
+
+Use the [v0.17.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.2/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.17.2 tag with uv, then run `olympus install` to refresh global resources. Preserve user configuration; preview and explicitly apply intended managed project changes separately.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.17.2 and run `olympus doctor --scope global`. Verify the configured dispatch ceiling and observe real work in a fresh OpenCode session. The Models.dev cache remains independently refreshable using `olympus model refresh`.
+
+## v0.17.1
+
+### Highlights
+
+- Refresh the Models.dev catalog independently of Olympus releases using a shared per-user cache. Doctor, install, and role model/effort setters attempt a refresh on a missing or 24-hour-old cache or an unrecognized model; `olympus model refresh` forces a manual refresh. Keep the last valid cache or bundled snapshot if the service is unavailable, and show manual refresh guidance in human-readable doctor only if an unrecognized model remains (#337, #338).
+- Preserve Unicode in project primary-agent rendering on Windows consoles using legacy code pages. Resolve the discrepancy between direct installation verification and project doctor when applying a configured concurrency ceiling; retain exact managed-content and manifest integrity checks (#295, #339).
+
+### Capability limits
+
+- Refresh is command-driven, not a scheduled background job. Catalog validation is not a provider-access check; the bundled catalog remains an offline fallback. Explicit historical source diagnostics retain their own snapshot.
+- Doctor does not rewrite managed project files. Previously affected projects need an explicit managed resource update; verify ownership and review the intended changes before applying. The Windows encoding regression and controlled refresh/fallback behavior were qualified; live Models.dev download from the local development environment was not verified.
+
+## Installation
+
+Use the [v0.17.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.1/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, the uv-managed CLI, and the explicit global resource lifecycle. For an existing uv installation, install the verified v0.17.1 tag with uv, then run `olympus install` to refresh global resources. Preview and explicitly apply intended managed project changes separately.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` reports v0.17.1, run `olympus doctor --scope global`, and check affected managed projects with project doctor. Run `olympus model refresh` if the catalog needs an immediate refresh; successful refresh requires access to Models.dev.
+
+## v0.17.0
+
+### Highlights
+
+- Consolidate Olympus into six stable roles: Kael, Atlas, Kovan, Veyra, Vera and Talos. Kael remains the default orchestrator; Atlas is also available as a read-only primary or direct adviser. Retire Helios, Nox, Thales and the three Olympus task slash commands. Ordinary tasks use plain language and adaptive delegation with a default ceiling of 10 direct children, configurable from 1 to 20. Align Activity HUD agent identities with the new roster and preserve the current roles' model defaults (#327).
+- Let Kael use native project-scoped Read, Glob, Grep and List when permitted, before delegating discovery. Keep shell, execution and edits delegated; use concise evidence handoffs rather than transcribing whole documents (#331).
+- Simplify the uv-managed lifecycle: `olympus version` is local/offline; `olympus update` checks the official immutable stable release and prints the exact pinned uv install command instead of writing resources. Run that command separately, then use `olympus install` to install or refresh bundled global OpenCode resources. The `upgrade` alias is retired; explicit resource repair uses `olympus install --force` (#333).
+- Support ownership-safe migration of the exact v0.16.5 project and global resource inventories. Retain preferences for current agents, preserve unrelated user resources, refuse drift and reconcile interrupted migrations without restoring retired files (#327).
+- Focus FAST qualification on executable behavior, packaging, native permissions, security, ownership and recovery; retire simulated prompt-policy checks. Improve release metadata failure guidance without weakening publication or provenance gates (#325, #328, #329).
+
+### Capability limits
+
+- The direct-child ceiling is prompt guidance, not native scheduler enforcement. Interactive selector captions, model-provider task outcomes and performance improvements are not qualified by deterministic tests or native permission checks.
+- Migration coverage is limited to the exact owned v0.16.5 inventory and isolated fixtures. Unsupported or incomplete historical manifests fail closed. Authentic pre-uv migration remains qualified on Linux only; macOS remains unqualified.
+- The public bootstrap remains a separate lifecycle. Updating or removing the uv package alone does not install or remove global resources. Native permission coverage does not prove every OpenCode/runtime or model combination.
+
+## Installation
+
+Use the [v0.17.0 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.0/docs/INSTALLATION.md) for Fast Install, Fast Uninstall, and the uv-managed CLI and explicit resource lifecycle. For an existing uv installation, install the verified v0.17.0 tag with uv, then run `olympus install` to refresh resources. Earlier CLI versions, including v0.16.5, retain their original command semantics.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.17.0/docs/INSTALLATION.md#release-selection-identity-and-executable-source). Confirm that the intended uv-managed `olympus` resolves on PATH, `olympus version` reports v0.17.0 and `olympus doctor --scope global` passes after applying resources. Use `olympus update` for a read-only stable-release check.
+
+## v0.16.5
+
+### Highlights
+
+- Avoid redundant immutable release acquisition and global installer dispatch when the installed uv CLI and verified global OpenCode resources already match the latest stable release (#321, #323). Report `Already up to date` without changing installed resources.
+- Preserve the existing update path for version skew, unavailable metadata, incomplete or unhealthy installations, explicit checkout sources, and `--force` repair.
+- Qualify repeated healthy updates, unchanged managed files and uv tool state, and the existing failure and force-repair paths in the isolated Windows smoke and CLI regression suite.
+
+### Capability limits
+
+- Local read-only verification still runs; uv package upgrades remain separate. No measured latency improvement is claimed.
+- No changes to models, prompts, permissions, public bootstrap behavior, or platform support. macOS remains unqualified.
+
+## Installation
+
+Use the [v0.16.5 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.5/docs/INSTALLATION.md) for uv-first CLI management, global resource operations, Fast Install and Fast Uninstall, and transition safeguards.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.5/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm `olympus version` and `olympus doctor --scope global`, then repeat `olympus update` to verify the healthy no-op.
+
+## v0.16.4
+
+### Highlights
+
+- Avoid materializing the installed source tree for ordinary human-readable `olympus version` and `olympus --version` calls and default `olympus help`. Preserve the canonical version marker, bounded update lookup, explicit source validation and existing JSON version context (#317).
+- Remove three obsolete manual qualification fixture preparers while retaining active behavioral and security checks (#317).
+- Reuse identical workflow-owned release validation functions across tag, draft and publish jobs. Preserve independent writer permissions, exact native/FAST proof and immutable release guards; do not execute candidate code in privileged jobs (#318).
+- Deduplicate identical FAST Windows runner setup and verification steps while preserving all job identities, shards, test-count checks and permissions (#319).
+
+### Capability limits
+
+- CLI package management and global OpenCode resources remain separate. A pinned Git tag is not a floating release channel. No changes to agent prompts, default models, permissions, or supported runtime behavior.
+- The startup optimization avoids unnecessary staging; no measured latency improvement is claimed. JSON version output and operations that require the resource tree retain the existing materialization path.
+- Existing mocked writer qualification is not evidence of a real public installer lifecycle or model-provider access. The representative pre-uv transition is qualified on Linux; the maintainer's Windows v0.16.3 migration was verified in that particular installation, not a general historical migration guarantee. macOS remains unqualified.
+
+## Installation
+
+Use the [v0.16.4 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.4/docs/INSTALLATION.md) for uv-first CLI management, global resource operations, Fast Install and Fast Uninstall, and transition safeguards.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.4/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm the intended uv launcher resolves on PATH, run `olympus version` and `olympus doctor --scope global`, and distinguish CLI identity from installed resource state.
+
+## v0.16.3
+
+### Highlights
+
+- Reuse the candidate's official stable OpenCode GitHub/npm proof in release write jobs. Recheck npm latest identity and SHA-512 integrity without repeated upstream GitHub release-history scans; retain exact native/FAST proof, source, asset, tag and immutability guards. v0.16.2 was integrated but remained unpublished after upstream GitHub HTTP 403 failures.
+- Fix installed wheel resource materialization on Python implementations whose namespace-package Traversable accepts one joinpath component at a time.
+- Exercise the existing real uv package lifecycle on the minimum supported Python 3.11 on Windows and Linux.
+- Make uv the primary CLI installation, upgrade and removal route in both README languages. Keep global OpenCode resource operations explicit and the existing verified bootstrap as an advanced alternative.
+
+### Capability limits
+
+- CLI package management and OpenCode resources are separate. A pinned Git tag selects the CLI package, not a floating release channel; resource install/update selects the latest immutable stable release. Historical resource selection uses the matching release guidance.
+- The representative authentic pre-uv transition is qualified on Linux only. Do not remove a working Windows launcher or existing configuration before the replacement has been verified. macOS remains unqualified.
+- Mocked release qualification does not establish a real public installer lifecycle or model-provider access.
+
+## Installation
+
+Use the [v0.16.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.3/docs/INSTALLATION.md) for the uv-first CLI lifecycle, global resource operations, Fast Install and Fast Uninstall, and transition safeguards.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm the intended uv launcher resolves on PATH, run `olympus version` and `olympus doctor --scope global`, and distinguish CLI identity from installed resource state.
+
+## v0.16.2
+
+**Publication status:** integrated but not published. The automatic promotion stopped before creating the tag after upstream GitHub metadata returned HTTP 403. Superseded by v0.16.3; the changes below remain in source history.
+
+### Highlights
+
+- Fix installed wheel resource materialization on Python implementations whose namespace-package Traversable accepts one joinpath component at a time.
+- Exercise the existing real uv package lifecycle on the minimum supported Python 3.11 on Windows and Linux.
+- Make uv the primary CLI installation, upgrade and removal route in both README languages. Keep global OpenCode resource operations explicit and the existing verified bootstrap as an advanced alternative.
+
+### Capability limits
+
+- CLI package management and OpenCode resources are separate. A pinned Git tag selects the CLI package, not a floating release channel; resource install/update selects the latest immutable stable release. Historical resource selection uses the matching release guidance.
+- The representative authentic pre-uv transition is qualified on Linux only. Do not remove a working Windows launcher or existing configuration before the replacement has been verified. macOS remains unqualified.
+- Mocked release qualification does not establish a real public installer lifecycle or model-provider access.
+
+## Installation
+
+No public v0.16.2 installation route exists. See the v0.16.3 installation guide in the succeeding release notes once publication is verified.
+
+## Verify installation
+
+There is no public v0.16.2 release identity to verify. The original integrated source remains in repository history.
+
+## v0.16.1
+
+### Highlights
+
+- Provision Python and uv explicitly in the read-only candidate and tagged-source qualification jobs. v0.16.0 remained unpublished because its release qualifier lacked the required runner prerequisite.
+- Adopt standard Python packaging and the global `olympus` entry point with uv-managed environments, installation, upgrades, launchers and removal (#309, #310).
+- Separate CLI package management from explicit OpenCode resource installation, update, removal and doctor operations. Package all required runtime resources, retain one canonical version and preserve ownership, user preferences and permission protections.
+- Apply Zero Legacy Code: retire the custom distribution manager, superseded activation paths and obsolete historical migration fixtures, including the v0.12.10 to v0.15.0 qualification.
+- Preserve immutable-release selection, provenance and existing applicable security checks. Use a verified newer source for CLI upgrades; an immutable source reference is not a floating update channel.
+
+### Capability limits
+
+- Real uv package lifecycle checks passed on hosted Windows and Linux. The representative authentic pre-uv v0.15.5 transition was qualified on Linux using separate tool/bin directories and preserving the original installation and resources. Historical Windows migration has not been qualified; do not assume an automatic in-place migration.
+- Release qualification uses mocked OpenCode where documented. It does not prove real public installer lifecycle, universal runtime discovery or model-backed behavior. macOS remains unqualified.
+- Package removal alone does not remove managed OpenCode resources. Older unsupported resource inventories are not automatically adopted or migrated.
+
+## Installation
+
+Use the [v0.16.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.1/docs/INSTALLATION.md) for uv prerequisites, Fast Install or Fast Uninstall and explicit CLI/resource operations. Existing pre-uv users should review the transition guidance and command-resolution limitations before replacing their working installation. Install or upgrade the CLI from an intended verified source, separately from resource updates.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.16.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only verification. Confirm the intended `olympus` executable resolves on PATH, run `olympus version` and `olympus doctor`, and distinguish CLI identity from installed resource state.
+
+## v0.16.0
+
+**Publication status:** integrated but not published. The pre-tag release qualifier failed on its uv prerequisite; no v0.16.0 tag or public release was created. Superseded by the v0.16.1 release preparation. The distribution changes below are preserved as source history.
+
+### Highlights
+
+- Adopt standard Python packaging and the global `olympus` entry point with uv-managed environments, installation, upgrades, launchers and removal (#309, #310).
+- Separate CLI package management from explicit OpenCode resource installation, update, removal and doctor operations. Package all required runtime resources, retain one canonical version and preserve ownership, user preferences and permission protections.
+- Apply Zero Legacy Code: retire the custom distribution manager, superseded activation paths and obsolete historical migration fixtures, including the v0.12.10 to v0.15.0 qualification.
+- Preserve immutable-release selection, provenance and existing applicable security checks. Use a verified newer source for CLI upgrades; an immutable source reference is not a floating update channel.
+
+### Capability limits
+
+- Real uv package lifecycle checks passed on hosted Windows and Linux. The representative authentic pre-uv v0.15.5 transition was qualified on Linux using separate tool/bin directories and preserving the original installation and resources. Historical Windows migration has not been qualified; do not assume an automatic in-place migration.
+- Release qualification uses mocked OpenCode where documented. It does not prove real public installer lifecycle, universal runtime discovery or model-backed behavior. macOS remains unqualified.
+- Package removal alone does not remove managed OpenCode resources. Older unsupported resource inventories are not automatically adopted or migrated.
+
+## Installation
+
+No public v0.16.0 installation route exists. See the v0.16.1 installation guide in the succeeding release notes once publication is verified.
+
+## Verify installation
+
+There is no public v0.16.0 release identity to verify. The original integrated source remains available in repository history.
+
+## v0.15.5
+
+### Highlights
+
+- Allow a single scoped Kovan writer to inspect relevant in-scope code and callers, diagnose bounded local defects, implement, and perform focused validation. Additional discovery and validation specialists are used only for materially distinct evidence or expertise (#306, #307).
+- Distinguish an initially unknown local root cause from diagnosis that requires separate expertise or evidence beyond the authorized scope. Preserve required independent review, security routing, native permissions, ownership and result reconciliation (#306).
+- Limit iterative evidence-loop guidance to Thales and remove hardcoded model-effort guidance from the diagnostic prompt. Configured model defaults and the agent topology remain unchanged (#306).
+- Enforce the existing retry limit and deadline during eligible OpenCode runtime-metadata GET response reads in the release workflow. Mutation writes are not retried (#304, #305).
+
+### Capability limits
+
+- Routing remains prompt-mediated. Static and deterministic synthetic qualification does not establish real-model latency, token savings, delegation frequency, or autonomous runtime behavior; those outcomes remain unmeasured. No new scheduler, native permission expansion, concurrency change, model-default change, or cross-worktree capability is introduced.
+- Release metadata retry improvements do not guarantee successful publication when upstream access is unavailable; publication provenance and immutability checks remain in force.
+
+## Installation
+
+Use **Fast Install** or **Fast Uninstall** from the [v0.15.5 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.5/docs/INSTALLATION.md). For an existing canonical-version installation, use the documented update command while retaining preferences.
+
+## Verify installation
+
+See [release selection, identity, and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.15.5/docs/INSTALLATION.md#release-selection-identity-and-executable-source) for read-only `VerifyOnly` and source-validation guidance.
+
 ## v0.15.4
 
 ### Highlights

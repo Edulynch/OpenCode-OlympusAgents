@@ -3,6 +3,25 @@ description: Read-only researcher worker for bounded repository and documentatio
 mode: subagent
 model: "{{opencode_model}}#{{effort}}"
 permissions:
+  # Inherit read and search policy so specific user denials remain effective.
+  - action: opencode_session_*
+    resource: "*"
+    effect: deny
+  - action: opencode_worktree_*
+    resource: "*"
+    effect: deny
+  - action: generate_*
+    resource: "*"
+    effect: deny
+  - action: classify
+    resource: "*"
+    effect: deny
+  - action: patch
+    resource: "*"
+    effect: deny
+  - action: apply_patch
+    resource: "*"
+    effect: deny
   - action: automation_*
     resource: "*"
     effect: deny
@@ -10,6 +29,9 @@ permissions:
     resource: "*"
     effect: deny
   - action: edit
+    resource: "*"
+    effect: deny
+  - action: write
     resource: "*"
     effect: deny
   - action: shell
@@ -41,27 +63,6 @@ permissions:
     resource: "*"
     effect: allow
   - action: serena_get_diagnostics_for_file
-    resource: "*"
-    effect: allow
-  - action: read
-    resource: "*"
-    effect: allow
-  - action: glob
-    resource: "*"
-    effect: allow
-  - action: grep
-    resource: "*"
-    effect: allow
-  - action: list
-    resource: "*"
-    effect: allow
-  - action: lsp
-    resource: "*"
-    effect: allow
-  - action: webfetch
-    resource: "*"
-    effect: allow
-  - action: websearch
     resource: "*"
     effect: allow
   - action: edit

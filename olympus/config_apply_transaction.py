@@ -41,7 +41,7 @@ class TransactionUnconfirmed(TransactionError):
 class Change:
     path: str
     old: bytes
-    new: bytes
+    new: bytes | None
     mode: int
 
 
@@ -222,7 +222,8 @@ def _validate_record(target: Path, record: Any, lock_identity: tuple[int, int]) 
         if index < len(files) - 1:
             previous = relative
         if (not isinstance(entry["old_sha256"], str) or _HASH.fullmatch(entry["old_sha256"]) is None
-                or not isinstance(entry["new_sha256"], str) or _HASH.fullmatch(entry["new_sha256"]) is None
+                or entry["new_sha256"] is not None and (
+                    not isinstance(entry["new_sha256"], str) or _HASH.fullmatch(entry["new_sha256"]) is None)
                 or entry["old_sha256"] == entry["new_sha256"]
                 or type(entry["mode"]) is not int or not 0 <= entry["mode"] <= 0o7777
                 or entry["backup"] != f"backups/file-{index:04d}.old"
@@ -278,10 +279,10 @@ def _record_context(target: Path, lock, *, settings_source: Path | None = None
 def _manifest_maps(target: Path, record: dict, file_map: dict[str, dict], states: dict[str, str], source: Path,
                    renderer) -> tuple[Any, Any, dict[str, str], dict[str, str]]:
     old_raw, new_raw = _manifest_bytes(target, record, file_map, states, state=record["state"])
-    from .config_apply import _LEGACY_PROJECT_MANIFEST_VERSIONS, _render_managed_outputs
+    from . import config_apply
 
     old_manifest = _parse_manifest(target, record["manifest_path"], old_raw)
-    if old_manifest.installed_version in _LEGACY_PROJECT_MANIFEST_VERSIONS:
+    if old_manifest.installed_version in config_apply._LEGACY_PROJECT_MANIFEST_VERSIONS:
         raise TransactionError(
             f"Legacy project manifest receipt {old_manifest.installed_version} cannot be recovered; "
             "uninstall with its source version, then install the current release.",
@@ -291,7 +292,7 @@ def _manifest_maps(target: Path, record: dict, file_map: dict[str, dict], states
         raise TransactionError("Old manifest location contradicts the project-apply record", 4)
     old_harnesses = old_manifest.installed_harnesses
     try:
-        by_harness = _render_managed_outputs(source, renderer, old_harnesses)
+        by_harness = config_apply._render_managed_outputs(source, renderer, old_harnesses)
     except TransactionError:
         raise
     except Exception as error:
@@ -299,22 +300,17 @@ def _manifest_maps(target: Path, record: dict, file_map: dict[str, dict], states
     expected = {path for resources in by_harness.values() for path in resources}
 
     def manifest_entries(manifest, description: str) -> dict[str, str]:
-        entries: dict[str, str] = {}
-        for item in manifest.data["managed_files"]:
-            if not isinstance(item, dict) or not isinstance(item.get("path"), str):
-                raise TransactionError(f"{description} manifest inventory is invalid", 4)
-            path = item["path"].replace("\\", "/")
-            digest = item.get("sha256")
-            if path in entries or not isinstance(digest, str) or _HASH.fullmatch(digest.lower()) is None:
-                raise TransactionError(f"{description} manifest inventory is duplicated or invalid", 4)
-            entries[path] = digest.lower()
-        if set(entries) != expected:
-            raise TransactionError(f"{description} manifest inventory differs from the current renderer", 4)
+        entries, blockers = config_apply._manifest_entries(manifest, expected)
+        if blockers:
+            raise TransactionError(
+                f"{description} manifest inventory is invalid: "
+                + "; ".join(item["message"] for item in blockers), 4,
+            )
         return entries
 
     old_entries = manifest_entries(old_manifest, "Old")
     new_manifest = _parse_manifest(target, record["manifest_path"], new_raw)
-    if new_manifest.installed_version in _LEGACY_PROJECT_MANIFEST_VERSIONS:
+    if new_manifest.installed_version in config_apply._LEGACY_PROJECT_MANIFEST_VERSIONS:
         raise TransactionError(
             f"Legacy project manifest receipt {new_manifest.installed_version} cannot be recovered; "
             "uninstall with its source version, then install the current release.",
@@ -323,6 +319,13 @@ def _manifest_maps(target: Path, record: dict, file_map: dict[str, dict], states
     if new_manifest.relative_path != record["manifest_path"] or new_manifest.installed_harnesses != old_harnesses:
         raise TransactionError("New manifest changes project ownership or harness inventory", 4)
     new_entries = manifest_entries(new_manifest, "New")
+    removed = set(old_entries) - set(new_entries)
+    if set(new_entries) != expected:
+        raise TransactionError("New project manifest does not have the current renderer inventory", 4)
+    if removed and (
+            old_manifest.installed_version != config_apply._PROJECT_ROSTER_MIGRATION_VERSION
+            or removed != config_apply._RETIRED_PROJECT_AGENTS):
+        raise TransactionError("Project recovery cannot retire resources outside the exact v0.16.5 inventory", 4)
     rendered_hashes = {path: _hash(content) for resources in by_harness.values()
                        for path, content in resources.items()}
     for relative in expected:
@@ -338,6 +341,8 @@ def _manifest_maps(target: Path, record: dict, file_map: dict[str, dict], states
     for relative in expected - set(file_map):
         if old_entries[relative] != new_entries[relative]:
             raise TransactionError(f"Unrecorded managed hash changed in project manifest: {relative}", 4)
+    if removed - set(file_map):
+        raise TransactionError("Project recovery omitted a retired manifest-owned resource", 4)
 
     for relative in expected:
         raw, _ = _read(target, relative)
@@ -349,11 +354,21 @@ def _manifest_maps(target: Path, record: dict, file_map: dict[str, dict], states
             expected_digest = old_entries[relative]
         if digest != expected_digest:
             raise TransactionError(f"Managed project resource is neither its recorded old nor new state: {relative}", 4)
+    for relative in removed:
+        raw, _ = _cycle_target(target, relative, "project")
+        state = states.get(relative)
+        expected_digest = old_entries[relative] if state in (None, "old") else None
+        if (_hash(raw) if raw is not None else None) != expected_digest:
+            raise TransactionError(
+                f"Retired managed project resource is neither its recorded old nor removed state: {relative}", 4,
+            )
     return old_manifest, new_manifest, old_entries, new_entries
 
 
 def _scratch_artifacts(target: Path, record: dict, file_map: dict[str, dict], *, require_backups: set[str] | None = None,
                        require_staged: set[str] | None = None) -> dict[str, tuple[bytes, os.stat_result]]:
+    from .config_apply import _lstat_target_path
+
     _ensure_scratch_identity(target, record)
     scratch = target / _SCRATCH
     top = set(os.listdir(scratch))
@@ -387,6 +402,17 @@ def _scratch_artifacts(target: Path, record: dict, file_map: dict[str, dict], *,
             (f"{_SCRATCH}/{entry['staged']}", entry["new_sha256"], relative in (require_staged or set())),
             (f"{_SCRATCH}/staged/rollback-file-{index:04d}.old", entry["old_sha256"], False),
         ):
+            if digest is None:
+                path, metadata, issue = _lstat_target_path(target, artifact_relative)
+                if issue:
+                    raise TransactionError(issue, 4)
+                if metadata is not None:
+                    raise TransactionError(
+                        f"Unexpected project-apply evidence exists for a removed resource: {artifact_relative}", 4,
+                    )
+                if required:
+                    raise TransactionError(f"Required project-apply evidence is missing: {artifact_relative}", 4)
+                continue
             value = _artifact(target, artifact_relative, digest, entry["mode"], required=required)
             if value is not None:
                 artifacts[artifact_relative] = value
@@ -403,9 +429,9 @@ def _inspect(target: Path, source: Path, lock, record: dict, record_raw: bytes, 
         raise TransactionError("Authoritative project-apply record changed", 4)
     states: dict[str, str] = {}
     for relative, entry in file_map.items():
-        current, current_metadata = _read(target, relative)
-        digest = _hash(current)
-        if stat.S_IMODE(current_metadata.st_mode) != entry["mode"]:
+        current, current_metadata = _cycle_target(target, relative, "project")
+        digest = _hash(current) if current is not None else None
+        if current_metadata is not None and stat.S_IMODE(current_metadata.st_mode) != entry["mode"]:
             raise TransactionError(f"Project-apply target mode changed: {relative}", 4)
         if digest == entry["old_sha256"]:
             state = "old"
@@ -549,7 +575,8 @@ def commit(target: Path, source: Path, changes: tuple[Change, ...], manifest_pat
         _validate_plan(target, changes, manifest_path)
         if changes[-1].old != manifest_old or changes[-1].new != manifest_new:
             raise TransactionError("Manifest plan changed during locked revalidation", 3)
-        files = [{"path": item.path, "old_sha256": _hash(item.old), "new_sha256": _hash(item.new),
+        files = [{"path": item.path, "old_sha256": _hash(item.old),
+                  "new_sha256": _hash(item.new) if item.new is not None else None,
                   "mode": item.mode, "backup": f"backups/file-{index:04d}.old",
                   "staged": f"staged/file-{index:04d}.new"}
                  for index, item in enumerate(changes)]
@@ -660,7 +687,7 @@ def _global_expected(source: Path, load_renderer) -> dict[str, bytes]:
     try:
         expected = global_readonly._expected(source, load_renderer(source), ("opencode",))["opencode"]
         user_config.apply_to_expected(source, expected)
-        return expected
+        return global_readonly._canonicalize_expected(expected)
     except Exception as error:
         raise TransactionError(f"Cannot validate the OpenCode global renderer during recovery: {error}", 4) from error
 
@@ -963,8 +990,21 @@ def _validate_cycle_record(target: Path, lock, record: dict, expected: dict[str,
 def _cycle_target(target: Path, relative: str, kind: str):
     if kind == "global":
         return _global_target(target, relative)
-    raw, metadata = _read(target, relative)
-    return raw, metadata
+    from .config_apply import _lstat_target_path, _read_target_file
+
+    path, metadata, issue = _lstat_target_path(target, relative)
+    if issue:
+        raise TransactionError(issue, 4)
+    if metadata is None:
+        return None, None
+    raw, issue = _read_target_file(target, relative, max_bytes=2_000_000)
+    if issue or raw is None:
+        raise TransactionError(issue or f"Cannot read project resource: {relative}", 4)
+    _, after, issue = _lstat_target_path(target, relative)
+    if (issue or after is None
+            or (metadata.st_dev, metadata.st_ino) != (after.st_dev, after.st_ino)):
+        raise TransactionError(issue or f"Project resource changed while reading: {relative}", 4)
+    return raw, after
 
 
 def _inspect_cycle(target: Path, source: Path, lock, kind: str, record: dict, record_raw: bytes,
@@ -1074,9 +1114,11 @@ def _rollback_files(target: Path, source: Path, lock, kind: str, record: dict, r
         live = _inspect_cycle(target, source, lock, kind, record, record_raw, record_metadata,
                               expected, require_backups=required)
         current, metadata = _cycle_target(target, relative, kind)
-        if (live["states"][relative] != "new" or current is None or metadata is None
-                or _hash(current) != entry["new_sha256"]
-                or stat.S_IMODE(metadata.st_mode) != entry["mode"]):
+        if (live["states"][relative] != "new"
+                or (entry["new_sha256"] is None and (current is not None or metadata is not None))
+                or (entry["new_sha256"] is not None and (
+                    current is None or metadata is None or _hash(current) != entry["new_sha256"]
+                    or stat.S_IMODE(metadata.st_mode) != entry["mode"]))):
             raise TransactionError(f"{prefix.lower()} resource changed before rollback: {relative}", 4)
         staged, staged_metadata = _read(target, rollback_relative)
         if _hash(staged) != entry["old_sha256"] or stat.S_IMODE(staged_metadata.st_mode) != entry["mode"]:
@@ -1107,7 +1149,7 @@ def _commit_cycle(target: Path, source: Path, lock, record: dict, record_raw: by
     identity = source_edit._lock_identity(lock)
     scratch = target / _SCRATCH
     backup_paths = {item.path for item in changes if item.old is not None}
-    staged_paths = {item.path for item in changes}
+    staged_paths = {item.path for item in changes if item.new is not None}
     prefix = "Global" if kind == "global" else "Project"
     prepared_state_verified = False
     try:
@@ -1127,12 +1169,13 @@ def _commit_cycle(target: Path, source: Path, lock, record: dict, record_raw: by
                 backup, backup_metadata = _read(target, backup_relative)
                 if _hash(backup) != entry["old_sha256"] or stat.S_IMODE(backup_metadata.st_mode) != item.mode:
                     raise TransactionError(f"{prefix} backup failed verification: {item.path}", 4)
-            staged_relative = f"{_SCRATCH}/{entry['staged']}"
-            source_edit._write_private_file(target / staged_relative, target, staged_relative,
-                                            item.new, item.mode, lock, identity)
-            staged, staged_metadata = _read(target, staged_relative)
-            if _hash(staged) != entry["new_sha256"] or stat.S_IMODE(staged_metadata.st_mode) != item.mode:
-                raise TransactionError(f"{prefix} staged output failed verification: {item.path}", 4)
+            if item.new is not None:
+                staged_relative = f"{_SCRATCH}/{entry['staged']}"
+                source_edit._write_private_file(target / staged_relative, target, staged_relative,
+                                                item.new, item.mode, lock, identity)
+                staged, staged_metadata = _read(target, staged_relative)
+                if _hash(staged) != entry["new_sha256"] or stat.S_IMODE(staged_metadata.st_mode) != item.mode:
+                    raise TransactionError(f"{prefix} staged output failed verification: {item.path}", 4)
 
         record, record_raw, record_metadata = _persist_record(
             target, scratch, {**record, "state": "PREPARED"}, lock, identity,
@@ -1147,22 +1190,30 @@ def _commit_cycle(target: Path, source: Path, lock, record: dict, record_raw: by
                                for prior_index, prior in enumerate(changes)}
             live = _inspect_cycle(target, source, lock, kind, record, record_raw, record_metadata,
                                   expected, expected_states=expected_states, require_backups=backup_paths)
-            staged_relative = f"{_SCRATCH}/{entry['staged']}"
-            staged, staged_metadata = _read(target, staged_relative)
-            if _hash(staged) != entry["new_sha256"] or stat.S_IMODE(staged_metadata.st_mode) != item.mode:
-                raise TransactionError(f"{prefix} staged output changed: {item.path}", 4)
             current, metadata = _cycle_target(target, item.path, kind)
             if item.old is None or current != item.old or metadata is None or stat.S_IMODE(metadata.st_mode) != item.mode:
                 raise TransactionError(f"{prefix} target changed before replacement: {item.path}", 3)
             source_edit._lock_identity(lock, live["identity"])
-            try:
-                os.replace(target / staged_relative, target / item.path)
-            except OSError as error:
-                raise TransactionError(f"Cannot replace {kind} resource {item.path}: {error}", 4) from error
-            replaced, replaced_metadata = _cycle_target(target, item.path, kind)
-            if (replaced != item.new or replaced_metadata is None
-                    or stat.S_IMODE(replaced_metadata.st_mode) != item.mode):
-                raise TransactionError(f"Replaced {kind} output failed verification: {item.path}", 4)
+            if item.new is None:
+                source_edit._remove_owned_file(
+                    target, lock, item.path, entry["old_sha256"], item.mode,
+                )
+                replaced, replaced_metadata = _cycle_target(target, item.path, kind)
+                if replaced is not None or replaced_metadata is not None:
+                    raise TransactionError(f"Removed {kind} resource remains present: {item.path}", 4)
+            else:
+                staged_relative = f"{_SCRATCH}/{entry['staged']}"
+                staged, staged_metadata = _read(target, staged_relative)
+                if _hash(staged) != entry["new_sha256"] or stat.S_IMODE(staged_metadata.st_mode) != item.mode:
+                    raise TransactionError(f"{prefix} staged output changed: {item.path}", 4)
+                try:
+                    os.replace(target / staged_relative, target / item.path)
+                except OSError as error:
+                    raise TransactionError(f"Cannot replace {kind} resource {item.path}: {error}", 4) from error
+                replaced, replaced_metadata = _cycle_target(target, item.path, kind)
+                if (replaced != item.new or replaced_metadata is None
+                        or stat.S_IMODE(replaced_metadata.st_mode) != item.mode):
+                    raise TransactionError(f"Replaced {kind} output failed verification: {item.path}", 4)
             source_edit._sync_directory((target / item.path).parent)
 
         live = _inspect_cycle(target, source, lock, kind, record, record_raw, record_metadata,
@@ -1715,6 +1766,8 @@ def _finish_orphan_settings_recovery(path: Path, target: Path, scope: str, lock)
 
 def _settings_agent_paths(record: dict) -> tuple[str, ...]:
     if record["change"].get("kind") == "max_children":
+        if record["change"].get("agent_roles") == ["kael"]:
+            return ("agents/kael.md",)
         return ("agents/kael.md", "agents/atlas.md")
     if record["change"].get("kind") == "reset":
         return tuple(f"agents/{role}.md" for role in record["change"]["roles"])
@@ -1777,18 +1830,45 @@ def _settings_validate_record(target: Path, source: Path, lock, record: Any, sco
                 or not change["value"]):
             raise TransactionError("User-settings override record is invalid", 4)
     elif change.get("kind") == "max_children":
-        if (scope != "global" or role != "kael" or set(change) != {"kind", "value"}
-                or type(change["value"]) is not int or not 1 <= change["value"] <= 8):
+        if (scope != "global" or role != "kael"
+                or set(change) not in ({"kind", "value"}, {"kind", "value", "agent_roles"})
+                or "agent_roles" in change and (
+                    type(change["agent_roles"]) is not list or change["agent_roles"] != ["kael"])
+                or type(change["value"]) is not int or not 1 <= change["value"] <= 20):
             raise TransactionError("User-settings max-children record is invalid", 4)
     elif change.get("kind") == "reset":
         affected = change.get("roles")
         mode = change.get("mode")
-        if (scope != "global" or set(change) != {"kind", "role", "mode", "roles"}
-                or change["role"] != role or not isinstance(affected, list)
-                or any(not isinstance(name, str) or name not in roles for name in affected)
-                or affected != sorted(set(affected))
-                or not ((role is None and mode in ("all", "models"))
-                        or (role is not None and mode in ("model", "effort") and affected == [role]))):
+        if mode == "profile":
+            if (scope != "global" or role is not None or change.get("role") is not None
+                    or set(change) != {"kind", "role", "mode", "roles", "assignments"}
+                    or affected != sorted(roles)):
+                raise TransactionError("Invalid global profile destinations", 4)
+            from . import profiles
+
+            try:
+                profiles.validate(source, change["assignments"])
+            except ValueError as error:
+                raise TransactionError(f"Invalid profile assignments: {error}", 4) from error
+        elif mode == "extension":
+            from . import extensions
+
+            try:
+                extension_roles = extensions.affected_roles(source, [change.get("extension_id")], roles)
+            except extensions.ExtensionError as error:
+                raise TransactionError(f"User-settings extension record is invalid: {error}", 4) from error
+            if (scope != "global"
+                    or set(change) != {"kind", "role", "mode", "roles", "extension_id", "enabled"}
+                    or role is not None or change["role"] is not None
+                    or type(change["enabled"]) is not bool or not isinstance(affected, list)
+                    or affected != list(extension_roles)):
+                raise TransactionError("User-settings extension record is invalid", 4)
+        elif (scope != "global" or set(change) != {"kind", "role", "mode", "roles"}
+              or change["role"] != role or not isinstance(affected, list)
+              or any(not isinstance(name, str) or name not in roles for name in affected)
+              or affected != sorted(set(affected))
+              or not ((role is None and mode in ("all", "models"))
+                      or (role is not None and mode in ("model", "effort") and affected == [role]))):
             raise TransactionError("User-settings reset record is invalid", 4)
     else:
         raise TransactionError("User-settings record has an unsupported operation", 4)
@@ -1827,7 +1907,8 @@ def _settings_validate_record(target: Path, source: Path, lock, record: Any, sco
     files = record["files"]
     expected_paths = [*agent_paths, manifest_path, preference_path]
     legacy_paths = [agent_path, manifest_path, preference_path]
-    if (change["kind"] == "max_children" and isinstance(files, list) and len(files) == 3
+    if (change["kind"] == "max_children" and "agent_roles" not in change
+            and isinstance(files, list) and len(files) == 3
             and [item.get("path") if isinstance(item, dict) else None for item in files] == legacy_paths):
         raise TransactionError(
             "Legacy max-children user-settings journal contains only Kael; preserve its evidence and "
@@ -1845,12 +1926,12 @@ def _settings_validate_record(target: Path, source: Path, lock, record: Any, sco
         }:
             raise TransactionError("User-settings record has an invalid destination entry", 4)
         old_hash, new_hash = entry["old_sha256"], entry["new_sha256"]
-        is_reset = change["kind"] == "reset"
+        is_reset = change["kind"] == "reset" and change.get("mode") != "extension"
         is_preference = index == len(expected_paths) - 1
         if (entry["path"] != expected_paths[index] or entry["path"] in file_map
                 or (old_hash is not None and (not isinstance(old_hash, str) or _HASH.fullmatch(old_hash) is None))
                 or not isinstance(new_hash, str) or _HASH.fullmatch(new_hash) is None
-                or (old_hash is None and (is_reset or not is_preference))
+                or (old_hash is None and (not is_preference or is_reset and change["mode"] != "profile"))
                 or (index < len(agent_paths)
                     and old_hash == new_hash and change["kind"] not in ("max_children", "reset"))
                 or (index == len(agent_paths) and old_hash == new_hash and not is_reset)
@@ -1956,6 +2037,19 @@ def _settings_changed_config(source: Path, record: dict, old_raw: bytes | None, 
         expected["overrides"][record["role"]] = override
     elif change["kind"] == "max_children":
         expected["orchestration"] = {"max_children": change["value"]}
+    elif change["kind"] == "reset" and change["mode"] == "profile":
+        from . import profiles
+
+        expected = profiles.switched_config(source, old_config, change["assignments"])
+    elif change["kind"] == "reset" and change["mode"] == "extension":
+        try:
+            expected, roles = user_config._change_extension_config(
+                source, old_config, change["extension_id"], change["enabled"],
+            )
+        except user_config.UserConfigError as error:
+            raise TransactionError(f"User-settings extension change is invalid: {error}", 4) from error
+        if expected == old_config or roles != change["roles"]:
+            raise TransactionError("User-settings extension record does not describe the exact change", 4)
     else:
         try:
             expected, roles, removed = user_config._reset_preferences(
@@ -2126,9 +2220,9 @@ def _settings_manifest_data(target: Path, source: Path, record: dict, old_raw: b
                     4,
                 )
             old_data, new_data = old_manifest.data, new_manifest.data
-            old_entries = {item["path"]: item["sha256"].lower() for item in old_data["managed_files"]}
-            new_entries = {item["path"]: item["sha256"].lower() for item in new_data["managed_files"]}
-            if set(old_entries) != set(expected) or set(new_entries) != set(expected):
+            old_entries, old_blockers = config_apply._manifest_entries(old_manifest, set(expected))
+            new_entries, new_blockers = config_apply._manifest_entries(new_manifest, set(expected))
+            if old_blockers or new_blockers:
                 raise TransactionError("Project user-settings manifest inventory is incomplete or unsupported", 4)
     except TransactionError:
         raise
@@ -2159,17 +2253,25 @@ def _settings_manifest_data(target: Path, source: Path, record: dict, old_raw: b
     return expected, old_entries, new_entries
 
 
-def _settings_rendered_agents(source: Path, record: dict, config: dict) -> dict[str, bytes]:
+def _settings_rendered_agents(source: Path, record: dict, config: dict, *, previous: bool = False) -> dict[str, bytes]:
     from . import user_config
 
     paths = _settings_agent_paths(record)
     if not paths:
         return {}
     try:
-        expected = user_config._global_preference_outputs(source, config)
+        expected = user_config._global_preference_outputs(source, config, canonical=False)
     except (OSError, ValueError, KeyError) as error:
         raise TransactionError(f"Cannot render agents for user-settings recovery: {error}", 4) from error
-    return {relative: expected[relative] for relative in paths}
+    # Keep source CRLF only when the corresponding journal hash authenticates
+    # those exact bytes. All other writes use the installer's LF representation.
+    digest = "old_sha256" if previous else "new_sha256"
+    hashes = {entry["path"]: entry[digest] for entry in record["files"]}
+    return {
+        path: expected[path] if _hash(expected[path]) == hashes[path]
+        else expected[path].replace(b"\r\n", b"\n")
+        for path in paths
+    }
 
 
 def _settings_preflight_max_children_binding(
@@ -2181,11 +2283,8 @@ def _settings_preflight_max_children_binding(
         source, record, preference_old, preference_new,
     )
     try:
-        expected_old = _settings_rendered_agents(source, record, old_config)
-        expected_new = (
-            expected_old if old_config == new_config else
-            _settings_rendered_agents(source, record, new_config)
-        )
+        expected_old = _settings_rendered_agents(source, record, old_config, previous=True)
+        expected_new = _settings_rendered_agents(source, record, new_config)
         _, old_entries, new_entries = _settings_manifest_data(
             target, source, record, manifest_old, manifest_new,
         )
@@ -2197,9 +2296,10 @@ def _settings_preflight_max_children_binding(
         ) from error
 
     changes = {relative: (old, new) for relative, old, new, _ in agent_changes}
-    if set(changes) != set(_settings_agent_paths(record)):
-        raise TransactionError("Max-children preflight does not cover both primary agents", 4)
-    for relative in _settings_agent_paths(record):
+    agent_paths = _settings_agent_paths(record)
+    if set(changes) != set(agent_paths):
+        raise TransactionError("Max-children preflight does not cover the recorded managed agents", 4)
+    for relative in agent_paths:
         old_agent, new_agent = changes[relative]
         if (old_agent is None or old_agent != expected_old[relative]
                 or old_entries.get(relative) != _hash(old_agent)):
@@ -2247,7 +2347,7 @@ def _settings_agent_binding(source: Path, record: dict, old_config: dict, new_co
     agent_paths = _settings_agent_paths(record)
     entries = {entry["path"]: entry for entry in record["files"]}
     if change["kind"] in ("max_children", "reset"):
-        expected_old = _settings_rendered_agents(source, record, old_config)
+        expected_old = _settings_rendered_agents(source, record, old_config, previous=True)
         expected_new = _settings_rendered_agents(source, record, new_config)
         for relative in agent_paths:
             old_agent, new_agent = old_agents.get(relative), new_agents.get(relative)
@@ -2342,6 +2442,14 @@ def _settings_derive_new_agents(source: Path, record: dict, old_config: dict, ne
 def _settings_validate_new_preference(source: Path, record: dict, config: dict) -> None:
     change = record["change"]
     if change["kind"] == "reset":
+        if change["mode"] == "profile":
+            if any(config["overrides"].get(role) != pair for role, pair in change["assignments"].items()):
+                raise TransactionError("Committed profile does not match the selected assignments", 4)
+            return
+        if change["mode"] == "extension":
+            if ((change["extension_id"] in config.get("extensions", [])) != change["enabled"]):
+                raise TransactionError("Committed preferences do not contain the recorded extension state", 4)
+            return
         from . import user_config
 
         try:
@@ -2995,6 +3103,7 @@ def commit_user_config(target: Path, source: Path, lock, scope: str, preference_
             require_backups=required, require_staged=set(managed),
         )
         prepared = True
+        user_config.settings_progress.get()("publishing")
         states = _settings_expected_state(file_map, new=False)
         for relative in managed:
             entry = file_map[relative]
@@ -3028,6 +3137,7 @@ def commit_user_config(target: Path, source: Path, lock, scope: str, preference_
             _settings_commit_preferences(
                 target, source, lock, record, preference_old, preference_new, root_check,
             )
+        user_config.settings_progress.get()("verifying")
         expected = _settings_expected_state(file_map, new=True)
         _settings_inspect(
             target, source, lock, record, record_raw, record_metadata,
@@ -3044,6 +3154,7 @@ def commit_user_config(target: Path, source: Path, lock, scope: str, preference_
         _finish_settings_recovery(marker_path, record)
         return "committed"
     except Exception as error:
+        user_config.settings_progress.get()("recovering")
         if isinstance(error, TransactionUnconfirmed):
             raise
         try:
@@ -3151,6 +3262,21 @@ def recover_global(target: Path, source: Path, *, load_renderer) -> str:
         try:
             os.lstat(target / _SCRATCH)
         except FileNotFoundError:
+            from . import user_config
+
+            preference_path = user_config.config_path("global")
+            marker, _ = _settings_marker_read(preference_path)
+            if marker is not None and marker["state"] == "pending":
+                try:
+                    preference_lock = user_config._acquire_preference_lock(
+                        preference_path, create_parent=False,
+                    )
+                except (source_edit.LockError, OSError) as error:
+                    raise TransactionError(
+                        f"Global recovery cannot acquire the shared preferences lock: {error}",
+                        4 if isinstance(error, source_edit.LockIdentityError) else 3,
+                    ) from error
+                _finish_orphan_settings_recovery(preference_path, target, "global", lock)
             return "no_changes"
         except OSError as error:
             raise TransactionError(f"Cannot inspect global-apply scratch: {error}", 4) from error

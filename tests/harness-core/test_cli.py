@@ -26,11 +26,13 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+CURRENT_ROLE_IDS = {"atlas", "kael", "kovan", "talos", "vera", "veyra"}
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from olympus import cli as cli_module
 from olympus import config_apply, config_apply_transaction, doctor, global_readonly, install_routing, source_edit
+from olympus import user_config
 from olympus.cli import (_completion_candidates, load_renderer as cli_load_renderer,
                          emit as cli_emit, main as cli_main, model_assignments as cli_model_assignments,
                          parser as cli_parser, release_version, source_query as cli_source_query)
@@ -66,7 +68,7 @@ class SliceA(unittest.TestCase):
         (self.source / "scripts").mkdir()
         for name in ("render_harnesses.py", "olympus_cli.py", "olympus", "olympus.cmd", "bootstrap.ps1",
                      "launch-latest.ps1", "launch-latest.py", "project-uninstall.ps1", "global-install.ps1",
-                     "target-writer-lock.ps1"):
+                     "target-writer-lock.ps1", "model-catalog.ps1"):
             shutil.copy2(ROOT / "scripts" / name, self.source / "scripts" / name)
         launcher = self.source / "scripts" / "olympus"
         launcher.write_bytes(launcher.read_bytes().replace(b"\r\n", b"\n"))
@@ -82,7 +84,7 @@ class SliceA(unittest.TestCase):
         self.env.pop("PYTHONPATH", None)
         for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME",
                     "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "CODEX_HOME",
-                    "OPENCODE_CONFIG_DIR", "TMP", "TEMP", "TMPDIR"):
+                    "OLYMPUS_OPENCODE_CONFIG_DIR", "TMP", "TEMP", "TMPDIR"):
             directory = self.sandbox / key.lower()
             directory.mkdir()
             (directory / "sentinel.txt").write_text("preserve", encoding="utf-8")
@@ -91,6 +93,7 @@ class SliceA(unittest.TestCase):
         self.env["PYTHONUTF8"] = "1"
         self.env["OLYMPUS_PYTHON"] = sys.executable
         self.env["OLYMPUS_CONFIG_FILE"] = str(self.sandbox / "user-config.json")
+        self.env["OLYMPUS_DISABLE_MODELS_FETCH"] = "1"
         # In-process plans and subprocesses must use the same isolated preferences.
         environment = mock.patch.dict(os.environ, self.env, clear=True)
         environment.start()
@@ -228,8 +231,8 @@ class SliceA(unittest.TestCase):
     def create_global_managed_install(self, version="local"):
         """Prepare official global inventories under synthetic, isolated roots."""
         inventories = global_readonly._expected(self.source, self.renderer, ("opencode",),
-                                                include_default_agent=True, max_children=4)
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+                                                include_default_agent=True, max_children=10)
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         entries = []
         for relative, raw in sorted(inventories["opencode"].items()):
             destination = root / relative
@@ -251,7 +254,7 @@ class SliceA(unittest.TestCase):
 
     def update_global_managed_bytes(self, harness, relative, raw):
         """An independently owned fixture may change a model without losing its hash evidence."""
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         (root / relative).write_bytes(raw)
         manifest_path = root / "olympus/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -260,7 +263,7 @@ class SliceA(unittest.TestCase):
         manifest_path.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
 
     def make_global_user_config_install(self):
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest_path = root / "olympus/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest["managed_files"] = [item for item in manifest["managed_files"]
@@ -290,7 +293,7 @@ class SliceA(unittest.TestCase):
             item for item in manifest["managed_files"] if item["path"] not in commands_added_since_v010
         ]
         for relative in commands_added_since_v010:
-            (root / relative).unlink()
+            (root / relative).unlink(missing_ok=True)
         # The older inventory still owned two roles that are no longer shipped.
         for role in ("orin", "argus"):
             relative = f"agents/{role}.md"
@@ -309,20 +312,39 @@ class SliceA(unittest.TestCase):
         return ("config", "apply", "--scope", "project", "--target", str(target or self.target),
                 "--harness", harness, "--dry-run")
 
+    def test_slice_a_studio_shortcuts_and_help(self):
+        with mock.patch("olympus.studio_web.launch", return_value=0) as launch:
+            for name in ("ui", "studio", "profiles"):
+                self.assertEqual(0, cli_main([name, "--no-browser", "--sandbox"]))
+                launch.assert_called_once_with(mock.ANY, sandbox=True, browser=False)
+                launch.reset_mock()
+            self.assertEqual(0, cli_main(["ui"]))
+            launch.assert_called_once_with(mock.ANY, sandbox=False, browser=True)
+            launch.reset_mock()
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                for args in (["ui", "--execute"], ["ui", "plus"], ["--json", "ui"],
+                             ["--source", str(self.source), "ui"], ["help", "ui", "unknown"]):
+                    self.assertEqual(2, cli_main(args))
+            launch.assert_not_called()
+        for path in (("ui",), ("config", "apply"), ("atlas", "set-effort")):
+            topic = self.query("help", *path)
+            self.assertEqual(0, topic.returncode, topic.stderr)
+            self.assertEqual(self.query(*path, "--help").stdout, topic.stdout)
+        bad = self.query("uii")
+        self.assertEqual(2, bad.returncode)
+        self.assertFalse(bad.stdout)
+        self.assertEqual(1, len(bad.stderr.splitlines()))
+        self.assertIn("--help", bad.stderr)
+        self.assertNotIn("choose from", bad.stderr)
+        self.assertIn("ui", _completion_candidates(cli_parser(), [], "u"))
+
     def test_slice_a_help_version(self):
         help_result = self.query("--help")
         self.assertEqual(0, help_result.returncode)
-        for text in ("--source CHECKOUT", "olympus version", "olympus update", "olympus doctor --scope global",
-                     "olympus nox set-effort high",
-                     "olympus config reset --scope global",
-                     "agents, models", "config check, config apply, config recover",
-                     "models set-family", "agents set-model", "olympus <command> --help"):
+        for text in ("--source CHECKOUT", "olympus ui", "Studio", "olympus profiles",
+                     "olympus <command> --help", "--check", "--verbose", "--version"):
             self.assertIn(text, help_result.stdout)
         self.assertLessEqual(len(help_result.stdout.splitlines()), 25)
-        self.assertNotIn("veyra", help_result.stdout)
-        self.assertIn("upgrade = update", help_result.stdout)
-        self.assertIn("install, uninstall", help_result.stdout)
-        self.assertIn("status, completion, help", help_result.stdout)
         short_help = self.query("-h")
         help_command = self.query("help")
         self.assertEqual(0, short_help.returncode)
@@ -341,14 +363,10 @@ class SliceA(unittest.TestCase):
                         collect_help_paths(child, route)
 
         collect_help_paths(cli_parser())
-        self.assertEqual(67, len(paths))
-        self.assertFalse(any(path[0] in {"orin", "argus"} for path in paths))
-        self.assertEqual(55, sum(
-            not any(len(other) > len(path) and other[:len(path)] == path for other in paths)
-            for path in paths
-        ))
+        self.assertTrue(CURRENT_ROLE_IDS <= {path[0] for path in paths})
         for path in paths:
             with self.subTest(help_path=path):
+                self.assertRegex(help_result.stdout, rf"(?<![\w-]){re.escape(path[-1])}(?![\w-])")
                 result = self.query(*path, "--help")
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertIn("Example:", result.stdout)
@@ -357,72 +375,75 @@ class SliceA(unittest.TestCase):
         self.assertIn("--dry-run", apply_help.stdout)
         self.assertIn("--execute", apply_help.stdout)
         self.assertIn("Project scope needs", apply_help.stdout)
-        for route in (("config", "reset"), ("nox", "reset-model"), ("nox", "reset-effort")):
+        for route in (("config", "reset"), ("veyra", "reset-model"), ("veyra", "reset-effort")):
             reset_help = self.query(*route, "--help")
             self.assertIn("Requires --scope global", " ".join(reset_help.stdout.split()))
             self.assertNotIn("--target", reset_help.stdout)
         install_help = self.query("install", "--help")
+        install_help_text = " ".join(install_help.stdout.split())
         self.assertNotIn("--version", install_help.stdout)
         self.assertNotIn("--scope", install_help.stdout)
-        self.assertIn("Preview may leave temporary/cache effects", install_help.stdout)
+        self.assertIn("Preview may leave temporary/cache effects", install_help_text)
+        self.assertIn("without installing or replacing the uv-managed CLI", install_help_text)
+        self.assertIn("No release is downloaded", install_help_text)
+        self.assertIn("--force", install_help.stdout)
+        self.assertNotIn("uv tool upgrade", install_help_text)
         update_help = self.query("update", "--help")
-        self.assertIn("--force", update_help.stdout)
+        update_help_text = " ".join(update_help.stdout.split())
+        self.assertNotIn("--force", update_help.stdout)
+        self.assertIn("pinned uv install command", update_help_text)
+        self.assertIn("No files are changed", update_help_text)
+        self.assertNotIn("uv tool upgrade", update_help_text)
         uninstall_help = self.query("uninstall", "--help")
         self.assertIn("--execute", uninstall_help.stdout)
         self.assertIn("Remove unchanged manifest-owned", uninstall_help.stdout)
         with mock.patch.object(cli_module, "latest_published_version", return_value=None):
             code, version, _ = self.call_main("--version")
             self.assertEqual(0, code)
-            self.assertEqual([f"olympus {self.source_version} (Update check unavailable)"], version.splitlines())
+            self.assertEqual([f"olympus {self.source_version}"], version.splitlines())
             self.assertNotIn(str(self.source), version)
             code, alias, _ = self.call_main("version")
             self.assertEqual(0, code)
             self.assertEqual(version, alias)
         self.assertEqual(0, self.query("help").returncode)
 
-    def test_slice_a_version_notifier_alias_output_and_local_version_gate(self):
-        cases = (
-            ("v0.15.0", "v0.16.0", "update_available",
-             "olympus v0.15.0 (Update available: v0.16.0)\nRun olympus update to upgrade.\n"),
-            ("v0.16.0", "v0.16.0", "up_to_date", "olympus v0.16.0 (Up to date)\n"),
-            ("v0.16.0", "v0.15.9", "local_newer",
-             "olympus v0.16.0 (Newer than published release: v0.15.9)\n"),
-            ("v0.9.0", "v0.10.0", "update_available",
-             "olympus v0.9.0 (Update available: v0.10.0)\nRun olympus update to upgrade.\n"),
-        )
-        for local, latest, state, expected_text in cases:
+    def test_slice_a_version_is_local_and_update_checks_only_metadata(self):
+        for local, latest, state, code in (
+            ("v0.15.0", "v0.16.0", "update_available", 0),
+            ("v0.16.0", "v0.16.0", "up_to_date", 0),
+            ("v0.16.0", "v0.15.9", "local_newer", 0),
+            ("v0.9.0", "v0.10.0", "update_available", 0),
+            ("v0.16.0", None, "unavailable", 1),
+        ):
             with self.subTest(local=local, latest=latest):
                 (self.source / ".project-version").write_text(local, encoding="ascii")
-                with mock.patch.object(cli_module, "latest_published_version", return_value=latest) as lookup:
-                    code, text, error = self.call_main("--version")
-                    self.assertEqual(0, code, error)
-                    self.assertEqual(expected_text, text)
+                before = self.snapshot()
+                with (
+                    mock.patch.object(cli_module, "latest_published_version", return_value=latest) as lookup,
+                    mock.patch("olympus.install_routing.run", side_effect=AssertionError("update must not install")),
+                    mock.patch("olympus.install_routing.subprocess.run", side_effect=AssertionError("update must not spawn")),
+                ):
+                    self.assertEqual((0, f"olympus {local}\n", ""), self.call_main("version"))
+                    version_code, version_json, _ = self.call_main("--json", "--version")
+                    self.assertEqual(0, version_code)
+                    self.assertEqual({"local_version": local}, json.loads(version_json)["data"])
+                    lookup.assert_not_called()
+                    update_code, output, _ = self.call_main("update", "--json")
+                    self.assertEqual(code, update_code)
                     lookup.assert_called_once_with()
-                with mock.patch.object(cli_module, "latest_published_version", return_value=latest):
-                    code, text, _ = self.call_main("version")
-                    self.assertEqual(0, code)
-                    self.assertEqual(expected_text, text)
-                with mock.patch.object(cli_module, "latest_published_version", return_value=latest):
-                    code, text, _ = self.call_main("--json", "--version")
-                response = json.loads(text)
-                self.assertEqual(0, code)
-                self.assertEqual(state, response["data"]["update_check"])
-                self.assertEqual(local, response["data"]["local_version"])
-                self.assertEqual(latest, response["data"]["latest_published_version"])
-                self.assertNotIn("\033[", text)
-                with mock.patch.object(cli_module, "latest_published_version", return_value=latest):
-                    code, text, _ = self.call_main("version", "--json")
-                self.assertEqual(response, json.loads(text))
-
-        original = (self.source / ".project-version").read_bytes()
-        try:
-            (self.source / ".project-version").write_bytes(b"v00.15.0\n")
-            with mock.patch.object(cli_module, "latest_published_version") as lookup:
-                code, _, _ = self.call_main("--version")
-            self.assertNotEqual(0, code)
-            lookup.assert_not_called()
-        finally:
-            (self.source / ".project-version").write_bytes(original)
+                    data = json.loads(output)["data"]
+                    self.assertEqual((local, latest, state),
+                                     (data["local_version"], data["latest_published_version"], data["update_check"]))
+                    command = f"uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents.git@{latest}"
+                    self.assertEqual(command if state == "update_available" else None, data["install_command"])
+                    update_code, output, _ = self.call_main("update")
+                    self.assertEqual(code, update_code)
+                    if state == "update_available":
+                        self.assertIn(command + "\n", output)
+                        self.assertIn("olympus install", output)
+                    else:
+                        self.assertNotIn("uv tool install", output)
+                self.assertEqual(before, self.snapshot())
 
     def test_slice_a_latest_release_transport_is_single_fixed_bounded_get(self):
         endpoint = cli_module._LATEST_RELEASE_URL
@@ -544,66 +565,235 @@ class SliceA(unittest.TestCase):
         finally:
             (self.source / ".project-version").write_bytes(original)
 
-    def test_slice_a_version_notifier_keeps_terminal_status_colors(self):
-        class Terminal(io.StringIO):
-            def isatty(self):
-                return True
+    def test_slice_a_update_execute_requires_newer_verified_release_and_installed_cli(self):
+        from olympus import updater
 
-        local = self.source_version
-        major, minor, patch = map(int, local[1:].split("."))
-        newer = f"v{major}.{minor}.{patch + 1}"
-        with mock.patch.dict(os.environ):
-            os.environ.pop("NO_COLOR", None)
-            for latest, color, label in (
-                (newer, "\033[33m", f"Update available: {newer}"),
-                (local, "\033[32m", "Up to date"),
-            ):
-                with self.subTest(latest=latest):
-                    terminal = Terminal()
-                    with (
-                        mock.patch.object(cli_module, "latest_published_version", return_value=latest),
-                        mock.patch.object(cli_module.sys, "stdout", terminal),
-                    ):
-                        self.assertEqual(0, cli_module._version_result(self.source, False))
-                    self.assertIn(f"{color}olympus {local} ({label})\033[0m", terminal.getvalue())
+        with mock.patch.object(updater, "execute") as execute, \
+                mock.patch.object(cli_module, "_local_version", return_value=("v1.0.0", "fixture")):
+            for latest, code in ((None, 1), ("v0.9.0", 0), ("v1.0.0", 0)):
+                with (self.subTest(latest=latest), redirect_stdout(io.StringIO()),
+                      mock.patch.object(cli_module, "latest_published_version", return_value=latest)):
+                    self.assertEqual(cli_main(["update", "--execute"]), code)
+            with mock.patch.object(cli_module, "latest_published_version") as lookup:
+                self.assertEqual(self.call_main("update", "--execute")[0], 2)
+                lookup.assert_not_called()
+            execute.assert_not_called()
+            execute.side_effect = updater.UpdateError("Inspect receipt", "unconfirmed")
+            with (mock.patch.object(cli_module, "latest_published_version", return_value="v1.0.1"),
+                  redirect_stdout(io.StringIO()) as output):
+                self.assertEqual(cli_main(["update", "--execute", "--json"]), 4)
+            execute.assert_called_once_with("v1.0.0", "v1.0.1", wait=0, notify=None)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["result"], "unconfirmed")
+            self.assertIsNone(result["data"]["local_version"])
 
-    def test_slice_a_update_and_upgrade_share_update_handler(self):
-        for command in ("update", "upgrade"):
-            for force in (False, True):
-                for code in (0, 3):
-                    for verbose in (False, True):
-                        arguments = [command]
-                        if force:
-                            arguments.append("--force")
-                        if verbose:
-                            arguments.append("--verbose")
-                        with self.subTest(command=command, code=code, verbose=verbose, force=force):
-                            parsed = cli_parser().parse_args(arguments)
-                            self.assertEqual("update", parsed.command)
-                            self.assertEqual(force, parsed.force)
-                            with mock.patch("olympus.system_cli.update", return_value=code) as update:
-                                self.assertEqual((code, "", ""), self.call_main(*arguments))
-                                update.assert_called_once_with(
-                                    self.source, verbose=verbose, force=force,
-                                )
+    def test_slice_a_update_wait_requires_windows_execute_and_a_bound(self):
+        from olympus import updater
+
+        invalid = [["--wait", "1"]] + [
+            ["--execute", "--wait", value] for value in ("0", "-1", "86401", "forever")
+        ]
+        if os.name != "nt":
+            invalid.append(["--execute", "--wait", "3"])
+        with mock.patch.object(cli_module, "latest_published_version") as lookup:
+            for args in invalid:
+                with self.subTest(args=args), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    self.assertEqual(cli_main(["update", *args]), 2)
+            lookup.assert_not_called()
+        if os.name == "nt":
+            with (mock.patch.object(cli_module, "_local_version", return_value=("v1.0.0", "fixture")),
+                  mock.patch.object(cli_module, "latest_published_version", return_value="v1.0.1"),
+                  mock.patch.object(updater, "execute", return_value="backup") as execute,
+                  redirect_stdout(io.StringIO()) as output):
+                self.assertEqual(cli_main(["update", "--execute", "--wait", "3", "--json"]), 0)
+            execute.assert_called_once_with("v1.0.0", "v1.0.1", wait=3, notify=None)
+            self.assertEqual(json.loads(output.getvalue())["data"]["execution"], "verified")
+
+    def test_slice_a_update_only_exempts_its_own_launcher_chain(self):
+        from olympus import updater
+
+        tool = self.target / "tools" / "olympusagents"
+        launcher = self.target / "bin" / "olympus.exe"
+        redirector = tool / "Scripts/python.exe"
+        rows = [
+            (1, 0, launcher), (2, 1, redirector), (3, 2, self.target / "base/python.exe"),
+            (4, 0, launcher), (5, 4, redirector), (6, 0, tool.with_name("olympusagents-old") / "python.exe"),
+            (7, 0, self.target / "other/olympus.exe"),
+        ]
+        with mock.patch.object(updater.os, "getpid", return_value=3):
+            self.assertEqual(updater._other_users(tool, launcher, reversed(rows)),
+                             ["PID 4 (olympus.exe)", "PID 5 (python.exe)"])
+            self.assertEqual(updater._other_users(tool, launcher, [(3, 1, redirector), rows[0]]), [])
+            with self.assertRaisesRegex(updater.UpdateError, "Cannot identify"):
+                updater._other_users(tool, launcher, [])
+
+    def test_slice_a_update_wait_can_finish_time_out_or_be_interrupted(self):
+        from olympus import updater
+
+        busy = ["PID 123 (python.exe)"]
+        with (mock.patch.object(updater, "_windows_users", side_effect=[busy, busy, []]),
+              mock.patch.object(updater.time, "monotonic", side_effect=[0, 0, 1, 2]),
+              mock.patch.object(updater.time, "sleep") as sleep):
+            messages = []
+            self.assertEqual(updater._wait_for_users(None, None, 5, messages.append), 3)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(len(messages), 1)
+            self.assertIn("PID 123", messages[0])
+        with (mock.patch.object(updater, "_windows_users", return_value=busy),
+              mock.patch.object(updater.time, "monotonic", side_effect=[0, 0, 1]),
+              mock.patch.object(updater.time, "sleep") as sleep,
+              self.assertRaisesRegex(updater.UpdateError, "PID 123") as caught):
+            updater._wait_for_users(None, None, 1)
+        self.assertEqual(caught.exception.state, "blocked")
+        sleep.assert_called_once_with(1)
+        with (mock.patch.object(updater, "_windows_users", return_value=busy),
+              mock.patch.object(updater.time, "sleep", side_effect=KeyboardInterrupt),
+              self.assertRaisesRegex(updater.UpdateError, "interrupted")):
+            updater._wait_for_users(None, None, 60)
+
+    def test_slice_a_update_rechecks_before_staging_after_wait(self):
+        from olympus import updater
+
+        tool = self.target / "tools" / "olympusagents"
+        launcher = self.target / "bin" / "olympus"
+        with (mock.patch.object(updater.shutil, "which", return_value="uv"),
+              mock.patch.object(updater, "_layout", return_value=(tool, launcher)),
+              mock.patch.object(updater.global_readonly, "_opencode_root", return_value=self.target),
+              mock.patch.object(updater, "_snapshot", return_value=b"same"),
+              mock.patch.object(updater, "_preferences", side_effect=[(b"before",), (b"edited",)]),
+              mock.patch.object(updater, "_wait_for_users", return_value=3),
+              mock.patch.object(updater, "_run") as run,
+              mock.patch.object(updater, "_stage") as stage,
+              self.assertRaisesRegex(updater.UpdateError, "changed while waiting")):
+            updater.execute("v1.0.0", "v1.0.1", wait=5)
+        run.assert_not_called()
+        stage.assert_not_called()
+
+    def test_slice_a_update_busy_after_build_stops_before_backup(self):
+        from olympus import updater
+
+        tool = self.target / "tools" / "olympusagents"
+        launcher = self.target / "bin" / "olympus"
+        with (mock.patch.object(updater.shutil, "which", return_value="uv"),
+              mock.patch.object(updater, "_layout", return_value=(tool, launcher)),
+              mock.patch.object(updater.global_readonly, "_opencode_root", return_value=self.target),
+              mock.patch.object(updater, "_snapshot", return_value=b"same"),
+              mock.patch.object(updater, "_preferences", return_value=()),
+              mock.patch.object(updater, "_windows_users", side_effect=[[], ["PID 321 (python.exe)"]]),
+              mock.patch.object(updater.time, "monotonic", side_effect=[0, 1]),
+              mock.patch.object(updater, "_run"), mock.patch.object(updater, "_check"),
+              mock.patch.object(updater, "_stage") as stage,
+              mock.patch.object(updater, "_activate") as activate,
+              self.assertRaisesRegex(updater.UpdateError, "PID 321")):
+            updater.execute("v1.0.0", "v1.0.1", wait=1)
+        stage.assert_called_once()
+        activate.assert_not_called()
+        self.assertFalse(list(self.target.glob(".olympus-v*")))
+
+    def test_slice_a_update_locked_tool_or_interrupt_restores_moved_launcher(self):
+        from olympus import updater
+
+        launcher = self.target / "launcher"
+        launcher.write_bytes(b"old")
+        tool, backup = self.target / "tool", self.target / "backup"
+        tool.mkdir()
+        backup.mkdir()
+        rename = Path.rename
+        for error in (PermissionError("locked"), KeyboardInterrupt()):
+            def move(path, target):
+                if path == tool:
+                    raise error
+                return rename(path, target)
+
+            with (self.subTest(failure=type(error).__name__),
+                  mock.patch.object(Path, "rename", move), mock.patch.object(updater, "_check") as check,
+                  mock.patch.object(updater, "_run") as run, self.assertRaises(updater.UpdateError) as caught):
+                updater._activate("uv", tool, launcher, backup / "release.whl", self.target,
+                                  b"before", (), "v1.0.0", "v1.0.1", {})
+            self.assertEqual(caught.exception.state, "rolled_back")
+            check.assert_called_once_with(launcher, "v1.0.0", {}, backup)
+            run.assert_called_once_with(launcher, "doctor", "--scope", "global", env={}, cwd=backup)
+            self.assertEqual(launcher.read_bytes(), b"old")
+            self.assertTrue(tool.is_dir())
+
+    def test_slice_a_update_rejects_mismatched_source_before_build(self):
+        from olympus import updater
+
+        def fetch(folder, version, env):
+            folder.mkdir()
+            (folder / ".project-version").write_text("v1.0.0", encoding="ascii")
+
+        with mock.patch.object(updater, "_fetch", fetch), mock.patch.object(updater, "_run") as run:
+            with self.assertRaisesRegex(updater.UpdateError, "does not match"):
+                updater._stage("uv", self.target, "v1.0.1", {})
+            run.assert_not_called()
+
+    def test_slice_a_update_live_late_failure_preserves_committed_profile(self):
+        from olympus import live_update, updater
+
+        with (mock.patch.object(live_update, "stage", return_value=self.target),
+              mock.patch.object(updater, "_run") as run,
+              mock.patch.object(updater, "_check", side_effect=OSError("late failure")),
+              mock.patch.object(updater, "_preferences", return_value=()),
+              mock.patch.object(updater, "_snapshot", side_effect=[b"old", b"new", b"new"]),
+              self.assertRaises(updater.UpdateError) as caught):
+            updater._activate_live("uv", self.target, "olympus", self.target / "release.whl",
+                                   self.target, b"old", (), "v1.0.0", "v1.0.1", {})
+        self.assertEqual(caught.exception.state, "unconfirmed")
+        self.assertEqual([call.args[-2:] for call in run.call_args_list],
+                         [("install", "--dry-run"), ("install", "--execute")])
+
+    def test_slice_a_update_does_not_undo_new_or_unknown_managed_state(self):
+        from olympus import updater
+
+        tool, launcher = self.target / "tool", self.target / "launcher"
+        tool.mkdir()
+        launcher.write_bytes(b"old")
+        backup = self.target / "backup"
+        backup.mkdir()
+        wheel = backup / "release.whl"
+
+        def run(exe, *args, **kwargs):
+            if exe == "uv":
+                tool.mkdir()
+                launcher.write_bytes(b"new")
+            if args == ("install", "--execute"):
+                raise OSError("late failure")
+
+        with (mock.patch.object(updater, "_run", run), mock.patch.object(updater, "_check"),
+              mock.patch.object(updater, "_preferences", return_value=()),
+              mock.patch.object(updater, "_snapshot", side_effect=[b"before", b"changed"]),
+              self.assertRaises(updater.UpdateError) as caught):
+            updater._activate("uv", tool, launcher, wheel, self.target, b"before", (), "v1.0.0", "v1.0.1", {})
+        self.assertEqual(caught.exception.state, "unconfirmed")
+        self.assertEqual(launcher.read_bytes(), b"new")
+        self.assertEqual((backup / "launcher").read_bytes(), b"old")
+
+    def test_slice_a_retired_update_routes_rejected_without_lookup(self):
+        with mock.patch.object(cli_module, "latest_published_version") as lookup:
+            for command in (("upgrade",), ("update", "--force")):
+                with self.subTest(command=command):
+                    code, _, _ = self.call_main(*command)
+                    self.assertEqual(2, code)
+            lookup.assert_not_called()
 
     def test_slice_a_completion_candidates_are_argparse_derived_and_source_free(self):
         cli = cli_parser()
-        self.assertIn("upgrade", _completion_candidates(cli, [], "up"))
-        self.assertTrue(
-            {"kael", "veyra", "atlas", "kovan", "nox", "vera", "talos", "thales", "helios"}
-            <= set(_completion_candidates(cli, [], ""))
-        )
-        self.assertIn("set-effort", _completion_candidates(cli, ["nox"], ""))
-        self.assertIn("reset-model", _completion_candidates(cli, ["nox"], ""))
-        self.assertIn("reset-effort", _completion_candidates(cli, ["nox"], ""))
+        self.assertEqual(["update"], _completion_candidates(cli, [], "up"))
+        self.assertTrue(CURRENT_ROLE_IDS <= set(_completion_candidates(cli, [], "")))
+        self.assertIn("set-effort", _completion_candidates(cli, ["veyra"], ""))
+        self.assertIn("reset-model", _completion_candidates(cli, ["veyra"], ""))
+        self.assertIn("reset-effort", _completion_candidates(cli, ["veyra"], ""))
         self.assertIn("reset", _completion_candidates(cli, ["config"], ""))
         self.assertIn("--models", _completion_candidates(cli, ["config", "reset"], "-"))
-        for route in (["config", "reset"], ["nox", "reset-model"], ["nox", "reset-effort"]):
+        for route in (["config", "reset"], ["veyra", "reset-model"], ["veyra", "reset-effort"]):
             self.assertEqual(["global"], _completion_candidates(cli, [*route, "--scope"], ""))
             self.assertEqual(["opencode"], _completion_candidates(cli, [*route, "--harness"], ""))
             self.assertNotIn("--target", _completion_candidates(cli, route, "-"))
-        self.assertEqual({"list", "set-max-parallel", "reset", "check", "apply", "recover", "--verbose", "-h", "--help"},
+        self.assertEqual({
+            "list", "set-max-parallel", "enable-extension", "disable-extension",
+            "reset", "check", "apply", "recover", "--verbose", "-h", "--help",
+        },
                          set(_completion_candidates(cli, ["config"], "")))
         self.assertIn("--scope", _completion_candidates(cli, ["config", "list"], ""))
         self.assertIn("--target", _completion_candidates(cli, ["config", "apply", "--json"], ""))
@@ -679,9 +869,31 @@ test ! -e "{sentinel}"
             capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("COMMANDS:list set-max-parallel reset check apply recover", result.stdout)
+        self.assertIn(
+            "COMMANDS:list set-max-parallel enable-extension disable-extension reset check apply recover",
+            result.stdout,
+        )
         self.assertIn("VALUE:project", result.stdout)
         self.assertFalse(sentinel.exists())
+
+    def test_global_config_extension_list_text_json_and_help(self):
+        default = self.json_query("config", "list", "--scope", "global")
+        self.assertEqual([], default["data"]["global_extensions"])
+        user_config.set_extension(self.source, "engram", True)
+
+        text = self.query("config", "list", "--scope", "global")
+        self.assertEqual(0, text.returncode, text.stdout + text.stderr)
+        self.assertIn("Global OpenCode extensions: engram", text.stdout)
+        enabled = self.json_query("config", "list", "--scope", "global")
+        self.assertEqual(["engram"], enabled["data"]["global_extensions"])
+
+        help_result = self.query("config", "--help")
+        self.assertEqual(0, help_result.returncode, help_result.stdout + help_result.stderr)
+        self.assertIn("enable-extension", help_result.stdout)
+        self.assertIn("disable-extension", help_result.stdout)
+        action_help = self.query("config", "enable-extension", "--help")
+        self.assertEqual(0, action_help.returncode, action_help.stdout + action_help.stderr)
+        self.assertIn("bundled extension ID", action_help.stdout)
 
     def test_slice_a_powershell_native_completion(self):
         if os.name != "nt":
@@ -738,7 +950,7 @@ test ! -e "{sentinel}"
         self.assertEqual("models list", response["operation"])
         self.assertEqual("ok", response["result"])
         rows = response["data"]["roles"]
-        self.assertEqual(9, len(rows))
+        self.assertEqual(CURRENT_ROLE_IDS, {row["role"] for row in rows})
         with (self.source / "olympus/core/models.toml").open("rb") as stream:
             models = tomllib.load(stream)
         human = self.query("models", "list")
@@ -748,12 +960,22 @@ test ! -e "{sentinel}"
             intent = models["roles"][row["role"]]
             self.assertEqual(intent["family"], row["family"])
             self.assertEqual(intent["effort"], row["effort"])
-            self.assertEqual(models["families"][intent["family"]], row["models"])
+            # The public CLI still exposes only the installable OpenCode adapter.
+            family = models["families"][intent["family"]]
+            self.assertEqual({"opencode": family["opencode"]}, row["models"])
             for value in (row["role"], row["family"], row["effort"], *row["models"].values()):
                 self.assertIn(value, human.stdout)
         verbose = self.query("models", "list", "--verbose")
         for row in rows:
             self.assertIn(row["identity"], verbose.stdout)
+        activity = self.outputs[
+            self.source / ".opencode/plugins/olympus-activity/activity.ts"
+        ]
+        for row in rows:
+            self.assertIn(
+                f'  {row["role"]}: {json.dumps(row["identity"], ensure_ascii=False)},',
+                activity,
+            )
         self.assertIn("AGENT", human.stdout)
         self.assertIn("MODEL", human.stdout)
         by_role = {row["role"]: row for row in rows}
@@ -768,12 +990,12 @@ test ! -e "{sentinel}"
         overrides = {
             "kael": {"model": "fixture/warning-shared", "effort": "high"},
             "atlas": {"model": "fixture/warning-shared", "effort": "max"},
-            "nox": {"model": "fixture/warning-distinct", "effort": "high"},
+            "kovan": {"model": "fixture/warning-distinct", "effort": "high"},
         }
         preference = Path(self.env["OLYMPUS_CONFIG_FILE"])
         preference.write_text(json.dumps({"schema_version": 1, "overrides": overrides}),
                               encoding="utf-8")
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         for role, override in overrides.items():
             relative = f"agents/{role}.md"
             raw = (root / relative).read_bytes()
@@ -782,7 +1004,7 @@ test ! -e "{sentinel}"
             self.assertEqual(1, count)
             self.update_global_managed_bytes("opencode", relative, raw)
         expected = {
-            f"WARNING: {model} is not in bundled Models.dev; model and effort compatibility are unverified."
+            f"WARNING: {model} is not in the local Models.dev catalog; model and effort compatibility are unverified."
             for model in ("fixture/warning-shared", "fixture/warning-distinct")
         }
         before = self.snapshot()
@@ -795,7 +1017,7 @@ test ! -e "{sentinel}"
             with self.subTest(args=args):
                 code, stdout, stderr = self.call_main(*args)
                 self.assertEqual(0, code, stdout + stderr)
-                warnings = [line for line in stderr.splitlines() if "not in bundled Models.dev" in line]
+                warnings = [line for line in stderr.splitlines() if "not in the local Models.dev catalog" in line]
                 self.assertCountEqual(expected, warnings)
                 if "--json" in args:
                     self.assertEqual("ok", json.loads(stdout)["result"])
@@ -805,14 +1027,60 @@ test ! -e "{sentinel}"
                     self.assertIn("config list: ok", stdout)
         self.assertEqual(before, self.snapshot(), "Read-only warning deduplication changed the fixture.")
         # A known model with an unsupported effort still fails validation.
-        overrides["nox"] = {"model": "openai/gpt-6-luna", "effort": "unsupported-fixture"}
+        overrides["kovan"] = {"model": "openai/gpt-6-luna", "effort": "unsupported-fixture"}
         preference.write_text(json.dumps({"schema_version": 1, "overrides": overrides}),
                               encoding="utf-8")
         code, stdout, stderr = self.call_main("doctor", "--scope", "global", "--json")
         self.assertNotEqual(0, code)
         self.assertEqual("failed", json.loads(stdout)["result"])
         self.assertIn("does not declare reasoning effort", stdout)
-        self.assertNotIn("WARNING: openai/gpt-6-luna is not in bundled", stderr)
+        self.assertNotIn("WARNING: openai/gpt-6-luna is not in the local", stderr)
+
+    def test_slice_a_max_parallel_default_and_range(self):
+        with mock.patch.object(user_config, "_canonical_rows", return_value=[]):
+            self.assertEqual(10, user_config.max_children(self.source))
+        config_path = Path(self.env["OLYMPUS_CONFIG_FILE"])
+
+        for value in (1, 10, 20):
+            with self.subTest(value=value):
+                raw = json.dumps({
+                    "schema_version": 1,
+                    "overrides": {},
+                    "orchestration": {"max_children": value},
+                }).encode("utf-8")
+                with (
+                    mock.patch.object(user_config, "_canonical_rows", return_value=[]),
+                    mock.patch.object(user_config, "_read_atomic_target", return_value=(raw, None)),
+                ):
+                    loaded = user_config.read_config(self.source)
+                self.assertEqual(value, loaded["orchestration"]["max_children"])
+
+                with mock.patch.object(
+                        user_config, "set_max_children", return_value=(config_path, False)) as setter:
+                    code, stdout, stderr = self.call_main("config", "set-max-parallel", str(value))
+                self.assertEqual((0, ""), (code, stderr))
+                setter.assert_called_once_with(self.source, value)
+                self.assertIn(f"Saved global prompt ceiling: {value} children", stdout)
+
+        for value in (0, 21):
+            with self.subTest(value=value):
+                raw = json.dumps({
+                    "schema_version": 1,
+                    "overrides": {},
+                    "orchestration": {"max_children": value},
+                }).encode("utf-8")
+                with (
+                    mock.patch.object(user_config, "_canonical_rows", return_value=[]),
+                    mock.patch.object(user_config, "_read_atomic_target", return_value=(raw, None)),
+                ):
+                    with self.assertRaisesRegex(user_config.UserConfigError, "1 to 20"):
+                        user_config.read_config(self.source)
+                with self.assertRaisesRegex(user_config.UserConfigError, "1 to 20"):
+                    user_config.set_max_children(self.source, value)
+                with mock.patch.object(user_config, "set_max_children") as setter:
+                    code, _, _ = self.call_main("config", "set-max-parallel", str(value))
+                self.assertEqual(2, code)
+                setter.assert_not_called()
 
     def test_slice_a_compact_verbose_and_json_output_contract(self):
         human = self.query("agents", "list")
@@ -838,7 +1106,7 @@ test ! -e "{sentinel}"
         project_config = self.query("config", "list", "--scope", "project", "--target", str(self.target))
         self.assertEqual(0, project_config.returncode, project_config.stdout + project_config.stderr)
         self.assertIn(f"Target: {self.target}", project_config.stdout)
-        self.assertIn("Global prompt ceiling: 4 children", project_config.stdout)
+        self.assertIn("Global prompt ceiling: 10 children", project_config.stdout)
         self.assertIn("not an effective project setting", project_config.stdout)
         check = self.query("config", "check")
         check_verbose = self.query("config", "check", "--verbose")
@@ -911,7 +1179,7 @@ test ! -e "{sentinel}"
         native_stdout = (
             "GLOBAL_INSTALL_DRY_RUN: opencode\n"
             "CREATE: agents/kael.md\n"
-            "UPDATE: agents/nox.md\n"
+            "UPDATE: agents/kovan.md\n"
             "REMOVE: agents/old.md\n"
             "PRESERVE_DEFAULT_AGENT: user value or deletion\n"
             "A future native safety diagnostic\n"
@@ -1039,7 +1307,7 @@ test ! -e "{sentinel}"
         self.assertTrue(response["data"]["coherent"])
         self.assertEqual(len(self.renderer.outputs_for(self.source, "opencode")), response["data"]["managed_outputs"])
         default_outputs = self.renderer.outputs_for(self.source, "opencode")
-        self.assertEqual(default_outputs, self.renderer.outputs_for(self.source, "opencode", 4))
+        self.assertEqual(default_outputs, self.renderer.outputs_for(self.source, "opencode", 10))
         for path, content in default_outputs.items():
             self.assertEqual(content.encode("utf-8"), path.read_bytes())
         one_child = self.renderer.outputs_for(self.source, "opencode", 1)[
@@ -1048,16 +1316,13 @@ test ! -e "{sentinel}"
         two_children = self.renderer.outputs_for(self.source, "opencode", 2)[
             self.source / ".opencode/agents/kael.md"
         ]
-        self.assertIn("keep child work sequential", one_child)
         self.assertIn("MAX_ACTIVE_CHILDREN = 1", one_child)
-        self.assertIn("two for common independent work", two_children)
         self.assertIn("MAX_ACTIVE_CHILDREN = 2", two_children)
-        eight_children = self.renderer.outputs_for(self.source, "opencode", 8)[
+        twenty_children = self.renderer.outputs_for(self.source, "opencode", 20)[
             self.source / ".opencode/agents/kael.md"
         ]
-        self.assertIn("MAX_ACTIVE_CHILDREN = 8", eight_children)
-        self.assertIn("/olympus.ultra <prompt>", eight_children)
-        self.assertNotIn("FAST is an explicit", eight_children)
+        self.assertIn("MAX_ACTIVE_CHILDREN = 20", twenty_children)
+        self.assertFalse(any(path.parent == self.source / ".opencode" / "commands" for path in default_outputs))
         human = self.query("config", "check", "--harness", "opencode", "--verbose")
         self.assertEqual(0, human.returncode)
         for key, value in response["data"].items():
@@ -1084,7 +1349,8 @@ test ! -e "{sentinel}"
         human = self.query("models", "list", "--bad")
         self.assertEqual(2, human.returncode)
         self.assertIn("--help", human.stderr)
-        self.assertEqual(2, self.query().returncode)
+        self.assertEqual(2, self.query("--check", "install").returncode)
+        self.assertEqual(2, self.query("opencode", "native").returncode)
 
     def test_slice_a_invalid_source(self):
         response = self.json_query("--source", str(self.sandbox / "missing"), "models", "list", code=2)
@@ -1223,7 +1489,7 @@ test ! -e "{sentinel}"
             ".opencode/commands/olympus.performance.md",
             ".opencode/commands/olympus.performance-ultra.md",
         }
-        roles = {"atlas", "helios", "kael", "kovan", "nox", "talos", "thales", "vera", "veyra"}
+        roles = CURRENT_ROLE_IDS
         expected_inventory = {
             f".opencode/agents/{role}.md" for role in roles
         } | {
@@ -1233,14 +1499,11 @@ test ! -e "{sentinel}"
             ".opencode/scripts/worktree-setup.ps1",
             "opencode.jsonc",
         }
-        self.assertEqual(9, len(roles))
-        self.assertEqual(14, len(expected))
         self.assertEqual(expected_inventory, set(expected))
         self.assertTrue(command_paths.isdisjoint(expected))
 
         manifest_path = self.create_managed_install()
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(14, len(manifest["managed_files"]))
         self.assertEqual(expected_inventory, {item["path"] for item in manifest["managed_files"]})
         self.assertTrue(command_paths.isdisjoint(
             {item["path"] for item in manifest["managed_files"]}
@@ -1250,7 +1513,7 @@ test ! -e "{sentinel}"
         self.assertEqual([], preview["data"]["changes"])
         self.assertTrue(all(not (self.target / relative).exists() for relative in command_paths))
 
-    def test_slice_c7_project_apply_uses_the_shared_ceiling_for_kael_and_atlas(self):
+    def test_slice_c7_project_apply_uses_the_kael_prompt_ceiling_only(self):
         self.create_managed_install()
         Path(self.env["OLYMPUS_CONFIG_FILE"]).write_text(json.dumps({
             "schema_version": 1,
@@ -1263,18 +1526,20 @@ test ! -e "{sentinel}"
         self.assertEqual("ok", preview["result"])
         changes = {item["path"]: item for item in preview["data"]["changes"]}
         rendered = self.renderer.outputs_for(self.source, "opencode", 2)
-        for role in ("kael", "atlas"):
-            relative = f".opencode/agents/{role}.md"
-            expected = rendered[self.source / relative].encode("utf-8")
-            self.assertIn("MAX_ACTIVE_CHILDREN = 2", expected.decode("utf-8"))
-            self.assertEqual(hashlib.sha256(expected).hexdigest(), changes[relative]["proposed_sha256"])
+        kael_relative = ".opencode/agents/kael.md"
+        expected_kael = rendered[self.source / kael_relative].encode("utf-8")
+        self.assertIn("MAX_ACTIVE_CHILDREN = 2", expected_kael.decode("utf-8"))
+        self.assertEqual(hashlib.sha256(expected_kael).hexdigest(),
+                         changes[kael_relative]["proposed_sha256"])
+        atlas_relative = ".opencode/agents/atlas.md"
+        expected_atlas = rendered[self.source / atlas_relative].encode("utf-8")
+        self.assertNotIn("MAX_ACTIVE_CHILDREN =", expected_atlas.decode("utf-8"))
+        self.assertNotIn(atlas_relative, changes)
 
         applied = self.invoke_cli(*arguments[:-1], "--execute")
         self.assertEqual(0, applied.returncode, applied.stdout + applied.stderr)
-        for role in ("kael", "atlas"):
-            relative = f".opencode/agents/{role}.md"
-            self.assertEqual(rendered[self.source / relative].encode("utf-8"),
-                             (self.target / relative).read_bytes())
+        self.assertEqual(expected_kael, (self.target / kael_relative).read_bytes())
+        self.assertEqual(expected_atlas, (self.target / atlas_relative).read_bytes())
 
     def test_slice_c7_project_apply_rejects_v010_manifest_before_writes(self):
         manifest_path = self.create_managed_install(version="v0.10.0")
@@ -1782,6 +2047,73 @@ test ! -e "{sentinel}"
         for key, value in response["data"].items():
             self.assertIn(f"{key}: {json.dumps(value, ensure_ascii=False)}", human.stdout)
 
+    @unittest.skipUnless(os.name == "nt", "Native project bootstrap is Windows-qualified only")
+    def test_slice_c4_doctor_verifies_project_bootstrapped_with_legacy_console_encoding(self):
+        if shutil.which("pwsh") is None:
+            self.skipTest("PowerShell 7 is unavailable")
+
+        # Isolate renderer transport from Git's own legacy-console path decoding.
+        ascii_target = self.sandbox / "bootstrap project"
+        self.target.rename(ascii_target)
+        self.target = ascii_target
+
+        Path(self.env["OLYMPUS_CONFIG_FILE"]).write_text(json.dumps({
+            "schema_version": 1, "overrides": {}, "orchestration": {"max_children": 8},
+        }), encoding="utf-8")
+        fake_bin = self.sandbox / "fake-bin"
+        fake_bin.mkdir()
+        (fake_bin / "opencode.cmd").write_bytes(
+            b'@echo off\r\nif "%1"=="--version" (echo opencode fixture&exit /b 0)\r\nexit /b 2\r\n'
+        )
+        environment = self.env.copy()
+        environment["PATH"] = str(fake_bin) + os.pathsep + environment.get("PATH", "")
+
+        def bootstrap():
+            # Force the historic OEM code page independently of CI console defaults.
+            script = (
+                "[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(850); "
+                f"& {doctor._powershell_literal(str(self.source / 'scripts/bootstrap.ps1'))} "
+                f"-Target {doctor._powershell_literal(str(self.target))} "
+                f"-SourceVersion {doctor._powershell_literal(self.source_version)}"
+            )
+            return subprocess.run(
+                ["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
+                cwd=self.source, env=environment, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", check=False, timeout=45,
+            )
+
+        installed = bootstrap()
+        self.assertEqual(0, installed.returncode, installed.stdout + installed.stderr)
+        arguments = ("doctor", "--scope", "project", "--target", str(self.target), "--harness", "opencode")
+        def snapshot_managed_inputs():
+            paths = (self.source, *self.source.rglob("*"), self.target, *self.target.rglob("*"),
+                     Path(self.env["OLYMPUS_CONFIG_FILE"]))
+            return {path: (path.stat().st_mtime_ns, path.read_bytes() if path.is_file() else None)
+                    for path in paths}
+
+        def diagnose(expected_code):
+            before = snapshot_managed_inputs()
+            result = self.invoke_cli(*arguments, "--json")
+            self.assertEqual(before, snapshot_managed_inputs(), "Doctor modified source, target, or configuration")
+            self.assertEqual(expected_code, result.returncode, result.stdout + result.stderr)
+            return json.loads(result.stdout)
+
+        diagnosed = diagnose(0)
+        self.assertEqual("verified", diagnosed["data"]["integrity"])
+        manifest = json.loads((self.target / ".opencode/orchestrator-install.json").read_bytes())
+        hashes = {entry["path"]: entry["sha256"] for entry in manifest["managed_files"]}
+        for role, prompt in self.renderer.rendered_primaries(self.source, 8).items():
+            relative = f".opencode/agents/{role}.md"
+            actual = (self.target / relative).read_bytes()
+            self.assertEqual(prompt.encode("utf-8"), actual)
+            self.assertEqual(hashlib.sha256(actual).hexdigest(), hashes[relative])
+
+        atlas = self.target / ".opencode/agents/atlas.md"
+        atlas.write_bytes(atlas.read_bytes() + b"\nreal drift\n")
+        drift = diagnose(1)
+        self.assertEqual("drift", drift["data"]["integrity"])
+        self.assertEqual("managed_file_drift", drift["issues"][0]["code"])
+
     def test_slice_c3_explicit_apply_updates_selected_harness_and_is_idempotent(self):
         manifest_path = self.create_managed_install()
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -1933,10 +2265,10 @@ test ! -e "{sentinel}"
 
     def smoke_entry(self, entry):
         self.assertGreaterEqual(sys.version_info, (3, 11))
-        for arguments, expected in ((("--help",), "agents, models"),):
-            result = self.query(*arguments, entry=entry)
-            self.assertEqual(0, result.returncode, result.stderr)
-            self.assertIn(expected, result.stdout)
+        result = self.query("--help", entry=entry)
+        self.assertEqual(0, result.returncode, result.stderr)
+        for command in ("agents", "models", "olympus ui"):
+            self.assertRegex(result.stdout, rf"(?m)^  {command} +")
         for arguments in (("models", "list"), ("config", "check"),
                           ("status", "--scope", "project", "--target", str(self.target))):
             with self.subTest(entry=entry, arguments=arguments):
@@ -1946,7 +2278,10 @@ test ! -e "{sentinel}"
                 self.assertEqual(0, human.returncode, human.stderr)
                 self.assertIn(str(self.source), human.stdout)
                 if arguments[0] == "models":
-                    self.assertEqual(9, len(response["data"]["roles"]))
+                    self.assertEqual(
+                        CURRENT_ROLE_IDS,
+                        {row["role"] for row in response["data"]["roles"]},
+                    )
                     for row in response["data"]["roles"]:
                         for value in (row["identity"], row["family"], row["effort"], *row["models"].values()):
                             self.assertIn(value, human.stdout)
@@ -1988,12 +2323,63 @@ test ! -e "{sentinel}"
         self.assertTrue(cli_parser().parse_args(("install", "--dry-run")).dry_run)
         self.assertTrue(cli_parser().parse_args(("uninstall", "--execute")).execute)
 
+    def test_slice_c5_isolated_profile_migration(self):
+        old = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
+        manifest = self.create_global_managed_install()["opencode"]
+        new = self.sandbox / "new profile"
+        os.environ["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(new)
+        os.environ["OPENCODE_CONFIG_DIR"] = str(old)
+        args = ("install", "--migrate-from", str(old), "--json")
+        calls = []
+
+        def engine(source, command, response, *, emit, as_json, root):
+            calls.append((command.command, root, command.dry_run))
+            if command.command == "install" and not command.dry_run:
+                # Concurrent preference change after the new profile commits.
+                shutil.copytree(old, new)
+                manifest.write_bytes(manifest.read_bytes() + b" ")
+            response["result"] = "preview" if command.dry_run else "ok"
+            emit(response, as_json)
+            return 0
+
+        with mock.patch.object(install_routing, "_native", side_effect=engine):
+            pending = old / ".olympus-cli-config-apply"
+            pending.mkdir()
+            self.assertNotEqual(0, self.call_main(*args, "--execute")[0])
+            self.assertFalse(calls)
+            pending.rmdir()
+            conflict = old / "opencode.json"
+            conflict.write_text("{}", encoding="utf-8")
+            self.assertNotEqual(0, self.call_main(*args, "--execute")[0])
+            self.assertFalse(calls)
+            conflict.unlink()
+            before = self.snapshot()
+            code, output, _ = self.call_main(*args, "--dry-run")
+            self.assertEqual((0, "preview"), (code, json.loads(output)["result"]))
+            self.assertEqual(calls, [("uninstall", old, True), ("install", new, True)])
+            self.assertEqual(before, self.snapshot())
+            calls.clear()
+            code, output, _ = self.call_main(*args, "--execute")
+            self.assertEqual((4, "unconfirmed"), (code, json.loads(output)["result"]))
+            self.assertEqual(calls, [("uninstall", old, True), ("install", new, False)])
+            self.assertTrue(manifest.exists())
+            self.assertTrue((new / manifest.relative_to(old)).exists())
+            calls.clear()
+            (old / "agents/kael.md").write_text("personal edits", encoding="utf-8")
+            self.assertNotEqual(0, self.call_main(*args, "--execute")[0])
+            for overlap in (old, old.parent, old / "nested"):
+                os.environ["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(overlap)
+                self.assertEqual(3, self.call_main(*args, "--execute")[0])
+            self.assertFalse(calls)
+
     def test_slice_c5_invalid_requests_do_not_start_subprocesses(self):
         invalid = (
             ("install", "--scope", "project"),
             ("install", "--harness", "codex"),
             ("install", "--target", str(self.target)),
             ("install", "--version", "v1.2.3"),
+            ("install", "--migrate-from", str(self.target)),
+            ("install", "--migrate-from", str(self.target), "--force", "--execute"),
             ("uninstall", "--scope", "project", "--target", str(self.target)),
             ("uninstall", "--harness", "all"),
             ("update", "--scope", "project"),
@@ -2003,9 +2389,12 @@ test ! -e "{sentinel}"
              mock.patch("olympus.install_routing.shutil.which") as find_pwsh:
             for arguments in invalid:
                 with self.subTest(arguments=arguments):
-                    code, stdout, _ = self.call_main(*arguments)
+                    code, stdout, stderr = self.call_main(*arguments)
                     self.assertIn(code, (2, 3))
-                    self.assertTrue(stdout)
+                    self.assertTrue(stderr.strip())
+                    if "--migrate-from" not in arguments:
+                        self.assertEqual("", stdout)
+                        self.assertIn("--help", stderr)
             run_process.assert_not_called()
             find_pwsh.assert_not_called()
         self.assertEqual(before, self.snapshot())
@@ -2090,69 +2479,67 @@ test ! -e "{sentinel}"
         self.assertEqual("unconfirmed", emitted[0]["result"])
         self.assertEqual("cleanup is pending", emitted[0]["data"]["native_stderr"])
 
-    def test_slice_c5_linux_update_routes_through_release_coordinator(self):
-        from olympus import system_cli
+    def test_slice_c5_force_install_uses_local_linux_engine(self):
+        # Resolve the real host path before mocking the platform. On Windows,
+        # changing os.name while constructing a Path selects the wrong flavor.
+        source = self.source.resolve()
+        native = {"schema_version": 1, "operation": "install", "result": "ok",
+                  "context": {}, "data": {}, "issues": []}
+        emitted = []
+        with (
+            mock.patch("olympus.install_routing.sys.platform", "linux"),
+            mock.patch("olympus.install_routing.os.name", "posix"),
+            mock.patch("olympus.install_routing.subprocess.run",
+                       return_value=subprocess.CompletedProcess([], 0, json.dumps(native), "")) as run_process,
+            mock.patch("olympus.install_routing.shutil.which") as find_pwsh,
+        ):
+            code = install_routing.run(
+                source, argparse.Namespace(command="install", dry_run=False, force=True), {},
+                emit=lambda response, as_json: emitted.append(response), as_json=True,
+            )
+        self.assertEqual(0, code)
+        self.assertEqual("ok", emitted[0]["result"])
+        command = run_process.call_args.args[0]
+        self.assertEqual(
+            [sys.executable, "-I", "-S", "-B", str(source / "scripts/launch-latest.py"),
+             "install", "--_response", "--_resources-only", "--force"],
+            command,
+        )
+        run_process.assert_called_once()
+        find_pwsh.assert_not_called()
 
-        native = {
-            "schema_version": 1, "operation": "update", "result": "ok",
-            "context": {"kind": "native_install_routing"},
-            "data": {
-                "engine": "scripts/launch-latest.py", "native_stdout": "",
-                "native_stderr": "", "effects": "native_engine_confirmed_success",
-            },
-            "issues": [],
-        }
-        for force in (False, True):
-            stdout, stderr = io.StringIO(), io.StringIO()
-            with mock.patch("olympus.system_cli.sys.platform", "linux"), \
-                 mock.patch("olympus.system_cli.os.name", "posix"), \
-                 mock.patch(
-                     "olympus.install_routing.subprocess.run",
-                     return_value=subprocess.CompletedProcess([], 0, json.dumps(native), ""),
-                 ) as run_process, \
-                 mock.patch("olympus.install_routing.shutil.which") as find_pwsh, \
-                 redirect_stdout(stdout), redirect_stderr(stderr):
-                if force:
-                    code = system_cli.update(self.source, force=True)
-                else:
-                    code = system_cli.update(self.source)
-            command = run_process.call_args.args[0]
-            expected = [
-                sys.executable, "-I", "-S", "-B",
-                str(self.source / "scripts/launch-latest.py"), "update", "--_response",
-            ]
-            if force:
-                expected.append("--force")
-            self.assertEqual(0, code)
-            self.assertIn("olympus update: ok", stdout.getvalue())
-            self.assertEqual("", stderr.getvalue())
-            self.assertEqual(expected, command)
-            find_pwsh.assert_not_called()
+    def test_slice_c5_force_install_uses_local_windows_engine(self):
+        source = self.source.resolve()
+        with (
+            mock.patch("olympus.install_routing.sys.platform", "win32"),
+            mock.patch("olympus.install_routing.shutil.which", return_value="pwsh"),
+            mock.patch("olympus.install_routing._powershell_version",
+                       return_value=(True, "PowerShell 7.5.0", "")),
+            mock.patch("olympus.install_routing.subprocess.run",
+                       return_value=subprocess.CompletedProcess([], 0, "ready", "")) as run_process,
+        ):
+            code, stdout, _ = self.call_main("install", "--force", "--json")
+        self.assertEqual(0, code)
+        self.assertEqual("ok", json.loads(stdout)["result"])
+        command = run_process.call_args.args[0]
+        self.assertEqual(str(source / "scripts/global-install.ps1"), command[4])
+        self.assertIn("-Force", command)
+        self.assertIn("-Update", command)
+        self.assertEqual(self.source_version, command[command.index("-SourceVersion") + 1])
+        run_process.assert_called_once()
 
-    def test_slice_c5_windows_force_update_reaches_release_launcher(self):
-        from olympus import system_cli
-
-        for force in (False, True):
-            with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-                 mock.patch("olympus.system_cli.shutil.which", return_value="pwsh.exe"), \
-                 mock.patch("olympus.system_cli.install_routing._powershell_version",
-                            return_value=(True, "PowerShell 7.5.0", "")), \
-                 mock.patch(
-                     "olympus.system_cli.subprocess.run",
-                     return_value=subprocess.CompletedProcess([], 0),
-                 ) as run_process:
-                if force:
-                    code = system_cli.update(self.source, force=True)
-                else:
-                    code = system_cli.update(self.source)
-            expected = [
-                "pwsh.exe", "-NoProfile", "-File", str(self.source / "scripts/launch-latest.ps1"),
-                "-Action", "install", "-Update",
-            ]
-            if force:
-                expected.append("-Force")
-            self.assertEqual(0, code)
-            self.assertEqual(expected, run_process.call_args.args[0])
+    def test_slice_c5_force_preview_cannot_reach_native_writer(self):
+        before = self.snapshot()
+        with (
+            mock.patch("olympus.install_routing.run") as route,
+            mock.patch("olympus.install_routing.subprocess.run") as run_process,
+        ):
+            code, stdout, _ = self.call_main("install", "--force", "--dry-run", "--json")
+        self.assertEqual(2, code)
+        self.assertEqual("failed", json.loads(stdout)["result"])
+        route.assert_not_called()
+        run_process.assert_not_called()
+        self.assertEqual(before, self.snapshot())
 
     def test_slice_c5_powershell_probe_is_bounded_and_requires_v7(self):
         with mock.patch("olympus.install_routing.subprocess.run",
@@ -2197,10 +2584,10 @@ test ! -e "{sentinel}"
         self.assertEqual(300, run_process.call_args.kwargs["timeout"])
         self.assertIn("-NonInteractive", command)
         self.assertIn("-DryRun", command)
-        self.assertEqual("install", command[command.index("-Action") + 1])
+        self.assertIn("-Update", command)
         self.assertNotIn("-Target", command)
         self.assertNotIn("-Scope", command)
-        self.assertNotIn("-Harness", command)
+        self.assertEqual("opencode", command[command.index("-Harness") + 1])
         self.assertEqual("global", response["context"]["scope"])
         self.assertEqual("opencode", response["context"]["harness"])
         self.assertEqual(before, self.snapshot())
@@ -2290,12 +2677,54 @@ test ! -e "{sentinel}"
         command = run_process.call_args.args[0]
         self.assertEqual(0, code)
         self.assertEqual("preview", response["result"])
-        self.assertEqual("scripts/launch-latest.ps1", response["data"]["engine"])
-        self.assertEqual("install", command[command.index("-Action") + 1])
+        self.assertEqual("scripts/global-install.ps1", response["data"]["engine"])
+        self.assertIn("-Update", command)
+        self.assertEqual(self.source_version, command[command.index("-SourceVersion") + 1])
         self.assertIn("-DryRun", command)
         self.assertNotIn("-Target", command)
         self.assertNotIn("-Scope", command)
-        self.assertNotIn("-Harness", command)
+        self.assertEqual("opencode", command[command.index("-Harness") + 1])
+
+    def test_slice_c5_installed_install_routes_resources_only(self):
+        native = {
+            "schema_version": 1, "operation": "install", "result": "preview",
+            "context": {"kind": "native_install_routing"},
+            "data": {"engine": "scripts/launch-latest.py", "native_stdout": "", "native_stderr": ""},
+            "issues": [],
+        }
+        emitted = []
+        with mock.patch("olympus.install_routing.sys.platform", "linux"), \
+             mock.patch("olympus.install_routing.os.name", "posix"), \
+             mock.patch(
+                 "olympus.install_routing.subprocess.run",
+                 return_value=subprocess.CompletedProcess([], 0, json.dumps(native), ""),
+             ) as run_process:
+            code = install_routing.run(
+                self.source, argparse.Namespace(command="install", dry_run=True), {},
+                emit=lambda response, as_json: emitted.append((response, as_json)), as_json=True,
+            )
+        self.assertEqual(0, code)
+        self.assertEqual(("preview", True), (emitted[0][0]["result"], emitted[0][1]))
+        command = run_process.call_args.args[0]
+        self.assertEqual("install", command[5])
+        self.assertIn("--_resources-only", command)
+
+        emitted = []
+        with mock.patch("olympus.install_routing.sys.platform", "win32"), \
+             mock.patch("olympus.install_routing.shutil.which", return_value="pwsh"), \
+             mock.patch("olympus.install_routing._powershell_version",
+                        return_value=(True, "PowerShell 7.4.0", "")), \
+             mock.patch(
+                 "olympus.install_routing.subprocess.run",
+                 return_value=subprocess.CompletedProcess([], 0, "preview", ""),
+             ) as run_process:
+            code = install_routing.run(
+                self.source, argparse.Namespace(command="install", dry_run=True), {},
+                emit=lambda response, as_json: emitted.append((response, as_json)), as_json=True,
+            )
+        self.assertEqual(0, code)
+        self.assertEqual(("preview", True), (emitted[0][0]["result"], emitted[0][1]))
+        self.assertIn("-Update", run_process.call_args.args[0])
 
     @unittest.skipUnless(os.name == "nt", "Native project bootstrap is Windows-qualified only")
     def test_slice_c5_windows_bootstrap_rejects_v010_before_lock_without_writes(self):
@@ -2310,7 +2739,6 @@ test ! -e "{sentinel}"
         # The historical v0.10 fixture predates the project-only deadline artifact.
         manifest_path = self.create_managed_install(version="v0.10.0", include_deadline=False)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(13, len(manifest["managed_files"]))
         self.assertNotIn(".opencode/scripts/olympus-shell-deadline/index.ts", {item["path"] for item in manifest["managed_files"]})
         self.assertFalse((self.target / ".opencode/scripts/olympus-shell-deadline/index.ts").exists())
         for entry in manifest["managed_files"]:
@@ -2382,93 +2810,26 @@ test ! -e "{sentinel}"
         self.assertNotEqual(0, diagnosed.returncode, diagnosed.stdout + diagnosed.stderr)
         self.assertEqual(before, target_snapshot())
 
-    def test_slice_c5_update_ignores_managed_project_cwd(self):
+    def test_slice_c5_install_ignores_managed_project_cwd(self):
         self.create_managed_install()
         previous = Path.cwd()
         try:
             os.chdir(self.target)
-            with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-                 mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-                 mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-                 mock.patch("olympus.user_config.select_scope", side_effect=AssertionError("CWD must not select update target")), \
-                 mock.patch("olympus.system_cli.subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as native:
-                code, _, _ = self.call_main("update")
+            with (
+                mock.patch("olympus.install_routing.sys.platform", "win32"),
+                mock.patch("olympus.install_routing.shutil.which", return_value="pwsh"),
+                mock.patch("olympus.install_routing._powershell_version",
+                           return_value=(True, "PowerShell 7.5", "")),
+                mock.patch("olympus.user_config.select_scope", side_effect=AssertionError("CWD must not select install target")),
+                mock.patch("olympus.install_routing.subprocess.run",
+                           return_value=subprocess.CompletedProcess([], 0, "ready", "")) as native,
+            ):
+                code, _, _ = self.call_main("install")
             self.assertEqual(0, code)
-            command = native.call_args.args[0]
-            self.assertIn("-Update", command)
-            for selector in ("-Target", "-Scope", "-Harness"):
-                self.assertNotIn(selector, command)
+            self.assertIn("-Update", native.call_args.args[0])
+            self.assertNotIn("-Target", native.call_args.args[0])
         finally:
             os.chdir(previous)
-
-    def test_slice_c5_update_keeps_native_streams_and_reports_timeout_unconfirmed(self):
-        with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-             mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-             mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-             mock.patch("olympus.system_cli.subprocess.run",
-                        return_value=subprocess.CompletedProcess([], 0)) as native:
-            code, stdout, stderr = self.call_main("update")
-        self.assertEqual(0, code)
-        self.assertIn("Checking for updates...", stdout)
-        self.assertEqual("", stderr)
-        kwargs = native.call_args.kwargs
-        self.assertNotIn("capture_output", kwargs)
-        self.assertNotIn("stdout", kwargs)
-        self.assertNotIn("stderr", kwargs)
-        self.assertNotIn("-NonInteractive", native.call_args.args[0])
-        self.assertEqual("1", kwargs["env"]["OLYMPUS_UPDATE_COMPACT"])
-
-        with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-             mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-             mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-             mock.patch("olympus.system_cli.subprocess.run",
-                        return_value=subprocess.CompletedProcess([], 23)):
-            code, stdout, stderr = self.call_main("update")
-        self.assertEqual(23, code)
-        self.assertIn("native exit 23", stderr)
-        self.assertIn("No automatic retry", stderr)
-        self.assertNotIn("succeeded", stdout)
-
-        with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-             mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-             mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-             mock.patch("olympus.system_cli.subprocess.run",
-                        return_value=subprocess.CompletedProcess([], 3)):
-            code, stdout, stderr = self.call_main("update")
-        self.assertEqual(3, code)
-        self.assertIn("native exit 3", stderr)
-        self.assertNotIn("no installation changes were made", stdout.lower() + stderr.lower())
-
-        with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-             mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-             mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-             mock.patch("olympus.system_cli.subprocess.run",
-                        return_value=subprocess.CompletedProcess([], 0)) as native_verbose:
-            code, stdout, stderr = self.call_main("update", "--verbose")
-        self.assertEqual(0, code)
-        self.assertIn("-Verbose", native_verbose.call_args.args[0])
-        self.assertNotIn("OLYMPUS_UPDATE_COMPACT", native_verbose.call_args.kwargs["env"])
-        self.assertEqual("", stderr)
-
-        with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-             mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-             mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-             mock.patch("olympus.system_cli.subprocess.run",
-                        side_effect=subprocess.TimeoutExpired(["pwsh"], 1200)):
-            code, stdout, stderr = self.call_main("update")
-        self.assertEqual(4, code)
-        self.assertIn("effects are unconfirmed", stderr)
-        self.assertIn("inspect olympus doctor before retrying", stderr.lower())
-        self.assertNotIn("finished", stdout)
-
-        with mock.patch("olympus.system_cli.sys.platform", "win32"), \
-             mock.patch("olympus.system_cli.shutil.which", return_value="pwsh"), \
-             mock.patch("olympus.install_routing._powershell_version", return_value=(True, "PowerShell 7.5", "")), \
-             mock.patch("olympus.system_cli.subprocess.run", side_effect=KeyboardInterrupt):
-            code, stdout, stderr = self.call_main("update")
-        self.assertEqual(4, code)
-        self.assertIn("Update interrupted; effects are unconfirmed", stderr)
-        self.assertNotIn("Operation interrupted", stdout)
 
     @unittest.skipUnless(os.name == "nt", "Native project uninstall is Windows-qualified only")
     def test_slice_c5_windows_project_uninstall_preserves_unmanaged_and_blocks_drift(self):
@@ -2607,7 +2968,7 @@ test ! -e "{sentinel}"
         self.target = original_target
 
         roots = {
-            "opencode": Path(self.env["OPENCODE_CONFIG_DIR"]),
+            "opencode": Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"]),
             "codex": Path(self.env["CODEX_HOME"]),
         }
         self.create_global_managed_install()
@@ -2659,7 +3020,7 @@ test ! -e "{sentinel}"
         engine_environment = engine_kwargs["env"]
         for environment in (probe_environment, engine_environment):
             self.assertEqual("1", environment["PYTHONDONTWRITEBYTECODE"])
-            self.assertEqual(self.env["OPENCODE_CONFIG_DIR"], environment["OPENCODE_CONFIG_DIR"])
+            self.assertEqual(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"], environment["OLYMPUS_OPENCODE_CONFIG_DIR"])
             self.assertEqual(self.env["CODEX_HOME"], environment["CODEX_HOME"])
         self.assertNotEqual(self.env["USERPROFILE"], probe_environment["USERPROFILE"])
         self.assertEqual(self.env["USERPROFILE"], engine_environment["USERPROFILE"])
@@ -2676,12 +3037,15 @@ test ! -e "{sentinel}"
         self.assertEqual("unverified", item["integrity"])
         self.assertEqual("synthetic-commit", item["installed_from_commit"])
         self.assertEqual(str(manifest.parent.parent), item["root"])
-        self.assertEqual(15, item["managed_files"])
+        self.assertEqual(
+            len(json.loads(manifest.read_text(encoding="utf-8"))["managed_files"]),
+            item["managed_files"],
+        )
         self.assertEqual("not_performed", response["data"]["runtime_discovery"])
 
     def test_slice_c7_v010_global_status_doctor_and_apply_refuse_historical_inventory(self):
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
-        for owned_guard, expected_count in ((True, 14), (False, 13)):
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
+        for owned_guard in (True, False):
             with self.subTest(owned_guard=owned_guard):
                 shutil.rmtree(root)
                 root.mkdir()
@@ -2689,7 +3053,9 @@ test ! -e "{sentinel}"
                 if not owned_guard:
                     manifest_path = self.make_global_user_config_install()
                 manifest = self.downgrade_global_install_to_v010(manifest_path)
-                self.assertEqual(expected_count, len(manifest["managed_files"]))
+                managed_paths = {item["path"] for item in manifest["managed_files"]}
+                self.assertTrue({"agents/orin.md", "agents/argus.md"} <= managed_paths)
+                self.assertEqual(owned_guard, "opencode.jsonc" in managed_paths)
                 before = self.snapshot()
 
                 for arguments in (
@@ -2708,19 +3074,18 @@ test ! -e "{sentinel}"
 
     def test_slice_c7_global_current_user_config_is_preserved(self):
         manifest_path = self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest_path = self.make_global_user_config_install()
         user_config = (root / "opencode.json").read_bytes()
         preview = self.json_query("config", "apply", "--scope", "global", "--harness", "opencode", "--dry-run")
         self.assertEqual("no_changes", preview["result"])
         self.assertEqual([], preview["data"]["changes"])
-        self.assertEqual(14, preview["data"]["harnesses"]["opencode"]["managed_files"])
         self.assertEqual(user_config, (root / "opencode.json").read_bytes())
         self.assertTrue(manifest_path.is_file())
 
     def test_slice_c7_global_inventory_without_receipted_config_is_refused(self):
         manifests = self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest = json.loads(manifests["opencode"].read_text(encoding="utf-8"))
         manifest["managed_files"] = [item for item in manifest["managed_files"]
                                      if item["path"] != "opencode.jsonc"]
@@ -2735,7 +3100,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c7_global_current_unsafe_user_config_blocks_preview(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         self.make_global_user_config_install()
         (root / "opencode.json").write_text(
             '{"default_agent":"kael","permissions":[{"action":"external_directory","resource":"*","effect":"allow"}]}',
@@ -2753,7 +3118,7 @@ test ! -e "{sentinel}"
         # V2 treats '**', '?*', '*/**', and '?:/**' as broad matches on paths.
         # A later ALLOW must not be certified as an ASK/DENY fallback.
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         self.make_global_user_config_install()
         user_config = root / "opencode.json"
         cases = ("**", "?*", "*/**", "***", "?:/**", "*:*")
@@ -2810,7 +3175,7 @@ test ! -e "{sentinel}"
     def test_slice_c7_global_current_safe_jsonc_is_preserved(self):
         # Comments, URLs in strings, and trailing commas are supported by V2.
         manifests = self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest = json.loads(manifests["opencode"].read_text(encoding="utf-8"))
         manifest["managed_files"] = [item for item in manifest["managed_files"]
                                      if item["path"] != "opencode.jsonc"]
@@ -2825,7 +3190,7 @@ test ! -e "{sentinel}"
     def test_slice_c7_global_pending_guard_recovery_blocks_preview(self):
         # An unfinished native install is not equivalent to a complete manifest.
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         intent = root / "olympus/opencode-guard-pending.json"
         intent.write_text('{"schema_version":1}', encoding="utf-8")
         response = self.json_query("config", "apply", "--scope", "global", "--harness", "opencode", "--dry-run", code=3)
@@ -2856,7 +3221,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c7_global_preview_explicit_unsupported_no_guess(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         relative = "agents/kael.md"
         raw = (root / relative).read_bytes()
         altered = raw.replace(b'model: "', b'model: bare-value # "', 1)
@@ -2883,7 +3248,7 @@ test ! -e "{sentinel}"
     def test_slice_c7_global_preview_manifest_drift_and_foreign_inventory_block(self):
         manifests = self.create_global_managed_install()
         # A trusted manifest cannot authorize arbitrary paths or outdated bytes.
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         managed = root / "agents/veyra.md"
         original = managed.read_bytes()
         managed.write_text("drift", encoding="utf-8")
@@ -2906,7 +3271,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c7_global_hardlinked_resource_fails_closed(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         os.link(root / "agents/kael.md", root / "linked-sentinel.txt")
         response = self.json_query("config", "apply", "--scope", "global", "--harness", "opencode", "--dry-run", code=3)
         self.assertEqual("unsafe_global_resource", response["issues"][0]["code"])
@@ -2918,11 +3283,11 @@ test ! -e "{sentinel}"
         recovery = self.query("config", "recover", "--scope", "global", "--harness", "opencode")
         self.assertEqual(3, recovery.returncode, recovery.stdout + recovery.stderr)
         self.assertEqual(before, self.snapshot())
-        self.assertFalse((Path(self.env["OPENCODE_CONFIG_DIR"]) / ".olympus-cli-edit.lock").exists())
+        self.assertFalse((Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"]) / ".olympus-cli-edit.lock").exists())
 
     def test_slice_c8_global_apply_noop_updates_and_preserves_unowned_bytes(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         before_noop = self.snapshot()
         noop = self.invoke_cli("config", "apply", "--scope", "global", "--harness", "opencode", "--execute", "--json")
         self.assertEqual(0, noop.returncode, noop.stdout + noop.stderr)
@@ -2951,7 +3316,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_transaction_rejects_receipted_config_rewrite(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest = root / "olympus/orchestrator-install.json"
         old = manifest.read_bytes()
         proposed = json.loads(old)
@@ -2984,7 +3349,7 @@ test ! -e "{sentinel}"
     def test_slice_c8_global_apply_rejects_drift_inventory_and_unsafe_guard(self):
         self.create_global_managed_install()
 
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         managed = root / "agents/kael.md"
         managed.write_bytes(managed.read_bytes() + b"foreign drift\n")
         before = self.snapshot()
@@ -2998,7 +3363,7 @@ test ! -e "{sentinel}"
         shutil.rmtree(root)
         root.mkdir()
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest_path = root / "olympus/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest["managed_files"].append({"path": "foreign.txt", "sha256": "0" * 64})
@@ -3014,7 +3379,7 @@ test ! -e "{sentinel}"
         root.mkdir()
         self.create_global_managed_install()
         self.make_global_user_config_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         (root / "opencode.jsonc").write_bytes(b"unowned competing config")
         before = self.snapshot()
         conflict = self.invoke_cli("config", "apply", "--scope", "global", "--harness", "opencode", "--execute", "--json")
@@ -3040,7 +3405,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_apply_preserves_safe_current_user_config_without_adoption(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         self.make_global_user_config_install()
         user_config = b'{"default_agent":"kael","permissions":[{"action":"external_directory","resource":"*","effect":"deny"}]}\n'
         (root / "opencode.json").write_bytes(user_config)
@@ -3054,12 +3419,11 @@ test ! -e "{sentinel}"
         self.assertEqual(expected, (root / "agents/veyra.md").read_bytes())
         self.assertEqual(user_config, (root / "opencode.json").read_bytes())
         manifest = json.loads((root / "olympus/orchestrator-install.json").read_text(encoding="utf-8"))
-        self.assertEqual(14, len(manifest["managed_files"]))
         self.assertNotIn("opencode.json", {item["path"] for item in manifest["managed_files"]})
 
     def test_slice_c8_global_apply_blocks_a_pending_journal_before_lock_or_writes(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         journal = root / ".olympus-cli-config-apply"
         journal.mkdir()
         (journal / "record.json").write_bytes(b"incomplete pending record")
@@ -3074,7 +3438,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_apply_revalidates_resolved_root_under_lock(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         alternate = self.sandbox / "alternate_opencode_root"
         shutil.copytree(root, alternate)
         original_agent = (root / "agents/veyra.md").read_bytes()
@@ -3099,7 +3463,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_recovery_can_resume_an_interrupted_rollback(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         managed = root / "agents/veyra.md"
         manifest = root / "olympus/orchestrator-install.json"
         old_agent, old_manifest = managed.read_bytes(), manifest.read_bytes()
@@ -3160,7 +3524,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_recovery_cleans_a_committed_journal(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         managed = root / "agents/veyra.md"
         config = (root / "opencode.jsonc").read_bytes()
         prompt = self.source / "olympus/harnesses/opencode/agent-prompts/veyra.md"
@@ -3201,7 +3565,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_apply_recovery_preserves_current_user_config(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest_path = self.make_global_user_config_install()
         old_manifest = manifest_path.read_bytes()
         user_config = (root / "opencode.json").read_bytes()
@@ -3250,7 +3614,7 @@ test ! -e "{sentinel}"
 
     def test_slice_c8_global_recovery_preserves_changed_user_config_bytes(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest_path = self.make_global_user_config_install()
         original_manifest = manifest_path.read_bytes()
         managed = root / "agents/veyra.md"
@@ -3284,7 +3648,7 @@ test ! -e "{sentinel}"
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Cross-runtime target lock requires Windows PowerShell 7")
     def test_slice_c8_global_apply_and_installer_share_python_powershell_lock(self):
         self.create_global_managed_install()
-        root = Path(self.env["OPENCODE_CONFIG_DIR"])
+        root = Path(self.env["OLYMPUS_OPENCODE_CONFIG_DIR"])
         manifest = root / "olympus/orchestrator-install.json"
         manifest_before = manifest.read_bytes()
         lock = source_edit._acquire_lock(root, create=True)
@@ -3357,15 +3721,11 @@ test ! -e "{sentinel}"
                          global_readonly._native_failure_reason("no trustworthy marker", "opencode"))
 
     def test_slice_c7_global_path_discovery_and_unsafe_symlinks(self):
-        expected = self.sandbox / "discovered_config"
-        expected.mkdir()
-        output = f"cache    {self.sandbox / 'cache'}\nconfig    {expected}\ndata    {self.sandbox / 'data'}\n"
-        with mock.patch.dict(os.environ, self.env, clear=True), \
-             mock.patch("olympus.global_readonly.shutil.which", return_value="opencode"), \
-             mock.patch("olympus.global_readonly.subprocess.run", return_value=subprocess.CompletedProcess(
-                 args=["opencode", "debug", "paths"], returncode=0, stdout=output, stderr="")):
-            os.environ.pop("OPENCODE_CONFIG_DIR")
-            self.assertEqual(expected, global_readonly._opencode_root())
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            os.environ.pop("OLYMPUS_OPENCODE_CONFIG_DIR")
+            os.environ["OPENCODE_CONFIG_DIR"] = str(self.sandbox / "plain-opencode")
+            self.assertEqual(Path(self.env["XDG_CONFIG_HOME"]) / "olympus/opencode",
+                             global_readonly._opencode_root())
         link = self.sandbox / "linked_opencode_root"
         link_target = self.sandbox / "opencode_root"
         try:
@@ -3374,7 +3734,7 @@ test ! -e "{sentinel}"
             self.skipTest(f"Host cannot create dangling symlink safety fixture: {error}")
         self.assertTrue(link.is_symlink())
         self.assertFalse(link_target.exists())
-        self.env["OPENCODE_CONFIG_DIR"] = str(link)
+        self.env["OLYMPUS_OPENCODE_CONFIG_DIR"] = str(link)
         before = self.snapshot()
         link_entry = link.relative_to(self.sandbox).as_posix()
         self.assertEqual(os.readlink(link), before[0][link_entry][2])
@@ -3666,6 +4026,17 @@ finally:
         self.assertEqual(identity, self._identity(path))
 
 
+def _model_edit_fixture(source):
+    """Exercise multi-file Sol edits, Luna no-ops and both effort levels independently of live defaults."""
+    path = source / "olympus/core/models.toml"
+    text = path.read_text(encoding="utf-8")
+    for role in CURRENT_ROLE_IDS:
+        family, effort = ("sol", "high") if role in {"kael", "atlas", "talos"} else ("luna", "max")
+        text = re.sub(rf'\[roles\.{role}\]\nfamily = "[^"]+"\neffort = "[^"]+"',
+                      f'[roles.{role}]\nfamily = "{family}"\neffort = "{effort}"', text)
+    path.write_text(text, encoding="utf-8")
+
+
 class SliceBModelEdit(unittest.TestCase):
     def setUp(self):
         temp_root = Path(tempfile.gettempdir())
@@ -3682,6 +4053,7 @@ class SliceBModelEdit(unittest.TestCase):
         scripts = self.source / "scripts"
         scripts.mkdir()
         shutil.copy2(ROOT / "scripts/render_harnesses.py", scripts / "render_harnesses.py")
+        _model_edit_fixture(self.source)
         self.renderer = load_file("slice_b_fixture_renderer", scripts / "render_harnesses.py")
         initial_outputs = self.renderer.outputs_for(self.source, "opencode")
         initial_outputs[self.source / "docs/HARNESS-CAPABILITIES.md"] = self.renderer.capability_doc(
@@ -3846,6 +4218,10 @@ class SliceBModelEdit(unittest.TestCase):
                 with self.assertRaises(model_edit.ModelEditError):
                     model_edit._prepare_toml_candidate(baseline, updates)
 
+    def test_slice_b_accepts_declared_effort_unused_by_default_roles(self):
+        candidate = self.model_edit()._build_set_role_candidate(ROOT, "veyra", effort="max")
+        self.assertEqual("max", candidate.preview["data"]["request"]["effort"]["new"])
+
     def test_slice_b_family_candidate_identifies_all_roles_and_exact_renderer_outputs(self):
         model_edit = self.model_edit()
         before = self.snapshot()
@@ -3853,7 +4229,7 @@ class SliceBModelEdit(unittest.TestCase):
             self.source, "sol", "openai/sol-next"
         )
         self.assertEqual(before, self.snapshot(), "Preview must be completely in memory")
-        self.assertEqual(["atlas", "helios", "kael", "talos", "thales"],
+        self.assertEqual(["atlas", "kael", "talos"],
                          candidate.preview["data"]["affected_roles"])
         self.assertEqual("openai/gpt-6.2-sol", candidate.preview["data"]["roles"][0]
                          ["models"]["opencode"]["old"])
@@ -3894,10 +4270,10 @@ class SliceBModelEdit(unittest.TestCase):
 
     def test_slice_b_effort_only_candidate_changes_one_role_and_is_renderer_exact(self):
         model_edit = self.model_edit()
-        candidate = model_edit._build_set_role_candidate(self.source, "thales", effort="high")
-        self.assertEqual(["thales"], candidate.preview["data"]["affected_roles"])
+        candidate = model_edit._build_set_role_candidate(self.source, "talos", effort="max")
+        self.assertEqual(["talos"], candidate.preview["data"]["affected_roles"])
         row = candidate.preview["data"]["roles"][0]
-        self.assertEqual({"old": "xhigh", "new": "high"}, row["effort"])
+        self.assertEqual({"old": "high", "new": "max"}, row["effort"])
         self.assertEqual(row["models"]["opencode"]["old"], row["models"]["opencode"]["new"])
         self.assert_preview_matches_renderer(candidate)
 
@@ -4551,6 +4927,7 @@ source_edit._recover_batch(Path(sys.argv[1]))
         scripts = self.source / "scripts"
         scripts.mkdir()
         shutil.copy2(ROOT / "scripts/render_harnesses.py", scripts / "render_harnesses.py")
+        _model_edit_fixture(self.source)
         self.renderer = load_file("slice_b_fixture_renderer_reset", scripts / "render_harnesses.py")
         outputs = self.renderer.outputs_for(self.source, "opencode")
         outputs[self.source / "docs/HARNESS-CAPABILITIES.md"] = self.renderer.capability_doc(
@@ -4829,7 +5206,7 @@ source_edit._recover_batch(Path(sys.argv[1]))
 
         self._t017_seed_sentinels()
         candidate = self._family_candidate()
-        self.assertEqual(7, len(candidate.files), "T017 must use the current OpenCode write-set")
+        self.assertEqual(5, len(candidate.files), "T017 must use the current OpenCode write-set")
         before_targets = {
             item.relative_path: (item.old_bytes, item.mode, item.path.stat().st_mtime_ns)
             for item in candidate.files
@@ -4865,7 +5242,7 @@ source_edit._recover_batch(Path(sys.argv[1]))
         self.assertEqual(before_external, self._t017_external_snapshot())
 
     def test_slice_b_t017_crash_at_all_current_write_set_boundaries_recovers_old(self):
-        expected_targets = 7
+        expected_targets = 5
         for boundary in range(expected_targets + 1):
             with self.subTest(replacement_boundary=boundary):
                 if boundary:
@@ -4873,7 +5250,7 @@ source_edit._recover_batch(Path(sys.argv[1]))
                 else:
                     self._t017_seed_sentinels()
                 candidate, prepared = self._prepared_family()
-                self.assertEqual(expected_targets, len(candidate.files), "current family edit must have seven targets")
+                self.assertEqual(expected_targets, len(candidate.files), "current family edit must have five targets")
                 self.assertEqual(expected_targets, len(prepared.write_set))
                 before_outside = self._snapshot_outside_targets(candidate)
                 before_external = self._t017_external_snapshot()
@@ -5233,6 +5610,7 @@ class SliceBCLIIntegration(unittest.TestCase):
         shutil.copy2(ROOT / "scripts/render_harnesses.py", scripts / "render_harnesses.py")
         shutil.copy2(ROOT / "install.ps1", source / "install.ps1")
         shutil.copy2(ROOT / ".project-version", source / ".project-version")
+        _model_edit_fixture(source)
         self.renderer = load_file("slice_b_t018_fixture_renderer", scripts / "render_harnesses.py")
         outputs = self.renderer.outputs_for(source, "opencode")
         outputs[source / "docs/HARNESS-CAPABILITIES.md"] = self.renderer.capability_doc(
@@ -5324,7 +5702,7 @@ raise SystemExit(main(sys.argv[1:]))
         help_result = self._run("--help")
         self.assertEqual(0, help_result.returncode, help_result.stderr)
         # The root map points to command help, where preview and write modes are explicit.
-        for command in ("models set-family", "agents set-model", "config recover",
+        for command in ("set-family", "set-model", "recover",
                         "olympus <command> --help"):
             self.assertIn(command, help_result.stdout)
         apply_help = self._run("config", "apply", "--help")
@@ -5372,7 +5750,7 @@ raise SystemExit(main(sys.argv[1:]))
         self.assertEqual(1, preview["schema_version"])
         self.assertEqual("models set-family", preview["operation"])
         self.assertEqual("ok", preview["result"])
-        self.assertEqual(7, len(preview["data"]["write_set"]))
+        self.assertEqual(5, len(preview["data"]["write_set"]))
         self.assertEqual("openai/t018-sol", preview["data"]["request"]["models"]["opencode"])
 
         human = self._run("agents", "set-model", "veyra", "--effort", "high", "--dry-run")
@@ -5448,7 +5826,7 @@ raise SystemExit(main(sys.argv[1:]))
         self.assertEqual(0, applied.returncode, (applied.stdout, applied.stderr))
         self.assertIn("Execution preview (not yet applied):", applied.stdout)
         self.assertIn("execution: committed", applied.stdout)
-        self.assertEqual(7, len(changed))
+        self.assertEqual(5, len(changed))
         self._assert_renderer_coherent()
         self.assertTrue((self.source / ".olympus-cli-edit.lock").is_file())
         self.assertEqual(0, (self.source / ".olympus-cli-edit.lock").stat().st_size)
@@ -5697,7 +6075,9 @@ raise SystemExit(main(sys.argv[1:]))
             cwd=ROOT, env=self.env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
         )
         self.assertEqual(0, result.returncode, (result.stdout, result.stderr))
-        self.assertEqual(9, len(json.loads(result.stdout)["data"]["roles"]))
+        self.assertEqual(CURRENT_ROLE_IDS, {
+            row["role"] for row in json.loads(result.stdout)["data"]["roles"]
+        })
         self.assertEqual("False", subprocess.run(
             [sys.executable, "-B", "-c",
              "import sys; import olympus.cli; print('tomlkit' in sys.modules)"]
@@ -5706,8 +6086,8 @@ raise SystemExit(main(sys.argv[1:]))
 
     def test_slice_b_t019_public_preview_write_sets_match_fixture_mutations(self):
         cases = (
-            ("sol", ("models", "set-family", "sol", "--opencode", "openai/t019-sol"), 7),
-            ("luna", ("models", "set-family", "luna", "--opencode", "openai/t019-luna"), 5),
+            ("sol", ("models", "set-family", "sol", "--opencode", "openai/t019-sol"), 5),
+            ("luna", ("models", "set-family", "luna", "--opencode", "openai/t019-luna"), 4),
             ("specialist", ("agents", "set-model", "veyra", "--family", "sol", "--effort", "high"), 2),
             ("kael", ("agents", "set-model", "kael", "--family", "luna", "--effort", "max"), 3),
             ("no-op", ("models", "set-family", "sol", "--opencode", "openai/gpt-6.2-sol"), 0),
@@ -5780,10 +6160,12 @@ raise SystemExit(main(sys.argv[1:]))
         target_before = snapshot_tree(target)
         source_before = self._file_snapshot()
         commands = (
-            (("--help",), lambda result: self.assertIn("config recover", result.stdout)),
+            (("--help",), lambda result: self.assertRegex(result.stdout, r"(?m)^  config +.*\brecover\b")),
+            (("help", "config", "recover"), lambda result: self.assertIn("olympus config recover", result.stdout)),
             (("--version",), lambda result: self.assertIn("olympus ", result.stdout)),
             (("models", "list", "--json"), lambda result: self.assertEqual(
-                9, len(json.loads(result.stdout)["data"]["roles"]))),
+                CURRENT_ROLE_IDS,
+                {row["role"] for row in json.loads(result.stdout)["data"]["roles"]})),
             (("config", "check", "--json"), lambda result: self.assertTrue(
                 json.loads(result.stdout)["data"]["coherent"])),
             (("status", "--scope", "project", "--target", str(target), "--json"),

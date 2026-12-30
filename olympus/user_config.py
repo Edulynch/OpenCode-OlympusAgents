@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tomllib
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from . import models_catalog
@@ -25,11 +26,22 @@ _MANIFEST = "olympus/orchestrator-install.json"
 _PROJECT_CONFIG = ".opencode/olympus-config.json"
 _HASH = re.compile(r"[0-9a-fA-F]{64}\Z")
 _AGENT_MODEL = re.compile(r'(?m)^model:\s*(?:"([^"]+)"|([^\r\n]+))\s*$')
-_DEFAULT_MAX_CHILDREN = 4
+_DEFAULT_MAX_CHILDREN = 10
 _PREFERENCE_LOCK_NAME = ".olympus-user-config.lock"
 _FILE_ID_INFO_CLASS = 18
 _CONFIG_LIMIT = 2_000_000
 _UNSET = object()
+_preview_home: ContextVar[Path | None] = ContextVar("olympus_preview_home", default=None)
+
+
+@contextmanager
+def preview_home(folder: Path):
+    """Keep a sandbox request's library and model cache out of global preferences."""
+    token = _preview_home.set(folder.resolve(strict=True))
+    try:
+        yield
+    finally:
+        _preview_home.reset(token)
 
 
 class AtomicWriteUnconfirmed(OSError):
@@ -43,6 +55,8 @@ def config_path(scope: str = "global", target: Path | None = None) -> Path:
         return target / _PROJECT_CONFIG
     if scope != "global":
         raise UserConfigError(f"Unsupported configuration scope: {scope}")
+    if (preview := _preview_home.get()) is not None:
+        return preview / "config.json"
     explicit = os.environ.get("OLYMPUS_CONFIG_FILE")
     if explicit:
         path = Path(explicit)
@@ -131,16 +145,23 @@ def select_scope(source: Path, scope: str | None = None, target: Path | None = N
 _unique_object = models_catalog._unique_object
 
 
-def _canonical_rows(source: Path) -> list[dict]:
+# Optional, request-local observer. CLI and recovery calls have no UI.
+settings_progress = ContextVar("settings_progress", default=lambda stage: None)
+
+
+def _canonical_rows(source: Path, *, allow_historical_roster: bool = False) -> list[dict]:
     from .cli import load_renderer, model_assignments
 
     try:
-        return model_assignments(load_renderer(source), source)["roles"]
+        return model_assignments(
+            load_renderer(source), source, allow_historical_roster=allow_historical_roster,
+        )["roles"]
     except (OSError, KeyError, TypeError, ValueError, AttributeError) as error:
         raise UserConfigError(f"Canonical Olympus model configuration is invalid: {error}") from error
 
 
-def read_config(source: Path, scope: str = "global", target: Path | None = None) -> dict:
+def read_config(source: Path, scope: str = "global", target: Path | None = None, *,
+                allow_historical_roster: bool = False) -> dict:
     path = config_path(scope, target)
     try:
         if scope == "project":
@@ -155,43 +176,64 @@ def read_config(source: Path, scope: str = "global", target: Path | None = None)
         raise
     except (OSError, ValueError) as error:
         raise UserConfigError(f"Olympus configuration is not valid JSON: {path}: {error}") from error
-    return _decode_config(source, scope, path, raw)
+    return _decode_config(source, scope, path, raw, allow_historical_roster=allow_historical_roster)
 
 
-def _decode_config(source: Path, scope: str, path: Path, raw: bytes | None) -> dict:
+def _decode_config(source: Path, scope: str, path: Path, raw: bytes | None, *,
+                   allow_historical_roster: bool = False) -> dict:
     if raw is None:
         return {"schema_version": 1, "overrides": {}}
     try:
         value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
     except (UnicodeError, ValueError) as error:
         raise UserConfigError(f"Olympus configuration is not valid JSON: {path}: {error}") from error
-    return _validate_config_value(source, scope, path, value)
+    return _validate_config_value(
+        source, scope, path, value, allow_historical_roster=allow_historical_roster,
+    )
 
 
 _RETIRED_ROLE_DEFAULTS = {
     "argus": ("openai/gpt-6.2-sol", "high"),
+    "helios": ("openai/gpt-6.2-sol", "high"),
+    "nox": ("openai/gpt-6-luna", "max"),
     "orin": ("openai/gpt-6-luna", "max"),
+    "thales": ("openai/gpt-6.2-sol", "xhigh"),
 }
 
 
-def _validate_config_value(source: Path, scope: str, path: Path, value: dict) -> dict:
-    rows = _canonical_rows(source)
+def _validate_config_value(source: Path, scope: str, path: Path, value: dict, *,
+                           allow_historical_roster: bool = False) -> dict:
+    rows = _canonical_rows(source, allow_historical_roster=allow_historical_roster)
     roles = {row["role"] for row in rows}
     allowed = {"schema_version", "overrides"}
     if scope == "global":
-        allowed.add("orchestration")
+        allowed.update(("orchestration", "extensions", "previous_profile"))
     if (not isinstance(value, dict) or type(value.get("schema_version")) is not int
             or value["schema_version"] != 1 or not isinstance(value.get("overrides"), dict)
             or set(value) - allowed or not {"schema_version", "overrides"}.issubset(value)):
         raise UserConfigError(f"Olympus user configuration must contain schema_version 1 and an overrides object: {path}")
+    if "previous_profile" in value:
+        from . import profiles
+
+        try:
+            profiles._shape(value["previous_profile"], roles)
+        except ValueError as error:
+            raise UserConfigError(f"Invalid previous profile: {error}") from error
     if scope == "global" and "orchestration" in value:
         orchestration = value["orchestration"]
         if (not isinstance(orchestration, dict) or set(orchestration) != {"max_children"}
                 or type(orchestration["max_children"]) is not int
-                or not 1 <= orchestration["max_children"] <= 8):
+                or not 1 <= orchestration["max_children"] <= 20):
             raise UserConfigError(
-                f"Olympus global orchestration must contain only integer max_children from 1 to 8: {path}"
+                f"Olympus global orchestration must contain only integer max_children from 1 to 20: {path}"
             )
+    if scope == "global" and "extensions" in value:
+        from . import extensions
+
+        try:
+            extensions.denial_rules(source, value["extensions"], roles)
+        except extensions.ExtensionError as error:
+            raise UserConfigError(str(error)) from error
     for role, override in value["overrides"].items():
         if (role not in roles and role not in _RETIRED_ROLE_DEFAULTS
                 or not isinstance(override, dict) or not override or set(override) - {"model", "effort"}):
@@ -209,9 +251,11 @@ def _validate_config_value(source: Path, scope: str, path: Path, value: dict) ->
     return value
 
 
-def max_children(source: Path) -> int:
-    """Return the validated global Kael prompt ceiling, defaulting to Core's four."""
-    orchestration = read_config(source, "global").get("orchestration", {})
+def max_children(source: Path, *, allow_historical_roster: bool = False) -> int:
+    """Return the validated global Kael prompt ceiling, defaulting to Core's ten."""
+    orchestration = read_config(
+        source, "global", allow_historical_roster=allow_historical_roster,
+    ).get("orchestration", {})
     return orchestration.get("max_children", _DEFAULT_MAX_CHILDREN)
 
 
@@ -225,11 +269,17 @@ def _effective_assignment(source: Path, row: dict, override: dict, fallback: dic
     return model, effort
 
 
-def effective_roles(source: Path, scope: str = "global", target: Path | None = None) -> list[dict]:
-    rows = _canonical_rows(source)
-    config = read_config(source, scope, target)
+def effective_roles(source: Path, scope: str = "global", target: Path | None = None, *,
+                    allow_historical_roster: bool = False) -> list[dict]:
+    rows = _canonical_rows(source, allow_historical_roster=allow_historical_roster)
+    config = read_config(
+        source, scope, target, allow_historical_roster=allow_historical_roster,
+    )
     path = str(config_path(scope, target).resolve())
-    global_config = read_config(source, "global") if scope == "project" else {"overrides": {}}
+    global_config = (
+        read_config(source, "global", allow_historical_roster=allow_historical_roster)
+        if scope == "project" else {"overrides": {}}
+    )
     global_path = str(config_path().resolve())
     defaults = str((source / "olympus/core/models.toml").resolve())
     effective = []
@@ -260,7 +310,8 @@ def _replace_agent_model(content: bytes, model: str, effort: str, role: str) -> 
 
 
 def _apply_config_to_expected(source: Path, expected: dict[str, bytes], config: dict) -> tuple[str, ...]:
-    rows = {row["role"]: row for row in _canonical_rows(source)}
+    canonical_rows = _canonical_rows(source)
+    rows = {row["role"]: row for row in canonical_rows}
     inactive = []
     for role, override in config["overrides"].items():
         if role in _RETIRED_ROLE_DEFAULTS and role not in rows:
@@ -273,6 +324,12 @@ def _apply_config_to_expected(source: Path, expected: dict[str, bytes], config: 
         if relative not in expected:
             raise UserConfigError(f"The OpenCode renderer does not manage expected agent {role}.")
         expected[relative] = _replace_agent_model(expected[relative], model, effort, role)
+    from . import extensions
+
+    try:
+        extensions.apply_denials(source, expected, config.get("extensions", []), set(rows))
+    except extensions.ExtensionError as error:
+        raise UserConfigError(str(error)) from error
     return tuple(sorted(inactive))
 
 
@@ -281,7 +338,7 @@ def apply_to_expected(source: Path, expected: dict[str, bytes]) -> tuple[str, ..
     return _apply_config_to_expected(source, expected, read_config(source))
 
 
-def _global_preference_outputs(source: Path, config: dict) -> dict[str, bytes]:
+def _global_preference_outputs(source: Path, config: dict, *, canonical: bool = True) -> dict[str, bytes]:
     from . import global_readonly
     from .cli import load_renderer
 
@@ -290,6 +347,8 @@ def _global_preference_outputs(source: Path, config: dict) -> dict[str, bytes]:
         source, load_renderer(source), ("opencode",), max_children=children,
     )["opencode"]
     _apply_config_to_expected(source, expected, config)
+    if canonical:
+        global_readonly._canonicalize_expected(expected)
     return expected
 
 
@@ -320,8 +379,17 @@ def _reset_preferences(source: Path, old: dict, mode: str, role: str | None) -> 
             removed.extend(f"{name} {field}" for field in sorted(fields))
     if mode == "all" and "orchestration" in new:
         del new["orchestration"]
-        affected.update(("kael", "atlas"))
+        affected.add("kael")
         removed.append("orchestration.max_children")
+    if mode == "all" and "extensions" in new:
+        from . import extensions
+
+        try:
+            affected.update(extensions.affected_roles(source, old["extensions"], set(rows)))
+        except extensions.ExtensionError as error:
+            raise UserConfigError(str(error)) from error
+        removed.extend(f"extension {extension_id}" for extension_id in old["extensions"])
+        del new["extensions"]
     for name, row in rows.items():
         _effective_assignment(source, row, new["overrides"].get(name, {}), {})
     return new, sorted(affected & rows.keys()), removed
@@ -959,9 +1027,10 @@ def _prepare_installed_update(source: Path, role: str, model: str, effort: str,
         raise UserConfigError("The installed OpenCode ownership manifest is invalid; no files were changed.") from error
 
     agent_updates = []
-    agent_roles = ("kael", "atlas") if max_children is not None else (role,)
+    agent_roles = ("kael",) if max_children is not None else (role,)
     if max_children is not None:
         _apply_config_to_expected(source, expected, read_config(source, scope, target))
+        global_readonly._canonicalize_expected(expected)
     for agent_role in agent_roles:
         relative = f"agents/{agent_role}.md"
         owned_relative = f".opencode/{relative}" if scope == "project" else relative
@@ -1292,8 +1361,8 @@ def _locked_global_settings(source: Path, global_root: Path, path: Path):
 
 
 def set_max_children(source: Path, value: int) -> tuple[Path, bool]:
-    if type(value) is not int or not 1 <= value <= 8:
-        raise UserConfigError("max-parallel must be an integer from 1 to 8.")
+    if type(value) is not int or not 1 <= value <= 20:
+        raise UserConfigError("max-parallel must be an integer from 1 to 20.")
     global_root = _resolve_global_settings_root()
     _preflight_global_manifest(global_root)
     path = config_path()
@@ -1315,9 +1384,61 @@ def set_max_children(source: Path, value: int) -> tuple[Path, bool]:
         )
         _commit_override(
             path, encoded, "global", None, installed, root_check=root_check, source=source, lock=lock,
-            change={"kind": "max_children", "value": value},
+            change={"kind": "max_children", "value": value, "agent_roles": ["kael"]},
         )
     return path.resolve(), installed is not None
+
+
+def _change_extension_config(source: Path, old: dict, extension_id: str, enabled: bool):
+    from . import extensions
+
+    roles = {row["role"] for row in _canonical_rows(source)}
+    try:
+        extensions.denial_rules(source, [extension_id], roles)
+        current = old.get("extensions", [])
+        old_rules = extensions.denial_rules(source, current, roles)
+        if enabled == (extension_id in current):
+            return old, []
+        selected = sorted(set(current) | {extension_id}) if enabled else [
+            item for item in current if item != extension_id
+        ]
+        new_rules = extensions.denial_rules(source, selected, roles)
+    except extensions.ExtensionError as error:
+        raise UserConfigError(str(error)) from error
+    affected = sorted(
+        role for role in old_rules.keys() | new_rules.keys()
+        if old_rules.get(role) != new_rules.get(role)
+    )
+    new = dict(old)
+    if selected:
+        new["extensions"] = selected
+    else:
+        new.pop("extensions", None)
+    return new, affected
+
+
+def set_extension(source: Path, extension_id: str, enabled: bool) -> tuple[Path, bool, bool]:
+    if type(enabled) is not bool:
+        raise UserConfigError("Extension state must be enabled or disabled.")
+    root = _resolve_global_settings_root()
+    _preflight_global_manifest(root)
+    path = config_path()
+    with _locked_global_settings(source, root, path) as (root, lock, verify_locks):
+        old = read_config(source, "global")
+        config, roles = _change_extension_config(source, old, extension_id, enabled)
+        if config == old:
+            return path.resolve(), False, False
+        encoded = (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        # A turn rule changes only the preference. Use the locked single-file write.
+        installed = _prepare_installed_reset(source, root, config, roles) if roles else None
+        _commit_override(
+            path, encoded, "global", None, installed, root_check=verify_locks, source=source, lock=lock,
+            change={
+                "kind": "reset", "mode": "extension", "role": None, "roles": roles,
+                "extension_id": extension_id, "enabled": enabled,
+            },
+        )
+    return path.resolve(), installed is not None, True
 
 
 def _prepare_installed_reset(source: Path, root: Path, config: dict, roles: list[str]):
@@ -1397,7 +1518,11 @@ def reset_global(source: Path, mode: str, role: str | None) -> list[str]:
 
 
 def config_listing(source: Path, scope: str = "global", target: Path | None = None) -> dict:
-    roles = effective_roles(source, scope, target)
+    # Only global listing exposes the pinned historical inventory, and remains read-only.
+    historical_roster = scope == "global"
+    roles = effective_roles(
+        source, scope, target, allow_historical_roster=historical_roster,
+    )
     path = config_path(scope, target).resolve()
     models_path = (source / "olympus/core/models.toml").resolve()
     try:
@@ -1418,31 +1543,36 @@ def config_listing(source: Path, scope: str = "global", target: Path | None = No
         sources.append({"layer": "project override", "path": str(path), "exists": path.is_file()})
     global_path = config_path().resolve()
     parallel = {
-        "max_children": max_children(source),
+        "max_children": max_children(source, allow_historical_roster=historical_roster),
         "source": "GLOBAL",
         "path": str(global_path),
     }
+    global_extensions = read_config(
+        source, "global", allow_historical_roster=historical_roster,
+    ).get("extensions", [])
     sources.append({"layer": "global override", "path": str(global_path), "exists": global_path.is_file()})
     sources.append({"layer": "canonical default", "path": str(models_path), "exists": models_path.is_file()})
     return {
         "scope": scope, "precedence": (["project override"] if scope == "project" else []) +
         ["global override", "canonical default"],
         "max_parallel": parallel,
+        "global_extensions": global_extensions,
         "sources": sources,
         "opencode_root_state": root_state, "managed_agent_paths": agent_paths,
         "roles": roles,
-        "manual_edit_apply": "Apply manual edits with 'olympus install' (global) or 'olympus update' (project); doctor is read-only.",
+        "manual_edit_apply": "Apply manual edits with 'olympus install' (global) or 'olympus config apply --scope project --target <absolute-worktree-root> --harness opencode --execute' (project); doctor does not apply configuration changes.",
         "manual_edit_reminder": "Run 'olympus doctor' after manual edits.",
     }
 
 
 def diagnose(source: Path, scope: str = "global", target: Path | None = None) -> dict:
-    roles = effective_roles(source, scope, target)
+    roles = effective_roles(source, scope, target, allow_historical_roster=True)
     global_path = config_path().resolve()
     return {
         "state": "valid", "scope": scope, "config_path": str(config_path(scope, target).resolve()),
         "max_parallel": {
-            "max_children": max_children(source), "source": "GLOBAL", "path": str(global_path),
+            "max_children": max_children(source, allow_historical_roster=True),
+            "source": "GLOBAL", "path": str(global_path),
         },
         "catalog_path": str(models_catalog.catalog_path(source).resolve()),
         "models_checked": len(roles), "provider_access_checked": False,

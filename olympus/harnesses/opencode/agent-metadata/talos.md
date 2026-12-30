@@ -1,8 +1,11 @@
 ---
-description: Optional security defect and trust-boundary diagnosis specialist; reasons from Kael-supplied evidence without implementation or discovery.
+description: Conditional security defect and trust-boundary diagnosis specialist; reasons from Kael-supplied evidence without implementation or discovery.
 mode: subagent
 model: {{opencode_model}}#{{effort}}
 permissions:
+  - action: apply_patch
+    resource: "*"
+    effect: deny
   - action: "*"
     resource: "*"
     effect: deny

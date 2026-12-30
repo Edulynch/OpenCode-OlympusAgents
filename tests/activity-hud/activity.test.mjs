@@ -4,8 +4,9 @@ import { test } from "node:test"
 import {
   activitySnapshot,
   activeChildren,
+  createActivityObserver,
   emptyInboxBoundaryState,
-  isRootSession,
+  isOlympusRootSession,
   markActivityViewLocal,
   observeInboxEvent,
   subscribeActivityBoundary,
@@ -22,7 +23,7 @@ const inboxEvent = (type, sessionID, inboxID, seq, itemType) => ({
 })
 
 test("H4 root-only and direct children only", () => {
-  const sessions = [root, child("a", "orin"), child("nested", "nox", "Validate", "a")]
+  const sessions = [root, child("a", "orin"), child("nested", "talos", "Validate", "a")]
   assert.deepEqual(activeChildren("a", sessions, status(["nested"])), [])
   assert.deepEqual(activeChildren("root", sessions, status(["nested"])), [])
   assert.deepEqual(activeChildren("missing", sessions, status(["a"])), [])
@@ -36,13 +37,13 @@ test("H5 running direct children appear and disappear on native status transitio
 })
 
 test("H5 idle direct child stays visible for its active shell job", () => {
-  const sessions = [root, child("a", "nox")]
+  const sessions = [root, child("a", "talos")]
   const jobs = [{ kind: "shell", sessionID: "a", status: "running" }]
   assert.deepEqual(activeChildren("root", sessions, status([]), jobs).map((row) => row.id), ["a"])
 })
 
 test("H5 all v2.4 job kinds use their native ownership anchor", () => {
-  const sessions = [root, child("a", "nox")]
+  const sessions = [root, child("a", "talos")]
   for (const kind of ["shell", "subagent", "image", "video", "codemode"]) {
     const job = kind === "subagent"
       ? { kind, sessionID: "root", childSessionID: "a", status: "running" }
@@ -52,14 +53,14 @@ test("H5 all v2.4 job kinds use their native ownership anchor", () => {
 })
 
 test("H5 active subagent jobs belong to a represented direct-child tree, not extra rows", () => {
-  const sessions = [root, child("a", "nox"), child("nested", "orin", "Nested work", "a")]
+  const sessions = [root, child("a", "talos"), child("nested", "orin", "Nested work", "a")]
   const jobs = [{ kind: "subagent", sessionID: "root", childSessionID: "nested", status: "running" }]
   assert.deepEqual(activeChildren("root", sessions, status([]), jobs).map((row) => row.id), ["a"])
-  assert.deepEqual(activeChildren("root", [root, child("a", "nox")], status([]), jobs), [])
+  assert.deepEqual(activeChildren("root", [root, child("a", "talos")], status([]), jobs), [])
 })
 
 test("H5 root-owned, unknown-family, settled, and missing-status jobs do not activate a child", () => {
-  const sessions = [root, child("a", "nox")]
+  const sessions = [root, child("a", "talos")]
   const jobs = [
     { kind: "shell", sessionID: "root", status: "running" },
     { kind: "shell", sessionID: "a", status: "completed" },
@@ -70,7 +71,7 @@ test("H5 root-owned, unknown-family, settled, and missing-status jobs do not act
 })
 
 test("H5 multiple jobs produce one row per direct child and parent cycles terminate", () => {
-  const sessions = [root, child("a", "nox"), child("cycle-a", "orin", "Cycle", "cycle-b"), child("cycle-b", "veyra", "Cycle", "cycle-a")]
+  const sessions = [root, child("a", "talos"), child("cycle-a", "orin", "Cycle", "cycle-b"), child("cycle-b", "veyra", "Cycle", "cycle-a")]
   const jobs = [
     { kind: "shell", sessionID: "a", status: "running" },
     { kind: "shell", sessionID: "a", status: "running" },
@@ -80,67 +81,152 @@ test("H5 multiple jobs produce one row per direct child and parent cycles termin
 })
 
 test("H6 duplicate sessions remain distinct rows", () => {
-  const names = { nox: "Nox — The Tester" }
-  const rows = activeChildren("root", [root, child("a", "nox"), child("b", "nox")], status(["a", "b"]), [], names)
+  const names = { talos: "Talos — The Sentinel" }
+  const rows = activeChildren("root", [root, child("a", "talos"), child("b", "talos")], status(["a", "b"]), [], names)
   assert.deepEqual(rows.map((row) => row.id), ["a", "b"])
-  assert.deepEqual(rows.map((row) => row.agent), [names.nox, names.nox])
+  assert.deepEqual(rows.map((row) => row.agent), [names.talos, names.talos])
+})
+
+test("HUD removes only the current child's exact identity followed by a title delimiter", () => {
+  const names = { kovan: "Kovan — The Developer", veyra: "Veyra — The Explorer", vera: "Vera — The Reviewer" }
+  const fixtures = [
+    ["kovan", `${names.kovan}: establish baseline`, "establish baseline"],
+    ["veyra", `${names.veyra}: ${names.veyra} · Inspect docs`, "Inspect docs"],
+    ["vera", `${names.vera} · ${names.vera}: Review changes`, "Review changes"],
+    ["kovan", `${names.kovan}:`, "Subagent task"],
+    ["kovan", `${names.vera}: Review changes`, `${names.vera}: Review changes`],
+    ["kovan", `${names.kovan} investigates`, `${names.kovan} investigates`],
+    ["unknown-role", `${names.kovan}: establish baseline`, `${names.kovan}: establish baseline`],
+    ["kovan", `Inspect ${names.kovan}: context`, `Inspect ${names.kovan}: context`],
+    ["kovan", `${names.kovan}: ${"x".repeat(90)}`, `${"x".repeat(61)}…`],
+  ]
+  const sessions = [root, ...fixtures.map(([agent, title], index) => child(String(index), agent, title))]
+  const rows = activeChildren("root", sessions, status(fixtures.map((_, index) => String(index))), [], names)
+  assert.deepEqual(rows.map(row => row.title), fixtures.map(([, , expected]) => expected))
 })
 
 test("H7 generic and unknown titles are safe; repeated identity prefixes are removed before truncation", () => {
-  const names = { nox: "Nox — The Tester", vera: "Vera — The Reviewer" }
+  const names = { talos: "Talos — The Sentinel", vera: "Vera — The Reviewer" }
   const rows = activeChildren(
     "root",
     [
       root,
       child("a", "unknown-role", "New session"),
-      child("b", "nox", `${names.nox} · ${names.nox} · ${"x".repeat(90)}`),
+      child("b", "talos", `${names.talos} · ${names.talos} · ${"x".repeat(90)}`),
       child("c", "new-role", "A custom task"),
-      child("d", "nox", `${names.vera} · Review findings`),
-      child("e", "nox", `${names.nox} · `),
-      child("f", "nox", names.nox),
-      child("g", "new-role", `${names.nox} · Review findings`),
-      child("h", "nox", `${names.nox} · ${names.nox} ·`),
+      child("d", "talos", `${names.vera} · Review findings`),
+      child("e", "talos", `${names.talos} · `),
+      child("f", "talos", names.talos),
+      child("g", "new-role", `${names.talos} · Review findings`),
+      child("h", "talos", `${names.talos} · ${names.talos} ·`),
     ],
     status(["a", "b", "c", "d", "e", "f", "g", "h"]),
     [],
     names,
   )
   assert.equal(rows[0].title, "Subagent task")
-  assert.equal(rows[1].agent, names.nox)
+  assert.equal(rows[1].agent, names.talos)
   assert.equal(rows[1].title, `${"x".repeat(61)}…`)
   assert.equal(rows[2].agent, "new-role")
   assert.equal(rows[2].title, "A custom task")
   assert.equal(rows[3].title, `${names.vera} · Review findings`)
   assert.equal(rows[4].title, "Subagent task")
   assert.equal(rows[5].title, "Subagent task")
-  assert.equal(rows[6].title, `${names.nox} · Review findings`)
+  assert.equal(rows[6].title, `${names.talos} · Review findings`)
   assert.equal(rows[7].title, "Subagent task")
 })
 
 test("H8 slot is passive and only reads native state", () => {
   const view = readFileSync(new URL("../../olympus/harnesses/opencode/tui.tsx", import.meta.url), "utf8")
+  const observer = readFileSync(new URL("../../olympus/harnesses/opencode/activity.ts", import.meta.url), "utf8")
   assert.match(view, /append: "session\.composer\.top"/)
-  assert.match(view, /context\.data\.session\.list\(\)/)
-  assert.match(view, /context\.data\.session\.status\(id\)/)
-  assert.match(view, /job\?\.list\(sessionID\)/)
-  assert.match(view, /subscribeActivityBoundary\(/)
-  assert.match(view, /context\.data as unknown as ActivityEventSource/)
-  assert.match(view, /onCleanup\(unsubscribe\)/)
+  assert.match(observer, /source\.session\.list\(\)/)
+  assert.match(observer, /source\.session\.status\(id\)/)
+  assert.match(observer, /job\?\.list\(sessionID\)/)
+  assert.match(view, /createActivityObserver\(/)
+  assert.match(view, /context\.data as unknown as ActivityObservationSource/)
+  assert.match(view, /onCleanup\(observer\.dispose\)/)
+  assert.match(view, /createEffect\(\(\) => \{ currentView\(\)\?\.activity\(\) \}\)/)
+  assert.doesNotMatch(view.split('append: "session.composer.top"')[1], /createActivityObserver\(|subscribeActivityBoundary\(|onCleanup\(/)
   assert.match(view, /boundaryRevision\(\)/)
   assert.doesNotMatch(view, /job\.(?:sync|invalidate)\(/)
   assert.doesNotMatch(view, /context\.data\.session\.root\(/)
   assert.doesNotMatch(view, /context\.data\.(?:pending|message)\.|context\.data\.session\.(?:pending|message)\./)
   assert.doesNotMatch(view, /\b(?:onMouse\w*|onKey\w*|keymap|navigate|interrupt|cancel|setInterval|setTimeout|client\.)\b/)
   assert.match(view, /visibleRows/)
-  assert.match(view, /⚡ Olympus · Active \{activity\(\)\.active\} · \{activity\(\)\.attribution === "trusted" \? "Turn" : "View"\} \{activity\(\)\.observed\} · Peak \{activity\(\)\.peak\}/)
+  assert.match(view, /⚡ Olympus · Active \{activity\(\)\.active\} · \{activity\(\)\.state\.attribution === "trusted" \? "Turn" : "View"\} \{activity\(\)\.observed\} · Peak \{activity\(\)\.peak\}/)
+  assert.match(view, /<Show when=\{activity\(\)\.observed > 0\}>/)
+  assert.match(view, /render\(input\)[^]*?const activity = createMemo\(\(\) => \{[^]*?const sessionID = input\.sessionID/)
   assert.match(view, /activity\(\)\.active > activity\(\)\.visibleRows\.length/)
   assert.match(view, /activity\(\)\.active - activity\(\)\.visibleRows\.length/)
   assert.doesNotMatch(view, /active direct children|direct child sessions observed|view-local, input boundary unknown|since last observed delivered user input/)
   assert.match(view, /● \{child\.agent\} · \{child\.title\}/)
 })
 
+test("OA350 a batch retains the direct execution and job peak even without an intermediate render", () => {
+  let listener
+  let running = []
+  let jobs = []
+  let changes = 0
+  const sessions = [root, child("a", "kovan"), child("b", "kovan"), child("other", "vera", "Check", "elsewhere")]
+  const observer = createActivityObserver("root", {
+    session: { list: () => sessions, status: (id) => status(running)(id) },
+    job: { list: () => jobs },
+    listen(callback) { listener = callback },
+  }, () => { changes++ })
+  const emit = (details) => listener({ details })
+  const counts = () => {
+    const { active, observed, peak } = observer.snapshot()
+    return [active, observed, peak]
+  }
+  emit(inboxEvent("session.inbox.enqueued", "root", "start", 1, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "start", 2))
+  assert.deepEqual(counts(), [0, 0, 0])
+  const before = changes
+  emit({ type: "session.execution.started", data: { sessionID: "other" } })
+  assert.equal(changes, before)
+  running = ["a"]
+  emit({ type: "session.execution.started", data: { sessionID: "a" } })
+  const job = { kind: "subagent", sessionID: "root", childSessionID: "b", status: "running" }
+  jobs = [job]
+  emit({ type: "experimental.job.updated", data: { info: job } })
+  running = []
+  emit({ type: "session.execution.succeeded", data: { sessionID: "a" } })
+  jobs = []
+  emit({ type: "experimental.job.updated", data: { info: { ...job, status: "completed" } } })
+  assert.deepEqual(counts(), [0, 2, 2])
+  assert.equal(observer.snapshot().state.attribution, "trusted")
+  emit(inboxEvent("session.inbox.enqueued", "root", "next", 3, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "next", 4))
+  assert.deepEqual(counts(), [0, 0, 0])
+  observer.dispose()
+})
+
+test("OA350 switching away and back within a batch drops both peak and pending delivery", () => {
+  let listener
+  let agent = "kael"
+  let running = ["a"]
+  const observer = createActivityObserver("root", {
+    session: { list: () => [{ ...root, agent }, child("a", "kovan")], status: (id) => status(running)(id) },
+    listen(callback) { listener = callback },
+  }, () => {})
+  const emit = (details) => listener({ details })
+  assert.equal(observer.snapshot().peak, 1)
+  emit(inboxEvent("session.inbox.enqueued", "root", "old", 1, "user"))
+  running = []
+  for (agent of ["build", "plan", "kael"]) {
+    emit({ type: "session.agent.selected", data: { sessionID: "root", agent } })
+  }
+  emit(inboxEvent("session.inbox.delivered", "root", "old", 5))
+  const view = observer.snapshot()
+  assert.equal(view.observed, 0)
+  assert.equal(view.peak, 0)
+  assert.notEqual(view.state.attribution, "trusted")
+  observer.dispose()
+})
+
 test("OA268 wired listener handles gaps and fresh input, falls back when unavailable, and disposes", () => {
-  const sessions = [root, child("carry", "orin"), child("completed", "nox")]
+  const sessions = [root, child("carry", "orin"), child("completed", "talos")]
   const sourceFor = (listen) => ({
     session: { list: () => sessions },
     ...(listen === undefined ? {} : { listen }),
@@ -214,7 +300,7 @@ test("OA268 wired listener handles gaps and fresh input, falls back when unavail
 })
 
 test("H9 observed, active, peak, and up-to-eight visible rows follow root-local transitions", () => {
-  const sessions = [root, ...Array.from({ length: 9 }, (_, index) => child(String.fromCharCode(97 + index), "nox"))]
+  const sessions = [root, ...Array.from({ length: 9 }, (_, index) => child(String.fromCharCode(97 + index), "talos"))]
   let state
   let peak = 0
   for (const count of [0, 1, 4, 7, 8, 9, 2, 0]) {
@@ -231,6 +317,7 @@ test("H9 observed, active, peak, and up-to-eight visible rows follow root-local 
       [snapshot.observed, snapshot.active, snapshot.peak, snapshot.visibleRows.length],
       [9, count, peak, Math.min(count, 8)],
     )
+    assert.equal(snapshot.active - snapshot.visibleRows.length, Math.max(0, count - 8))
     assert.deepEqual(
       snapshot.visibleRows.map((row) => row.id),
       sessions.slice(1, Math.min(count, 8) + 1).map((session) => session.id),
@@ -238,7 +325,7 @@ test("H9 observed, active, peak, and up-to-eight visible rows follow root-local 
     state = snapshot.state
   }
   const resumed = activitySnapshot(
-    "root", [...sessions, child("j", "nox")], status(["j"]), [], state,
+    "root", [...sessions, child("j", "talos")], status(["j"]), [], state,
   )
   assert.deepEqual(
     [resumed.observed, resumed.active, resumed.peak, resumed.visibleRows.length],
@@ -516,7 +603,7 @@ test("OA268 cancellation invalidates pending evidence and permits a later fresh 
 })
 
 test("OA268 a verified delivery resets to active carry-over and excludes inactive history", () => {
-  const sessions = [root, child("carry", "orin"), child("old", "nox")]
+  const sessions = [root, child("carry", "orin"), child("old", "talos")]
   const initial = activitySnapshot("root", sessions, status(["carry"]))
   assert.deepEqual([initial.observed, initial.active, initial.peak], [2, 1, 1])
   assert.equal(initial.state.attribution, "initial")
@@ -542,11 +629,11 @@ test("OA268 a verified delivery resets to active carry-over and excludes inactiv
   assert.deepEqual([initial.observed, initial.peak], [2, 1], "completed-window state remains immutable")
 
   const lateHistory = activitySnapshot(
-    "root", [...sessions, child("loaded-late", "nox")], status(["carry"]), [], boundary.state,
+    "root", [...sessions, child("loaded-late", "talos")], status(["carry"]), [], boundary.state,
   )
   assert.deepEqual([lateHistory.observed, lateHistory.peak], [1, 1])
   const activeAgain = activitySnapshot(
-    "root", [...sessions, child("loaded-late", "nox")], status(["carry", "old"]), [], lateHistory.state,
+    "root", [...sessions, child("loaded-late", "talos")], status(["carry", "old"]), [], lateHistory.state,
   )
   assert.deepEqual([activeAgain.observed, activeAgain.active, activeAgain.peak], [2, 2, 2])
   const zeroWindow = activitySnapshot("root", sessions, status([]), [], activeAgain.state, true)
@@ -559,7 +646,7 @@ test("OA268 a verified delivery resets to active carry-over and excludes inactiv
 test("OA268 reconnect downgrade preserves counts and excludes newly loaded inactive history", () => {
   const beforeGap = activitySnapshot(
     "root",
-    [root, child("carry", "orin"), child("completed", "nox")],
+    [root, child("carry", "orin"), child("completed", "talos")],
     status(["carry"]),
     [],
     { observedChildren: new Set(["carry", "completed"]), peakActive: 7, attribution: "trusted" },
@@ -571,7 +658,7 @@ test("OA268 reconnect downgrade preserves counts and excludes newly loaded inact
 
   const afterGap = activitySnapshot(
     "root",
-    [root, child("carry", "orin"), child("loaded-after-gap", "nox")],
+    [root, child("carry", "orin"), child("loaded-after-gap", "talos")],
     status(["carry"]),
     [],
     downgraded,
@@ -582,7 +669,7 @@ test("OA268 reconnect downgrade preserves counts and excludes newly loaded inact
 
   const activeAgain = activitySnapshot(
     "root",
-    [root, child("carry", "orin"), child("loaded-after-gap", "nox")],
+    [root, child("carry", "orin"), child("loaded-after-gap", "talos")],
     status(["carry", "loaded-after-gap"]),
     [],
     afterGap.state,
@@ -590,12 +677,103 @@ test("OA268 reconnect downgrade preserves counts and excludes newly loaded inact
   assert.deepEqual([activeAgain.observed, activeAgain.active, activeAgain.peak], [3, 2, 7])
 })
 
+test("OA268 temporary root absence hides the HUD without erasing the completed peak", () => {
+  const sessions = [root, child("a", "kovan"), child("b", "vera")]
+  const before = activitySnapshot("root", sessions, status(["a"]))
+  assert.deepEqual([before.active, before.observed, before.peak], [1, 2, 1])
+
+  const missing = activitySnapshot("root", sessions.slice(1), status([]), [], before.state)
+  assert.deepEqual([missing.active, missing.observed, missing.peak], [0, 0, 0])
+  assert.deepEqual(missing.visibleRows, [])
+  assert.equal(missing.state.attribution, "view-local")
+  assert.equal(missing.state.peakActive, 1)
+
+  const complete = activitySnapshot("root", sessions, status([]), [], missing.state)
+  assert.deepEqual([complete.active, complete.observed, complete.peak], [0, 2, 1])
+
+  const nextTurn = activitySnapshot("root", sessions, status([]), [], complete.state, true)
+  assert.deepEqual([nextTurn.active, nextTurn.observed, nextTurn.peak], [0, 0, 0])
+  assert.equal(nextTurn.state.attribution, "trusted")
+})
+
+test("OA268 skipped events across missing root data cannot complete a prior input correlation", () => {
+  let sessions = [root, child("a", "kovan")]
+  let state = activitySnapshot("root", sessions, status(["a"])).state
+  let listener
+  const unsubscribe = subscribeActivityBoundary(
+    "root", {
+      session: { list: () => sessions },
+      listen: (callback) => { listener = callback; return () => {} },
+    },
+    () => state,
+    (rows, delivered) => activitySnapshot("root", rows, status([]), [], state, delivered),
+    (next) => { state = next },
+    () => {},
+  )
+  const emit = (event) => listener({ details: event })
+  emit(inboxEvent("session.inbox.enqueued", "root", "old", 1, "user"))
+  sessions = sessions.slice(1)
+  emit(inboxEvent("session.inbox.cancelled", "root", "old", 2))
+  state = activitySnapshot("root", sessions, status([]), [], state).state
+  sessions = [root, ...sessions]
+  emit(inboxEvent("session.inbox.delivered", "root", "old", 3))
+  assert.equal(state.peakActive, 1)
+  assert.equal(state.attribution, "view-local")
+  emit(inboxEvent("session.inbox.enqueued", "root", "fresh", 4, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "fresh", 5))
+  assert.equal(state.peakActive, 0)
+  assert.equal(state.attribution, "trusted")
+  unsubscribe()
+})
+
+test("OA268 route observer retains two-child peak and input attribution across composer absence", () => {
+  let sessions = [root]
+  let running = []
+  let listener
+  let unsubscribed = 0
+  const source = {
+    session: { list: () => sessions, status: (id) => status(running)(id) },
+    listen(callback) { listener = callback; return () => { unsubscribed++ } },
+  }
+  const observer = createActivityObserver("root", source, () => {})
+  const read = () => observer.snapshot() // route-level reactive reads, independent of any slot
+  const emit = (details) => listener({ details })
+  const counts = (snapshot) => [snapshot.active, snapshot.observed, snapshot.peak]
+  emit(inboxEvent("session.inbox.enqueued", "root", "first", 1, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "first", 2))
+  sessions = [root, child("atlas", "atlas"), child("veyra", "veyra")]
+  running = ["atlas", "veyra"]
+  assert.deepEqual(counts(read()), [2, 2, 2])
+  // Parent yields; composer is absent. The current route keeps observing.
+  emit({ type: "session.execution.succeeded", data: { sessionID: "root" }, durable: { aggregateID: "root", seq: 3 } })
+  running = ["veyra"]
+  assert.deepEqual(counts(read()), [1, 2, 2])
+  emit(inboxEvent("session.inbox.enqueued", "root", "child-notification", 4, "synthetic"))
+  emit(inboxEvent("session.inbox.delivered", "root", "child-notification", 5))
+  running = []
+  // Slot reattaches: it reads the route's snapshot, not a new observer.
+  const complete = read()
+  assert.deepEqual(counts(complete), [0, 2, 2])
+  assert.equal(complete.state.attribution, "trusted")
+  emit(inboxEvent("session.inbox.enqueued", "root", "next-user", 6, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "next-user", 7))
+  assert.deepEqual(counts(read()), [0, 0, 0])
+  observer.dispose()
+  assert.equal(unsubscribed, 1)
+  // Navigation creates a fresh window, not a history cache.
+  const reopened = createActivityObserver("root", source, () => {})
+  assert.deepEqual(counts(reopened.snapshot()), [0, 2, 0])
+  assert.equal(reopened.snapshot().state.attribution, "initial")
+  reopened.dispose()
+  assert.equal(unsubscribed, 2)
+})
+
 test("OA268 roots and child views remain isolated and require positive loaded root evidence", () => {
-  const sessions = [root, child("child-view", "orin"), child("orphan", "nox", "Orphan", "missing-parent")]
-  assert.equal(isRootSession("root", sessions), true)
-  assert.equal(isRootSession("child-view", sessions), false)
-  assert.equal(isRootSession("orphan", sessions), false)
-  assert.equal(isRootSession("missing", sessions), false)
+  const sessions = [root, child("child-view", "orin"), child("orphan", "talos", "Orphan", "missing-parent")]
+  assert.equal(isOlympusRootSession("root", sessions), true)
+  assert.equal(isOlympusRootSession("child-view", sessions), false)
+  assert.equal(isOlympusRootSession("orphan", sessions), false)
+  assert.equal(isOlympusRootSession("missing", sessions), false)
   assert.deepEqual(
     activitySnapshot("child-view", sessions, status(["child-view"])),
     {
@@ -673,4 +851,46 @@ test("OA268 stale unknown IDs cannot accumulate pending observations", () => {
   assert.equal(state.pendingInbox.size, 0)
   assert.equal(state.lastSequence, 1024)
   assert.equal(initial.pendingInbox.size, 0)
+})
+
+
+test("OA268 native Plan/Build and non-Kael roots never produce an Olympus HUD", () => {
+  for (const agent of ["plan", "build", "atlas", undefined]) {
+    const sessions = [{ ...root, agent }, child("a", "kovan")]
+    assert.equal(isOlympusRootSession("root", sessions), false)
+    assert.deepEqual(activeChildren("root", sessions, status(["a"])), [])
+    const a = activitySnapshot("root", sessions, status(["a"]), [], undefined, true)
+    assert.deepEqual([a.active, a.observed, a.peak], [0, 0, 0])
+    assert.notEqual(a.state.attribution, "trusted")
+    assert.deepEqual(a.visibleRows, [])
+  }
+})
+
+test("OA268 agent switching hides the HUD and discards non-Kael turn history", () => {
+  let sessions = [root, child("old", "kovan")]
+  let running = ["old"]
+  let listener
+  const observer = createActivityObserver("root", {
+    session: { list: () => sessions, status: (id) => status(running)(id) },
+    listen: (fn) => { listener = fn; return () => {} },
+  }, () => {})
+  const emit = (event) => listener({ details: event })
+  emit(inboxEvent("session.inbox.enqueued", "root", "kael", 1, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "kael", 2))
+  assert.equal(observer.snapshot().state.attribution, "trusted")
+  assert.equal(observer.snapshot().peak, 1)
+  sessions = [{ ...root, agent: "plan" }, child("old", "kovan")]
+  emit(inboxEvent("session.inbox.enqueued", "root", "plan", 3, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "plan", 4))
+  const hidden = observer.snapshot()
+  assert.notEqual(hidden.state.attribution, "trusted")
+  assert.deepEqual([hidden.active, hidden.observed, hidden.peak], [0, 0, 0])
+  sessions = [root, child("old", "kovan")]
+  running = []
+  const returned = observer.snapshot()
+  assert.deepEqual([returned.active, returned.observed, returned.peak], [0, 0, 0])
+  emit(inboxEvent("session.inbox.enqueued", "root", "new-kael", 5, "user"))
+  emit(inboxEvent("session.inbox.delivered", "root", "new-kael", 6))
+  assert.equal(observer.snapshot().state.attribution, "trusted")
+  observer.dispose()
 })

@@ -18,13 +18,14 @@ an account.
 
 ### Protected master cutover
 
-The following is a source-only rollout procedure, not evidence that live GitHub
-settings have changed. Keep the current stable version at **v0.15.0** during the
-consumer bootstrap and branch transition; do not add a version bump just to
-exercise Actions.
+This is the historical source-only rollout plan written for **v0.15.0**, not
+evidence that live GitHub settings changed or current release guidance. Its
+version-specific bootstrap steps do not describe the current published release
+or the uv-distribution candidate.
 
-1. Bootstrap the new consumer from the **current default branch** at the exact
-   `v0.15.0` version recorded in [`.project-version`](../.project-version).
+1. The historical plan bootstrapped the new consumer from the **current default
+   branch** at the exact `v0.15.0` version recorded in
+   [`.project-version`](../.project-version) at that time.
    Verify the consumer's resolved version and source identity before activation.
    This bootstrap is not permission to point public installer downloads at a
    branch URL.
@@ -47,7 +48,11 @@ exercise Actions.
    The checked-in `pull_request_target` workflow reads base-owned PR metadata
    only (no checkout or PR code) and writes a status to the exact PR head for
    valid canonical non-`master` source branches → `master` (including
-   `develop`). If the live ruleset still requires this status, retain it while
+   `develop`). Valid drafts post a pending status without failing the job.
+   Marking a PR ready for review revalidates its head. Converting it back to
+   draft restores pending. Runs serialize per PR, read current PR metadata and
+   ignore superseded heads. Invalid sources still fail in either state.
+   If the live ruleset still requires this status, retain it while
    its applicability and GitHub Actions source attribution are verified. If it
    must be replaced or removed, first establish and hosted-verify equivalent
    protected PR/source checks; only then transition that one context. Never
@@ -96,11 +101,13 @@ bypass from this response.
 ### Stable version and routine release
 
 The stable installer version comes from [`.project-version`](../.project-version).
-A routine stable release changes exactly two files in its reviewed release
-preparation: `.project-version` and the corresponding reviewed version block in
-`CHANGELOG.md`. Keep the version monotonic and the notes valid; do not hand-edit
-generated tags/releases or add installer-version copies. The cutover itself
-stays at v0.15.0.
+Routine stable release preparation changes `.project-version` and the
+corresponding reviewed version block in `CHANGELOG.md`. A distribution-changing
+release may also update directly affected publication documentation, as for
+v0.16.1, including a narrowly scoped release-runner prerequisite correction. Keep the version monotonic and the notes valid; do not hand-edit
+generated tags/releases or add installer-version copies. Source versions do not
+establish public release identity: verify the immutable release and exact tag
+before claiming availability. The historical branch cutover stayed at v0.15.0.
 
 The production workflow has **no `OLYMPUS_RELEASE_ENABLED` switch and no manual
 release dispatch**. It listens for completion of **Native V2 / Permission API**
@@ -113,8 +120,8 @@ the release consumer workflow's `github.sha`. It must be the exact current
 
 Before the human merge, inspect the target version's existing tag/release state:
 the integration can publish automatically if the version is new. An unchanged
-version is expected to be a no-op; do not assume that v0.15.0 is already
-published or immutable without checking hosted evidence. Promote one PR at a
+version is expected to be a no-op. v0.15.5 is the preceding pre-uv release;
+v0.16.0 remained unpublished after pre-tag qualification failed; v0.16.1 introduces the uv distribution under a new publishable identity. Promote one PR at a
 time and wait for its complete release chain; Actions concurrency retains only
 one pending run, not a FIFO queue.
 
@@ -137,8 +144,12 @@ release candidate tree. A missing proof leaves the candidate waiting; a failed,
 stale, ambiguous, or mismatched proof fails closed. Before a tag or publication
 write, the workflow rechecks the current `master` SHA, version ordering, both
 proofs, workflow content, runtime target, and immutable-release state. The
-`tag`, `draft`, and `publish` jobs isolate their write permissions; the tagged
-archive is qualified on Windows before the matching draft is prepared.
+`tag`, `draft`, and `publish` jobs isolate their write permissions and grant
+`actions: read` solely to recheck exact same-repository GitHub Actions proof
+metadata using their job token. The same repository-bound read route covers
+source and workflow identity metadata; credentials are not forwarded on
+redirects or sent to npm. All proof and write-boundary checks remain fail-closed.
+The tagged archive is qualified on Windows before the matching draft is prepared.
 
 If GitHub's immutable-release setting endpoint is readable, it must report
 enabled. If an administrator read is unavailable (401/403), the explicit
@@ -198,6 +209,15 @@ rehearsal, not release authorization or an installability claim.
 
 ### OpenCode V2 release compatibility proof
 
+Native V2 reads npm metadata anonymously. Only the runtime resolution step
+passes the read-only Actions token to the resolver for the exact OpenCode
+release tag on api.github.com. This avoids the shared anonymous GitHub quota.
+The authenticated request refuses redirects and never falls back to anonymous
+access. A 403 without a retry or quota signal fails immediately. When GitHub
+signals throttling, the resolver retries only within its existing time budget.
+If another attempt is needed, rerun the entire Native V2 workflow so all three
+lanes share the same attempt.
+
 For a pending product-version change, first merge the candidate source to
 canonical `develop`, then manually dispatch **Native V2 / Permission API** from
 `develop`. The reusable proof is emitted only for that exact
@@ -252,18 +272,25 @@ foreign repositories, invalid/self-source refs, stale source branches and
 mismatched proofs fail closed.
 
 The master-push candidate rechecks the exact native run/jobs/attempt, source
-SHA/tree, workflow blob, and current stable runtime before creating or resuming
-a tag or draft. Immediately before publication, the publisher repeats the
-proof, current-master, immutable-state, and runtime checks. The proof lookup
+SHA/tree, workflow blob, and current stable GitHub/npm runtime agreement before
+creating or resuming a tag or draft. The write jobs reuse that candidate's
+official GitHub release proof and recheck the current npm latest version and
+integrity before protected writes, rather than repeatedly scanning the upstream
+GitHub release history. Immediately before publication, the publisher repeats the
+exact proof, current-master, immutable-state, and npm runtime checks. The proof lookup
 uses the fixed canonical workflow ID/path and official public REST API without
-an Actions/Checks token permission. It requires the successful native job and
-each required step; missing, skipped, partial, failed, ambiguous, stale, or
-wrong-runtime evidence blocks. A candidate PR status, display name, or
+an Actions/Checks token permission. Three Windows jobs isolate permission and C2 checks,
+the C4 project deadline, and C5 shell cancellation. Each must pass every required
+step and report the same source, workflow, runtime and attempt. This prevents
+one test's process cleanup from inspecting another test's live descendants.
+If a retry is needed, rerun the **entire Native V2 workflow** so all three jobs
+produce proof for the same attempt. Partial or mixed attempts block publication. A candidate PR status, display name, or
 caller-supplied run ID alone is not proof.
 
-If a newer stable V2 target appears, update both README badges and the reviewed
-candidate, then qualify that exact source with the current runtime. A stale
-proof blocks a new tag/draft or final publication; any existing tag or draft
+If candidate preparation finds a newer stable V2 target, or the npm latest
+identity changes during publication, update both README badges as applicable and
+qualify the reviewed source with the current runtime. A stale proof blocks a new
+tag/draft or final publication; any existing tag or draft
 is retained as recovery evidence and must not be deleted or rewritten. Do not
 rerun the campaign just to obtain a different run ID when the exact source,
 tree, workflow content, and runtime remain applicable.
@@ -318,20 +345,26 @@ separate lifecycle evidence is complete; never point executable installation
 sources at `master` or `develop`.
 
 The [`public Windows lifecycle workflow`](../.github/workflows/public-windows-lifecycle.yml)
-runs only for same-repository PRs to `develop` that change this workflow or
-`tests/release/verify-windows-public-lifecycle.ps1`. It uses a GitHub-hosted
-`windows-2025` VM, a read-only checkout token, the verified public
-`install-olympus.ps1` asset, the exact tagged `install.ps1 -VerifyOnly`, and
-the tagged public uninstaller. The script independently checks immutable
-release metadata, the annotated tag object and peeled commit, the asset
-SHA-256/size, and GitHub's canonical blob for the tagged installer before
-executing those files. Its `PUBLIC_WINDOWS_LIFECYCLE: PASS` output is the
-hosted acceptance result; local guard/static checks do not establish it.
+runs for same-repository PRs to `develop` or `master` that change that workflow or
+`tests/release/verify-windows-public-lifecycle.ps1`. On a disposable Windows
+runner it pins the latest stable, immutable release by ID, checks its annotated
+tag against the target commit and verifies the public installer against the
+release digest and the Git blob. A change to the selected release during the
+test fails verification.
 
-The installer changes the disposable runner account's user PATH as its normal
-behavior. All other profile/config/CLI roots and an OpenCode config sentinel
-are fixture-isolated; the existing deterministic OpenCode stub is used, with
-no live OpenCode, model, provider, or agent evidence. A `.git`-less public
+Only the parent verifier uses the read-only token for repository API calls.
+It rejects redirects and removes the token from the environment before running
+any downloaded script. Public downloads and the published installers run
+without credentials. Authenticated release clients and writers also refuse
+redirects, including those to another path on the same host.
+
+The test installs into isolated uv directories, checks `olympus version`,
+runs the tagged `install.ps1 -VerifyOnly` and verifies that uninstall removes
+the CLI and managed files while preserving user data and PATH. Look for
+`PUBLIC_WINDOWS_LIFECYCLE: PASS` in the hosted log. All other
+profile/config/CLI roots and an OpenCode config sentinel are fixture-isolated;
+the existing deterministic OpenCode stub is used, with no live OpenCode, model,
+provider, or agent evidence. A `.git`-less public
 archive may record `installed_from_commit: "unknown"`: the test reports that
 value without treating it as provenance. The release commit is verified
 separately through the exact immutable release and annotated tag, so the
@@ -341,7 +374,9 @@ does not independently verify a cryptographic signature.
 The intended public URL is:
 `https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.ps1`.
 This procedure is documentation, not authorization to change a version, tag,
-release setting, PATH, or real installation.
+release setting, PATH, or real installation. Public release identity must be
+verified for the intended version; prior release availability does not establish
+current public installer lifecycle qualification.
 
 ### Source and hosted-state boundaries
 
@@ -418,19 +453,28 @@ That returns Git to an inherited global/system path if one exists, or its defaul
 
 ## Architecture
 
-Olympus Core defines canonical role responsibilities, model intent, routing, authority, result lifecycle, and contextual maintenance semantics; see the [contextual maintenance policy](../olympus/policies/maintenance-context.md). OpenCode is the only currently supported runtime and the target for new capabilities. The nine Core roles include two OpenCode primaries: Kael is the sole execution orchestrator; Atlas plans and analyzes without writing. Maintenance uses Kael's normal workflow, selected from the identified target repository and task intent.
+Olympus Core defines canonical role responsibilities, model intent, routing, authority, result lifecycle, and contextual maintenance semantics; see the [contextual maintenance policy](../olympus/policies/maintenance-context.md). OpenCode is the only currently supported runtime and the target for new capabilities. The six current roles include two OpenCode primaries: Kael is the execution orchestrator; Atlas is a separate primary and direct read-only advisor. Kovan is the developer for scoped implementation. Maintenance uses Kael's normal workflow, selected from the identified target repository and task intent.
 
 ### Current support and adapter contract
 
-- **OpenCode — only supported runtime.** Design new features, agents, commands, architectural improvements, and runtime capabilities for OpenCode. Do not add Codex support or compatibility fallbacks.
+- **OpenCode — only supported runtime.** Preserve the installed contract and generated outputs.
+- **Codex — native global delegation.** Follow the [adapter lifecycle](HARNESSES.md#native-codex-coordinator)
+  and test in a temporary Codex home. The FAST renderer suite owns global ownership, discovery
+  collisions, rollback, agent schema and the absence of parent overrides. Studio covers server-bound
+  previews and stale requests. uv verifies packaged discovery and the update lifecycle.
 - Public install/update/uninstall is global/OpenCode-only. Project-scoped OpenCode configuration, overrides, apply/recovery, status, and read-only doctor remain separate CLI behavior, not project installation.
 - Use current OpenCode evidence for runtime qualification; static checks do not establish live runtime behavior.
 
 The OpenCode capability contract and its evidence are documented in the [harness guide](HARNESSES.md) and [capability matrix](HARNESS-CAPABILITIES.md).
 
-Kael checks feasibility, repository identity, and task scope using minimal preflight. For execution, Mission Readiness adds the acceptance path, roles and tool capabilities, Git/external effects, predictable native ASK/DENY, decisions, independent work and stop conditions before expensive work. `READY` proceeds without artificial questions; `NEEDS_UPFRONT_DECISION` groups material choices and missing authorities in one initial request, naming what each answer unlocks; `IMPOSSIBLE` stops doomed work early with the exact cause. Host ASK still requires a real native decision. Authorization for investigation, edits, tests, corrections, commit, push and PR is reused across phases when it was granted initially; merge and release still require separate explicit authority.
+Kael checks feasibility, repository identity, and task scope using minimal preflight. For execution, Mission Readiness adds the acceptance path, roles and tool capabilities, Git/external effects, predictable native ASK/DENY, decisions, independent work and stop conditions before expensive work. `READY` proceeds without artificial questions; `NEEDS_UPFRONT_DECISION` groups material choices and missing authorities in one initial request, naming what each answer unlocks; `IMPOSSIBLE` stops doomed work early with the exact cause. Host ASK still requires a real native decision. Reuse existing authorization for investigation, edits, tests, corrections, commit, push and PR across phases.
 
-The same Kael workflow handles OlympusAgents development and ordinary project work; there is no separate maintenance command, role, or authorization plane. Kael does not explore repositories, conduct technical research, implement, or execute technical validation; responsible roles gather evidence and perform those tasks, while Kael reconciles their results and owns acceptance. A direct answer from existing context uses no tools or children. The native `/goal` surface remains opt-in and user-selected where available. Feasible work uses only materially needed task-scoped discovery (none, targeted, or bounded subsystem), widening only for an unresolved target/boundary, evidence of wider impact, or a genuinely repository-wide request.
+For work on this repository, the [maintainer workflow](../AGENTS.md#change-and-validation-boundaries)
+includes ordinary merge after review and successful CI, followed by verification of the integrated
+commit and issue reconciliation. Follow any narrower task instructions. Release publication remains
+a separate decision. This repository policy does not change permissions in consumer projects.
+
+The same Kael workflow handles OlympusAgents development and ordinary project work; there is no separate maintenance command, role, or authorization plane. Kael reuses available evidence and handles routine project reads, targeted searches and native read-only consultations directly where authorized. It delegates implementation and technical validation to Kovan and retains acceptance. The native `/goal` surface remains opt-in and user-selected where available. Feasible work uses only materially needed task-scoped discovery (none, targeted, or bounded subsystem), widening only for an unresolved target/boundary, evidence of wider impact, or a genuinely repository-wide request.
 
 Continue independent authorized work while another workstream is blocked. Preserve evidence, reconcile children, and group any late material questions when useful progress is exhausted; never replay an indeterminate effect. `BLOCKED` means a required acceptance criterion cannot be met, not that an optional check, release-only gate, or independent gap is unrun. See the [execution blocker dispositions](../olympus/policies/routing.md#execution-blockers).
 
@@ -492,7 +536,8 @@ For authorized self-development, prove the OlympusAgents target and absence of
 foreign work, then assign the exact `RENDER_GENERATED_OUTPUTS` effect to Kovan.
 Kovan changes canonical source, runs the official renderer and its read-only
 check, rerenders to verify zero writes/prunes, and inspects the diff. Kael
-accepts the evidence; Nox is needed only for distinct checks. Generated paths are
+accepts the evidence; any additional check must establish a distinct required
+criterion. Generated paths are
 not manual edit targets, and candidate production does not activate or install
 them. Shell is not a path sandbox and must not bypass scope, ASK or DENY. When
 reload can affect the executing session, establish an isolated executor or
@@ -526,10 +571,10 @@ one scoped Kovan writer is sufficient when there is no
 architecture/uncertain-diagnosis/cross-subsystem or high-risk work and acceptance
 can be checked cheaply from supplied evidence. Kovan may run focused checks as
 part of implementation. Kael evaluates that evidence for acceptance; it does
-not implement, explore, research, or execute technical validation. Veyra is not
-required to rediscover established ownership, Nox is not required unless
-distinct test/runtime evidence is needed, and Vera/Atlas/other roles are not
-invoked just because they exist. Explicit independent review remains required
+not implement or execute technical validation. Veyra is not
+required to rediscover established ownership, and Vera/Atlas/other roles are not
+invoked just because they exist. Kovan runs focused checks assigned to the
+implementation; explicit independent review remains required
 when requested. An answer available from existing context uses no tools or
 children. This is an eligible-task policy, not an automatic route for every
 apparently small task.
@@ -550,15 +595,13 @@ and accepted operation or irrelevant formatting. Retry only for a material
 acceptance failure with a reconciled original and a justified different bounded
 strategy.
 
-The performance contract is proportional orchestration effort, not a seconds
-SLA: trivial work should incur child/role/retry/verification decisions
-proportional to the task; runtime and model latency vary. The static deterministic
-qualification measures child count, role count, retries, and unnecessary
-verification stages (not wall-clock time):
-
-`pwsh -NoProfile -File ./tests/trivial-fast-path/qualify.ps1`
+Evaluate orchestration effort proportionally to the task. Assess useful work, correct outcomes and unnecessary coordination using representative observed tasks when behavior changes; a synthetic scheduler does not prove agent behavior or wall-clock improvement.
 
 ### Phase 3 — role purity and iterative evidence (shipped)
+
+This section preserves historical phase evidence and former role names; it is
+not current dispatch guidance. Use the six-role roster and routing guidance
+above for current work.
 
 **DO YOUR ROLE; DO NOT ABSORB ANOTHER ROLE TO SAVE A HANDOFF.** Kael owns Preflight,
 routing, dependencies, session families, reconciliation, retry decisions and final
@@ -595,7 +638,7 @@ a second evidence round on call two, a third automatic consultation to conclude
 is **not** allowed. Stop for explicit user authorization before any third Thales
 consultation, and require a terminal/reconciled/validated second evidence round;
 do not count an unconsulted reasoner conclusion as complete.
-Static/synthetic qualification: `pwsh -NoProfile -File ./tests/role-purity/qualify.ps1`.
+The historical static/synthetic role-purity fixture is no longer a current qualification gate; review the actual outcome when changing agent behavior.
 Live qualification was executed by the user, not by this integration task.
 Issue #1's normal-child result reconciliation remains authoritative. Phase 3 user-executed
 live Case A (`ses_f21e09d97ffeiyjqAvmZuDRxa9`) confirmed Kael-mediated,
@@ -609,19 +652,54 @@ unresolved work. Phase 3 evidence class: USER_EXECUTED_LIVE_EVIDENCE; see the
 
 The public installer is global/OpenCode-only; use the current [installation guide](INSTALLATION.md) for supported installation and safety instructions. Project-scoped CLI configuration features are also available for OpenCode: model overrides, preview/apply, matching recovery, status, and read-only doctor. They do not install a project.
 
+### uv CLI distribution
+
+The product release version has one canonical source in `.project-version`.
+The `olympusagents` package uses that version; release-managed resource
+manifests record the selected source version, while local-source manifests may
+record `local`. Package and resource changes have separate lifecycle engines. [`olympus update --execute`](INSTALLATION.md#update-the-cli-and-opencode-together) coordinates both and preserves the previous CLI for recovery.
+Installed `olympus install` and `uninstall` manage global OpenCode resources only. Install uses the selected local source for both installation and refresh; it never acquires a release. `olympus update` checks official latest immutable stable release metadata and prints the pinned uv install command when newer. `uv tool install <verified
+newer source>` upgrades the CLI package only, while `uv tool uninstall
+olympusagents` removes only that package. The public release bootstrap is a
+separate combined lifecycle. `olympus version` reports only the local CLI version;
+`olympus doctor` checks resources against the selected source and can report a
+version or managed-resource mismatch without repairing it.
+
+v0.16.1 introduces the uv-managed CLI, following the pre-uv v0.15.5 release.
+Public Fast Install selects the latest immutable published stable release; source
+qualification alone does not establish public availability or lifecycle.
+
+Choose the fixture by the guarantee under review. All three use disposable
+roots. Public release verification remains a separate gate.
+
+| Guarantee | Local check | What it establishes |
+| --- | --- | --- |
+| Current uv lifecycle and recovery | [`python -B tests/uv_distribution.py`](../tests/uv_distribution.py) | Real uv installs local source versions. The self-update case forces a refresh failure, verifies rollback, then retries the update and checks personal data. |
+| [Linux side-by-side transition](INSTALLATION.md#one-time-linux-cli-transition-from-v0155) | [`python -B tests/uv_migration.py`](../tests/uv_migration.py) | Separate uv tool and bin directories select the candidate via process-local `PATH`. The pre-uv launcher, package, settings and resources remain intact and verifiable with their original source. |
+| Historical inventory and current installer safety | [`python -B -m unittest discover -s tests/harness-core -p test_global_linux.py -v`](../tests/harness-core/test_global_linux.py) on Linux | Read-only diagnostics require the exact historical manifest and inventory. Separate cases cover rejected inventories, ownership, locks, pending transactions, ACL checks and recovery. |
+
+The two Linux checks need the v0.15.5 Git object pinned in
+[`fast.yml`](../.github/workflows/fast.yml). Keep the source available in
+each independent job. Launcher coexistence cannot establish that diagnostics
+reject a mismatched inventory. Neither check authorizes an in-place migration
+of old manifests or requires a release earlier than v0.15.5.
+
 ## Managed installation and recovery
 
 An existing current-format project manifest at
 `.opencode/orchestrator-install.json` uses `schema_version=1`,
 `scope=project`, `installed_harnesses=["opencode"]`, an
 explicit nonempty `installed_version` and `installed_from_commit`, and the
-current 15-path managed inventory with SHA-256 hashes. Optional opaque
+current 11-path managed inventory with SHA-256 hashes: six agents, two
+Activity files, two generated scripts, and root `opencode.jsonc`. Optional opaque
 harness-provenance or detection metadata is not ownership. An existing current
 global manifest uses the same path and schema with `scope=global`, exactly
 OpenCode, `installed_version=local` or a release tag, a nonempty
 `installed_from_commit`, and a valid `default_agent_receipt`. With an existing
-user-owned global config, the 15 base resources are managed and the config
-remains unowned; when Olympus creates the config, all 16 resources are managed.
+user-owned global config, the eight base resources (six agents and two Activity
+files) are managed and the config remains unowned; when Olympus creates the
+config, all nine resources are managed. Global inventory excludes the two
+generated scripts and has no task-command files.
 Both forms are current.
 
 The generated direct-shell deadline artifact is project-only and inert unless explicitly registered. Its native `execute.before` behavior is checked by the isolated C4 lane in the [native permission API workflow](../.github/workflows/native-permission-api.yml); local hook tests do not establish native OpenCode behavior. See the [harness guide](HARNESSES.md#optional-direct-native-shell-deadline) for option provenance, bounds, foreground semantics, and unsupported Code Mode/service use.
@@ -672,8 +750,8 @@ drift and unowned conflicts remain protected; no user files are silently
 overwritten.
 
 The global configuration may additionally contain
-`"orchestration":{"max_children":N}` for integer `N` from 1 to 8; absence means
-the Core default of 4. This is a Kael prompt ceiling for direct children per
+`"orchestration":{"max_children":N}` for integer `N` from 1 to 20; absence means
+the Core default of 10. This is a Kael prompt ceiling for direct children per
 root session, not scheduler enforcement or a shared cross-root quota. Model and
 effort setters preserve it. The renderer accepts an in-memory ceiling, while
 the ordinary render/check path retains the Core default bytes; global installer
@@ -689,11 +767,14 @@ candidate route; profiles are never modified automatically.
 
 Olympus does **not** require a globally clean target Git worktree. Unrelated modified, staged, untracked and tool-generated files (including unrelated content under `.opencode/`) are allowed and preserved. Safety is based on explicit managed destinations and ownership hashes, Git-root validation, and path containment; unsafe targets and unmanaged destination collisions still block. The installer never stashes, resets, cleans, stages, or normalizes user work.
 
-If drift occurs, inspect the reported path and manifest, back up any intentional edits, then restore the affected owned file from a known-good installation/revision before retrying. Do not delete the manifest or force an overwrite to bypass ownership checks. If the manifest itself is damaged or you cannot establish the installed baseline, stop and investigate before reinstalling; preserve unrelated work.
+For ordinary managed-file drift (not role-consolidation migration), inspect the reported path and manifest, back up any intentional edits, then restore the affected owned file from a known-good installation/revision before retrying. Do not restore retired files after an interrupted role migration, delete the manifest, or force an overwrite to bypass ownership checks. If the manifest itself is damaged or you cannot establish the installed baseline, stop and investigate before reinstalling; preserve unrelated work.
 
 ## Qualification
 
-`/olympus.ultra <prompt>` asks Kael to maximize useful independent parallelism within the configured ceiling and existing gates. `FAST` below names only OlympusAgents' offline qualification profile; it is not a user-facing execution mode or trigger.
+Olympus provides no task slash commands; ordinary work is described to Kael in
+plain language. Adaptive parallelism remains bounded by the configured prompt
+ceiling and existing gates. `FAST` below names only OlympusAgents' offline
+qualification profile, not a user-facing task mode or trigger.
 
 ### TFR in software built with Olympus
 
@@ -701,9 +782,10 @@ The canonical **TFR (risk-based focused testing)** decision rule lives in
 `olympus/policies/routing.md` and is delivered to Kael through the supported
 OpenCode adapter. For an unrelated user repository, Kael
 discovers that project's real testing commands and chooses proportionate
-checks; it does **not** assume Olympus's own FAST/FULL/RUNTIME qualifier
-profiles exist there. Nox and Vera are used only for distinct needed evidence,
-and passing static prompts is not a claim about live model decisions.
+  checks; it does **not** assume Olympus's own FAST/FULL/RUNTIME qualifier
+  profiles exist there. Kovan runs assigned focused checks; Vera is used only
+  when independent review is required, and passing static prompts is not a
+  claim about live model decisions.
 
 For example, [Issue #47](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/47)
 calls for verifying creation and cleanup of Olympus's temporary Python command
@@ -732,7 +814,14 @@ begin with the smallest focused check that establishes the changed contract.
 
 FAST, FULL, and RUNTIME retain their current behavior, and these rules do not replace existing mandatory validation. RUNTIME does not replace FULL, nor FULL RUNTIME. Do not omit failures or report unrun checks as PASS. Avoid unnecessary FULL repetitions without imposing a rigid limit when material changes warrant further validation. Present the relevant diff and evidence for human review at the end; add no separate automated review stage unless required or justified by risk.
 
-Some profile scripts still invoke legacy Codex or dual-harness fixtures. These guard historical test contracts only; they do not establish or imply current Codex support.
+For Core or Codex changes, check both adapters without provider credentials.
+Run `python -B tests/harness-core/qualify.py` and
+`python -B -m unittest discover -s tests/harness-core -p 'test_renderer*.py'`.
+Use `python -B tests/uv_distribution.py` for the installed package, project lifecycle
+and OpenCode isolation. Run Studio's browser suite for profile or UI changes.
+The hosted Windows offline job, Windows and Linux uv jobs and Studio workflow
+cover these layers. Keep the [Windows lab](../specs/009-shared-olympus-core-for-opencode-and-codex/qualification-410.md)
+separate. A scripted provider cannot qualify native behavior.
 
 Use the following existing checks as starting points for development validation from the source checkout root. This selection does not replace mandatory project, CI, integration, or release gates. Run affected integration checks when shared contracts or installer behavior are affected. Use an existing RUNTIME slice or native smoke when correctness depends on actual harness, process, or UI behavior; static checks alone do not establish native behavior.
 
@@ -741,7 +830,7 @@ Use the following existing checks as starting points for development validation 
 | Release provenance and version/tag policy | `python -B -m unittest discover -s tests/release -p 'test_release_workflow.py' -v` |
 | Release-facing README, changelog, or documentation contracts | `pwsh -NoProfile -File ./tests/release/tag-transition-stability.ps1` |
 | Olympus Core, renderer, or OpenCode adapter contracts | `python3.11 -B ./scripts/render_harnesses.py check --harness opencode`<br>`python3.11 -B ./tests/harness-core/qualify.py` |
-| Completion-gate policy | `pwsh -NoProfile -File ./tests/completion-gates/qualify.ps1` |
+| Prompt-only behavior changes | Review the actual instructions and use representative outcome evaluation when needed; no synthetic prompt gate. |
 | Activity HUD presentation logic | `node --test ./tests/activity-hud/activity.test.mjs` |
 
 ### Unified contributor profiles (Issue #11)
@@ -758,22 +847,14 @@ The profile selections are defined in
 [`scripts/qualify.ps1`](../scripts/qualify.ps1); CI can add checks outside those
 profiles.
 
-**FAST** is offline-only: tag-transition documentation stability; the pre-push unittest suite; Harness Core's
-read-only checkout validation and disposable fixture renders; bootstrap,
-orchestration, and role-contract
-qualifiers; contextual-maintenance and structured-output checks; and
-external-work ownership static contracts. It never queries a real OpenCode
-runtime, does not run the external-work ownership disposable-process
-slice, and does not render generated outputs in the checkout. The historical
-handoff-fidelity suite and the nine installer/history selectors reserved for
-FULL are not included. Direct qualifier defaults remain unchanged.
+**FAST** is offline-only: tag-transition documentation stability, pre-push tests, Harness Core structural and renderer checks, detached renderer tests, bootstrap source validation, and native configuration metadata checks. It does not establish model compliance, native runtime behavior, or concurrency. It does not render outputs in the source checkout.
 
 **FULL** runs the FAST checks once, with tag-transition stability covered only inside the nested release qualifier, then the offline global OpenCode API-query
 contract, the Windows global-installer fixture, the release qualifier with
 `-MockOpenCode`, installer compatibility, and dirty-worktree checks, followed by the Offline
-slices of Authority, Activity HUD, roster retirement, Atlas, Helios, Talos, Thales, Phase 4C,
-and Autonomy. Those nine slices execute their existing
-local installation, history, upgrade, drift, conflict, and synthetic checks;
+slices of Authority, Activity HUD, roster retirement, Atlas, Talos, Phase 4C,
+and Autonomy. These slices check the current six roles and reject retired agents. They run
+local installation, history, upgrade, drift, conflict, and native metadata checks;
 Activity also runs its local Node presentation tests. For bootstrap-driven
 offline fixtures only, they temporarily put the existing
 `tests/release/fixtures/opencode.ps1` qualification stub first on `PATH`, then
@@ -793,7 +874,7 @@ retained as evidence, not executed as current contract tests by these profiles.
 | [`Read-only and integrated CLI coverage / Linux`](../.github/workflows/fast.yml) | Read-only CLI without TOML Kit, followed by integrated CLI tests in a dedicated environment. |
 | [`Project manifest, writer-lock, and CLI safety`](../.github/workflows/fast.yml) | Shared Python manifest and lock tests on Windows and Linux. Windows retains PowerShell-specific coverage; Linux checks the POSIX launcher, global install, packaged CLI, and release routing without PowerShell. No macOS runner. |
 | [`Secret and link gates`](../.github/workflows/secrets.yml) | Secret scanning and documentation links on Windows and Linux. |
-| [`Global-only ASK/DENY / Windows V2 API`](../.github/workflows/native-permission-api.yml) | Real OpenCode V2 permission handling with a local model stub. The assertion rejects ASK through the API; it does not test the interactive permission UI or a hosted model. A canonical release preparation PR emits PR-scoped proof; only a successful canonical `workflow_dispatch` on `develop` emits reusable promotion/publication proof. |
+| [`Native V2 / Permission API`](../.github/workflows/native-permission-api.yml) | Three Windows runners exercise real OpenCode V2 with local model stubs. The permission check rejects ASK through the API. It does not cover interactive UI or hosted inference. PR proof is scoped to the candidate. Publication requires the matching master push proof. |
 | `Release qualification / Windows (mocked)` | Read-only full release qualification of the exact PR merge candidate on promotion and release-preparation PRs; required through the FAST aggregate. The separate manual hosted preparation also checks current native proof for a version-changing develop candidate. No tag, draft, publication, provider inference, or live permission evidence from the mocked lane. |
 | [`Promotion source`](../.github/workflows/promotion-guard.yml) | Base-owned PR metadata check that writes a distinct status to the exact PR head. Hosted source-app attribution and ruleset association still require platform verification. |
 | [`Release / immutable master promotion`](../.github/workflows/release.yml) | Opt-in exact-SHA provenance, read-only candidate/tag qualification, isolated tag/draft/publish jobs, and public metadata/asset-byte checks. Real public installer lifecycle remains a separate pending gate. |
@@ -804,10 +885,10 @@ check names and internal `unittest -k` selectors stable; compare the selected
 cases if you change a selector or the test names it matches.
 
 **RUNTIME** does not include FULL or FAST. It runs external-work ownership
-disposable process cases and the
-existing effective-agent/plugin boundaries for Authority, Activity HUD,
-Atlas, Helios, Talos, Thales, Phase 4C, and Autonomy. Phase 4C's runtime
-selector includes P4C-2/11/12/14 and the contextual-maintenance roster check.
+disposable process cases and the effective-agent/plugin checks selected in
+[`scripts/qualify.ps1`](../scripts/qualify.ps1); consult that source for the
+current slice list. A profile run is not by itself an all-role or model-prompt
+qualification.
 Managed-file drift and fail-closed refusal/preservation checks for unsupported
 older manifests and retired-resource conflicts remain in FULL Offline and the
 direct Both qualifier, not RUNTIME; they do not assert migration, adoption, or
@@ -892,9 +973,10 @@ writes, or support for concurrent cross-location production writers. Run it
 directly; it is not part of the FAST/CI profiles. The existing native startup
 smoke remains separate evidence.
 
-Use the [Prompt Book](../tests/prompt-book/README.md) for an opt-in automated
-read-only smoke against real Kael and Nox sessions, and for separate manual
-scenarios covering role boundaries, write delegation, and blocked verification.
+The [Prompt Book](../tests/prompt-book/README.md) includes historical
+Nox-specific scenarios. They are not current-role execution instructions or
+qualification evidence for the six-role roster; adapt any smoke to stable IDs
+supported by the current candidate.
 
 The profile runner uses a locally available Python 3.11+ interpreter, PowerShell
 7, and Git; it does not download packages or choose an environment manager.
@@ -920,8 +1002,8 @@ slices; they do not add suites, profiles to Olympus itself, or duplicate tests.
 
 `olympus/core/models.toml` is the sole conceptual role→family/effort map.
 Currently supported OpenCode identifiers are rendered from that file: Sol uses
-`openai/gpt-6.2-sol`; Luna remains GPT-6 Luna. Sol roles retain `high` except
-Thales (`xhigh`); Luna roles retain `max`. Change a family identifier in Core
+`openai/gpt-6.2-sol`; Luna remains GPT-6 Luna. Sol roles retain `high`; Luna
+roles retain `max`. Change a family identifier in Core
 and re-render—do not update agent files or installer model tables by hand.
 Qualify the model mapping and installer check with:
 
@@ -941,39 +1023,51 @@ python tests/harness-core/qualify.py
 pwsh -NoProfile -File ./tests/worktree-activation/qualify.ps1
 pwsh -NoProfile -File ./tests/worktree-activation/native-smoke.ps1
 pwsh -NoProfile -File ./tests/worktree-activation/native-subagent-location-smoke.ps1
-pwsh -NoProfile -File ./tests/trivial-fast-path/qualify.ps1
 pwsh -NoProfile -File ./tests/phase4c/qualify.ps1
 pwsh -NoProfile -File ./tests/authority/qualify.ps1
 pwsh -NoProfile -File ./tests/activity-hud/qualify.ps1
-pwsh -NoProfile -File ./tests/adaptive-concurrency/qualify.ps1
 pwsh -NoProfile -File ./tests/autonomy/qualify.ps1
 pwsh -NoProfile -File ./tests/release/qualify.ps1 -MockOpenCode
 pwsh -NoProfile -File ./tests/release/tag-transition-stability.ps1
 pwsh -NoProfile -File ./tests/release/installer-compatibility.ps1
 pwsh -NoProfile -File ./tests/release/dirty-worktree.ps1
-pwsh -NoProfile -File ./tests/preflight/qualify.ps1
-pwsh -NoProfile -File ./tests/routing-constraints/qualify.ps1
-pwsh -NoProfile -File ./tests/question-barrier/qualify.ps1
-pwsh -NoProfile -File ./tests/completion-gates/qualify.ps1
-pwsh -NoProfile -File ./tests/result-reconciliation/qualify.ps1
 python -B ./tests/maintenance-scope/qualify.py
-pwsh -NoProfile -File ./tests/structured-output/qualify.ps1
 ```
 
-`tests/maintenance-scope/qualify.py` checks the contextual-maintenance policy, target identity boundary, Kael's delegation-only work boundary, unchanged native tool metadata, opt-in `/goal`, current roster, and absence of retired product outputs. It is static and does not claim interactive model behavior. `tests/trivial-fast-path/qualify.ps1` checks the one-Kovan fast path and synthetic acceptance cases; `tests/completion-gates/qualify.ps1` checks static pending-work/completion wording plus synthetic gates. Neither claims live routing or model behavior. `tests/structured-output/qualify.ps1` checks exact requested terminal-field preservation as a general Kael contract, also without claiming live model behavior. `tests/authority/qualify.ps1` stages generated runtime resources in a disposable project, so its live effective-agent probe does not depend on this checkout's `.opencode` outputs. This isolates only the byte/runtime-sensitive gates and does not require serializing unrelated read-only qualifications.
+`tests/maintenance-scope/qualify.py` checks canonical and native permission configuration. `tests/authority/qualify.ps1` stages generated runtime resources in a disposable project. Neither static evidence nor generated metadata establishes an interactive agent's behavior.
 
 `check` is read-only. Harness-core qualification tests renderer idempotence,
 drift/missing-output detection, canonical role/model/policy sources, and the
 current OpenCode capability contract. Static checks do not establish live
 runtime behavior.
 
-Current code refuses unsupported older manifests and retired-resource conflicts without migration, adoption, or deletion. The Preflight harness checks policy ordering, target/ownership boundaries and a small cart/auth fixture **statically**; it does not execute agents or verify actual child count, discovery tool calls or latency. The Activity HUD harness tests presentation, installation, and plugin discovery, not interactive rendering. Ultra/performance command and adaptive-concurrency checks are static; the autonomy harness checks effective permissions and bootstrap, not interactive child execution. The release qualification's `-MockOpenCode` mode uses a task-local deterministic CLI fixture to exercise installer/bootstrap and verification behavior without contacting a live OpenCode runtime; it does not establish runtime agent/plugin discovery. The release, dirty-worktree, and installer compatibility harnesses use **local source**, not the remote tag, and do not test the interactive UI. The dirty-worktree harness checks unrelated bytes, Git status, index diffs, managed conflict/drift, reinstall and a local-source managed update. The compatibility harness launches the installer via both Windows PowerShell 5.1 (when present) and PowerShell 7 into separate disposable Git projects, and tests missing `pwsh` with a process-local PATH. Some harnesses retain disposable fixtures; check their output. The adaptive-concurrency harness's `DOC` check verifies that the README describes adaptive useful concurrency by default, Ultra as maximizing useful work only up to its configured ceiling, and all existing task dependencies and gates.
+Only the exact supported v0.16.5 role inventory has an ownership-safe migration;
+other unsupported manifests and drifted retired resources remain fail-closed.
+Migration checks recorded ownership and hashes, preserves user configuration
+and unrelated resources, and reconciles retryably after interruption without
+restoring retired files. The global-installer and CLI fixtures cover exact
+inventory migration, preservation, drift refusal, and interrupted retry; they
+do not establish live OpenCode behavior. The Activity HUD harness tests
+presentation, installation, and plugin discovery, not interactive rendering.
+The autonomy harness checks effective permissions and bootstrap, not
+interactive child execution. The release qualification's `-MockOpenCode` mode
+uses a task-local deterministic CLI fixture to exercise installer/bootstrap
+and verification behavior without contacting a live OpenCode runtime; it does
+not establish runtime agent/plugin discovery. The release, dirty-worktree, and
+installer compatibility harnesses use **local source**, not the remote tag,
+and do not test the interactive UI. The dirty-worktree harness checks
+unrelated bytes, Git status, index diffs, managed conflict/drift, reinstall
+and a local-source managed update. The compatibility harness launches the
+installer via both Windows PowerShell 5.1 (when present) and PowerShell 7 into
+separate disposable Git projects, and tests missing `pwsh` with a
+process-local PATH. Some harnesses retain disposable fixtures; check their
+output.
 
 `tests/worktree-activation/qualify.ps1` is a Windows-only, disposable Git regression against the current local source. It bootstraps a main fixture using the local installer's version metadata, creates two linked worktrees (whose `.git` entries are files), confirms that neither initially discovers Kael, then provisions both through the manifest-owned helper. It checks per-checkout manifest hashes, user-file preservation, idempotence, conflicts, source drift, and invalid-manifest refusal without writes. Its OpenCode CLI is a deterministic stub; this does not verify live OpenCode runtime behavior.
 
 `tests/worktree-activation/native-smoke.ps1` uses the installed OpenCode CLI with all OpenCode data/config/cache/state redirected to a task-owned temporary directory. It installs into a disposable Git repository, saves `Project.Commands.start` through the OpenCode API, creates two native worktrees through `worktree.create`, and validates each copied manifest and effective `default_agent`. OpenCode V2's awaited startup hook is exercised; **no model prompt, effective agent roster, Kael delegation, or cancellation event is claimed**. Those require a separately observed prompt/session smoke and are not established by these fixtures.
 
-The Routing/Constraints, Authority Grants, and Question Barrier harnesses verify static contracts plus deterministic synthetic cases; they do not claim interactive runtime execution or real process termination. `tests/authority/qualify.ps1` also inspects OpenCode's effective agent rules, but approval/rejection delivery and exact runtime tool behavior require an interactive OpenCode session. Report interactive evidence separately from static qualification output. The Question Barrier live race remains separate and must be reported as `RUNTIME_QUESTION_RACE: NOT AUTOMATED` unless observed.
+The Authority Grants harness inspects configured and effective OpenCode rules; its static cases do not establish interactive execution or human permission delivery. Use actual native evidence when a change depends on permission delivery. Report interactive evidence separately from static qualification output. The Question Barrier live race remains separate and must be reported as `RUNTIME_QUESTION_RACE: NOT AUTOMATED` unless observed.
 
 Native ASK is a client-side permission event, not a requirement for literal `ASK`
 transcript text. Keep four facts separate in a child report: `TOOL_ATTEMPT`,
@@ -997,7 +1091,7 @@ Question Barrier live-race status remains independent.
 
 ## Result correlation safety (Issue #1)
 
-A missing parent tool output is **not** evidence that delegated work failed or never started. In the two historical observations, the parent correlation error preceded the original Nox child's terminal result; both terminal results persisted. The exact OpenCode runtime trigger is unproven. Kael first reconciles an identifiable original child through native completion/results, retaining its assignment until it can consume and validate the original result once. Observable terminal session truth outranks an earlier parent correlation error. If the original cannot be recovered or execution cannot be disproved, report completion unconfirmed rather than blindly retry, including for read-only work and especially for side effects. Only positive native evidence of non-execution makes a bounded retry eligible. No poller, resolver or persistent dedupe state is added. Phase 3's Kael-mediated iterative evidence loops inherit this rule: never feed a reasoner fabricated failure or replacement evidence for an indeterminate worker; reconcile the original or stop unconfirmed. The focused deterministic fixture is `tests/result-reconciliation/qualify.ps1`; manual live instructions are in `tests/result-reconciliation/live-control.md`. Neither claims to reproduce the intermittent runtime race.
+A missing parent tool output is **not** evidence that delegated work failed or never started. In the two historical observations, the parent correlation error preceded the original Nox child's terminal result; both terminal results persisted. The exact OpenCode runtime trigger is unproven. Kael first reconciles an identifiable original child through native completion/results, retaining its assignment until it can consume and validate the original result once. Observable terminal session truth outranks an earlier parent correlation error. If the original cannot be recovered or execution cannot be disproved, report completion unconfirmed rather than blindly retry, including for read-only work and especially for side effects. Only positive native evidence of non-execution makes a bounded retry eligible. No poller, resolver or persistent dedupe state is added. Phase 3's Kael-mediated iterative evidence loops inherit this rule: never feed a reasoner fabricated failure or replacement evidence for an indeterminate worker; reconcile the original or stop unconfirmed. The intermittent runtime trigger remains unproven; no current synthetic fixture or live reproduction is claimed.
 
 ## Exact structured task output
 
@@ -1006,13 +1100,12 @@ When a user specifies required terminal fields (for example through
 verbatim in Kael's final result. A concise summary may accompany those fields but
 cannot replace, rename, paraphrase, or omit them. Missing, renamed, duplicated,
 or conflicting fields are `STRUCTURED_RESULT_INCOMPLETE`; do not infer missing
-values or retry an otherwise completed operation. The synthetic check is
-`tests/structured-output/qualify.ps1`; it does not claim live model behavior.
+values or retry an otherwise completed operation. Assess required result fields in actual task outcomes rather than running a separate parser implemented only in a test.
 Historical Issue #10 evidence remains in its issue and prior release records.
 
 ## Trusted-project execution
 
-Explicitly bootstrapped projects are treated as trusted. Kovan can edit and use shell within its assigned task ownership; Nox can use shell for validation but does not edit source. `WRITE_SCOPE` is an orchestration ownership contract, **not an OS sandbox**: shell can access paths beyond it, so agent instructions still matter. Native `external_directory` ASK prevents a blanket path-taking-tool grant outside the runtime root. Bootstrap target safety (Git root, containment, conflict and drift checks) remains separate and stricter; agent trust never relaxes installation checks.
+Explicitly bootstrapped projects are treated as trusted. Kovan can edit and use shell within its assigned task ownership; `WRITE_SCOPE` is an orchestration ownership contract, **not an OS sandbox**: shell can access paths beyond it, so agent instructions still matter. Native `external_directory` ASK prevents a blanket path-taking-tool grant outside the runtime root. Bootstrap target safety (Git root, containment, conflict and drift checks) remains separate and stricter; agent trust never relaxes installation checks.
 
 ## Activity HUD
 
@@ -1064,9 +1157,7 @@ required terminal results to be collected, validated, and consumed once.
 Repeated reasoning, no-op calls, unrelated skill loads, sleeps, and polling are
 not waiting mechanisms.
 
-`tests/completion-gates/qualify.ps1` checks this prompt contract and synthetic
-completion/ownership gates; it does not establish live notification delivery or
-latency. For a focused live regression, use the persistent OpenCode service and
+Prompt instructions alone do not establish live notification delivery or latency. When a change merits a focused live regression, use the persistent OpenCode service and
 a new session loading the corrected Kael prompt, with a small explicitly
 requested batch of independent token-only children and no file writes:
 
@@ -1081,8 +1172,7 @@ requested batch of independent token-only children and no file writes:
   separately; mark unavailable timestamps or active-execution totals unobserved.
   Overlapping child durations must not be summed as wall-clock latency.
 - Report the actual timings and failures; a static PASS or successful invocation
-  count is not proof of latency improvement. The historical v2.0.15
-  `tests/completion-gates/live-family.ps1` is not a current-runtime benchmark.
+  count is not proof of latency improvement.
 
 OpenCode v2.0.15 completion semantics: `POST /api/session/{sessionID}/command` executes a slash-command callback immediately; `POST /api/session/{sessionID}/prompt` durably admits input and schedules execution. A CLI `opencode run` exit or a root assistant response is not a session-family completion signal. `POST /api/experimental/session/{sessionID}/wait` waits for **one** agent loop to become idle (HTTP 204), not its descendants or a terminal result. `GET /api/session/active` lists only foreground drains owned by that server process: absence is not proof of terminal completion. Use `GET /api/session?parentID=<root>` (paginate), recursively discover descendants, `GET /api/session/{sessionID}` (outcome, time.idle), `GET /api/session/{sessionID}/inbox` and messages/export to verify terminal result and parent consumption. Recheck family membership before concluding. There is no documented family-wide wait in this version. Distinguish MESSAGE_COMPLETE, ROOT_IDLE and FAMILY_COMPLETE (the last is a validated workflow condition, not an OpenCode API status). If a child has no terminal outcome/result, classify it as unconfirmed even if the root has gone idle. Bounded waits must end with an honest PARTIAL/BLOCKED report rather than fabricate success.
 
@@ -1105,11 +1195,17 @@ active version is still future, untagged, unmerged, pending publication, or
 forbidden from publication. Keep execution status in qualification output and
 this procedure.
 
-For each release, first agree and review the new product version in the
-`develop` change; do not bump a version as part of a workflow migration. Open a
-manual `develop` → `master` PR and wait for all required hosted checks. Do not
-merge a second promotion while the release workflow is active. The exact
-workflow sequence is:
+Agree on the product version before preparing a release. Keep version bumps
+separate from workflow migrations. For a direct release PR, branch from the
+reviewed `master` tip in the canonical repository and target `master` from an
+eligible non-`master` branch such as `release/vX.Y.Z`. The `develop` → `master`
+bootstrap path remains supported with its additional tree-identity check.
+
+Review the exact merge candidate and wait for the required hosted checks,
+including the native proof for a version increase. Obtain explicit release
+authorization before merging a version increase because the merge can trigger
+automatic publication. Wait for the release workflow to finish before merging
+another promotion. The workflow proceeds in this order.
 
 1. Validate the `master` push SHA, current branch tip, canonical merged PR and
    merge parents; validate the aligned installer markers, changelog section,

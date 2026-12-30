@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import errno
 import hashlib
 import json
@@ -15,12 +16,15 @@ import subprocess
 import struct
 import sys
 import tempfile
+import tarfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+HISTORICAL_DOCTOR_VERSION = "v0.15.5"
+HISTORICAL_DOCTOR_COMMIT = "f4a34e89068b5bb1cff5fd370f0bf27ff719f809"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -52,8 +56,9 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         self.root = self.sandbox / "opencode"
         self.preferences = self.sandbox / "preferences" / "config.json"
         self.env = mock.patch.dict(os.environ, {
-            "OPENCODE_CONFIG_DIR": str(self.root),
+            "OLYMPUS_OPENCODE_CONFIG_DIR": str(self.root),
             "OLYMPUS_CONFIG_FILE": str(self.preferences),
+            "OLYMPUS_DISABLE_MODELS_FETCH": "1",
             "OLYMPUS_CONFIG_HOME": "",
             "APPDATA": str(self.sandbox / "inherited-appdata"),
             "XDG_CONFIG_HOME": str(self.sandbox / "xdg"),
@@ -78,9 +83,9 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
     @unittest.skipUnless(sys.platform.startswith("linux"), "Global reset ACL checks require Linux.")
     def test_global_reset_rejects_acl_bearing_managed_agent(self):
         source = self._reset_source()
-        self._reset_cli(source, "nox", "set-effort", "high", "--scope", "global")
+        self._reset_cli(source, "kovan", "set-effort", "max", "--scope", "global")
         self._require_acl_free_fixture(self.root)
-        agent = self.root / "agents/nox.md"
+        agent = self.root / "agents/kovan.md"
         try:
             os.setxattr(agent, "system.posix_acl_access", _extended_posix_acl_xattr())
         except OSError as error:
@@ -89,7 +94,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
             raise
         before = self._files()
         preferences = self.preferences.read_bytes()
-        self.assertIn("ACL-bearing", self._reset_cli(source, "nox", "reset-effort", "--scope", "global", expected=None))
+        self.assertIn("ACL-bearing", self._reset_cli(source, "kovan", "reset-effort", "--scope", "global", expected=None))
         self.assertEqual(before, self._files())
         self.assertEqual(preferences, self.preferences.read_bytes())
         self.assertIn("system.posix_acl_access", os.listxattr(agent))
@@ -104,8 +109,8 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         if change_kael:
             path = source / "olympus/core/models.toml"
             text = path.read_text(encoding="utf-8")
-            path.write_text(text.replace("[roles.kael]\nfamily = \"sol\"",
-                                         "[roles.kael]\nfamily = \"luna\"", 1), encoding="utf-8")
+            path.write_text(text.replace("[roles.kael]\nfamily = \"sol\"\neffort = \"medium\"",
+                                         "[roles.kael]\nfamily = \"sol\"\neffort = \"high\"", 1), encoding="utf-8")
         return source
 
     def _files(self) -> dict[str, tuple[bytes, int]]:
@@ -175,16 +180,12 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         manifest_path = self.root / "olympus/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         paths = {item["path"] for item in manifest["managed_files"]}
-        self.assertEqual(15, len(paths))
+        self.assertEqual(9, len(paths))
         self.assertEqual(
-            {"atlas", "helios", "kael", "kovan", "nox", "talos", "thales", "vera", "veyra"},
+            {"atlas", "kael", "kovan", "talos", "vera", "veyra"},
             {path.removeprefix("agents/").removesuffix(".md") for path in paths if path.startswith("agents/")},
         )
-        self.assertEqual(
-            {"commands/olympus.ultra.md", "commands/olympus.performance.md",
-             "commands/olympus.performance-ultra.md"},
-            {path for path in paths if path.startswith("commands/")},
-        )
+        self.assertEqual(set(), {path for path in paths if path.startswith("commands/")})
         self.assertIn("opencode.jsonc", paths)
         self.assertEqual("committed", manifest["default_agent_receipt"]["state"])
         guard = (self.root / "opencode.jsonc").read_bytes()
@@ -209,16 +210,38 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         )
         self.assertEqual(("verified", None, 0), (state, issue, code))
 
-    def test_previous_inventory_is_read_only_rejected_before_lifecycle_actions(self):
+    def test_refresh_installs_then_updates_without_downgrade_or_implicit_repair(self):
+        version = "v1.0.0"
+        newer = "v1.0.1"
+        first = global_install.refresh(ROOT, version=version)
+        self.assertEqual(("install", "committed"), (first.operation, first.result))
+        user_file = self.root / "user-note.txt"
+        user_file.write_bytes(b"preserve me")
+        second = global_install.refresh(ROOT, version=newer)
+        self.assertEqual(("update", "committed"), (second.operation, second.result))
+        before = self._files()
+        self.assertEqual("no_changes", global_install.refresh(ROOT, version=newer).result)
+        for force in (False, True):
+            with self.assertRaisesRegex(global_install.GlobalInstallError, "downgrade"):
+                global_install.refresh(ROOT, version=version, force=force)
+        self.assertEqual(before, self._files())
+        agent = self.root / "agents/kael.md"
+        expected = agent.read_bytes()
+        agent.write_bytes(b"changed managed agent")
+        with self.assertRaises(global_install.GlobalInstallError):
+            global_install.refresh(ROOT, version=newer)
+        self.assertEqual(b"changed managed agent", agent.read_bytes())
+        self._require_acl_free_fixture(self.root)
+        global_install.refresh(ROOT, version=newer, force=True)
+        self.assertEqual(expected, agent.read_bytes())
+        self.assertEqual(b"preserve me", user_file.read_bytes())
+
+    def test_v01210_inventory_is_read_only_rejected_before_lifecycle_actions(self):
         global_install.install(ROOT, version="local", commit="fixture-previous")
         manifest_path = self.root / "olympus/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
         # Recreate the previous 11-role, no-command inventory in this disposable root.
-        for command in (
-            "olympus.ultra.md", "olympus.performance.md", "olympus.performance-ultra.md",
-        ):
-            (self.root / "commands" / command).unlink()
         old_roles = ("argus", "atlas", "helios", "kael", "kovan", "nox",
                      "orin", "talos", "thales", "vera", "veyra")
         old_entries = [
@@ -226,7 +249,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
             if item["path"].startswith("plugins/") or item["path"] == "opencode.jsonc"
             or item["path"].startswith("agents/")
         ]
-        for role in ("argus", "orin"):
+        for role in ("argus", "helios", "nox", "orin", "thales"):
             path = self.root / f"agents/{role}.md"
             path.write_bytes(f"previous {role} agent\n".encode())
             old_entries.append({
@@ -238,6 +261,8 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
             for item in old_entries if item["path"].startswith("agents/")
         )))
         manifest["managed_files"] = sorted(old_entries, key=lambda item: item["path"])
+        manifest["installed_version"] = "v0.12.10"
+        manifest["installed_from_commit"] = "c8a4eb442b274dcf6dd6ce674d1986d7c28f3c74"
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
                                  encoding="utf-8")
         before = self._tree_snapshot()
@@ -269,6 +294,227 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         with self.assertRaisesRegex(global_readonly.GlobalFault, guidance):
             global_readonly._manifest(self.root, "opencode", None)
         self.assertEqual(before, self._tree_snapshot())
+
+    def test_pinned_v0155_global_doctor_verifies_only_exact_historical_inventory(self):
+        archive = subprocess.run(
+            ["git", "archive", "--format=tar", HISTORICAL_DOCTOR_COMMIT],
+            cwd=ROOT, capture_output=True, check=False, timeout=60,
+        )
+        self.assertEqual(0, archive.returncode, archive.stderr.decode("utf-8", errors="replace"))
+        source = self.sandbox / "v0.15.5-source"
+        source.mkdir()
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout), mode="r:") as historical_archive:
+            historical_archive.extractall(source, filter="data")
+        self.assertFalse((source / ".git").exists())
+        self.assertEqual(
+            HISTORICAL_DOCTOR_VERSION,
+            (source / ".project-version").read_text(encoding="ascii").strip(),
+        )
+
+        historical_expected = subprocess.run(
+            [
+                sys.executable, "-B", "-c",
+                "import base64, json; from pathlib import Path; "
+                "from olympus import global_readonly; from olympus.cli import load_renderer; "
+                "source = Path.cwd(); expected = global_readonly._expected("
+                "source, load_renderer(source), ('opencode',), include_default_agent=True"
+                ")['opencode']; print(json.dumps({path: base64.b64encode(raw).decode('ascii') "
+                "for path, raw in expected.items()}))",
+            ],
+            cwd=source, capture_output=True, text=True, encoding="utf-8",
+            check=False, timeout=60,
+        )
+        self.assertEqual(
+            0, historical_expected.returncode,
+            historical_expected.stderr,
+        )
+        expected = {
+            path: base64.b64decode(raw)
+            for path, raw in json.loads(historical_expected.stdout).items()
+        }
+        self.assertEqual(
+            global_readonly._HISTORICAL_DOCTOR_BASE | {"opencode.jsonc"},
+            frozenset(expected),
+        )
+        self.root.mkdir()
+        (self.root / "opencode.jsonc").write_bytes(self._safe_user_config("kael"))
+        entries = []
+        for relative, raw in sorted(expected.items()):
+            if relative == "opencode.jsonc":
+                continue
+            target = self.root.joinpath(*relative.split("/"))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+            entries.append({
+                "path": relative,
+                "sha256": hashlib.sha256(raw).hexdigest(),
+            })
+        manifest = {
+            "schema_version": 1,
+            "scope": "global",
+            "installed_harnesses": ["opencode"],
+            "installed_version": HISTORICAL_DOCTOR_VERSION,
+            "installed_from_commit": HISTORICAL_DOCTOR_COMMIT,
+            "managed_files": entries,
+            "default_agent_receipt": {
+                "version": 1,
+                "state": "committed",
+                "config_path": "opencode.jsonc",
+                "installed_value": "kael",
+                "previous_present": True,
+                "previous_value_json": json.dumps("build"),
+                "restore_action": "set",
+            },
+        }
+        manifest_path = self.root / global_readonly._MANIFEST
+        manifest_path.parent.mkdir(parents=True)
+        manifest_path.write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        )
+
+        def run_doctor():
+            output = io.StringIO()
+
+            def python_verify(source_arg, root_arg, version, expected=None, **kwargs):
+                return global_readonly._python_verify(
+                    source_arg, root_arg, version, expected, **kwargs,
+                )
+
+            verifier = (
+                mock.patch("olympus.global_readonly._native_verify", side_effect=python_verify)
+                if not sys.platform.startswith("linux") else contextlib.nullcontext()
+            )
+            with verifier:
+                with contextlib.redirect_stdout(output):
+                    code = main([
+                        "--source", str(source), "doctor", "--scope", "global", "--json",
+                    ])
+            return code, json.loads(output.getvalue())
+
+        def run_historical_list():
+            output = io.StringIO()
+
+            def python_verify(source_arg, root_arg, version, expected=None, **kwargs):
+                return global_readonly._python_verify(
+                    source_arg, root_arg, version, expected, **kwargs,
+                )
+
+            verifier = (
+                mock.patch("olympus.global_readonly._native_verify", side_effect=python_verify)
+                if not sys.platform.startswith("linux") else contextlib.nullcontext()
+            )
+            with verifier:
+                with contextlib.redirect_stdout(output):
+                    code = main([
+                        "--source", str(source), "--json", "config", "list", "--scope", "global",
+                    ])
+            return code, json.loads(output.getvalue())
+
+        before = self._tree_snapshot()
+        code, diagnosis = run_doctor()
+        self.assertEqual(0, code, diagnosis)
+        self.assertEqual("ok", diagnosis["result"], diagnosis["issues"])
+        self.assertEqual(
+            "verified", diagnosis["data"]["harnesses"]["opencode"]["state"],
+        )
+        self.assertEqual(
+            HISTORICAL_DOCTOR_COMMIT,
+            diagnosis["data"]["harnesses"]["opencode"]["installed_from_commit"],
+        )
+        self.assertEqual(before, self._tree_snapshot())
+
+        listing_code, listing = run_historical_list()
+        self.assertEqual(0, listing_code, listing)
+        self.assertEqual(
+            {"atlas", "helios", "kael", "kovan", "nox", "talos", "thales", "vera", "veyra"},
+            {row["role"] for row in listing["data"]["roles"]},
+        )
+        self.assertEqual(
+            user_config.effective_roles(source, "global", allow_historical_roster=True),
+            listing["data"]["roles"],
+        )
+        self.assertEqual(before, self._tree_snapshot())
+        self.assertFalse(self.preferences.exists())
+
+        authentic_manifest = manifest_path.read_bytes()
+        for mutation, expected_message in (
+            (lambda: manifest_path.unlink(), "No Olympus global OpenCode manifest exists."),
+            (lambda: manifest_path.write_text(
+                json.dumps({
+                    **manifest,
+                    "installed_from_commit": "0" * 40,
+                }, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            ), "Historical doctor requires the exact pinned v0.15.5 manifest identity"),
+        ):
+            with self.subTest(expected_message=expected_message):
+                mutation()
+                denied_before = self._tree_snapshot()
+                denied_code, denied_listing = run_historical_list()
+                self.assertNotEqual(0, denied_code, denied_listing)
+                self.assertEqual("blocked", denied_listing["result"])
+                self.assertIn(expected_message, denied_listing["issues"][0]["message"])
+                self.assertEqual(denied_before, self._tree_snapshot())
+                self.assertFalse(self.preferences.exists())
+                manifest_path.write_bytes(authentic_manifest)
+        before = self._tree_snapshot()
+
+        mutation_output = io.StringIO()
+        with contextlib.redirect_stdout(mutation_output):
+            mutation_code = main([
+                "--source", str(source), "--json", "config", "set-max-parallel", "5",
+            ])
+        self.assertNotEqual(0, mutation_code, mutation_output.getvalue())
+        self.assertEqual(before, self._tree_snapshot())
+        self.assertFalse(self.preferences.exists())
+
+        changed_source = self.sandbox / "v0.15.5-changed-roster"
+        shutil.copytree(
+            source, changed_source,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
+        )
+        models_path = changed_source / "olympus/core/models.toml"
+        models_text = models_path.read_text(encoding="utf-8")
+        pinned_thales = '[roles.thales]\nfamily = "sol"\neffort = "xhigh"'
+        self.assertIn(pinned_thales, models_text)
+        models_path.write_text(
+            models_text.replace(pinned_thales, pinned_thales.replace('"xhigh"', '"high"'), 1),
+            encoding="utf-8",
+        )
+        changed_output = io.StringIO()
+        with contextlib.redirect_stdout(changed_output):
+            changed_code = main([
+                "--source", str(changed_source), "--json", "config", "list", "--scope", "global",
+            ])
+        changed_listing = json.loads(changed_output.getvalue())
+        self.assertNotEqual(0, changed_code, changed_listing)
+        self.assertIn(
+            "Expected six canonical roles",
+            changed_listing["issues"][0]["message"],
+        )
+        self.assertEqual(before, self._tree_snapshot())
+
+        with self.assertRaises(global_readonly.GlobalFault):
+            global_readonly._manifest(self.root, "opencode", None)
+
+        for mutation, expected_issue in (
+            (lambda value: value.update(installed_from_commit="0" * 40),
+             "invalid_global_manifest"),
+            (lambda value: next(
+                item for item in value["managed_files"]
+                if item["path"] == "agents/helios.md"
+            ).update(path="agents/argus.md"), "unsupported_global_inventory"),
+        ):
+            with self.subTest(expected_issue=expected_issue):
+                invalid = json.loads(json.dumps(manifest))
+                mutation(invalid)
+                manifest_path.write_text(
+                    json.dumps(invalid, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+                )
+                code, diagnosis = run_doctor()
+                self.assertEqual(3, code, diagnosis)
+                self.assertEqual("blocked", diagnosis["result"])
+                self.assertEqual(expected_issue, diagnosis["issues"][0]["code"])
 
     def test_previous_default_agent_receipt_is_rejected_even_with_force_without_mutation(self):
         global_install.install(ROOT, version="local", commit="fixture-local")
@@ -314,7 +560,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         global_install.install(ROOT, version="local", commit="fixture-local")
         manifest_path = self.root / "olympus/orchestrator-install.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(15, len(manifest["managed_files"]))
+        self.assertEqual(9, len(manifest["managed_files"]))
         self.assertEqual(1, manifest["default_agent_receipt"]["version"])
         self.assertEqual("committed", manifest["default_agent_receipt"]["state"])
         manifest["installed_version"] = "v0.10.0"
@@ -370,7 +616,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         installed = (self.root / "opencode.jsonc").read_bytes()
         self.assertEqual(original.replace(b'"other"', b'"kael"', 1), installed)
         manifest = json.loads((self.root / "olympus/orchestrator-install.json").read_text(encoding="utf-8"))
-        self.assertEqual(14, len(manifest["managed_files"]))
+        self.assertEqual(8, len(manifest["managed_files"]))
         self.assertNotIn("opencode.jsonc", {item["path"] for item in manifest["managed_files"]})
         self.assertIn(b"keep this comment and all unrelated preferences", installed)
         self.assertIn(b'"user_setting": {"theme": "dark",}', installed)
@@ -424,7 +670,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         self.assertEqual("committed", result.result)
         after_kael = (self.root / "agents/kael.md").read_bytes()
         self.assertNotEqual(before_kael, after_kael)
-        self.assertIn(b"openai/gpt-6-luna#high", after_kael)
+        self.assertIn(b"openai/gpt-6.2-sol#high", after_kael)
         manifest = json.loads((self.root / "olympus/orchestrator-install.json").read_text(encoding="utf-8"))
         self.assertEqual(("v1.1.0", "source-two"),
                          (manifest["installed_version"], manifest["installed_from_commit"]))
@@ -463,7 +709,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
                 raise
         damaged = b"damaged managed resource\n"
         managed.write_bytes(damaged)
-        missing = self.root / "commands/olympus.ultra.md"
+        missing = self.root / "plugins/olympus-activity/activity.ts"
         expected_missing = missing.read_bytes()
         missing.unlink()
 
@@ -509,7 +755,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         self.root.mkdir()
         global_install.install(ROOT, version="local", commit="fixture-local")
         self._require_acl_free_fixture(self.root)
-        earlier = self.root / "commands/olympus.ultra.md"
+        earlier = self.root / "agents/kael.md"
         later = self.root / "agents/veyra.md"
         earlier.write_bytes(b"earlier managed drift\n")
         later.write_bytes(b"later managed drift\n")
@@ -541,7 +787,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         global_install.install(ROOT, version="local", commit="fixture-local")
         self._require_acl_free_fixture(self.root)
         first = self.root / "agents/kael.md"
-        second = self.root / "commands/olympus.ultra.md"
+        second = self.root / "agents/veyra.md"
         first.write_bytes(b"first managed drift\n")
         second.write_bytes(b"second managed drift\n")
         real_replace = os.replace
@@ -579,7 +825,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         self.root.mkdir()
         global_install.install(ROOT, version="local", commit="fixture-local")
         self._require_acl_free_fixture(self.root)
-        earlier = self.root / "commands/olympus.ultra.md"
+        earlier = self.root / "agents/kael.md"
         earlier.write_bytes(b"managed drift\n")
         try:
             os.setxattr(self.root, "system.posix_acl_default", _extended_posix_acl_xattr())
@@ -803,6 +1049,307 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
         committed.assert_called_once()
         self.assertEqual(before, self._files())
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_preserves_substitution_after_last_target_read(self):
+        self._reset_source()
+        target = self.root / "agents/atlas.md"
+        replacement = self.root / "personal"
+        replacement.write_bytes(b"unmanaged")
+        original = replacement.stat()
+        ensure = global_install._ensure_parent
+        read = global_install._read
+        ready = False
+
+        def before_change(root, relative, *args):
+            nonlocal ready
+            ensure(root, relative, *args)
+            ready = root / relative == target
+
+        def after_read(root, relative):
+            nonlocal ready
+            result = read(root, relative)
+            if ready and root / relative == target:
+                ready = False
+                replacement.replace(target)
+            return result
+
+        with mock.patch.object(global_install, "_ensure_parent", before_change), \
+                mock.patch.object(global_install, "_read", after_read):
+            with self.assertRaises(global_install.GlobalInstallError):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        self.assertTrue(os.path.samestat(original, target.stat()))
+        self.assertEqual(b"unmanaged", target.read_bytes())
+        self.assertTrue(config_apply_transaction.pending(self.root))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_capture_restores_foreign_inode_even_with_identical_bytes(self):
+        self._reset_source()
+        target = self.root / "agents/atlas.md"
+        foreign = self.root / "personal"
+        shutil.copyfile(target, foreign)
+        original = foreign.stat()
+        move = global_install._rename_noreplace
+
+        def swap(src, name, dst, held):
+            if name == target.name and held.startswith("removed-"):
+                foreign.replace(target)
+            move(src, name, dst, held)
+
+        with mock.patch.object(global_install, "_rename_noreplace", swap):
+            with self.assertRaises(global_install.GlobalInstallError):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        self.assertTrue(os.path.samestat(original, target.stat()))
+        self.assertFalse(config_apply_transaction.pending(self.root))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_capture_preserves_both_entries_if_restore_is_occupied(self):
+        self._reset_source()
+        target = self.root / "agents/atlas.md"
+        foreign = self.root / "personal"
+        foreign.write_bytes(b"first writer")
+        original = foreign.stat()
+        move = global_install._rename_noreplace
+
+        def swap(src, name, dst, held):
+            if name == target.name and held.startswith("removed-"):
+                foreign.replace(target)
+                move(src, name, dst, held)
+                target.write_bytes(b"second writer")
+            else:
+                move(src, name, dst, held)
+
+        with mock.patch.object(global_install, "_rename_noreplace", swap):
+            with self.assertRaises(global_install.GlobalInstallError):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        with self.assertRaises(global_install.GlobalInstallError):
+            global_install.recover(ROOT)
+        self.assertEqual(b"second writer", target.read_bytes())
+        held, = (self.root / global_install._SCRATCH).glob("removed-*")
+        self.assertTrue(os.path.samestat(original, held.stat()))
+        self.assertEqual(b"first writer", held.read_bytes())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_interruption_after_capture_rolls_back(self):
+        self._reset_source()
+        target = self.root / "agents/atlas.md"
+        before = target.read_bytes()
+        move = global_install._rename_noreplace
+
+        def stop(src, name, dst, held):
+            move(src, name, dst, held)
+            if name == target.name and held.startswith("removed-"):
+                raise KeyboardInterrupt()
+
+        with mock.patch.object(global_install, "_rename_noreplace", stop):
+            with self.assertRaises(KeyboardInterrupt):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        self.assertFalse(target.exists())
+        self.assertEqual("rolled_back", config_apply_transaction.recover_global(
+            self.root, ROOT, load_renderer=load_renderer))
+        self.assertEqual(before, target.read_bytes())
+        self.assertEqual("no_changes", global_install.recover(ROOT).result)
+        self.assertFalse(list(self.root.glob(".olympus-lifecycle-*")))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_cleanup_restores_substituted_private_evidence(self):
+        self._reset_source()
+        move = global_install._rename_noreplace
+        foreign = self.root / "personal"
+        foreign.write_bytes(b"foreign evidence")
+        original = foreign.stat()
+
+        def swap(src, name, dst, held):
+            if name == global_install._RECORD and held.startswith(".removing-"):
+                os.replace(foreign, name, dst_dir_fd=src)
+            move(src, name, dst, held)
+
+        with mock.patch.object(global_install, "_rename_noreplace", swap):
+            with self.assertRaises(global_install.GlobalInstallError):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        retired, = self.root.glob(".olympus-lifecycle-*")
+        saved = retired / global_install._RECORD
+        self.assertTrue(os.path.samestat(original, saved.stat()))
+        self.assertEqual(b"foreign evidence", saved.read_bytes())
+        self.assertFalse(config_apply_transaction.pending(self.root))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_interrupted_substitution_preserves_unverified_inode(self):
+        self._reset_source()
+        target = self.root / "agents/atlas.md"
+        foreign = self.root / "personal"
+        shutil.copy2(target, foreign)
+        original = foreign.stat()
+        move = global_install._rename_noreplace
+
+        def interrupt(src, name, dst, held):
+            if name == target.name and held.startswith("removed-"):
+                foreign.replace(target)
+                move(src, name, dst, held)
+                raise KeyboardInterrupt()
+            move(src, name, dst, held)
+
+        with mock.patch.object(global_install, "_rename_noreplace", interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        with self.assertRaisesRegex(global_install.GlobalInstallError, "identity changed"):
+            global_install.recover(ROOT)
+        held, = (self.root / global_install._SCRATCH).glob("removed-*")
+        self.assertTrue(os.path.samestat(original, held.stat()))
+        self.assertTrue(config_apply_transaction.pending(self.root))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux removal isolation")
+    def test_removal_rollback_preserves_reoccupied_path_after_interruption(self):
+        target = self.root / "agents/atlas.md"
+        move = global_install._rename_noreplace
+
+        def stop_after_publish(src, name, dst, destination):
+            move(src, name, dst, destination)
+            if destination == target.name:
+                raise KeyboardInterrupt()
+
+        with mock.patch.object(global_install, "_rename_noreplace", stop_after_publish):
+            with self.assertRaises(KeyboardInterrupt):
+                global_install.install(ROOT, version="local", commit="fixture-local")
+        before = target.read_bytes()
+        mode = stat.S_IMODE(target.stat().st_mode)
+
+        def stop_rollback(src, name, dst, destination):
+            move(src, name, dst, destination)
+            if name == target.name and destination.startswith("removed-"):
+                raise KeyboardInterrupt()
+
+        with mock.patch.object(global_install, "_rename_noreplace", stop_rollback):
+            with self.assertRaises(KeyboardInterrupt):
+                global_install.recover(ROOT)
+        target.write_bytes(before)
+        target.chmod(mode)
+        replacement = target.stat()
+        with self.assertRaisesRegex(global_install.GlobalInstallError, "occupied again"):
+            global_install.recover(ROOT)
+        self.assertTrue(os.path.samestat(replacement, target.stat()))
+        self.assertTrue(config_apply_transaction.pending(self.root))
+        target.rename(self.root / "preserved")
+        self.assertEqual("rolled_back", global_install.recover(ROOT).result)
+        self.assertEqual(before, (self.root / "preserved").read_bytes())
+
+    def _interrupt_journal_boundary(self, *, committed):
+        self.root.mkdir()
+        foreign = self.root / "personal.txt"
+        foreign.write_bytes(b"untouched")
+        make_directory = source_edit._make_directory
+        safe_remove = global_install._safe_remove
+
+        def after_mkdir(path, *args, **kwargs):
+            make_directory(path, *args, **kwargs)
+            if path.parent == self.root:
+                raise KeyboardInterrupt()
+
+        def after_remove(root, relative, *args, **kwargs):
+            safe_remove(root, relative, *args, **kwargs)
+            if Path(relative).name == global_install._RECORD:
+                raise KeyboardInterrupt()
+
+        hook = (mock.patch.object(global_install, "_safe_remove", after_remove) if committed
+                else mock.patch.object(source_edit, "_make_directory", after_mkdir))
+        with hook, self.assertRaises(KeyboardInterrupt):
+            global_install.install(ROOT, version="local", commit="fixture-local")
+        manifest = self.root / "olympus/orchestrator-install.json"
+        self.assertEqual(manifest.exists(), committed)
+        for _ in range(2):
+            self.assertEqual("no_changes", config_apply_transaction.recover_global(
+                self.root, ROOT, load_renderer=load_renderer))
+            self.assertFalse(config_apply_transaction.pending(self.root))
+        result = global_install.install(ROOT, version="local", commit="fixture-local")
+        self.assertEqual("no_changes" if committed else "committed", result.result)
+        self.assertEqual(foreign.read_bytes(), b"untouched")
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux lifecycle recovery")
+    def test_journal_boundary_after_directory_creation(self):
+        self._interrupt_journal_boundary(committed=False)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux lifecycle recovery")
+    def test_journal_boundary_after_committed_record_removal(self):
+        self._interrupt_journal_boundary(committed=True)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux lifecycle recovery")
+    def test_journal_boundary_publication_preserves_foreign_empty_directory(self):
+        active = self.root / global_install._SCRATCH
+        move = global_install._move_journal
+        foreign = None
+
+        def occupy_destination(source, destination, *args):
+            nonlocal foreign
+            self.assertEqual(destination, active)
+            active.mkdir()
+            foreign = active.stat()
+            move(source, destination, *args)
+
+        with mock.patch.object(global_install, "_move_journal", occupy_destination):
+            with self.assertRaises(global_install.GlobalInstallError):
+                global_install.install(ROOT, version="local", commit="fixture-local")
+        self.assertTrue(os.path.samestat(foreign, active.stat()))
+        self.assertEqual([], list(active.iterdir()))
+        with self.assertRaises(config_apply_transaction.TransactionError):
+            config_apply_transaction.recover_global(self.root, ROOT, load_renderer=load_renderer)
+        self.assertTrue(os.path.samestat(foreign, active.stat()))
+        self.assertFalse((self.root / "olympus/orchestrator-install.json").exists())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux lifecycle recovery")
+    def test_journal_boundary_interrupted_update_before_retirement(self):
+        first = self._source("source-v1")
+        second = self._source("source-v2", change_kael=True)
+        global_install.install(first, version="v1.0.0", commit="source-one")
+        move = global_install._move_journal
+
+        def interrupt_retirement(source, destination, *args):
+            if source == self.root / global_install._SCRATCH:
+                raise KeyboardInterrupt()
+            move(source, destination, *args)
+
+        with mock.patch.object(global_install, "_move_journal", interrupt_retirement):
+            with self.assertRaises(KeyboardInterrupt):
+                global_install.update(second, version="v1.1.0", commit="source-two")
+        self.assertTrue(config_apply_transaction.pending(self.root))
+        self.assertEqual("committed_cleanup", config_apply_transaction.recover_global(
+            self.root, second, load_renderer=load_renderer))
+        self.assertEqual("verified", global_install.verify(
+            second, version="v1.1.0", commit="source-two").result)
+        self.assertEqual("no_changes", global_install.recover(second).result)
+        self.assertFalse(list(self.root.glob(".olympus-lifecycle-*")))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux lifecycle recovery")
+    def test_journal_boundary_after_retirement_leaves_only_private_evidence(self):
+        self._reset_source()
+        lock = self.root / source_edit._LOCK_NAME
+        original_lock = lock.stat()
+        foreign = self.root / ".olympus-lifecycle-foreign"
+        foreign.mkdir()
+        (foreign / "personal").write_bytes(b"keep")
+        move = global_install._move_journal
+
+        def interrupt_after_move(source, destination, *args):
+            move(source, destination, *args)
+            if source == self.root / global_install._SCRATCH:
+                raise KeyboardInterrupt()
+
+        with mock.patch.object(global_install, "_move_journal", interrupt_after_move):
+            with self.assertRaises(KeyboardInterrupt):
+                global_install.uninstall(ROOT, version="local", commit="fixture-local")
+        retired, = set(self.root.glob(".olympus-lifecycle-*")) - {foreign}
+        self.assertEqual(0, retired.stat().st_mode & 0o077)
+        record = json.loads((retired / global_install._RECORD).read_bytes())
+        self.assertEqual("COMMITTED", record["state"])
+        self.assertEqual(retired.stat().st_ino, record["scratch_identity"]["st_ino"])
+        self.assertFalse(config_apply_transaction.pending(self.root))
+        for _ in range(2):
+            self.assertEqual("no_changes", config_apply_transaction.recover_global(
+                self.root, ROOT, load_renderer=load_renderer))
+        self.assertEqual("no_changes", global_install.uninstall(
+            ROOT, version="local", commit="fixture-local").result)
+        self.assertTrue(os.path.samestat(original_lock, lock.stat()))
+        self.assertEqual(b"keep", (foreign / "personal").read_bytes())
+        self.assertEqual(self._safe_user_config(), (self.root / "opencode.jsonc").read_bytes())
+
     def test_interrupted_first_publish_recovers_to_the_old_state(self):
         original_sync = source_edit._sync_directory
         interrupted = False
@@ -1007,11 +1554,11 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
 
         with mock.patch("os.fsync", side_effect=fail_preferences_directory):
             with self.assertRaises(OSError):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "kovan", "effort", "max")
 
         self.assertTrue(failed_syncs, "the published preference parent must be synchronized before success")
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"nox": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"kovan": {"effort": "max"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
 
@@ -1037,14 +1584,14 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
 
         with mock.patch("os.fsync", side_effect=fail_preferences_directory):
             with self.assertRaises(user_config.UserConfigError):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "kovan", "effort", "max")
 
         self.assertTrue(failed_syncs, "the preference namespace barrier must be attempted after replacement")
         record_path = self.root / ".olympus-cli-config-apply/record.json"
         self.assertTrue(record_path.is_file())
         self.assertEqual("PREPARED", json.loads(record_path.read_bytes())["state"])
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"nox": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"kovan": {"effort": "max"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         self.assertEqual(
@@ -1075,13 +1622,13 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
 
         with mock.patch("os.fsync", side_effect=fail_committed_record_directory):
             with self.assertRaisesRegex(user_config.UserConfigError, "COMMITTED record.*preserve recovery evidence"):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "kovan", "effort", "max")
 
         self.assertTrue(failed_syncs, "COMMITTED must be directory-synchronized before success")
         record = json.loads((scratch / "record.json").read_bytes())
         self.assertEqual("COMMITTED", record["state"])
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"nox": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"kovan": {"effort": "max"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         self.assertEqual(
@@ -1117,14 +1664,14 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
             with self.assertRaisesRegex(
                     user_config.UserConfigError,
                     "final record-removal synchronization failed; recovery record was restored"):
-                user_config.set_override(ROOT, "nox", "effort", "high")
+                user_config.set_override(ROOT, "kovan", "effort", "max")
 
         self.assertTrue(observed_committed, "the COMMITTED journal must be observed before cleanup")
         self.assertEqual([scratch], failed_syncs, "only the post-COMMITTED record-removal barrier may fail")
         record = json.loads(record_path.read_bytes())
         self.assertEqual("COMMITTED", record["state"])
         self.assertEqual(
-            {"schema_version": 1, "overrides": {"nox": {"effort": "high"}}},
+            {"schema_version": 1, "overrides": {"kovan": {"effort": "max"}}},
             json.loads(settings.read_text(encoding="utf-8")),
         )
         self.assertEqual(
@@ -1137,12 +1684,12 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
     def test_global_user_settings_recovery_rolls_back_interrupted_setters(self):
         self.assertEqual("committed", global_install.install(ROOT, version="local", commit="fixture-local").result)
         settings = user_config.config_path()
-        nox = self.root / "agents/nox.md"
+        kovan = self.root / "agents/kovan.md"
         manifest = self.root / "olympus/orchestrator-install.json"
         publish = config_apply_transaction._settings_publish
 
         for change, stop_path, role_path, commit_point in (
-            ("override", "agents/nox.md", nox, False),
+            ("override", "agents/kovan.md", kovan, False),
             ("max_children", "@global-user-config", self.root / "agents/kael.md", True),
         ):
             with self.subTest(change=change):
@@ -1174,7 +1721,7 @@ class LinuxGlobalBackend(GlobalPreferenceResetChecks, unittest.TestCase):
                 with attempt:
                     with self.assertRaises(KeyboardInterrupt):
                         if change == "override":
-                            user_config.set_override(ROOT, "nox", "effort", "high")
+                            user_config.set_override(ROOT, "kovan", "effort", "max")
                         else:
                             user_config.set_max_children(ROOT, 3)
 

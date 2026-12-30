@@ -10,6 +10,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from fnmatch import fnmatchcase
@@ -21,6 +22,14 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("candidate_renderer", ROOT / "scripts/render_harnesses.py")
 renderer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(renderer)
+launcher_spec = importlib.util.spec_from_file_location(
+    "renderer_linux_release_launcher", ROOT / "scripts/launch-latest.py",
+)
+if launcher_spec is None or launcher_spec.loader is None:
+    raise RuntimeError("Cannot load the Linux release launcher fixture.")
+launcher = importlib.util.module_from_spec(launcher_spec)
+sys.modules[launcher_spec.name] = launcher
+launcher_spec.loader.exec_module(launcher)
 
 
 class CandidateRendererTests(unittest.TestCase):
@@ -69,6 +78,117 @@ class CandidateRendererTests(unittest.TestCase):
 
     def assert_source_outputs_absent(self):
         self.assertTrue(all(not path.exists() for path in self.expected))
+
+    def test_global_codex_profiles_match_runtime_contract(self):
+        output = renderer.codex_profiles(self.source)
+        contract = json.loads(next(iter(renderer.outputs_for(self.source, "codex").values())))
+        self.assertEqual(contract["primary"], "inherited")
+        self.assertEqual(set(output), {"AGENTS.md", *(f"agents/{name}.toml" for name in contract["roles"])})
+        self.assertNotIn("kael", contract["roles"])
+        self.assertNotIn("kael", output["AGENTS.md"].casefold())
+        self.assertEqual(set(contract["roles"]), {f"codex-{name}" for name in renderer.CODEX_ADVISORS})
+        for name, info in contract["roles"].items():
+            agent = tomllib.loads(output[f"agents/{name}.toml"])
+            self.assertEqual((agent["name"], agent["model"], agent["model_reasoning_effort"]),
+                             (name, info["model"], info["effort"]))
+            self.assertEqual(agent["features"], dict(shell_tool=False, apps=False, plugins=False,
+                                                     memories=False, request_permissions_tool=False))
+            self.assertEqual(agent["skills"], {"include_instructions": False, "bundled": {"enabled": False}})
+            self.assertNotIn("sandbox_mode", agent)
+        self.assertEqual(renderer.outputs_for(self.source, "opencode", include_docs=True), self.expected)
+
+    def test_legacy_sources_render_identical_opencode_bytes(self):
+        models = self.source / "olympus/core/models.toml"
+        original = models.read_text(encoding="utf-8").split("[efforts.opencode]")[0]
+        models.write_text(re.sub(r"(?m)^codex = .*\n", "", original), encoding="utf-8")
+        caps = self.source / "olympus/harnesses/capabilities.toml"
+        caps.write_text(caps.read_text(encoding="utf-8").split("[codex]")[0], encoding="utf-8")
+        self.assertEqual(0, self.invoke("render", "--output-root", str(self.destination))[0])
+        for path, content in self.expected.items():
+            self.assertEqual(content.encode(), (self.destination / path.relative_to(self.source)).read_bytes())
+        with self.assertRaisesRegex(renderer.RenderError, "not declared"):
+            renderer.outputs_for(self.source, "codex")
+
+    def test_adapter_scoped_contract_and_pruning(self):
+        args = ("--output-root", str(self.destination))
+        codex = ("--harness", "codex", *args)
+        self.assertEqual(0, self.invoke("render", *args)[0])
+        self.assertEqual(0, self.invoke("render", *codex)[0])
+        directory = self.destination / "olympus-contracts/codex"
+        contract = directory / "contract.json"
+        data = json.loads(contract.read_bytes())
+        self.assertEqual("gpt-6-luna", data["roles"]["codex-kovan"]["model"])
+        self.assertEqual("medium", data["roles"]["codex-kovan"]["effort"])
+        self.assertEqual("GAP", data["capabilities"]["DENY"])
+        self.assertEqual(set(data["roles"]), {"codex-" + role for role in renderer.CODEX_ADVISORS})
+        self.assertFalse((self.destination / ".codex").exists())
+        before = self.snapshot(self.destination)
+        for flags in (codex, args):
+            for action in ("check", "render"):
+                self.assertEqual(0, self.invoke(action, *flags)[0])
+                self.assertEqual(before, self.snapshot(self.destination))
+
+        retired = directory / "old.json"
+        retired.write_bytes(contract.read_bytes())
+        custom = directory / "custom.json"
+        custom.write_text('{"adapter":"codex"}', encoding="utf-8")
+        agents = self.destination / ".opencode/agents"
+        old = agents / "retired.md"
+        old.write_bytes((agents / "kael.md").read_bytes())
+        before = self.snapshot(self.destination)
+        self.assertEqual(1, self.invoke("check", *codex)[0])
+        self.assertEqual(before, self.snapshot(self.destination))
+        self.assertEqual(0, self.invoke("render", *args)[0])
+        self.assertFalse(old.exists())
+        self.assertTrue(retired.exists())
+        old.write_bytes((agents / "kael.md").read_bytes())
+        self.assertEqual(0, self.invoke("render", *codex)[0])
+        self.assertTrue(old.exists())
+        self.assertTrue(custom.exists())
+        self.assertFalse(retired.exists())
+        contract.write_bytes(custom.read_bytes())
+        before = self.snapshot(self.destination)
+        self.assertEqual(2, self.invoke("render", *codex)[0])
+        self.assertEqual(before, self.snapshot(self.destination))
+
+    def test_codex_mapping_changes_do_not_change_opencode_output(self):
+        models = self.source / "olympus/core/models.toml"
+        before = renderer.outputs_for(self.source, "opencode", include_docs=True)
+        isolated = models.read_text(encoding="utf-8").replace('"gpt-6-luna"', '"fixture-luna"')
+        models.write_text(isolated, encoding="utf-8")
+        self.assertEqual(before, renderer.outputs_for(self.source, "opencode", include_docs=True))
+        contract = json.loads(next(iter(renderer.outputs_for(self.source, "codex").values())))
+        self.assertEqual("inherited", contract["primary"])
+        self.assertEqual({"fixture-luna"}, {row["model"] for row in contract["roles"].values()})
+
+    def test_invalid_adapter_inputs_fail_before_writes(self):
+        models = self.source / "olympus/core/models.toml"
+        original = models.read_text(encoding="utf-8")
+        args = ("--output-root", str(self.destination))
+        self.assertEqual(0, self.invoke("render", *args)[0])
+        before = self.snapshot(self.destination)
+        for old, new in (
+            ('codex = "gpt-6-luna"', ''),
+            ('codex = "gpt-6-luna"', 'other = "gpt-6-luna"'),
+            ('codex = "gpt-6-luna"', 'codex = "openai/gpt-6-luna"'),
+            ('codex = "gpt-6-luna"', 'codex = "missing-model"'),
+            ('codex = "gpt-6-luna"', 'codex = "gpt-6-luna"\\ncodex = "other"'),
+            ('effort = "medium"', 'effort = "persistent"'),
+            ('"openai/gpt-6.2-sol" = ["low", "medium", "high", "xhigh", "max"]',
+             '"openai/gpt-6.2-sol" = ["high"]'),
+            ('"gpt-6-luna" = ["low", "medium", "high", "xhigh", "max"]', '"gpt-6-luna" = ["low"]'),
+        ):
+            with self.subTest(value=new):
+                self.assertIn(old, original)
+                models.write_text(original.replace(old, new, 1), encoding="utf-8")
+                for selected in ("codex", "opencode"):
+                    self.assertEqual(2, self.invoke("render", "--harness", selected, *args)[0])
+                self.assertEqual(before, self.snapshot(self.destination))
+        models.write_text(original, encoding="utf-8")
+        with self.assertRaises(renderer.RenderError):
+            renderer.outputs_for(self.source, "unknown")
+        self.assertEqual(2, self.invoke("render", "--harness", "codex")[0])
+        self.assert_source_outputs_absent()
 
     def test_detached_render_check_drift_and_idempotence(self):
         managed_count = len(self.expected)
@@ -236,10 +356,8 @@ class CandidateRendererTests(unittest.TestCase):
         self.assertEqual(0, code, stderr)
         self.assertEqual(renderer.rendered_kael(self.source, 4), kael)
         for role, identity in renderer.checked_sources(self.source)[3].items():
-            if role not in {"kael", "atlas"}:
+            if role != "kael":
                 self.assertIn(f"- `{role}` → {identity}", kael)
-        self.assertIn("When the currently exposed native task tool provides a `description` field", kael)
-        self.assertIn("not a stable cross-release runtime guarantee", kael)
         with redirect_stderr(StringIO()) as error:
             with self.assertRaises(SystemExit) as raised:
                 renderer.main([
@@ -250,13 +368,12 @@ class CandidateRendererTests(unittest.TestCase):
         self.assertIn("--output-root is only supported with render/check", error.getvalue())
 
     def test_renderer_works_from_exact_linux_package_inputs(self):
-        from olympus import global_cli
         from olympus.cli import load_renderer
 
         package = self.sandbox / "package inputs"
         # No checkout fallback: the Linux CLI stage carries only this verified
         # source inventory plus generated outputs, not every Core document.
-        for relative in global_cli._PACKAGE_INPUTS:
+        for relative in launcher._PACKAGE_FILES:
             target = package / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, target)
@@ -335,46 +452,83 @@ class CandidateRendererTests(unittest.TestCase):
         for path in project_paths:
             self.assertEqual("project-owned fixture\n", (self.source / path).read_text(encoding="utf-8"))
 
-    def test_shared_primary_ceiling_and_three_current_primary_commands(self):
-        outputs = renderer.outputs_for(self.source, "opencode", 7)
-        for role in ("kael", "atlas"):
-            prompt = outputs[self.source / ".opencode" / "agents" / f"{role}.md"]
-            self.assertIn("MAX_ACTIVE_CHILDREN = 7", prompt)
-            if role == "kael":
-                self.assertIn("adapt from zero to seven children", prompt)
-
-        command_paths = {
-            path.name: content
-            for path, content in outputs.items()
-            if path.parent == self.source / ".opencode" / "commands"
-        }
+    def test_six_role_adapter_uses_one_default_adaptive_policy_without_commands(self):
+        roles = {"kael", "atlas", "kovan", "veyra", "vera", "talos"}
+        outputs = renderer.outputs_for(self.source, "opencode")
+        agent_dir = self.source / ".opencode" / "agents"
         self.assertEqual(
-            set(command_paths),
-            {"olympus.ultra.md", "olympus.performance.md", "olympus.performance-ultra.md"},
+            {path.stem for path in outputs if path.parent == agent_dir},
+            roles,
         )
-        for name, content in command_paths.items():
-            frontmatter = content.split("\n---\n", 1)[0]
-            self.assertRegex(frontmatter, r"(?m)^subagent: false$")
-            self.assertNotRegex(frontmatter, r"(?m)^agent:")
-            self.assertIn(f"Usage: /{name.removesuffix('.md')} <prompt>", content)
-            self.assertIn("Do not call tools or launch agents.", content)
-            self.assertIn("Kael or Atlas primary session", content)
-        self.assertIn("ULTRA_CEILING", command_paths["olympus.ultra.md"])
-        self.assertIn("READY_WORKSTREAMS", command_paths["olympus.ultra.md"])
-        self.assertIn("TARGET_ACTIVE", command_paths["olympus.ultra.md"])
-        self.assertIn("CURRENT_ACTIVE", command_paths["olympus.ultra.md"])
-        self.assertIn("DOMAIN_MODE: PERFORMANCE", command_paths["olympus.performance-ultra.md"])
-        self.assertIn("EXECUTION_MODE: ULTRA", command_paths["olympus.performance-ultra.md"])
+        self.assertFalse(any(path.parent == self.source / ".opencode" / "commands" for path in outputs))
 
-        rendered_primaries = renderer.rendered_primaries(self.source, 7)
+        config = outputs[self.source / "opencode.jsonc"]
+        self.assertIn('"default_agent": "kael"', config)
+        self.assertNotIn('"default_agent": "atlas"', config)
+
+        atlas_path = self.source / ".opencode" / "agents" / "atlas.md"
+        atlas = outputs[atlas_path]
+        atlas_header = atlas.split("\n---\n", 1)[0]
+        self.assertRegex(atlas_header, r"(?m)^mode: all$")
+        self.assertRegex(atlas_header, r"(?s)action: subagent\n\s+resource: \"\*\"\n\s+effect: deny")
+        self.assertNotRegex(atlas_header, r"(?s)action: subagent\n\s+resource: [^\n]+\n\s+effect: allow")
+        for action in ("edit", "write"):
+            self.assertRegex(
+                atlas_header,
+                rf'(?s)action: {action}\n\s+resource: "\*"\n\s+effect: deny',
+            )
+        self.assertNotRegex(
+            atlas_header,
+            r"(?s)action: (?:shell|execute)\n\s+resource: [^\n]+\n\s+effect: allow",
+        )
+
+        kael_header = outputs[self.source / ".opencode" / "agents" / "kael.md"].split("\n---\n", 1)[0]
+        child_rules = re.findall(
+            r'\n  - action: subagent\n    resource: ([^\n]+)\n    effect: (\w+)',
+            kael_header,
+        )
+        self.assertEqual(
+            {resource for resource, effect in child_rules if effect == "allow"},
+            {"atlas", "veyra", "kovan", "vera", "talos"},
+        )
+        self.assertIn("MAX_ACTIVE_CHILDREN = 10", outputs[self.source / ".opencode" / "agents" / "kael.md"])
+
+        smallest = renderer.rendered_kael(self.source, 1)
+        largest = renderer.rendered_kael(self.source, 20)
+        self.assertIn("MAX_ACTIVE_CHILDREN = 1", smallest)
+        self.assertIn("MAX_ACTIVE_CHILDREN = 20", largest)
+
+        rendered_primaries = renderer.rendered_primaries(self.source, 20)
         self.assertEqual(set(rendered_primaries), {"kael", "atlas"})
-        self.assertTrue(all("MAX_ACTIVE_CHILDREN = 7" in prompt for prompt in rendered_primaries.values()))
+        self.assertIn("MAX_ACTIVE_CHILDREN = 20", rendered_primaries["kael"])
+        self.assertNotIn("MAX_ACTIVE_CHILDREN", rendered_primaries["atlas"])
 
-        code, stdout, stderr = self.invoke("primaries", "--max-children", "6")
-        self.assertEqual(0, code, stderr)
-        primaries = json.loads(stdout)
-        self.assertEqual(set(primaries), {"kael", "atlas"})
-        self.assertTrue(all("MAX_ACTIVE_CHILDREN = 6" in prompt for prompt in primaries.values()))
+    def test_dispatch_policy_update_is_scoped_to_kael_at_every_ceiling(self):
+        routing = self.source / "olympus" / "policies" / "routing.md"
+        original = routing.read_text(encoding="utf-8")
+        section = renderer.markdown_section(original, "## Adaptive latency-first dispatch", routing)
+        marker = "fixture-dispatch-policy-update"
+        routing.write_text(original.replace(section, section + "\n\n" + marker, 1), encoding="utf-8")
+        kael = self.source / ".opencode" / "agents" / "kael.md"
+        outputs = renderer.outputs_for(self.source, "opencode")
+        self.assertEqual({path for path, data in outputs.items() if data != self.expected[path]}, {kael})
+        header = self.expected[kael].split("\n---\n", 1)[0]
+        for ceiling in (1, 10, 20):
+            with self.subTest(ceiling=ceiling):
+                rendered = renderer.rendered_kael(self.source, ceiling)
+                self.assertEqual(rendered.count(marker), 1)
+                self.assertEqual(rendered.split("\n---\n", 1)[0], header)
+
+    def test_kovan_contract_is_rendered_from_one_source_for_both_roles(self):
+        routing_path = self.source / "olympus" / "policies" / "routing.md"
+        contract = renderer.markdown_section(
+            routing_path.read_text(encoding="utf-8"), "## Kovan delegation contract", routing_path,
+        )
+        outputs = renderer.outputs_for(self.source, "opencode")
+        for role in ("kael", "kovan"):
+            prompt = outputs[self.source / ".opencode" / "agents" / f"{role}.md"]
+            self.assertEqual(prompt.count(contract), 1)
+        self.assertEqual(renderer.rendered_kael(self.source, 20).count(contract), 1)
 
 
 if __name__ == "__main__":

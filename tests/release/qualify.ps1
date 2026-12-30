@@ -23,16 +23,6 @@ foreach ($name in @('Get-InstallItemOrNull','Get-CanonicalProjectVersion','Get-D
     if ($null -eq $definition) { throw "QUALIFICATION_SOURCE_GUARD_MISSING: $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
 }
-$cliInstaller = Join-Path $source 'scripts/install-cli.ps1'
-$cliAst = [Management.Automation.Language.Parser]::ParseFile($cliInstaller, [ref]$tokens, [ref]$parseErrors)
-if ($parseErrors.Count) { throw 'QUALIFICATION_CLI_INSTALLER_PARSE_FAILED' }
-foreach ($name in @('Fail','Get-ExistingCliItem','Get-ReleaseIdentity')) {
-    $definition = $cliAst.Find({ param($node)
-        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name
-    }.GetNewClosure(), $true)
-    if ($null -eq $definition) { throw "QUALIFICATION_CLI_SOURCE_GUARD_MISSING: $name" }
-    . ([scriptblock]::Create($definition.Extent.Text))
-}
 $script:CandidateVersion = Get-DeclaredReleaseVersion $source
 $script:CandidateRegex = [regex]::Escape($script:CandidateVersion)
 $script:CandidateHeading = "## $($script:CandidateVersion)"
@@ -137,8 +127,19 @@ $run = Join-Path $tempOpencode ('olympus-release-qualification-' + $RecoveryRunI
 $receiptPath = Join-Path $tempOpencode ('olympus-release-qualification-' + $RecoveryRunId + '.json')
 $transcriptPath = Join-Path $tempOpencode ('olympus-release-qualification-' + $RecoveryRunId + '.log')
 [IO.Directory]::CreateDirectory($tempOpencode) | Out-Null
-$cliInstallRoot = Join-Path $run 'cli-install'
-$cliPathStorePath = Join-Path $cliInstallRoot 'cli-path.json'
+$uvRoot = Join-Path $run 'uv-cli'
+$uvToolDir = Join-Path $uvRoot 'tools'
+$uvToolBinDir = Join-Path $uvRoot 'bin'
+$uvCacheDir = Join-Path $uvRoot 'cache'
+$uvEnvironmentNames = @('UV_TOOL_DIR','UV_TOOL_BIN_DIR','UV_CACHE_DIR','UV_NO_CONFIG','UV_NO_PROGRESS')
+$originalUvEnvironment = @{}
+$originalPath = [Environment]::GetEnvironmentVariable('Path', 'Process')
+$script:UvCliInstalled = $false
+$script:QualificationCliPath = $null
+$script:QualificationCliVersion = $null
+foreach ($name in $uvEnvironmentNames) {
+    $originalUvEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
 . (Join-Path $PSScriptRoot '../installer-test-environment.ps1')
 $isolatedEnvironment = $null
 $utf8 = [Text.UTF8Encoding]::new($false)
@@ -185,6 +186,26 @@ function Check([string]$id, [bool]$valid, [string]$evidence = '') {
     Save-QualificationReceipt
 }
 
+function Invoke-QualificationDiscovery([ValidateSet('agents','plugins')][string]$Query) {
+    # An unrelated OpenCode profile can already own the managed service port.
+    $arguments = if ($Query -eq 'agents') { @('debug','agents') } else { @('plugin','list') }
+    $PSNativeCommandUseErrorActionPreference = $false
+    try {
+        $stdout = & opencode @arguments --standalone 2>$null | Out-String
+        $code = $LASTEXITCODE
+    } catch {
+        throw "OPENCODE_DISCOVERY_FAILED: could not run $Query."
+    }
+    if ($code -ne 0) { throw "OPENCODE_DISCOVERY_FAILED: $Query exited with code $code." }
+    if ($Query -eq 'plugins') { return $stdout }
+
+    # Never echo the runtime configuration or parser diagnostics in CI logs.
+    try { $agents = ConvertFrom-Json -InputObject $stdout -Depth 100 -NoEnumerate -ErrorAction Stop }
+    catch { throw 'OPENCODE_DISCOVERY_INVALID: expected a JSON agent list.' }
+    if ($agents -isnot [array]) { throw 'OPENCODE_DISCOVERY_INVALID: expected a JSON agent list.' }
+    return ,$agents
+}
+
 function New-Target([string]$name) {
     $target = Join-Path $run $name
     [IO.Directory]::CreateDirectory($target) | Out-Null
@@ -226,6 +247,9 @@ function New-SourceArchive(
         foreach ($relative in @(
             '.project-version',
             'olympus/project_version.py',
+            'olympus/package_resources.py',
+            'pyproject.toml',
+            'MANIFEST.in',
             'olympus/harnesses/opencode/commands/olympus.ultra.md',
             'olympus/harnesses/opencode/commands/olympus.performance.md',
             'olympus/harnesses/opencode/commands/olympus.performance-ultra.md',
@@ -255,34 +279,56 @@ function New-SourceArchive(
     return $archivePath
 }
 
-function Assert-QualificationCliTargets([string]$InstallRoot, [string]$PathStorePath) {
-    if ([string]::IsNullOrWhiteSpace($InstallRoot) -or -not [IO.Path]::IsPathFullyQualified($InstallRoot) -or
-        [string]::IsNullOrWhiteSpace($PathStorePath) -or -not [IO.Path]::IsPathFullyQualified($PathStorePath)) {
-        throw 'CLI_FIXTURE_TARGET_INVALID: CLI install root and PATH store must be absolute.'
-    }
+function Test-QualificationUvTargets {
     $fixturePrefix = [IO.Path]::GetFullPath($run).TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
-    $installRoot = [IO.Path]::GetFullPath($InstallRoot).TrimEnd([char[]]@('\','/'))
-    $pathStore = [IO.Path]::GetFullPath($PathStorePath)
-    if (-not $installRoot.StartsWith($fixturePrefix, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'CLI_FIXTURE_TARGET_INVALID: CLI install root must be inside this qualification run.'
+    foreach ($path in @($uvRoot,$uvToolDir,$uvToolBinDir,$uvCacheDir)) {
+        if (-not [IO.Path]::IsPathFullyQualified($path) -or
+            -not [IO.Path]::GetFullPath($path).StartsWith($fixturePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            return $false
+        }
     }
-    $installPrefix = $installRoot + [IO.Path]::DirectorySeparatorChar
-    if (-not $pathStore.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'CLI_FIXTURE_TARGET_INVALID: PATH store must be inside the fixture CLI install root.'
-    }
+    return $true
 }
 
-function Test-QualificationCliTargetsReject([string]$InstallRoot, [string]$PathStorePath) {
-    try {
-        Assert-QualificationCliTargets $InstallRoot $PathStorePath
-        return $false
-    } catch {
-        return $true
+function Install-QualificationCli([string]$SourceRoot) {
+    if ($script:UvCliInstalled) {
+        return [pscustomobject]@{ Text="UV_TOOL_INSTALL: reused isolated candidate CLI`n"; Code=0 }
+    }
+    $uv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $uv) {
+        return [pscustomobject]@{ Text='UV_REQUIRED: uv must be installed for release qualification.'; Code=1 }
+    }
+    $output = (& $uv.Source tool install $SourceRoot 2>&1 | Out-String)
+    $code = $LASTEXITCODE
+    if ($code -ne 0) { return [pscustomobject]@{ Text=$output; Code=$code } }
+
+    $cli = Get-Command olympus -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $cli) {
+        return [pscustomobject]@{ Text=$output + "`nUV_TOOL_INSTALL_UNCONFIRMED: uv did not expose the Olympus launcher."; Code=1 }
+    }
+    $cliPath = [IO.Path]::GetFullPath($cli.Source)
+    $binPrefix = [IO.Path]::GetFullPath($uvToolBinDir).TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
+    if (-not $cliPath.StartsWith($binPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        return [pscustomobject]@{ Text=$output + "`nUV_TOOL_TARGET_INVALID: Olympus launcher is outside the isolated uv bin directory."; Code=1 }
+    }
+    $versionOutput = (& $cli.Source --version --json 2>&1 | Out-String)
+    $code = $LASTEXITCODE
+    if ($code -ne 0) { return [pscustomobject]@{ Text=$output + $versionOutput; Code=$code } }
+    try { $versionData = $versionOutput | ConvertFrom-Json -AsHashtable -Depth 30 -ErrorAction Stop }
+    catch { return [pscustomobject]@{ Text=$output + "`nUV_TOOL_VERSION_INVALID: Olympus did not return valid JSON version data."; Code=1 } }
+    if ($null -eq $versionData.data -or $versionData.data.local_version -cne $script:CandidateVersion) {
+        return [pscustomobject]@{ Text=$output + "`nUV_TOOL_VERSION_MISMATCH: Installed CLI version does not match the release candidate."; Code=1 }
+    }
+    $script:UvCliInstalled = $true
+    $script:QualificationCliPath = $cliPath
+    $script:QualificationCliVersion = [string]$versionData.data.local_version
+    return [pscustomobject]@{
+        Text=$output + "OLYMPUS_UV_CLI: version=$($script:QualificationCliVersion) path=$cliPath`n"
+        Code=0
     }
 }
 
 function Install([string]$target, [string]$archive, [string]$version = '') {
-    Assert-QualificationCliTargets $cliInstallRoot $cliPathStorePath
     if (-not $version) { $version = $script:CandidateVersion }
     try {
         $fixture = Expand-ProjectQualificationSource $archive $version
@@ -292,17 +338,17 @@ function Install([string]$target, [string]$archive, [string]$version = '') {
         $code = $LASTEXITCODE
         if ($code -eq 0) {
             $output += "OLYMPUS_INSTALL: $version READY_OR_NO_CHANGES`n"
-            $output += (& pwsh -NoProfile -File (Join-Path $fixture 'scripts/install-cli.ps1') `
-                -Action install -SourceRoot $fixture -Version $version `
-                -InstallRoot $cliInstallRoot -PathStorePath $cliPathStorePath 2>&1 | Out-String)
-            $code = $LASTEXITCODE
+            if ($version -ceq $script:CandidateVersion) {
+                $cliResult = Install-QualificationCli $fixture
+                $output += $cliResult.Text
+                $code = $cliResult.Code
+            }
         }
         return [pscustomobject]@{ Text=$output; Code=$code }
     } catch { return [pscustomobject]@{ Text=$_.Exception.Message; Code=1 } }
 }
 
 function Verify([string]$target, [string]$archive, [string]$version) {
-    Assert-QualificationCliTargets $cliInstallRoot $cliPathStorePath
     try {
         $fixture = Expand-ProjectQualificationSource $archive $version
         $bootstrap = Join-Path $fixture 'scripts/bootstrap.ps1'
@@ -340,37 +386,42 @@ function Get-ProjectSnapshot([string]$target) {
 }
 
 try {
-    # Capture the caller's destination before replacing LOCALAPPDATA with the fixture.
-    $hostDefaultCliRoot = Join-Path $env:LOCALAPPDATA 'Programs/Olympus'
     $isolatedEnvironment = Enter-OlympusInstallerTestEnvironment $run
     [IO.Directory]::CreateDirectory($run) | Out-Null
+    foreach ($path in @($uvToolDir,$uvToolBinDir,$uvCacheDir)) {
+        [IO.Directory]::CreateDirectory($path) | Out-Null
+    }
+    $env:UV_TOOL_DIR = $uvToolDir
+    $env:UV_TOOL_BIN_DIR = $uvToolBinDir
+    $env:UV_CACHE_DIR = $uvCacheDir
+    $env:UV_NO_CONFIG = '1'
+    $env:UV_NO_PROGRESS = '1'
+    $env:PATH = $uvToolBinDir + [IO.Path]::PathSeparator + $env:PATH
     Start-Transcript -LiteralPath $transcriptPath -Force | Out-Null
-    $validCliTargets = $false
-    try {
-        Assert-QualificationCliTargets $cliInstallRoot $cliPathStorePath
-        $validCliTargets = $true
-    } catch {}
-    $outsideFixtureCliRoot = Join-Path $tempOpencode ('outside-' + $RecoveryRunId)
-    $cliTargetRejections = @(
-        (Test-QualificationCliTargetsReject '' $cliPathStorePath),
-        (Test-QualificationCliTargetsReject $cliInstallRoot ''),
-        (Test-QualificationCliTargetsReject 'relative-cli-root' $cliPathStorePath),
-        (Test-QualificationCliTargetsReject $cliInstallRoot 'relative-path-store.json'),
-        (Test-QualificationCliTargetsReject $outsideFixtureCliRoot (Join-Path $outsideFixtureCliRoot 'cli-path.json')),
-        (Test-QualificationCliTargetsReject $cliInstallRoot (Join-Path $run 'escaped-cli-path.json')),
-        (Test-QualificationCliTargetsReject $hostDefaultCliRoot (Join-Path $hostDefaultCliRoot 'cli-path.json'))
-    )
-    Check 'R0_CLI_TARGETS_FAIL_CLOSED' ($validCliTargets -and $cliTargetRejections.Count -eq 7 -and
-        @($cliTargetRejections | Where-Object { -not $_ }).Count -eq 0) `
-        "valid fixture paths accepted; missing, relative, escaping, and host-default destinations rejected"
+    $uv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    Check 'R0_UV_CLI_TARGETS_ISOLATED' ((Test-QualificationUvTargets) -and $null -ne $uv) `
+        "uv tool, launcher, and cache directories are confined to the disposable qualification run"
     if ($MockOpenCode) {
         $mockBin = Join-Path $run 'mock-bin'
         [IO.Directory]::CreateDirectory($mockBin) | Out-Null
         $fixtureMock = Join-Path $PSScriptRoot 'fixtures/opencode.ps1'
         if (-not (Test-Path -LiteralPath $fixtureMock -PathType Leaf)) { throw 'OPENCODE_STUB_MISSING' }
-        Copy-Item -LiteralPath $fixtureMock -Destination (Join-Path $mockBin 'opencode.ps1') -Force
+        $mockScript = Join-Path $mockBin 'opencode.ps1'
         [IO.File]::WriteAllText((Join-Path $mockBin 'opencode.cmd'), "@echo off`r`npwsh -NoProfile -File `"%~dp0opencode.ps1`" %*`r`nexit /b %ERRORLEVEL%`r`n", [Text.Encoding]::ASCII)
         $env:PATH = $mockBin + [IO.Path]::PathSeparator + $env:PATH
+        # Exercise both standalone commands with an unusable response before
+        # installing the normal fixture. Only the exit code should be reported.
+        [IO.File]::WriteAllText($mockScript, @'
+if (($args -join ' ') -notin @('debug agents --standalone','plugin list --standalone')) { exit 64 }
+Write-Output 'private non-JSON output'
+exit 23
+'@, $utf8)
+        foreach ($query in 'agents','plugins') {
+            $failure = $null
+            try { $null = Invoke-QualificationDiscovery $query } catch { $failure = $_.Exception.Message }
+            Check "R0_DISCOVERY_FAILURE_$query" ($failure -ceq "OPENCODE_DISCOVERY_FAILED: $query exited with code 23.")
+        }
+        Copy-Item -LiteralPath $fixtureMock -Destination $mockScript -Force
         Write-Output 'RUNTIME_OPEN_CODE: local stub responses; no live OpenCode session or authority smoke.'
     }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -431,38 +482,33 @@ try {
     # The current prerelease request uses a local ZIP with the same GitHub tag-root layout.
     $target = New-Target 'fresh-candidate-default'
     $first = Install $target $candidateArchive
-    $expectedCliRoot = [IO.Path]::GetFullPath($cliInstallRoot).TrimEnd([char[]]@('\','/'))
-    $cliRootReport = [regex]::Match($first.Text, '(?m)^OLYMPUS_CLI: .* root=(?<root>.+?)\s*$')
-    $reportedCliRoot = $null
-    if ($cliRootReport.Success) {
-        try { $reportedCliRoot = [IO.Path]::GetFullPath($cliRootReport.Groups['root'].Value.Trim()).TrimEnd([char[]]@('\','/')) }
-        catch { $reportedCliRoot = $null }
-    }
-    $reportedCliRootMatches = ($null -ne $reportedCliRoot -and
-        [string]::Equals($reportedCliRoot, $expectedCliRoot, [StringComparison]::OrdinalIgnoreCase))
-    $currentCliMarkerPath = Join-Path $cliInstallRoot 'current.txt'
-    $currentCliMarker = if (Test-Path -LiteralPath $currentCliMarkerPath -PathType Leaf) {
-        [IO.File]::ReadAllText($currentCliMarkerPath).Trim()
-    } else { $null }
-    $currentCliMarkerMatches = $currentCliMarker -ceq $script:CandidateVersion
-    $cliPathStoreExists = Test-Path -LiteralPath $cliPathStorePath -PathType Leaf
+    $expectedCliBin = [IO.Path]::GetFullPath($uvToolBinDir).TrimEnd([char[]]@('\','/'))
+    $reportedCliPath = $script:QualificationCliPath
+    $cliPathIsIsolated = ($null -ne $reportedCliPath -and
+        $reportedCliPath.StartsWith($expectedCliBin + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase))
+    $cliVersionMatches = $script:QualificationCliVersion -ceq $script:CandidateVersion
+    $uvToolDirExists = Test-Path -LiteralPath $uvToolDir -PathType Container
+    $uvToolBinExists = Test-Path -LiteralPath $uvToolBinDir -PathType Container
     $cliFixtureCheckResult = if ($first.Code -ne 0) { 'INSTALL_FAILED' }
-        elseif ($reportedCliRootMatches -and $currentCliMarkerMatches -and $cliPathStoreExists) { 'PASS' }
+        elseif ((Test-QualificationUvTargets) -and $cliPathIsIsolated -and $cliVersionMatches -and
+            $uvToolDirExists -and $uvToolBinExists) { 'PASS' }
         else { 'FAIL' }
     $script:QualificationReceipt.cli_fixture = [ordered]@{
-        expected_root = $expectedCliRoot
-        reported_root = $reportedCliRoot
-        reported_root_matches = $reportedCliRootMatches
-        current_marker = $currentCliMarker
-        current_marker_matches_candidate = $currentCliMarkerMatches
-        path_store_exists = $cliPathStoreExists
+        expected_bin = $expectedCliBin
+        reported_launcher = $reportedCliPath
+        launcher_is_isolated = $cliPathIsIsolated
+        installed_version = $script:QualificationCliVersion
+        version_matches_candidate = $cliVersionMatches
+        tool_dir_exists = $uvToolDirExists
+        tool_bin_exists = $uvToolBinExists
         check_result = $cliFixtureCheckResult
     }
     Save-QualificationReceipt
     Check 'R1_ISOLATED_CLI_FIXTURE_DESTINATION' ($cliFixtureCheckResult -eq 'PASS') `
-        ("result=$cliFixtureCheckResult; expected_root=$expectedCliRoot; reported_root=$reportedCliRoot; " +
-            "reported_root_matches=$reportedCliRootMatches; current_marker=$currentCliMarker; " +
-            "current_marker_matches_candidate=$currentCliMarkerMatches; path_store_exists=$cliPathStoreExists")
+        ("result=$cliFixtureCheckResult; expected_bin=$expectedCliBin; launcher=$reportedCliPath; " +
+            "launcher_is_isolated=$cliPathIsIsolated; installed_version=$($script:QualificationCliVersion); " +
+            "version_matches_candidate=$cliVersionMatches; tool_dir_exists=$uvToolDirExists; tool_bin_exists=$uvToolBinExists")
+    $currentRoles = @('kael','veyra','kovan','vera','atlas','talos')
     if (-not $ResumeAtPermissions) {
         $r1Pass = ($first.Code -eq 0 -and
             $first.Text -match "OLYMPUS_SOURCE: requested=$($script:CandidateRegex) resolved=$($script:CandidateRegex) origin=LOCAL_ARCHIVE" -and
@@ -473,7 +519,6 @@ try {
             '.opencode/plugins/olympus-activity/activity.ts', '.opencode/plugins/olympus-activity/tui.tsx',
             '.opencode/scripts/worktree-setup.ps1',
             '.opencode/scripts/olympus-shell-deadline/index.ts')
-        $currentRoles = @('kael','veyra','kovan','nox','vera','thales','atlas','talos','helios')
         $paths += @($currentRoles | ForEach-Object { ".opencode/agents/$_.md" })
         Check 'R2_CANDIDATE_ROSTER_FILES' (@($paths | Where-Object { -not (Test-Path -LiteralPath (Join-Path $target $_) -PathType Leaf) }).Count -eq 0 -and
             -not (Test-Path -LiteralPath (Join-Path $target '.opencode/agents/aegis.md')) -and
@@ -481,24 +526,24 @@ try {
         $manifestPath = Join-Path $target '.opencode/orchestrator-install.json'
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
         Check 'R2_CANDIDATE_MANIFEST_VERSION_AND_OWNERSHIP' ($manifest.schema_version -eq 1 -and
-            $manifest.installed_version -eq $script:CandidateVersion -and $manifest.managed_files.Count -eq 14 -and
-            @($manifest.managed_files | Where-Object path -match '^\.opencode/(commands/|agents/(?:orin|argus|aegis|maintenance)\.md$)').Count -eq 0)
+            $manifest.installed_version -eq $script:CandidateVersion -and $manifest.managed_files.Count -eq 11 -and
+            @($manifest.managed_files | Where-Object path -match '^\.opencode/(commands/|agents/(?:orin|argus|aegis|maintenance|helios|nox|thales|sorin)\.md$)').Count -eq 0)
 
         $betaVerify = Verify $target $candidateArchive $script:CandidateVersion
         Check 'R24_CANDIDATE_INSTALL_VERIFY_PASS' ($betaVerify.Code -eq 0 -and $betaVerify.Text -match "(?m)^OLYMPUS_VERIFY: $($script:CandidateRegex) PASS\s*$")
 
         Push-Location $target
         try {
-            $agents = (& opencode debug agents 2>&1 | Out-String) | ConvertFrom-Json -Depth 100
-            Check 'R3_EFFECTIVE_AGENTS' ($LASTEXITCODE -eq 0 -and @($agents | Where-Object id -in $currentRoles).Count -eq 9 -and
-                @($agents | Where-Object id -in @('maintenance','sorin','aegis','orin','argus')).Count -eq 0)
-            $plugins = (& opencode plugin list 2>&1 | Out-String)
-            Check 'R9_HUD_DISCOVERY' ($LASTEXITCODE -eq 0 -and $plugins -match 'olympus-activity')
+            $agents = Invoke-QualificationDiscovery agents
+            Check 'R3_EFFECTIVE_AGENTS' (@($agents | Where-Object id -in $currentRoles).Count -eq 6 -and
+                @($agents | Where-Object id -in @('maintenance','sorin','aegis','orin','argus','helios','nox','thales')).Count -eq 0)
+            $plugins = Invoke-QualificationDiscovery plugins
+            Check 'R9_HUD_DISCOVERY' ($plugins -match 'olympus-activity')
         } finally { Pop-Location }
         $expected = @{
-            kael=@('gpt-6.2-sol','high','primary'); thales=@('gpt-6.2-sol','xhigh','subagent'); atlas=@('gpt-6.2-sol','high','primary'); talos=@('gpt-6.2-sol','high','subagent'); helios=@('gpt-6.2-sol','high','subagent')
-            veyra=@('gpt-6-luna','max','subagent'); kovan=@('gpt-6-luna','max','subagent')
-            nox=@('gpt-6-luna','max','subagent'); vera=@('gpt-6-luna','max','subagent')
+            kael=@('gpt-6.2-sol', 'medium','primary'); atlas=@('gpt-6.2-sol', 'high','all')
+            talos=@('gpt-6-luna', 'high','subagent'); veyra=@('gpt-6-luna', 'low','subagent')
+            kovan=@('gpt-6-luna', 'medium','subagent'); vera=@('gpt-6-luna', 'high','subagent')
         }
         foreach ($id in $expected.Keys) {
             $agent = @($agents | Where-Object id -eq $id)
@@ -514,38 +559,43 @@ try {
         Write-Output 'REVALIDATION_START: R4_PERMISSION_CHECKS (R1-R4 discovery gates already collected; no gate assertions rerun).'
         if ($first.Code -ne 0) { throw 'Fixture setup failed while restoring permission check context.' }
         Push-Location $target
-        try { $agents = (& opencode debug agents 2>&1 | Out-String) | ConvertFrom-Json -Depth 100; if ($LASTEXITCODE -ne 0) { throw 'OpenCode stub fixture setup failed.' } }
+        try { $agents = Invoke-QualificationDiscovery agents }
         finally { Pop-Location }
     }
     $k = @($agents | Where-Object id -eq kovan)[0]
-    $n = @($agents | Where-Object id -eq nox)[0]
+    $talos = @($agents | Where-Object id -eq talos)[0]
     $kael = @($agents | Where-Object id -eq kael)[0]
     $kaelChildren = @($kael.permissions | Where-Object { $_.action -eq 'subagent' -and $_.effect -eq 'allow' } | ForEach-Object resource)
-    $expectedChildren = @('veyra','kovan','nox','vera','thales','talos','helios')
-    Check 'R4_KAEL_CAN_ROUTE_NORMAL_SPECIALISTS' ($kaelChildren.Count -eq $expectedChildren.Count -and
+    $expectedChildren = @('atlas','veyra','kovan','vera','talos')
+    Check 'R4_KAEL_CAN_ROUTE_CANONICAL_SPECIALISTS' ($kaelChildren.Count -eq $expectedChildren.Count -and
         @($expectedChildren | Where-Object { $_ -notin $kaelChildren }).Count -eq 0)
     $atlas = @($agents | Where-Object id -eq atlas)[0]
     $atlasChildren = @($atlas.permissions | Where-Object { $_.action -eq 'subagent' -and $_.effect -eq 'allow' } | ForEach-Object resource | Sort-Object)
-    Check 'R4_ATLAS_CAN_ROUTE_ONLY_ANALYSIS' (($atlasChildren -join ',') -ceq 'helios,talos,thales,veyra')
+    Check 'R4_ATLAS_CANNOT_ROUTE_CHILDREN' ($atlasChildren.Count -eq 0)
     function Perm($a, [string]$action, [string]$effect) {
         @($a.permissions | Where-Object { $_.action -eq $action -and $_.resource -eq '*' -and $_.effect -eq $effect }).Count -gt 0
     }
-    Check 'R10_TRUSTED_AUTONOMY' ((Perm $k shell allow) -and (Perm $k edit allow) -and (Perm $n shell allow) -and (Perm $n edit deny))
+    Check 'R10_TRUSTED_AUTONOMY' ((Perm $k shell allow) -and (Perm $k edit allow) -and
+        (Perm $talos shell deny) -and (Perm $talos edit deny))
     $kaelText = [IO.File]::ReadAllText((Join-Path $target '.opencode/agents/kael.md'))
-    Check 'R11_NAMESPACED_PARALLEL_POLICY' ($kaelText -match 'MAX_ACTIVE_CHILDREN = 4' -and
-        $kaelText -match 'minimum useful parallelism' -and
-        $kaelText -match '/olympus\.ultra <prompt>' -and $kaelText -match '/olympus\.performance <prompt>' -and
-        $kaelText -match '/olympus\.performance-ultra <prompt>' -and
-        $kaelText -match 'no one-batch or wave is required' -and
-        $kaelText -match 'Dispatch ready slots promptly and refill as slots become available' -and
-        $kaelText.Contains('`CURRENT_ACTIVE` is the number of observed active direct-child sessions') -and
-        $kaelText.Contains('`BOOKED_SLOTS` is the unique union of those children and reserved or possibly-active unresolved attempts') -and
-        $kaelText.Contains('`AVAILABLE_SLOTS = max(0, ULTRA_CEILING - BOOKED_SLOTS)`') -and
-        $kaelText.Contains('`ELIGIBLE_CONCURRENT_DEMAND = BOOKED_SLOTS + READY_WORKSTREAMS`') -and
-        $kaelText.Contains('`TARGET_ACTIVE = min(ULTRA_CEILING, ELIGIBLE_CONCURRENT_DEMAND)`') -and
-        $kaelText.Contains('dispatch at most `min(READY_WORKSTREAMS, AVAILABLE_SLOTS)`') -and
-        $kaelText.Contains('Never report bookings as observed activity') -and
-        $kaelText -notmatch 'FAST is an explicit user-selected|fast-mode|long-mode|surgical-mode')
+    $modelRegistry = [IO.File]::ReadAllText((Join-Path $source 'olympus/core/models.toml'))
+    $canonicalRoles = @([regex]::Matches($modelRegistry, '(?m)^\[roles\.([a-z][a-z0-9_-]*)\]\s*$') |
+        ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $expectedRoles = @($currentRoles | Sort-Object -Unique)
+    $effectiveRoles = @($agents | Where-Object { $_.id -in $canonicalRoles } |
+        ForEach-Object { $_.id } | Sort-Object -Unique)
+    $policyText = [IO.File]::ReadAllText((Join-Path $source 'olympus/policies/orchestration.toml'))
+    $policyCap = [regex]::Match($policyText, '(?m)^max_children\s*=\s*(\d+)\s*$')
+    $renderedCaps = @([regex]::Matches($kaelText, 'MAX_ACTIVE_CHILDREN\s*=\s*(\d+)'))
+    $roleContract = ($canonicalRoles.Count -eq 6 -and $expectedRoles.Count -eq 6 -and
+        @($canonicalRoles | Where-Object { $_ -notin $expectedRoles }).Count -eq 0 -and
+        @($expectedRoles | Where-Object { $_ -notin $canonicalRoles }).Count -eq 0 -and
+        $effectiveRoles.Count -eq 6 -and
+        @($effectiveRoles | Where-Object { $_ -notin $canonicalRoles }).Count -eq 0)
+    $capContract = ($policyCap.Success -and $policyCap.Groups[1].Value -eq '10' -and
+        $renderedCaps.Count -gt 0 -and
+        @($renderedCaps | Where-Object { $_.Groups[1].Value -ne $policyCap.Groups[1].Value }).Count -eq 0)
+    Check 'R11_NAMESPACED_PARALLEL_POLICY' ($roleContract -and $capContract)
 
     # Prerelease identifiers are accepted end-to-end for current source archives.
     foreach ($entry in @(@('alpha','v0.3.0-alpha.1',$alphaArchive), @('beta','v0.3.0-beta.2',$betaArchive), @('rc','v0.3.0-rc.1',$rcArchive))) {
@@ -566,25 +616,22 @@ try {
         return $identityRoot
     }
     function Test-SourceIdentityRejected(
-        [string]$Fixture, [string]$RootError, [string]$CliError
+        [string]$Fixture, [string]$ExpectedError
     ) {
-        $rootRejected = $false
+        $rejected = $false
         try { [void](Get-DeclaredReleaseVersion $Fixture) }
-        catch { $rootRejected = $_.Exception.Message.StartsWith($RootError + ':', [StringComparison]::Ordinal) }
-        $cliRejected = $false
-        try { [void](Get-ReleaseIdentity $Fixture) }
-        catch { $cliRejected = $_.Exception.Message.StartsWith($CliError + ':', [StringComparison]::Ordinal) }
-        return ($rootRejected -and $cliRejected)
+        catch { $rejected = $_.Exception.Message.StartsWith($ExpectedError + ':', [StringComparison]::Ordinal) }
+        return $rejected
     }
     $unsupportedIdentity = New-SourceIdentityFixture 'unsupported' 'v0.3.0-preview.1'
     $malformedIdentity = New-SourceIdentityFixture 'malformed' 'v0.3.0-alpha.01'
     Check 'R14_INVALID_PRERELEASE_IDENTITIES_REJECTED' (
-        (Test-SourceIdentityRejected $unsupportedIdentity 'SOURCE_INVALID' 'SOURCE_INVALID') -and
-        (Test-SourceIdentityRejected $malformedIdentity 'SOURCE_INVALID' 'SOURCE_INVALID')
+        (Test-SourceIdentityRejected $unsupportedIdentity 'SOURCE_INVALID') -and
+        (Test-SourceIdentityRejected $malformedIdentity 'SOURCE_INVALID')
     )
     $contradictoryIdentity = New-SourceIdentityFixture 'contradictory' 'v0.3.0-alpha.1' 'v0.3.0-beta.2'
     Check 'R14_CONTRADICTORY_PRERELEASE_IDENTITY_REJECTED' (
-        Test-SourceIdentityRejected $contradictoryIdentity 'SOURCE_VERSION_MISMATCH' 'SOURCE_INVALID'
+        Test-SourceIdentityRejected $contradictoryIdentity 'SOURCE_VERSION_MISMATCH'
     )
 
     $otherBetaTarget = New-Target 'verify-other-beta'
@@ -854,11 +901,11 @@ try {
         appData = $env:APPDATA
         localAppData = $env:LOCALAPPDATA
         xdgConfig = $env:XDG_CONFIG_HOME
-        openCodeGlobal = $env:OPENCODE_CONFIG_DIR
+        openCodeGlobal = $env:OLYMPUS_OPENCODE_CONFIG_DIR
         codex = $env:CODEX_HOME
         environmentCli = $env:OLYMPUS_CLI_ROOT
         olympusUserConfig = $badVersionUserConfigRoot
-        cliInstall = $cliInstallRoot
+        uvCli = $uvRoot
         projectTarget = $badVersionProject
     }
     $badVersionRunPrefix = [IO.Path]::GetFullPath($run).TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
@@ -872,11 +919,10 @@ try {
         $badVersionSnapshotsBefore[$name] = Get-ProjectSnapshot $root
     }
     # TEMP contains transient installer scratch, not stable destination state.
-    Assert-QualificationCliTargets $cliInstallRoot $cliPathStorePath
     Push-Location -LiteralPath $badVersionProject
     try {
-        $badVersion = (& pwsh -NoProfile -File $installer -Version 'v1.2.3-preview.1' -SourceArchive $candidateArchive `
-            -CliInstallRoot $cliInstallRoot -CliPathStorePath $cliPathStorePath 2>&1 | Out-String)
+        $badVersion = (& pwsh -NoProfile -File $installer -Version 'v1.2.3-preview.1' `
+            -SourceArchive $candidateArchive 2>&1 | Out-String)
         $badVersionExitCode = $LASTEXITCODE
     } finally { Pop-Location }
     $badVersionDestinationsUnchanged = $true
@@ -912,7 +958,7 @@ try {
     $worktreeSetupHashMatches = ($worktreeSetupPresent -and $worktreeSetupEntry.Count -eq 1 -and
         $null -ne $worktreeHashProperty -and
         $worktreeHashProperty.Value -eq (Get-FileHash -LiteralPath $worktreeSetupPath -Algorithm SHA256).Hash.ToLowerInvariant())
-    $worktreeSetupPass = ($worktreeSetupPresent -and $currentManagedFiles.Count -eq 14 -and
+    $worktreeSetupPass = ($worktreeSetupPresent -and $currentManagedFiles.Count -eq 11 -and
         $worktreeSetupEntry.Count -eq 1 -and $worktreeSetupHashMatches)
     Check 'R2_CURRENT_WORKTREE_SETUP_INSTALLED_AND_OWNED' $worktreeSetupPass `
         ("installed_version=$($currentManifest.installed_version); helper_present=$worktreeSetupPresent; managed_count=$($currentManagedFiles.Count); helper_entries=$($worktreeSetupEntry.Count); hash_matches=$worktreeSetupHashMatches")
@@ -978,6 +1024,10 @@ try {
     exit 1
 } finally {
     if ($null -ne $isolatedEnvironment) { Exit-OlympusInstallerTestEnvironment $isolatedEnvironment }
+    foreach ($name in $uvEnvironmentNames) {
+        [Environment]::SetEnvironmentVariable($name, $originalUvEnvironment[$name], 'Process')
+    }
+    [Environment]::SetEnvironmentVariable('Path', $originalPath, 'Process')
     try { Stop-Transcript | Out-Null } catch { }
     if ($MockOpenCode -and $run -and (Test-Path -LiteralPath $run)) {
         $mockBin = Join-Path $run 'mock-bin'

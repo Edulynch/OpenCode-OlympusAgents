@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import http.client
+import importlib
 import importlib.util
 import json
 import os
 import re
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -29,8 +32,7 @@ class Parser(argparse.ArgumentParser):
         raise CLIError(f"{message}. See olympus --help.", 2)
 
 
-_ROLE_NAMES = ("kael", "veyra", "atlas", "kovan", "nox", "vera",
-               "talos", "thales", "helios")
+_ROLE_NAMES = ("kael", "veyra", "atlas", "kovan", "vera", "talos")
 _LATEST_RELEASE_URL = "https://api.github.com/repos/Edulynch/OpenCode-OlympusAgents/releases/latest"
 _RELEASE_VERSION = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 _MAX_RELEASE_VERSION_LENGTH = 128
@@ -40,35 +42,43 @@ _LATEST_RELEASE_TIMEOUT = 3
 
 class RootParser(Parser):
     def format_usage(self) -> str:
-        return "usage: olympus [--source CHECKOUT] [--version [--json]] [--verbose] COMMAND [ARGS ...]\n"
+        return "usage: olympus [options] [command] [args]\n"
 
     def format_help(self) -> str:
-        return (
-            self.format_usage() + "\n"
-            "Olympus global CLI. Manage your OpenCode installation and team.\n"
-            "\n"
-            "Examples:\n"
-            "  olympus version                Show the release version\n"
-            "  olympus update                 Check for a newer release\n"
-            "  olympus agents list            See your team's models and settings\n"
-            "  olympus doctor --scope global  Check your global installation\n"
-            "\n"
-            "More commands:\n"
-            "  install, uninstall          Manage the global installation (upgrade = update)\n"
-            "  agents, models, config      View or configure models and settings\n"
-            "  status, completion, help    Read metadata, set up completion, or see help\n"
-            "  olympus nox set-effort high  Change an agent's reasoning effort\n"
-            "  olympus config reset --scope global  Restore inherited preferences\n"
-            "\n"
-            "Options:\n"
-            "  --source CHECKOUT  use an absolute trusted source checkout (before command)\n"
-            "  --version [--json] show local and latest published release versions\n"
-            "  --verbose          show technical response details\n"
-            "  -h, --help         show help for this command\n"
-            "\n"
-            "Advanced: config check, config apply, config recover, models set-family, agents set-model.\n"
-            "Run 'olympus <command> --help' for scope, mode, and an example.\n"
-        )
+        return "Olympus global CLI  |  " + self.format_usage() + """
+  olympus             Open the isolated OpenCode profile
+  olympus ui          Open Studio in your browser (alias: studio)
+  olympus profiles    list, restore, --saved NAME, lite, plus, pro, premium, ultra
+
+  agents              list, set-model
+  <role>              set-model, set-effort, reset-model, reset-effort
+                      kael, atlas, kovan, veyra, vera, talos
+  models              list, set-family
+  model refresh       Refresh the model catalog
+  config              list, check, apply, recover, reset, set-max-parallel,
+                      enable-extension, disable-extension
+
+  install, uninstall  Manage global OpenCode resources
+  version, update     Show version or check updates (update --execute to apply)
+  doctor, status      Diagnose installation or show metadata
+  opencode assess     Inspect an agent listing offline
+  completion          powershell, bash
+  codex               Global Codex advisors
+
+Options: --check (verify profile), --version [--json], --source CHECKOUT, --verbose
+Help: olympus help [command]  |  olympus <command> --help  |  -h
+"""
+
+
+def _command_help(root: Parser, path: list[str]) -> str:
+    current = root
+    for name in path:
+        commands = next((a.choices for a in current._actions
+                         if isinstance(a, argparse._SubParsersAction)), {})
+        if name not in commands:
+            current.error(f"unknown command {name!r}")
+        current = commands[name]
+    return current.format_help()
 
 
 def _set_help(parser: argparse.ArgumentParser, description: str, example: str) -> None:
@@ -83,44 +93,102 @@ def _add_reset_options(command: argparse.ArgumentParser) -> None:
 
 
 def parser() -> Parser:
+    from .profiles import PRESETS
+
     root = RootParser(
         prog="olympus",
         allow_abbrev=False,
     )
     root.add_argument("--source", type=Path, metavar="CHECKOUT",
                       help="use an absolute trusted source checkout (before command)")
+    root.add_argument("--check", action="store_true", help="verify the isolated OpenCode profile")
     root.add_argument("--version", action="store_true", help="show the source release version")
     root.add_argument("--json", action="store_true", help="emit version data as JSON (with --version)")
     root.add_argument("--verbose", action="store_true", help="show technical response details")
     commands = root.add_subparsers(dest="command", parser_class=Parser)
+    opencode = commands.add_parser("opencode", allow_abbrev=False, help="Inspect OpenCode")
+    _set_help(opencode, "Inspect an agent listing offline.", "olympus opencode assess --help")
+    actions = opencode.add_subparsers(dest="action", required=True, parser_class=Parser)
+    assess = actions.add_parser("assess", allow_abbrev=False, help="Inspect a listing from standard input")
+    _set_help(assess, "Inspect a fresh OpenCode agent listing from standard input. Never starts a client.",
+              'opencode debug agents --standalone | olympus opencode assess --client-version "$(opencode --version)"')
+    assess.add_argument("--client-version", help="version from the same OpenCode executable")
+    assess.add_argument("--role", choices=(*_ROLE_NAMES, "nox"), default="kael")
+    assess.add_argument("--effect", choices=("discover", "read", "delegate", "write", "shell", "test"),
+                        default="discover")
+    assess.add_argument("--to", choices=(*_ROLE_NAMES, "nox"), help="required for delegation")
+    assess.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    codex = commands.add_parser("codex", allow_abbrev=False, help="Manage native Codex advisors")
+    _set_help(codex, "Manage five global advisors. The main Codex thread coordinates and executes.",
+              "olympus codex install --global  (add --execute to apply)")
+    codex.add_argument("action", choices=("install", "update", "rollback", "uninstall", "doctor", "profiles"))
+    codex.add_argument("--global", dest="global_scope", action="store_true", required=True,
+                       help="use CODEX_HOME or ~/.codex")
+    codex.add_argument("--adopt", action="store_true", help="manage an exact existing copy and restore it on removal")
+    codex.add_argument("--execute", action="store_true", help="apply the previewed changes")
+    codex.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    ui = commands.add_parser("ui", aliases=["studio"], allow_abbrev=False, help="open Olympus Studio")
+    _set_help(ui, "Open Olympus Studio in your browser (Node.js 24+ and npm).", "olympus ui --sandbox")
+    profiles = commands.add_parser(
+        "profiles", help="choose a global OpenCode team or open Olympus Studio", allow_abbrev=False,
+        description="List or preview model profiles for all six global OpenCode roles. "
+                    "Without a name, open Studio in your browser (Node.js 24+ and npm).",
+    )
+    profiles.add_argument("profile", nargs="?", type=str.lower, choices=("list", "restore", *map(str.lower, PRESETS)),
+                          help="list profiles, preview a preset or restore the previous team")
+    profiles.add_argument("--saved", metavar="NAME", help="select a personal Studio profile by name")
+    mode = profiles.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="preview a named preset (default)")
+    mode.add_argument("--execute", action="store_true", help="apply the named preset to the global Olympus team")
+    profiles.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
+                          help="print the list or named preset result as JSON")
+    profiles.add_argument("--web", action="store_true", help="open Studio in your browser (default)")
+    for web in (ui, profiles):
+        web.add_argument("--sandbox", action="store_true", help="try temporary profiles without changing OpenCode")
+        web.add_argument("--no-browser", action="store_true", help="print the private link without opening it")
+    profiles.add_argument("--codex-global", action="store_true", help="manage the global Codex advisors in Studio")
+    profiles.add_argument("--codex-previous", type=Path, help="trusted previous checkout for Codex rollback")
+    _set_help(profiles, profiles.description, "olympus profiles plus  (add --execute to apply)")
     help_command = commands.add_parser(
         "help", help="show the command map and examples", allow_abbrev=False,
         description="Show common commands and how to find detailed command help. No files are changed.",
     )
-    _set_help(help_command, help_command.description, "olympus --help")
+    help_command.add_argument("topic", nargs="*", metavar="COMMAND", help="command or subcommand path")
+    _set_help(help_command, help_command.description, "olympus help config apply")
     version = commands.add_parser(
         "version", help="print the source release version", allow_abbrev=False,
-        description="Print the local release version and check the latest published release.",
+        description="Print the local release version without contacting GitHub.",
     )
     version.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     _set_help(version, version.description, "olympus version")
     update = commands.add_parser(
-        "update", aliases=["upgrade"], help="update the global OpenCode installation",
+        "update", help="check for a newer immutable stable CLI release",
         allow_abbrev=False,
-        description=(
-            "Update the fixed global OpenCode installation. --force requests a full reinstall of "
-            "manifest-owned files and permits replacing drift only on those paths."
-        ),
+        description="Check the official latest stable release and print the pinned uv install command if newer. "
+                    "No files are changed by default. Add --execute to update the uv CLI and global OpenCode resources.",
     )
-    update.add_argument("--force", action="store_true",
-                        help="reinstall proven managed files; replace drift only on those paths")
-    _set_help(update, update.description, "olympus update --force")
-    update.set_defaults(command="update")
+    update.add_argument("--execute", action="store_true", help="apply the newer release and verify it")
+    update.add_argument("--wait", type=int, metavar="SECONDS",
+                        help="with --execute on Windows, wait for other users of this installation (1 to 86400 seconds)")
+    update.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    _set_help(update, update.description, "olympus update")
     completion = commands.add_parser("completion", help="print session-local shell completion registration",
                                      allow_abbrev=False,
                                      description="Print optional shell completion code; no profile or config is changed.")
     completion.add_argument("shell", choices=("powershell", "bash"))
     _set_help(completion, completion.description, "olympus completion powershell")
+    model_catalog = commands.add_parser(
+        "model", help="manage the local Models.dev catalog", allow_abbrev=False,
+        description="Refresh model capability data independently of the Olympus release.",
+    )
+    _set_help(model_catalog, model_catalog.description, "olympus model refresh")
+    catalog_commands = model_catalog.add_subparsers(dest="action", required=True, parser_class=Parser)
+    refresh = catalog_commands.add_parser(
+        "refresh", help="refresh the model catalog from Models.dev", allow_abbrev=False,
+        description="Fetch and validate the official Models.dev catalog; update only the local cache.",
+    )
+    refresh.add_argument("--json", action="store_true")
+    _set_help(refresh, refresh.description, "olympus model refresh")
     models = commands.add_parser(
         "models", help="query or explicitly edit canonical model assignments", allow_abbrev=False,
         description="Inspect canonical model assignments or explicitly edit source model intent.",
@@ -128,7 +196,7 @@ def parser() -> Parser:
     _set_help(models, models.description, "olympus models list --json")
     model_commands = models.add_subparsers(dest="action", required=True, parser_class=Parser)
     listing = model_commands.add_parser(
-        "list", help="list all nine OpenCode role assignments", allow_abbrev=False,
+        "list", help="list all six OpenCode role assignments", allow_abbrev=False,
         description="Read the canonical OpenCode role assignments without writing files.",
     )
     listing.add_argument("--json", action="store_true")
@@ -191,13 +259,13 @@ def parser() -> Parser:
             ),
         )
         model.add_argument("model_id", help="exact provider/model-id, for example openai/gpt-6-luna")
-        effort = role_commands.add_parser("set-effort", help="set a catalog-declared reasoning effort", allow_abbrev=False,
+        effort = role_commands.add_parser("set-effort", help="set a reasoning effort or OpenCode variant", allow_abbrev=False,
                                           description=(
                                               f"Write the {role} effort override to Olympus user configuration. "
                                               "Scope defaults to the effective project or global config; "
                                               "project scope needs --target."
                                           ))
-        effort.add_argument("effort", help="effort declared for this model by Models.dev")
+        effort.add_argument("effort", help="supported reasoning effort or OpenCode variant for this model")
         for scoped in (model, effort):
             scoped.add_argument("--scope", choices=("project", "global"), help="select scope (default: effective scope)")
             scoped.add_argument("--target", type=Path, help="absolute managed project worktree root; project scope only")
@@ -226,20 +294,33 @@ def parser() -> Parser:
     )
     config_list.add_argument("--scope", choices=("project", "global"), help="select scope (default: effective scope)")
     config_list.add_argument("--target", type=Path, help="absolute managed project worktree root; project scope only")
+    config_list.add_argument("--json", action="store_true")
     _set_help(config_list, config_list.description, "olympus config list --scope global")
     max_parallel = config_commands.add_parser(
-        "set-max-parallel", help="set the global Kael child ceiling (default: 4; prompt policy only)",
+        "set-max-parallel", help="set the global Kael child ceiling (default: 10; prompt policy only)",
         allow_abbrev=False,
         description=(
-            "Write the global prompt-level child ceiling (1-8); update the installed global Kael prompt when present. "
+            "Write the global prompt-level child ceiling (1-20); update the installed global Kael prompt when present. "
             "This does not change the native scheduler or existing project installations."
         ),
     )
-    max_parallel.add_argument("value", type=int, metavar="N", help="integer from 1 to 8")
+    max_parallel.add_argument("value", type=int, metavar="N", help="integer from 1 to 20")
     _set_help(max_parallel, max_parallel.description, "olympus config set-max-parallel 2")
+    for action, enabled in (("enable-extension", True), ("disable-extension", False)):
+        extension = config_commands.add_parser(
+            action,
+            help=("enable" if enabled else "disable") + " a built-in global OpenCode extension",
+            allow_abbrev=False,
+            description=(
+                ("Enable" if enabled else "Disable")
+                + " one bundled declarative OpenCode extension."
+            ),
+        )
+        extension.add_argument("extension_id", metavar="ID", help="bundled extension ID (for example, engram)")
+        _set_help(extension, extension.description, f"olympus config {action} engram")
     reset = config_commands.add_parser(
         "reset", help="restore inherited global preferences", allow_abbrev=False,
-        description="Remove global model, effort, and orchestration preferences. Requires --scope global.",
+        description="Remove global model, effort, orchestration, and extension preferences. Requires --scope global.",
     )
     _add_reset_options(reset)
     reset.add_argument("--models", action="store_true",
@@ -269,22 +350,27 @@ def parser() -> Parser:
     _set_help(apply, apply.description,
               "olympus config apply --scope project --target <absolute-worktree-root> --harness opencode --dry-run")
     install = commands.add_parser(
-        "install", help="install the latest global OpenCode release", allow_abbrev=False,
+        "install", help="install or refresh bundled global OpenCode resources", allow_abbrev=False,
         description=(
-            "Install the fixed global OpenCode release. --dry-run previews; otherwise the installer executes. "
+            "Install or refresh global OpenCode resources from the selected local source without installing or replacing the uv-managed CLI. "
+            "Run olympus update to check for a newer CLI. No release is downloaded. "
+            "--dry-run previews; otherwise the installer executes. "
             "Preview may leave temporary/cache effects."
         ),
     )
     install_mode = install.add_mutually_exclusive_group()
     install_mode.add_argument("--dry-run", action="store_true", help="preview through the official installer")
     install_mode.add_argument("--execute", action="store_true", help="execute the official installer")
+    install.add_argument("--force", action="store_true", help="repair only manifest-owned resources; never downgrade")
+    install.add_argument("--migrate-from", type=Path, metavar="DIRECTORY",
+                         help="install in the isolated profile and retire an owned installation at this absolute path")
     install.add_argument("--json", action="store_true", help="emit one JSON result with captured native output")
     _set_help(install, install.description, "olympus install --dry-run")
     uninstall = commands.add_parser(
-        "uninstall", help="remove the global OpenCode installation", allow_abbrev=False,
+        "uninstall", help="remove global OpenCode resources", allow_abbrev=False,
         description=(
-            "Remove unchanged manifest-owned global OpenCode resources and the CLI PATH entry. "
-            "--dry-run previews when supported; otherwise the uninstall engine executes."
+            "Remove unchanged manifest-owned global OpenCode resources without uninstalling the running CLI. "
+            "To remove the uv-managed CLI, run `uv tool uninstall olympusagents` separately."
         ),
     )
     uninstall_mode = uninstall.add_mutually_exclusive_group()
@@ -293,11 +379,11 @@ def parser() -> Parser:
     uninstall.add_argument("--json", action="store_true", help="emit one JSON result with captured native output")
     _set_help(uninstall, uninstall.description, "olympus uninstall --dry-run")
     doctor = commands.add_parser(
-        "doctor", help="read-only managed installation diagnostic", allow_abbrev=False,
+        "doctor", help="check managed installation and refresh stale model data", allow_abbrev=False,
         description=(
-            "Read-only configuration and managed-installation diagnostics. Scope defaults to effective config; "
+            "Check configuration and managed installation without changing managed files. Scope defaults to effective config; "
             "project scope needs --target. "
-            "doctor does not repair files or verify model-provider access."
+            "Refresh stale local model data when needed. Doctor does not repair files or verify model-provider access."
         ),
     )
     doctor.add_argument("--scope", choices=("project", "global"), help="select scope (default: effective scope)")
@@ -330,17 +416,19 @@ def parser() -> Parser:
     status.add_argument("--json", action="store_true")
     _set_help(status, status.description, "olympus status --scope global")
 
-    def add_verbose_options(current: argparse.ArgumentParser) -> None:
+    def configure_commands(current: argparse.ArgumentParser) -> None:
         for action in current._actions:
             if not isinstance(action, argparse._SubParsersAction):
                 continue
+            if current is not root:
+                action.metavar = "COMMAND"
             for child in action.choices.values():
                 if "--verbose" not in child._option_string_actions:
                     child.add_argument("--verbose", action="store_true", default=argparse.SUPPRESS,
                                        help="show technical response details")
-                add_verbose_options(child)
+                configure_commands(child)
 
-    add_verbose_options(root)
+    configure_commands(root)
     return root
 
 
@@ -565,8 +653,28 @@ def _completion_registration(arguments: list[str]) -> str | None:
     return None
 
 
+def _package_resources():
+    try:
+        return importlib.import_module(f"{__package__}.package_resources")
+    except ModuleNotFoundError as error:
+        if error.name != f"{__package__}.package_resources":
+            raise
+        raise CLIError(
+            "Installed Olympus package is missing its required source-resource helper.",
+            3,
+        ) from error
+
+
+def _default_source_root() -> Path:
+    package_resources = _package_resources()
+    try:
+        return package_resources.source_root()
+    except package_resources.PackageResourceError as error:
+        raise CLIError(str(error), 3) from error
+
+
 def source_root(requested: Path | None) -> Path:
-    candidate = requested if requested is not None else Path(__file__).resolve().parents[1]
+    candidate = requested if requested is not None else _default_source_root()
     if not candidate.is_absolute():
         raise CLIError("--source must be an absolute trusted checkout path", 2)
     source = candidate.resolve()
@@ -580,7 +688,7 @@ def source_root(requested: Path | None) -> Path:
 
 def recovery_source_root(requested: Path | None) -> Path:
     """Resolve recovery's source context without preflighting models or batch state."""
-    candidate = requested if requested is not None else Path(__file__).resolve().parents[1]
+    candidate = requested if requested is not None else _default_source_root()
     if not candidate.is_absolute():
         raise CLIError("--source must be an absolute trusted checkout path", 2)
     try:
@@ -592,38 +700,11 @@ def recovery_source_root(requested: Path | None) -> Path:
     return source
 
 
-def release_version(source: Path, *, allow_legacy: str | None = None) -> str:
+def release_version(source: Path) -> str:
     try:
         return read_project_version(source)
     except ProjectVersionError as error:
-        if allow_legacy is None:
-            raise CLIError(str(error)) from error
-        try:
-            (source / ".project-version").lstat()
-        except FileNotFoundError:
-            pass
-        except OSError as stat_error:
-            raise CLIError("Cannot inspect canonical project version metadata.") from stat_error
-        else:
-            raise CLIError(str(error)) from error
-        installer = source / "install.ps1"
-        try:
-            text = installer.read_text(encoding="utf-8")
-        except OSError as read_error:
-            raise CLIError(f"Cannot read legacy release identity: {installer}") from read_error
-        default = re.search(r"(?m)^\s*\[string\]\$Version\s*=\s*'([^']+)'\s*,?\s*$", text)
-        marker = re.search(r"(?m)^\s*\$ReleaseVersion\s*=\s*'([^']+)'\s*(?:#.*)?$", text)
-        legacy_pattern = (
-            r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-            r"(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?"
-        )
-        if (default is None or marker is None or default[1] != marker[1]
-                or default[1] != allow_legacy or re.fullmatch(legacy_pattern, default[1]) is None):
-            raise CLIError(
-                "Legacy release identity is unsupported or contradictory; "
-                "the canonical .project-version file is required."
-            ) from error
-        return default[1]
+        raise CLIError(str(error)) from error
 
 
 class _RejectRedirects(HTTPRedirectHandler):
@@ -641,6 +722,11 @@ def _unique_json_pairs(pairs):
 
 
 def latest_published_version(*, opener=None) -> str | None:
+    release = latest_release(opener=opener)
+    return release["tag_name"] if release else None
+
+
+def latest_release(*, opener=None) -> dict | None:
     """Read one bounded official latest-release response; failures are unavailable."""
     request = Request(
         _LATEST_RELEASE_URL,
@@ -688,7 +774,7 @@ def latest_published_version(*, opener=None) -> str | None:
         if (published.tzinfo is None or published.utcoffset() is None
                 or published > dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)):
             return None
-        return version
+        return metadata
     except (HTTPError, URLError, TimeoutError, OSError, http.client.HTTPException,
             ValueError, TypeError, OverflowError, RecursionError):
         return None
@@ -698,67 +784,143 @@ def _version_parts(version: str) -> tuple[tuple[int, str], ...]:
     return tuple((len(part), part) for part in version[1:].split("."))
 
 
-def _version_result(source: Path, as_json: bool) -> int:
-    local = release_version(source)
+def _local_version(source: Path | None) -> tuple[str, str]:
+    if source is None:
+        package_resources = _package_resources()
+        try:
+            installed = package_resources.installed_version()
+        except package_resources.PackageResourceError as error:
+            raise CLIError(str(error), 3) from error
+        if installed is not None:
+            return installed, str(Path(package_resources.__file__).resolve().parent / "source")
+        source = source_root(None)
+    return release_version(source), str(source)
+
+
+def _version_result(source: Path | None, as_json: bool) -> int:
+    local, context = _local_version(source)
+    if as_json:
+        emit({
+            "schema_version": 1, "operation": "version", "result": "ok",
+            "context": {"source": context, "kind": "canonical_source"},
+            "data": {"local_version": local}, "issues": [],
+        }, True)
+    else:
+        print(f"olympus {local}")
+    return 0
+
+
+def _update_result(source: Path | None, as_json: bool, *, execute: bool = False, wait: int = 0) -> int:
+    local, context = _local_version(source)
     latest = latest_published_version()
-    comparison = _version_parts(latest) > _version_parts(local) if latest else None
-    equal = _version_parts(latest) == _version_parts(local) if latest else False
     state = (
         "unavailable" if latest is None else
-        "update_available" if comparison else
-        "up_to_date" if equal else
+        "update_available" if _version_parts(latest) > _version_parts(local) else
+        "up_to_date" if latest == local else
         "local_newer"
     )
+    command = (
+        f"uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents.git@{latest}"
+        if state == "update_available" else None
+    )
     response = {
-        "schema_version": 1,
-        "operation": "version",
-        "result": "ok",
-        "context": {"source": str(source), "kind": "canonical_source"},
-        "data": {
-            "local_version": local,
-            "latest_published_version": latest,
-            "update_check": state,
-        },
-        "issues": [],
+        "schema_version": 1, "operation": "update",
+        "result": "failed" if latest is None else "ok",
+        "context": {"source": context, "kind": "canonical_source"},
+        "data": {"local_version": local, "latest_published_version": latest,
+                 "update_check": state, "install_command": command},
+        "issues": ([{"code": "update_check_unavailable",
+                     "message": "The official immutable stable release could not be verified."}]
+                   if latest is None else []),
     }
+    if execute and command:
+        from . import updater
+
+        try:
+            notify = None if as_json else lambda message: print(message, file=sys.stderr, flush=True)
+            backup = updater.execute(local, latest, wait=wait, notify=notify)
+        except (RuntimeError, ValueError, OSError) as error:
+            outcome = error.state if isinstance(error, updater.UpdateError) else "blocked"
+            response["result"] = "unconfirmed" if outcome == "unconfirmed" else "failed"
+            response["data"].update(execution=outcome, install_command=None)
+            if outcome == "unconfirmed":
+                response["data"].update(local_version=None, update_check="unconfirmed")
+            response["issues"].append({"code": "update_" + outcome, "message": str(error)})
+            if as_json:
+                emit(response, True)
+            else:
+                print(f"Update {outcome}: {error}", file=sys.stderr)
+            return 4 if outcome == "unconfirmed" else 1
+        response["data"].update(execution="verified", local_version=latest, previous_version=local,
+                                update_check="up_to_date", install_command=None, backup=backup)
+        if as_json:
+            emit(response, True)
+        else:
+            print(f"Updated OlympusAgents and global OpenCode resources: {local} → {latest}")
+            label = "Retained previous package" if sys.platform == "win32" else "Previous CLI backup"
+            print(f"{label}: {backup}")
+        return 0
     if as_json:
         emit(response, True)
-        return 0
-    if state == "update_available":
-        text = f"olympus {local} (Update available: {latest})"
-        if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
-            text = f"\033[33m{text}\033[0m"
-        print(text)
-        print("Run olympus update to upgrade.")
+    elif command:
+        print(f"olympus {local} (Update available: {latest})")
+        print("Update the installed CLI and OpenCode resources: olympus update --execute")
+        print("Manual alternative:")
+        print(command)
+        print("After upgrading the CLI manually, run: olympus install")
     elif state == "up_to_date":
-        text = f"olympus {local} (Up to date)"
-        if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
-            text = f"\033[32m{text}\033[0m"
-        print(text)
+        print(f"Already up to date ({local}).")
     elif state == "local_newer":
         print(f"olympus {local} (Newer than published release: {latest})")
     else:
         print(f"olympus {local} (Update check unavailable)")
-    return 0
+    return 1 if latest is None else 0
+
+
+_render_cache = ContextVar("render_cache", default=None)
+
+
+@contextmanager
+def renderer_scope():
+    """Share only the renderer module within one operation, never target state."""
+    token = _render_cache.set({})
+    try:
+        yield
+    finally:
+        _render_cache.reset(token)
 
 
 def load_renderer(source: Path):
     path = source / "scripts" / "render_harnesses.py"
     if not path.resolve().is_relative_to(source):
         raise CLIError(f"Renderer escapes trusted source: {path}", 3)
+    cache = _render_cache.get()
+    if cache is not None:
+        raw = path.read_bytes()
+        if path in cache:
+            original, renderer = cache[path]
+            if raw != original:
+                raise CLIError("Renderer changed during profile update.", 3)
+            return renderer
     spec = importlib.util.spec_from_file_location("olympus_source_renderer", path)
     if spec is None or spec.loader is None:
         raise CLIError(f"Cannot load canonical renderer: {path}")
     renderer = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(renderer)
+    if cache is None:
+        spec.loader.exec_module(renderer)
+    else:
+        exec(compile(raw, str(path), "exec", dont_inherit=True), renderer.__dict__)
+        cache[path] = raw, renderer
     return renderer
 
 
-def model_assignments(renderer, source: Path) -> dict:
+def model_assignments(renderer, source: Path, *, allow_historical_roster: bool = False) -> dict:
     # checked_sources uses tomllib and validates the single canonical registry.
     models, _, _, identities, roles = renderer.checked_sources(source)
-    if len(roles) != 9:
-        raise CLIError(f"Expected nine canonical roles, found {len(roles)}")
+    if (len(roles) != 6 and
+            (not allow_historical_roster
+             or not _is_pinned_historical_roster(renderer, source, models, identities, roles))):
+        raise CLIError(f"Expected six canonical roles, found {len(roles)}")
     rows = []
     for role in sorted(roles):
         resolved = {}
@@ -774,10 +936,47 @@ def model_assignments(renderer, source: Path) -> dict:
     return {"roles": rows}
 
 
-def source_query(source: Path, operation: str, harness: str) -> tuple[dict, list[dict]]:
+# Exact settings identity of the pinned v0.15.5 roster, not a general legacy allowance.
+_PINNED_HISTORICAL_ROSTER = {
+    "atlas": ("Atlas — The Planner", "sol", "openai/gpt-6.2-sol", "high"),
+    "helios": ("Helios — The Optimizer", "sol", "openai/gpt-6.2-sol", "high"),
+    "kael": ("Kael — The Orchestrator", "sol", "openai/gpt-6.2-sol", "high"),
+    "kovan": ("Kovan — The Coder", "luna", "openai/gpt-6-luna", "max"),
+    "nox": ("Nox — The Tester", "luna", "openai/gpt-6-luna", "max"),
+    "talos": ("Talos — The Sentinel", "sol", "openai/gpt-6.2-sol", "high"),
+    "thales": ("Thales — The Sage", "sol", "openai/gpt-6.2-sol", "xhigh"),
+    "vera": ("Vera — The Reviewer", "luna", "openai/gpt-6-luna", "max"),
+    "veyra": ("Veyra — The Explorer", "luna", "openai/gpt-6-luna", "max"),
+}
+
+
+def _is_pinned_historical_roster(renderer, source: Path, models: dict,
+                                identities: dict[str, str], roles: set[str]) -> bool:
+    from . import global_readonly
+
+    if (release_version(source) != global_readonly._HISTORICAL_DOCTOR_VERSION
+            or roles != set(_PINNED_HISTORICAL_ROSTER)):
+        return False
+    try:
+        assignments = {
+            role: (
+                identities[role], models["roles"][role]["family"],
+                *renderer.role_model(models, role),
+            )
+            for role in roles
+        }
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+    return assignments == _PINNED_HISTORICAL_ROSTER
+
+
+def source_query(source: Path, operation: str, harness: str, *,
+                 allow_historical_roster: bool = False) -> tuple[dict, list[dict]]:
     renderer = load_renderer(source)
     try:
-        assignments = model_assignments(renderer, source)
+        assignments = model_assignments(
+            renderer, source, allow_historical_roster=allow_historical_roster,
+        )
         if operation == "models list":
             return assignments, []
         expected = renderer.outputs_for(source, harness)
@@ -795,6 +994,39 @@ def source_query(source: Path, operation: str, harness: str) -> tuple[dict, list
                 "model_availability": "unknown"}, issues
     except (renderer.RenderError, KeyError, TypeError, ValueError, AttributeError) as error:
         raise CLIError(f"Invalid canonical source or renderer input: {error}") from error
+
+
+def _doctor_source_query(source: Path, operation: str, harness: str) -> tuple[dict, list[dict]]:
+    from . import global_readonly
+
+    allow_historical_roster = (
+        release_version(source) == global_readonly._HISTORICAL_DOCTOR_VERSION
+    )
+    return source_query(
+        source, operation, harness, allow_historical_roster=allow_historical_roster,
+    )
+
+
+def _verify_historical_list_installation(source: Path) -> Path | None:
+    from . import global_readonly
+
+    if release_version(source) != global_readonly._HISTORICAL_DOCTOR_VERSION:
+        return None
+    root = global_readonly.resolve_roots(("opencode",))["opencode"]
+    renderer = load_renderer(source)
+    # Validate the compatibility roster before consulting the installed receipt.
+    model_assignments(renderer, source, allow_historical_roster=True)
+    expected = global_readonly._historical_doctor_expected(source, renderer)["opencode"]
+    state, detail, _, exit_code = global_readonly._native_verify(
+        source, root, global_readonly._HISTORICAL_DOCTOR_VERSION,
+        expected=expected, allow_historical_doctor=True,
+    )
+    if state != "verified":
+        raise CLIError(
+            f"Historical global listing requires a verified pinned installation: {detail}",
+            exit_code or 3,
+        )
+    return root
 
 
 def installation_status(source: Path, args, response: dict) -> int:
@@ -876,7 +1108,8 @@ def _emit_assignments(rows: list[dict]) -> None:
         return
     models = [row.get("model") or row["models"]["opencode"] for row in rows]
     width = max(len("MODEL"), *(len(model) for model in models))
-    print(f"  {'AGENT':<8}  {'MODEL':<{width}}  {'EFFORT':<6}  SOURCE")
+    effort_width = max(len("EFFORT"), *(len(row["effort"]) for row in rows))
+    print(f"  {'AGENT':<8}  {'MODEL':<{width}}  {'EFFORT':<{effort_width}}  SOURCE")
     for row, model in zip(rows, models):
         if "model_source" in row:
             source = _source_label(row["model_source"])
@@ -884,8 +1117,8 @@ def _emit_assignments(rows: list[dict]) -> None:
             if effort_source != source:
                 source += f"; effort: {effort_source}"
         else:
-            source = row["family"]
-        print(f"  {row['role']:<8}  {model:<{width}}  {row['effort']:<6}  {source}")
+            source = row.get("profile") or row["family"]
+        print(f"  {row['role']:<8}  {model:<{width}}  {row['effort']:<{effort_width}}  {source}")
 
 
 _DOCTOR_GUIDANCE = {
@@ -978,9 +1211,71 @@ def _emit_native_output_summary(data: dict) -> None:
         print(notice)
 
 
+def _profile_result(source: Path, choice: str | None, execute: bool, saved: str | None = None) -> dict:
+    from . import models_catalog, profiles, user_config
+
+    teams = profiles.templates(source)
+    previous = profiles.current(source)
+    if choice == "list" or saved is not None:
+        library = profiles.Library(source).saved
+    if choice in ("list", "restore"):
+        restore = user_config.read_config(source).get("previous_profile")
+    if choice == "list":
+        active = next((name for name, team in teams.items() if team == previous), None)
+        personal = next((name for name, team in library.items() if team == previous), None)
+        return {"scope": "global", "profiles": list(teams), "saved": list(library),
+                "active": active or personal, "active_saved": not active and personal is not None,
+                "can_restore": bool(restore and restore != previous)}
+    if saved is not None:
+        name = next((key for key in library if key.casefold() == saved.casefold()), None)
+        if name is None:
+            raise CLIError("Unknown personal profile. Run 'olympus profiles list'.", 2)
+        team = library[name]
+    elif choice == "restore":
+        if not restore:
+            raise CLIError("No previous global profile to restore.", 2)
+        name, team = "Restore", restore
+    else:
+        name = next(name for name in teams if name.lower() == choice)
+        team = teams[name]
+    if execute:
+        changed = profiles.apply(source, team, previous, warn_unverified=True)
+    else:
+        profiles.validate(source, team, warn_unverified=True)
+        changed = False
+    unknown = models_catalog.unknown_models().intersection(pair["model"] for pair in team.values())
+    return {"scope": "global", "profile": name, "personal": saved is not None, "assignments": team,
+            "changes": [role for role in team if previous[role] != team[role]],
+            "preview_only": not execute, "changed": changed, "unverified_models": sorted(unknown)}
+
+
 def _emit_human_summary(response: dict) -> None:
     operation, result = response.get("operation", "Olympus"), response.get("result", "unknown")
     context, data = response.get("context", {}), response.get("data", {})
+    if operation == "profiles" and result == "ok":
+        if "profiles" in data:
+            print("OpenCode model presets: " + ", ".join(data["profiles"]))
+            print("Personal profiles: " + (", ".join(data["saved"]) or "—"))
+            print("Global team: " + (data["active"] or "Custom") + (" (personal)" if data["active_saved"] else ""))
+            print("Studio: olympus ui    Profile options: olympus profiles --help")
+            return
+        name = data["profile"]
+        state = "Preview" if data["preview_only"] else "Applied" if data["changed"] else "Already active"
+        label = f"{name} (personal)" if data["personal"] else name
+        print(f"{state} · {label} · Global OpenCode team")
+        _emit_assignments([{"role": role, "profile": name, **pair}
+                           for role, pair in data["assignments"].items()])
+        if data["preview_only"] and data["changes"]:
+            print("Changes: " + ", ".join(data["changes"]))
+            if data["personal"]:
+                print("Repeat the same --saved command with --execute to apply.")
+            else:
+                print(f"Apply with 'olympus profiles {name.lower()} --execute'.")
+        elif data["preview_only"]:
+            print("Already active. No changes needed.")
+        elif data["changed"]:
+            print("Start a new Olympus session to use these settings.")
+        return
     if result == "ok" and "removed_preferences" in data:
         removed = data["removed_preferences"]
         if removed:
@@ -1002,7 +1297,19 @@ def _emit_human_summary(response: dict) -> None:
         print(message)
         _emit_issues(response)
         return
+    if operation == "arguments" and result == "failed" and response.get("issues"):
+        for issue in response["issues"]:
+            message = issue["message"]
+            if issue["code"] == "invalid_arguments":
+                message = re.sub(r" \(choose from .*?\)(?=\. See olympus --help\.$)", "", message)
+                message = message.replace("argument command: invalid choice:", "unknown command")
+            print(f"Error: {message}", file=sys.stderr)
+        return
     print(f"{operation}: {result}")
+    if operation == "model refresh" and result == "ok":
+        print(f"Updated {data['model_count']} models from Models.dev.")
+        print(f"Catalog: {data['catalog_path']}")
+        return
     scope = context.get("scope", data.get("scope"))
     if scope:
         print(f"Scope: {scope}")
@@ -1027,6 +1334,8 @@ def _emit_human_summary(response: dict) -> None:
         parallel = data.get("max_parallel", {})
         if parallel:
             print(f"Global prompt ceiling: {parallel['max_children']} children (prompt policy; not an effective project setting)")
+        extensions = data.get("global_extensions", [])
+        print("Global OpenCode extensions: " + (", ".join(extensions) if extensions else "none"))
         precedence = data.get("precedence", [])
         if precedence:
             print(f"Precedence: {' > '.join(precedence)}")
@@ -1147,6 +1456,9 @@ def _emit_human_summary(response: dict) -> None:
                     "Global resources were removed, but CLI PATH cleanup failed.",
             }.get(data["effects"], data["effects"])
             print(f"Effects: {effects}")
+        if migration := data.get("migration"):
+            print(f"Previous installation: {migration['source']} ({migration['state']})")
+            print(f"Olympus profile: {migration['destination']}")
         if data.get("installation_state") and result != "preview":
             print(f"Installation: {data['installation_state']}")
         _emit_native_output_summary(data)
@@ -1157,7 +1469,7 @@ def _emit_human_summary(response: dict) -> None:
         elif result == "ok" and operation == "install":
             print("Next step: run 'olympus doctor' to verify the installation.")
         elif result == "ok":
-            print("Next step: open a new shell to refresh the removed PATH entry.")
+            print("Global resources removed; the uv-managed CLI is unchanged.")
         elif result == "blocked":
             print("Next step: resolve the listed blocker; no native engine was started.")
         elif result == "unconfirmed":
@@ -1275,6 +1587,12 @@ def _adopt_preview(response: dict, preview: dict) -> None:
 def _run_model_edit(source: Path, args, response: dict) -> int:
     # Both modules are intentionally imported only after argparse and source
     # context validation. TOML Kit itself remains lazy inside model_edit.
+    package_resources = _package_resources()
+    if not args.dry_run and package_resources.is_materialized_source(source):
+        raise CLIError(
+            "Bundled wheel resources are read-only; pass --source with a canonical checkout to edit model intent.",
+            3,
+        )
     from . import model_edit, source_edit
 
     try:
@@ -1395,6 +1713,15 @@ def _run_global_recovery(source: Path, args, response: dict) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if sys.platform == "win32" and argv is None:
+        from . import live_update
+        try:
+            status = live_update.dispatch()
+        except (OSError, RuntimeError, ValueError) as error:
+            print(f"Cannot select Olympus release: {error}", file=sys.stderr)
+            return 4
+        if status is not None:
+            return status
     from .models_catalog import warning_scope
 
     # Keep the notice scope local to this command, including its nested checks.
@@ -1420,10 +1747,21 @@ def _main(argv: list[str] | None = None) -> int:
 
     def output(payload: dict, json_output: bool) -> None:
         emit(payload, json_output, verbose=verbose)
+        if payload.get("operation") == "doctor" and not json_output:
+            from .models_catalog import unknown_models
+
+            if unknown_models():
+                print("\nRefresh the model catalog manually from Models.dev:\n  olympus model refresh")
 
     try:
         cli_parser = parser()
         args = cli_parser.parse_args(arguments)
+        if not arguments or args.check:
+            if arguments and arguments != ["--check"]:
+                raise CLIError("--check must be used on its own", 2)
+            from .harnesses.opencode import native_session
+            response["operation"] = "launch"
+            return native_session.run(args.check)
         verbose = args.verbose
         if args.version and args.command:
             raise CLIError("--version cannot be combined with a command", 2)
@@ -1443,22 +1781,90 @@ def _main(argv: list[str] | None = None) -> int:
             raise CLIError("--json for config apply requires --dry-run", 2)
         if args.command == "agents" and args.action == "set-model" and args.family is None and args.effort is None:
             raise CLIError("agents set-model requires --family and/or --effort", 2)
+        if args.command == "help" and args.source is None:
+            print(_command_help(cli_parser, args.topic), end="")
+            return 0
+        if args.command == "opencode":
+            from .harnesses.opencode import inventory
+            if (args.effect == "delegate") != (args.to is not None):
+                raise CLIError("Use --to with --effect delegate only. Name the intended specialist.", 2)
+            return inventory.run(args)
+        if args.command == "codex":
+            from .harnesses.codex import project
+            if args.adopt and args.action != "install":
+                raise CLIError("Use --adopt only with codex install --global.", 2)
+            if args.execute and args.action in ("doctor", "profiles"):
+                raise CLIError("Doctor and profiles are read-only.", 2)
+            if sum(item.split("=", 1)[0] == "--source" for item in arguments) > 1:
+                raise CLIError("Repeated --source is ambiguous.", 2)
+            source = source_root(args.source)
+            return project.run(args, source, load_renderer(source))
+        if operation in ("version", "update"):
+            selected = source_root(args.source) if args.source is not None else None
+            if operation == "version":
+                return _version_result(selected, bool(args.json))
+            if args.execute and selected is not None:
+                raise CLIError("Use the installed olympus update --execute without --source.", 2)
+            if args.wait is not None:
+                if not args.execute or os.name != "nt" or not 1 <= args.wait <= 86400:
+                    raise CLIError("--wait requires update --execute on Windows and 1 to 86400 seconds.", 2)
+            return _update_result(selected, bool(args.json), execute=args.execute, wait=args.wait or 0)
+        from . import models_catalog
+
+        if operation == "model refresh":
+            try:
+                path, catalog, captured = models_catalog.refresh_catalog()
+            except models_catalog.CatalogError as error:
+                response["result"] = "failed"
+                response["issues"] = [{"code": "model_refresh_failed", "message": str(error)}]
+                output(response, as_json)
+                return 1
+            response["data"] = {"catalog_path": str(path), "model_count": catalog["model_count"],
+                                "captured_utc": captured.isoformat()}
+            output(response, as_json)
+            return 0
+        if operation in ("doctor", "install") or getattr(args, "role_action", None) in ("set-model", "set-effort"):
+            models_catalog.enable_lazy_refresh()
+        if args.command == "install" and args.force and args.dry_run:
+            raise CLIError("--force cannot be combined with --dry-run", 2)
+        if args.command == "install" and args.migrate_from is not None:
+            if args.force or not (args.dry_run or args.execute):
+                raise CLIError("--migrate-from requires --dry-run or --execute and cannot be forced", 2)
         source = recovery_source_root(args.source) if operation == "config recover" else source_root(args.source)
         response["context"] = {"source": str(source), "kind": "canonical_source"}
         if operation != "config recover" and (source / ".olympus-cli-edit").exists():
             response["context"]["source_edit"] = "unconfirmed; not repaired"
         if args.command == "help":
-            print(cli_parser.format_help(), end="")
+            print(_command_help(cli_parser, args.topic), end="")
             return 0
+        if args.command == "profiles":
+            codex_requested = args.codex_global or args.codex_previous is not None
+            if args.saved is not None and args.profile:
+                raise CLIError("Use --saved alone, without a preset, list or restore.", 2)
+            if args.saved is None and (args.execute or args.dry_run) and args.profile in (None, "list"):
+                raise CLIError("Use --execute or --dry-run with a named OpenCode preset.", 2)
+            if args.profile or args.saved is not None:
+                if args.web or args.no_browser or args.sandbox or codex_requested:
+                    raise CLIError("Studio options cannot be combined with a model preset or list.", 2)
+                response["data"] = _profile_result(source, args.profile, args.execute, args.saved)
+                output(response, args.json)
+                return 0
+        if args.command in ("ui", "studio", "profiles"):
+            if args.json:
+                raise CLIError("Studio does not support --json.", 2)
+            if args.source is not None:
+                raise CLIError("Studio manages the installed global team. Omit --source.", 2)
+            from . import studio_web
+            if args.command == "profiles" and codex_requested:
+                if args.sandbox or not args.codex_global or (args.codex_previous and not args.codex_previous.is_absolute()):
+                    raise CLIError("Use --codex-global outside sandbox and an absolute --codex-previous if needed.", 2)
+                from .harnesses.codex import project
+                return studio_web.launch(source, sandbox=False, browser=not args.no_browser,
+                                         codex=(project.home(), args.codex_previous))
+            return studio_web.launch(source, sandbox=args.sandbox, browser=not args.no_browser)
         if args.command == "completion":
             print(_COMPLETION_POWERSHELL if args.shell == "powershell" else _COMPLETION_BASH)
             return 0
-        if args.version or args.command == "version":
-            return _version_result(source, bool(args.json))
-        if args.command == "update":
-            from . import system_cli
-
-            return system_cli.update(source, verbose=bool(args.verbose), force=bool(args.force))
         if args.command == "agents" and args.action == "list":
             from . import user_config
 
@@ -1472,13 +1878,28 @@ def _main(argv: list[str] | None = None) -> int:
             from . import user_config
 
             scope, target = user_config.select_scope(source, args.scope, args.target)
-            response["data"] = user_config.config_listing(source, scope, target)
+            historical_root = (
+                _verify_historical_list_installation(source) if scope == "global" else None
+            )
+            listing = user_config.config_listing(source, scope, target)
+            if historical_root is not None:
+                expected_paths = {
+                    row["role"]: str(
+                        (historical_root / "agents" / f"{row['role']}.md").resolve()
+                    )
+                    for row in listing["roles"]
+                }
+                if listing["managed_agent_paths"] != expected_paths:
+                    raise CLIError(
+                        "Global installation root changed during historical list verification.", 3,
+                    )
+            response["data"] = listing
             response["result"] = "ok"
             output(response, as_json)
             return 0
         if args.command == "config" and args.action == "set-max-parallel":
-            if not 1 <= args.value <= 8:
-                raise CLIError("max-parallel must be an integer from 1 to 8.", 2)
+            if not 1 <= args.value <= 20:
+                raise CLIError("max-parallel must be an integer from 1 to 20.", 2)
             from . import user_config
 
             path, applied = user_config.set_max_children(source, args.value)
@@ -1487,6 +1908,19 @@ def _main(argv: list[str] | None = None) -> int:
                                 "installed_agent_updated": applied}
             response["result"] = "ok"
             output(response, False)
+            return 0
+        if args.command == "config" and args.action in ("enable-extension", "disable-extension"):
+            from . import user_config
+
+            enabled = args.action == "enable-extension"
+            path, installed, changed = user_config.set_extension(source, args.extension_id, enabled)
+            response["data"] = {
+                "extension": args.extension_id, "enabled": enabled, "changed": changed,
+                "scope": "global", "preference_scope": "global", "source": str(path),
+                "installed_agent_updated": installed,
+            }
+            response["result"] = "ok"
+            output(response, as_json)
             return 0
         if reset:
             from . import user_config
@@ -1613,7 +2047,7 @@ def _main(argv: list[str] | None = None) -> int:
                 from . import global_readonly
 
                 code = global_readonly.inspect(
-                    source, args, response, source_query=source_query,
+                    source, args, response, source_query=_doctor_source_query,
                     load_renderer=load_renderer, release_version=release_version,
                     assignment_query=model_assignments, operation="doctor",
                 )
@@ -1623,7 +2057,7 @@ def _main(argv: list[str] | None = None) -> int:
                 return code
 
             code = doctor.diagnose(source, args, response, source_version=release_version(source),
-                                   source_query=source_query)
+                                   source_query=_doctor_source_query)
             if user_configuration is not None:
                 response["data"]["user_configuration"] = user_configuration
             output(response, as_json)
@@ -1631,6 +2065,20 @@ def _main(argv: list[str] | None = None) -> int:
         if response["operation"] in ("install", "uninstall"):
             from . import install_routing
 
+            if response["operation"] == "install":
+                # Refresh before the offline native engine reads the same user cache.
+                models_catalog.select_catalog(source)
+                from . import user_config
+
+                try:
+                    config = user_config.read_config(source)
+                except (user_config.UserConfigError, models_catalog.CatalogError):
+                    # The installer remains authoritative for invalid preferences.
+                    pass
+                else:
+                    for override in config["overrides"].values():
+                        if "model" in override:
+                            models_catalog.select_catalog(source, override["model"])
             return install_routing.run(source, args, response, emit=output, as_json=as_json)
         code = installation_status(source, args, response)
         output(response, as_json)
@@ -1672,8 +2120,8 @@ def _main(argv: list[str] | None = None) -> int:
                 target = str(getattr(args, "target", "unknown"))
                 message = ("Project config apply interrupted; inspect and explicitly recover the pending project state "
                            f"with config recover --scope project --target {target}.")
-        elif locals().get("reset", False):
-            message = ("Global OpenCode preference reset interrupted. Inspect pending state with "
+        elif locals().get("reset", False) or response.get("operation") == "profiles":
+            message = ("Global OpenCode preference change interrupted. Inspect pending state with "
                        "olympus config recover --scope global --harness opencode.")
         elif response.get("operation") in ("install", "uninstall"):
             if response.get("data", {}).get("engine", "not_started") == "not_started":

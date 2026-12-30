@@ -133,7 +133,7 @@ try {
     # A local source copy simulates a newer managed asset without creating a release tag.
     $updateTarget = $staged
     $localSource = Join-Path $run 'update-source'
-    foreach ($p in @('install.ps1','scripts/bootstrap.ps1','scripts/target-writer-lock.ps1','olympus/core/models-dev.json')) {
+    foreach ($p in @('install.ps1','scripts/bootstrap.ps1','scripts/model-catalog.ps1','scripts/target-writer-lock.ps1','olympus/core/models-dev.json')) {
         $dest = Join-Path $localSource $p
         [IO.Directory]::CreateDirectory((Split-Path -Parent $dest)) | Out-Null
         [IO.File]::Copy((Join-Path $source $p), $dest)

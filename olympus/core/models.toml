@@ -1,18 +1,20 @@
-# Canonical OpenCode model intent.
+# Canonical role intent and adapter-specific model IDs.
 
 [families.sol]
 opencode = "openai/gpt-6.2-sol"
+codex = "gpt-6.2-sol"
 
 [families.luna]
 opencode = "openai/gpt-6-luna"
+codex = "gpt-6-luna"
 
+[families.astra]
+opencode = "openai/gpt-6.3-astra"
+
+# OpenCode defaults match the Plus preset.
 [roles.kael]
 family = "sol"
-effort = "high"
-
-[roles.veyra]
-family = "luna"
-effort = "max"
+effort = "medium"
 
 [roles.atlas]
 family = "sol"
@@ -20,24 +22,33 @@ effort = "high"
 
 [roles.kovan]
 family = "luna"
-effort = "max"
+effort = "medium"
 
-[roles.nox]
+[roles.veyra]
 family = "luna"
-effort = "max"
+effort = "low"
 
 [roles.vera]
 family = "luna"
-effort = "max"
+effort = "high"
 
 [roles.talos]
-family = "sol"
+family = "luna"
 effort = "high"
 
-[roles.thales]
-family = "sol"
-effort = "xhigh"
+# Only the five advisors select a model. The coordinator inherits its session.
+[adapter_roles.codex]
+atlas = { family = "luna", effort = "xhigh" }
+kovan = { family = "luna", effort = "medium" }
+talos = { family = "luna", effort = "high" }
+vera = { family = "luna", effort = "high" }
+veyra = { family = "luna", effort = "low" }
 
-[roles.helios]
-family = "sol"
-effort = "high"
+[efforts.opencode]
+"openai/gpt-6.3-astra" = ["low", "medium", "high", "xhigh", "max"]
+"openai/gpt-6.2-sol" = ["low", "medium", "high", "xhigh", "max"]
+"openai/gpt-6-luna" = ["none", "low", "medium", "high", "xhigh", "max"]
+
+[efforts.codex]
+"gpt-6.2-sol" = ["low", "medium", "high", "xhigh", "max"]
+"gpt-6-luna" = ["low", "medium", "high", "xhigh", "max"]

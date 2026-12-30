@@ -44,3 +44,6 @@ tests/.release-work/
 *.tmp
 *.bak
 *~
+/studio/node_modules/
+/studio/dist/
+/studio/test-results/

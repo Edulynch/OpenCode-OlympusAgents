@@ -16,7 +16,14 @@ concurrency:
 
 jobs:
   global-permission-api:
-    name: Global-only ASK/DENY / Windows V2 API
+    name: ${{ matrix.lane }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane:
+          - Global-only ASK/DENY / Windows V2 API
+          - Project deadline C4 / Windows V2 API
+          - Shell cancellation C5 / Windows V2 API
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -46,8 +53,10 @@ jobs:
       - name: Resolve stable OpenCode V2 runtime
         id: resolve_runtime
         shell: pwsh
+        env:
+          OLYMPUS_NATIVE_GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python -B .github/release.py resolve-opencode-runtime
+          python -B .github/release.py resolve-opencode-runtime --actions
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install exact resolved OpenCode V2
@@ -63,49 +72,34 @@ jobs:
           npm install --global "@opencode/cli@$env:OPENCODE_RUNTIME_VERSION" --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Exercise isolated native permission API and denied read
-        id: native_tool_read
-        shell: pwsh
+      - name: Exercise isolated permission API, denied read, shell deadlines and cancellation
+        id: native_probes
+        shell: python
         env:
+          NATIVE_LANE: ${{ matrix.lane }}
           OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}
         run: |
-          # The first checks cover native ASK and automatic DENY. A separate
-          # deterministic loopback model then calls V2's real read tool; no
-          # human decision or real provider is involved.
-          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -ExpectedRuntimeVersion $env:OPENCODE_RUNTIME_VERSION -NativeToolRead
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          import os
+          import subprocess
 
-      - name: Exercise deadline hook contract and native shell experiment
-        id: native_deadline
-        shell: pwsh
-        env:
-          OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}
-        run: |
-          # Research lane: reuse the same disposable native harness and local provider.
-          node tests/external-work-ownership/test-native-deadline-prototype.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -ExpectedRuntimeVersion $env:OPENCODE_RUNTIME_VERSION -NativeDeadline
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          def exercise(mode):
+              subprocess.run([
+                  "pwsh", "-NoProfile", "-File", "./tests/global-installer/native-permission-api-smoke.ps1",
+                  "-ExpectedRuntimeVersion", os.environ["OPENCODE_RUNTIME_VERSION"], mode,
+              ], check=True)
 
-      - name: Exercise production C4 deadline hook in an isolated native project
-        id: native_c4
-        shell: pwsh
-        env:
-          OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}
-        run: |
-          node tests/external-work-ownership/test-shell-deadline.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -ExpectedRuntimeVersion $env:OPENCODE_RUNTIME_VERSION -NativeDeadlineC4
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Exercise exact native C5 shell job cancellation
-        id: native_c5
-        shell: pwsh
-        env:
-          OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}
-        run: |
-          pwsh -NoProfile -File ./tests/global-installer/native-permission-api-smoke.ps1 -ExpectedRuntimeVersion $env:OPENCODE_RUNTIME_VERSION -NativeCancellationC5
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          lane = os.environ["NATIVE_LANE"]
+          if lane == "Global-only ASK/DENY / Windows V2 API":
+              subprocess.run(["node", "tests/external-work-ownership/test-native-deadline-prototype.mjs"], check=True)
+              exercise("-NativeToolRead")
+              exercise("-NativeDeadline")
+          elif lane == "Project deadline C4 / Windows V2 API":
+              subprocess.run(["node", "tests/external-work-ownership/test-shell-deadline.mjs"], check=True)
+              exercise("-NativeDeadlineC4")
+          elif lane == "Shell cancellation C5 / Windows V2 API":
+              exercise("-NativeCancellationC5")
+          else:
+              raise SystemExit("Unknown native lane")
 
       - name: Confirm checkout unchanged
         id: verify_clean
@@ -129,10 +123,7 @@ jobs:
           SOURCE_CHECK_RESULT: ${{ steps.check_source.conclusion }}
           RESOLVE_RUNTIME_RESULT: ${{ steps.resolve_runtime.conclusion }}
           INSTALL_RUNTIME_RESULT: ${{ steps.install_runtime.conclusion }}
-          NATIVE_READ_RESULT: ${{ steps.native_tool_read.conclusion }}
-          NATIVE_DEADLINE_RESULT: ${{ steps.native_deadline.conclusion }}
-          NATIVE_C4_RESULT: ${{ steps.native_c4.conclusion }}
-          NATIVE_C5_RESULT: ${{ steps.native_c5.conclusion }}
+          NATIVE_PROBES_RESULT: ${{ steps.native_probes.conclusion }}
           VERIFY_CLEAN_RESULT: ${{ steps.verify_clean.conclusion }}
           OPENCODE_RUNTIME_VERSION: ${{ steps.resolve_runtime.outputs.version }}
           OPENCODE_RUNTIME_TAG: ${{ steps.resolve_runtime.outputs.tag }}
@@ -142,9 +133,7 @@ jobs:
           $requiredResults = @(
             $env:CHECKOUT_RESULT, $env:VERIFY_CHECKOUT_RESULT,
             $env:SOURCE_CHECK_RESULT, $env:RESOLVE_RUNTIME_RESULT,
-            $env:INSTALL_RUNTIME_RESULT, $env:NATIVE_READ_RESULT,
-            $env:NATIVE_DEADLINE_RESULT, $env:NATIVE_C4_RESULT,
-            $env:NATIVE_C5_RESULT, $env:VERIFY_CLEAN_RESULT
+            $env:INSTALL_RUNTIME_RESULT, $env:NATIVE_PROBES_RESULT, $env:VERIFY_CLEAN_RESULT
           )
           if (@($requiredResults | Where-Object { $_ -cne 'success' }).Count -ne 0) {
             throw 'Reusable proof requires every exact source, runtime, and native assertion to succeed.'

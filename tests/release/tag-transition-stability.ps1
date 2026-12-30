@@ -25,7 +25,7 @@ function Get-ProjectVersion([string]$Identity) {
 }
 
 function Get-PowerShellStatements([string]$Markdown) {
-    foreach ($block in [regex]::Matches($Markdown, '(?ims)^```(?:powershell|pwsh|ps1)[ \t]*\r?\n(?<body>.*?)^```[ \t]*\r?$')) {
+    foreach ($block in [regex]::Matches($Markdown, '(?ims)^```(?:powershell|pwsh|ps1|sh|bash)[ \t]*\r?\n(?<body>.*?)^```[ \t]*\r?$')) {
         $tokens = $null
         $errors = $null
         $ast = [Management.Automation.Language.Parser]::ParseInput($block.Groups['body'].Value, [ref]$tokens, [ref]$errors)
@@ -36,44 +36,62 @@ function Get-PowerShellStatements([string]$Markdown) {
 
 function Test-ReadmeCommands([string]$Readme, [string]$Version, [string]$Language = 'en') {
     try {
-        $installTitle = if ($Language -eq 'es') { '⚡ Instala o actualiza' } else { 'Fast Install' }
+        $installTitle = if ($Language -eq 'es') { '⚡ Instala o actualiza' } else { '⚡ Install or update' }
         $uninstallTitle = if ($Language -eq 'es') { '🗑️ Desinstala' } else { 'Fast Uninstall' }
-        $specificTitle = if ($Language -eq 'es') { '📌 Instala una versión específica' } else { 'Install a specific version' }
-        foreach ($action in @('Install','Uninstall')) {
-            $title = if ($action -eq 'Install') { $installTitle } else { $uninstallTitle }
+        $expected = @()
+        $sourceUrl = 'git+https://github.com/Edulynch/OpenCode-OlympusAgents'
+        $installPattern = '\Auv tool install ' + [regex]::Escape($sourceUrl) + '@(?<tag>v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))\z'
+        foreach ($title in @($installTitle, $uninstallTitle)) {
             $section = [regex]::Matches($Readme, '(?ms)^## ' + [regex]::Escape($title) + '[ \t]*\r?\n(?<body>.*?)(?=^## |\z)')
             if ($section.Count -ne 1) { return $false }
             $statements = @(Get-PowerShellStatements $section[0].Groups['body'].Value)
-            $expected = if ($action -eq 'Install') { $installCommand } else { 'olympus uninstall' }
-            if ($statements.Count -ne 1 -or $statements[0].Extent.Text.Trim() -cne $expected) { return $false }
+            if ($statements.Count -ne 2) { return $false }
+            $first = $statements[0].Extent.Text.Trim()
+            $second = $statements[1].Extent.Text.Trim()
+            if ($title -ceq $installTitle) {
+                $match = [regex]::Match($first, $installPattern)
+                if (-not $match.Success -or $second -cne 'olympus install') { return $false }
+                if ([version]($match.Groups['tag'].Value.Substring(1)) -gt [version]($Version.Substring(1))) { return $false }
+                # The single install example and the inline version hint must agree.
+                $tag = [regex]::Escape($match.Groups['tag'].Value)
+                $hint = '(?m)^📌 [^\r\n]*`' + $tag + '`[^\r\n]*`vX\.Y\.Z`'
+                if ($section[0].Groups['body'].Value -cnotmatch $hint) { return $false }
+            } elseif ($first -cne 'olympus uninstall' -or $second -cne 'uv tool uninstall olympusagents') {
+                return $false
+            }
+            $expected += @($first, $second)
         }
         $fastHeadings = if ($Language -eq 'es') {
             [regex]::Matches($Readme, '(?m)^## (?:⚡ Instala o actualiza|🗑️ Desinstala)[ \t]*\r?$').Count
         } else {
-            [regex]::Matches($Readme, '(?m)^## Fast ').Count
+            [regex]::Matches($Readme, '(?m)^## (?:⚡ Install or update|Fast )').Count
         }
         if ($fastHeadings -ne 2) { return $false }
-        $pinnedSection = [regex]::Matches($Readme, '(?ms)^## ' + [regex]::Escape($specificTitle) + '[ \t]*\r?\n(?<body>.*?)(?=^## |\z)')
-        if ($pinnedSection.Count -ne 1) { return $false }
-        $pinnedStatements = @(Get-PowerShellStatements $pinnedSection[0].Groups['body'].Value)
-        if ($pinnedStatements.Count -ne 1 -or $pinnedStatements[0].Extent.Text.Trim() -cne $pinnedCommand) { return $false }
-        $remoteCount = 0
+        # Shell-neutral lifecycle examples are shared by PowerShell and sh.
+        # Other ordinary CLI examples and prose are not part of this contract.
+        $actual = @()
         foreach ($statement in @(Get-PowerShellStatements $Readme)) {
             $commands = @($statement.FindAll({ param($node)
                 $node -is [Management.Automation.Language.CommandAst]
             }, $true))
             foreach ($command in $commands) {
                 $name = [string]$command.GetCommandName()
-                if ($name -match '^(?i:irm|iwr|curl(?:\.exe)?|wget(?:\.exe)?|Invoke-RestMethod|Invoke-WebRequest|iex|Invoke-Expression)$') {
-                    if ($statement.Extent.Text.Trim() -cnotin @($installCommand, $pinnedCommand) -or $name -cne 'irm') { return $false }
-                    $remoteCount++
-                }
+                if ($name -match '^(?i:irm|iwr|curl(?:\.exe)?|wget(?:\.exe)?|Invoke-RestMethod|Invoke-WebRequest|iex|Invoke-Expression)$') { return $false }
                 if ($name -match '^(?i:pwsh(?:\.exe)?|powershell(?:\.exe)?|Start-Process)$' -and
                     $statement.Extent.Text -match '(?:un)?install.*\.ps1') { return $false }
                 if ($name -match '(?i)(?:^|[\\/])(?:un)?install(?:-olympus)?\.ps1$') { return $false }
+                if ($name -match '^(?i:uv(?:\.exe)?|olympus(?:\.exe)?)$' -and
+                    $command.Extent.Text -match '^(?i:uv(?:\.exe)?\s+tool\s+(?:install|uninstall|upgrade)|olympus(?:\.exe)?\s+(?:install|update|upgrade|uninstall))(?:\s|$)') {
+                    if ($command.Extent.Text.Trim() -cne $statement.Extent.Text.Trim()) { return $false }
+                    $actual += $statement.Extent.Text.Trim()
+                }
             }
         }
-        return $remoteCount -eq 2
+        if ($actual.Count -ne $expected.Count) { return $false }
+        for ($index = 0; $index -lt $expected.Count; $index++) {
+            if ($actual[$index] -cne $expected[$index]) { return $false }
+        }
+        return $true
     } catch { return $false }
 }
 
@@ -152,14 +170,18 @@ function Get-DocumentationErrors([hashtable]$Docs, [string]$Version) {
         '`scope=project`',
         '`installed_harnesses=["opencode"]`',
         'nonempty `installed_version` and `installed_from_commit`',
-        'current 14-path managed inventory',
+        'current 11-path managed inventory',
         '`scope=global`, exactly OpenCode',
         '`installed_version=local` or a release tag',
         'nonempty `installed_from_commit`',
         '`default_agent_receipt`',
+        'There are no current task-command files.',
+        'Do not infer from the current inventory that an arbitrary older manifest can be migrated or adopted.',
         'New command destinations that already exist without current manifest ownership are collisions',
+        'do not use `--force` to bypass ownership checks.',
         'Unsupported or incomplete formats fail closed without conversion, adoption, or deletion',
-        'Use the matching release to remove an unsupported older installation'
+        'Use the matching release to remove an unsupported older installation',
+        'Role consolidation supports only the exact v0.16.5 inventory with recorded ownership and hashes'
     )) {
         if ($installationContract.IndexOf($phrase, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
             $issues.Add('DOC_INSTALLATION_FORMAT_CONTRACT_INCOMPLETE')
@@ -169,23 +191,25 @@ function Get-DocumentationErrors([hashtable]$Docs, [string]$Version) {
     # must not mask stale counts or an unsafe migration claim in the first.
     $formatContracts = @{
         'docs/INSTALLATION.md' = @(
-            'current 14-path managed inventory',
-            '14 base resources (nine agents, three commands, and two Activity files) are managed',
-            '15 resources are managed',
-            'Both are valid current formats.',
-            'All three namespaced command files are global-only',
-            'Older role/command inventories, unsupported legacy manifests, and receipt-less global manifests are rejected rather than migrated or adopted.',
-            '`--force` does not bypass those checks.',
-            'For an unsupported older installation, use the Olympus version that created it to uninstall, then install the current version; never manually delete files or receipts.'
+            'current 11-path managed inventory',
+            'six agents, two Activity files, the worktree and shell-deadline scripts, and `opencode.jsonc`',
+            'eight base resources (six agents and two Activity files) are managed',
+            'if Olympus creates the config, nine resources are managed',
+            'There are no current task-command files.',
+            'Do not infer from the current inventory that an arbitrary older manifest can be migrated or adopted.',
+            'do not use `--force` to bypass ownership checks.',
+            'Unsupported or incomplete manifests remain fail-closed.'
         )
         'docs/HARNESSES.md' = @(
-            'current 14-path managed inventory',
-            'the 14 base resources (nine agents, three commands, and two Activity files) are managed',
-            'manages 15 resources',
-            'Both counts are current formats.',
-            'All three command files are global-only and excluded from the 14-path project inventory',
-            'unsupported legacy manifests, and receipt-less global manifests are rejected rather than migrated or adopted.',
-            '`--force` does not bypass those checks.',
+            'current 11-path managed inventory',
+            'six agents, two Activity files, two generated scripts, and `opencode.jsonc`',
+            'the eight base resources (six agents and two Activity files) are managed',
+            'manages nine resources.',
+            'The global manifest excludes the generated worktree setup and shell-deadline scripts.',
+            'There are no current task-command files.',
+            'Do not infer from the current inventory that an arbitrary older manifest can be migrated or adopted.',
+            'Role consolidation supports only the exact v0.16.5 inventory with recorded ownership and hashes',
+            'do not use `--force` to bypass ownership checks.',
             'Unsupported or incomplete formats fail closed without conversion, adoption, or deletion.',
             'Use the matching release to remove an unsupported older installation.'
         )
@@ -210,12 +234,20 @@ function Get-DocumentationErrors([hashtable]$Docs, [string]$Version) {
     }
     $capabilitySections = @([regex]::Matches($Docs['olympus/harnesses/capabilities.toml'], '(?m)^\[(?<name>[^\]]+)\][ \t]*\r?$'))
     $states = @{}
-    if ($capabilitySections.Count -ne 1) {
-        $issues.Add('DOC_OPENCODE_CAPABILITY_CONTRACT_MISMATCH')
-    } elseif ($capabilitySections[0].Groups['name'].Value -cne 'opencode') {
-        $issues.Add('DOC_OPENCODE_CAPABILITY_CONTRACT_MISMATCH')
+    # The published matrix describes OpenCode only. Compare its own section
+    # and keep rejecting unknown or duplicate adapter declarations.
+    $tables = @{}
+    $contract = $Docs['olympus/harnesses/capabilities.toml']
+    for ($i = 0; $i -lt $capabilitySections.Count; $i++) {
+        $section = $capabilitySections[$i]
+        $adapter = $section.Groups['name'].Value
+        if ($adapter -cnotin @('opencode', 'codex') -or $tables.ContainsKey($adapter)) {
+            $issues.Add('DOC_OPENCODE_CAPABILITY_CONTRACT_MISMATCH')
+        }
+        $end = if ($i + 1 -lt $capabilitySections.Count) { $capabilitySections[$i + 1].Index } else { $contract.Length }
+        $tables[$adapter] = $contract.Substring($section.Index, $end - $section.Index)
     }
-    foreach ($match in [regex]::Matches($Docs['olympus/harnesses/capabilities.toml'],
+    foreach ($match in [regex]::Matches([string]$tables['opencode'],
         '(?m)^\s*(?<name>[A-Z0-9_]+)\s*=\s*"(?<value>SUPPORTED|ADAPTABLE|PARTIAL|GAP|NOT_NEEDED)"[ \t]*\r?$')) {
         $name = $match.Groups['name'].Value
         if ($states.ContainsKey($name)) { $issues.Add('DOC_OPENCODE_CAPABILITY_CONTRACT_MISMATCH') }
@@ -254,35 +286,37 @@ foreach ($tagState in @('PRE_TAG','SIMULATED_POST_TAG')) {
     if ($issues.Count) { throw "${tagState}_SEMANTIC_VALIDATION_FAIL: $($issues -join ',')" }
     Write-Output "${tagState}_SEMANTIC_VALIDATION: PASS"
 }
+$uvInstall = [regex]::Match($docs['README.md'], '(?m)^uv tool install git\+https://github\.com/Edulynch/OpenCode-OlympusAgents@v[0-9]+\.[0-9]+\.[0-9]+(?=\r?$)').Value
+$versionHint = '`vX.Y.Z`'
+if (-not $uvInstall) { throw 'REGRESSION_UV_INSTALL_EXAMPLE_MISSING' }
 foreach ($replacement in @(
-    "& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/master/install-olympus.ps1')))",
-    "& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Edulynch/OpenCode-OlympusAgents/v0.6.1/install-olympus.ps1')))",
+    'uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@master',
+    'uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents@latest',
+    'uv tool install git+https://github.com/Edulynch/OpenCode-OlympusAgents',
+    'uv tool install git+https://example.invalid/olympus@v0.16.2',
+    $installCommand,
     "irm $genericUrl | iex",
-    "$installCommand -Harness opencode",
-    "$installCommand`n$installCommand"
+    "$uvInstall --force",
+    "$uvInstall`n$uvInstall"
 )) {
     $bad = $docs.Clone()
-    $bad['README.md'] = $bad['README.md'].Replace($installCommand, $replacement)
+    $bad['README.md'] = $bad['README.md'].Replace($uvInstall, $replacement)
     Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 }
-$bad = $docs.Clone()
-$bad['README.md'] = $bad['README.md'].Replace(
+foreach ($action in @('olympus install', 'uv tool uninstall olympusagents')) {
+    $bad = $docs.Clone()
+    $bad['README.md'] = $bad['README.md'].Replace($action, '# missing operation')
+    Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
+}
+foreach ($extra in @(
+    'pwsh -NoProfile -File .\install-olympus.ps1 -Project -Here -Harness all',
     $installCommand,
-    $installCommand + "`n" + 'pwsh -NoProfile -File .\install-olympus.ps1 -Project -Here -Harness all')
-Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
-$bad = $docs.Clone()
-$bad['README.md'] += "`n## Alternative setup`n`n" + '```powershell' + "`n" +
-    'pwsh -NoProfile -File .\install-olympus.ps1 -Project -Here -Harness all' + "`n" + '```' + "`n"
-Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
-$bad = $docs.Clone()
-$bad['README.md'] += "`n## Alternative setup`n`n" + '```powershell' + "`n" +
-    "& ([scriptblock]::Create((irm '$genericUrl'))) -Global -Harness all" + "`n" + '```' + "`n"
-Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
-$bad = $docs.Clone()
-$bad['README.md'] = $bad['README.md'].Replace(
-    $installCommand,
-    "& ([scriptblock]::Create((irm 'https://example.invalid/install-olympus.ps1')))")
-Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
+    "curl -fsSL https://github.com/Edulynch/OpenCode-OlympusAgents/releases/latest/download/install-olympus.sh | sh"
+)) {
+    $bad = $docs.Clone()
+    $bad['README.md'] += "`n## Alternative setup`n`n" + '```sh' + "`n$extra`n" + '```' + "`n"
+    Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
+}
 $readmeWithLf = $docs.Clone()
 $readmeWithLf['README.md'] = $readmeWithLf['README.md'].Replace("`r`n", "`n")
 $readmeWithCrLf = $docs.Clone()
@@ -305,24 +339,18 @@ $bad = $docs.Clone()
 $bad['README.md'] += "`r`n## Fast Extra`r`n"
 Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 $bad = $docs.Clone()
-$bad['README.md'] += "`n## Alternative`n" + '```powershell' + "`n$installCommand`n" + '```'
+$bad['README.md'] += "`n## Alternative`n" + '```sh' + "`n$uvInstall`n" + '```'
 Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
-foreach ($replacement in @(
-    $pinnedCommand.Replace("/$pinnedVersion/", '/master/'),
-    $pinnedCommand.Replace('/install.ps1', '/install-olympus.ps1'),
-    $pinnedCommand.Replace(" -Version '$pinnedVersion'", ''),
-    $pinnedCommand.Replace(" -Version '$pinnedVersion'", " -Version '$version'"),
-    '# missing pinned installer'
-)) {
+foreach ($readme in @('README.md', 'README.ES.md')) {
+    foreach ($replacement in @('`master`', '`latest`', '', $version, '# missing version hint')) {
+        $bad = $docs.Clone()
+        $bad[$readme] = $bad[$readme].Replace($versionHint, $replacement)
+        Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
+    }
     $bad = $docs.Clone()
-    $bad['README.md'] = $bad['README.md'].Replace($pinnedCommand, $replacement)
+    $bad[$readme] = $bad[$readme].Replace(('`' + $uvInstall.Split('@')[-1] + '`'), '`v0.0.1`')
     Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 }
-$bad = $docs.Clone()
-$bad['README.ES.md'] = $bad['README.ES.md'].Replace(
-    $pinnedCommand,
-    $pinnedCommand.Replace("/$pinnedVersion/", '/master/'))
-Assert-Rejected $bad $version 'DOC_README_IMMUTABLE_ENTRYPOINT_INVALID'
 $bad = $docs.Clone()
 $bad['.project-version'] = 'v9.9.9'
 Assert-Rejected $bad $version 'DOC_ACTIVE_RELEASE_IDENTITY_MISMATCH'
@@ -341,24 +369,22 @@ Assert-Rejected $bad $version 'DOC_ASSET_PUBLICATION_PREREQUISITE_MISSING'
 $bad = $docs.Clone()
 $bad['README.md'] += "`nPrepared for a future release.`n"
 Assert-Rejected $bad $version 'DOC_STALE_PUBLICATION_WARNING'
-$bad = $docs.Clone()
-$bad['docs/INSTALLATION.md'] = $bad['docs/INSTALLATION.md'] -replace 'Both are valid current\s+formats\.', 'Both are legacy formats.'
-if ($bad['docs/INSTALLATION.md'] -ceq $docs['docs/INSTALLATION.md']) {
-    throw 'REGRESSION_MUTATION_NOT_APPLIED: installation format contract'
-}
-Assert-Rejected $bad $version 'DOC_INSTALLATION_FORMAT_CONTRACT_INCOMPLETE'
-# Reject stale roster counts, missing global-only commands and weakened
-# legacy-manifest handling in either document, not just in their combined text.
+# Reject stale current inventory claims and weakened historical-manifest
+# handling in either document, not just in their combined text.
 $formatMutations = @(
-    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'current 14-path managed inventory'; Replacement = 'current 15-path managed inventory' }
-    @{ Path = 'docs/INSTALLATION.md'; Pattern = '14 base resources'; Replacement = '15 base resources' }
-    @{ Path = 'docs/INSTALLATION.md'; Pattern = '15 resources are managed'; Replacement = '16 resources are managed' }
-    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'All three namespaced command files are global-only'; Replacement = 'The two namespaced command files are global-only' }
-    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'rejected rather than migrated or adopted'; Replacement = 'automatically migrated or adopted' }
-    @{ Path = 'docs/HARNESSES.md'; Pattern = 'current 14-path managed inventory'; Replacement = 'current 15-path managed inventory' }
-    @{ Path = 'docs/HARNESSES.md'; Pattern = 'the 14\s+base resources'; Replacement = 'the 15 base resources' }
-    @{ Path = 'docs/HARNESSES.md'; Pattern = 'manages 15 resources'; Replacement = 'manages 16 resources' }
-    @{ Path = 'docs/HARNESSES.md'; Pattern = 'All three command files\s+are global-only'; Replacement = 'The two command files are global-only' }
+    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'current 11-path managed inventory'; Replacement = 'current 10-path managed inventory' }
+    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'six agents, two Activity files, the worktree and shell-deadline scripts, and\s+`opencode\.jsonc`'; Replacement = 'five agents, two Activity files, the worktree and shell-deadline scripts, and `opencode.jsonc`' }
+    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'eight base resources \(six agents and two Activity files\) are managed'; Replacement = 'seven base resources (five agents and two Activity files) are managed' }
+    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'nine resources\s+are managed'; Replacement = 'eight resources are managed' }
+    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'There are no'; Replacement = 'There are some' }
+    @{ Path = 'docs/INSTALLATION.md'; Pattern = 'Do not infer from the current inventory that an arbitrary older manifest can be\s+migrated or adopted\.'; Replacement = 'Older inventories are automatically adopted.' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'current 11-path managed inventory'; Replacement = 'current 10-path managed inventory' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'six\s+agents, two Activity files, two generated scripts, and `opencode\.jsonc`'; Replacement = 'five agents, two Activity files, two generated scripts, and `opencode.jsonc`' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'eight\s+base resources \(six agents and two Activity files\) are'; Replacement = 'seven base resources (five agents and two Activity files) are' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'manages nine resources'; Replacement = 'manages eight resources' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'There are no'; Replacement = 'There are some' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'Do not infer from the current inventory that an arbitrary older manifest can be\s+migrated or adopted\.'; Replacement = 'Older inventories are automatically adopted.' }
+    @{ Path = 'docs/HARNESSES.md'; Pattern = 'Role consolidation supports only the exact v0\.16\.5\s+inventory with recorded ownership and hashes'; Replacement = 'Role consolidation supports arbitrary older inventories with recorded ownership and hashes' }
     @{ Path = 'docs/HARNESSES.md'; Pattern = 'Unsupported or incomplete formats fail closed without\s+conversion, adoption, or deletion'; Replacement = 'Unsupported formats are automatically converted' }
 )
 foreach ($case in $formatMutations) {
@@ -368,6 +394,12 @@ foreach ($case in $formatMutations) {
         throw "REGRESSION_MUTATION_NOT_APPLIED: $($case.Path) $($case.Pattern)"
     }
     Assert-Rejected $bad $version 'DOC_INSTALLATION_FORMAT_CONTRACT_INCOMPLETE'
+}
+foreach ($replacement in @('[unknown]', '[opencode]')) {
+    $bad = $docs.Clone()
+    $key = 'olympus/harnesses/capabilities.toml'
+    $bad[$key] = $docs[$key].Replace('[codex]', $replacement)
+    Assert-Rejected $bad $version 'DOC_OPENCODE_CAPABILITY_CONTRACT_MISMATCH'
 }
 $bad = $docs.Clone()
 $bad['docs/HARNESS-CAPABILITIES.md'] = $bad['docs/HARNESS-CAPABILITIES.md'].Replace(

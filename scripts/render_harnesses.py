@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the OpenCode Olympus runtime adapter from checked-in sources."""
+"""Render scoped Olympus adapter artifacts from checked-in sources."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ import re
 import stat
 import sys
 import tomllib
+from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -39,10 +41,25 @@ CAPABILITY_DOC_PATH = Path("docs/HARNESS-CAPABILITIES.md")
 # The top-level config and capability document are fixed singleton outputs.
 OPENCODE_OUTPUT_NAMESPACES = {
     Path(".opencode/agents"): {".md"},
+    # Keep this namespace only to safely prune previously generated commands.
     Path(".opencode/commands"): {".md"},
     Path(".opencode/plugins/olympus-activity"): {".ts", ".tsx"},
     Path(".opencode/scripts"): {".ps1"},
     Path(".opencode/scripts/olympus-shell-deadline"): {".ts"},
+}
+# The Codex contract is inert data. No live client paths belong to this renderer.
+CODEX_ADVISORS = frozenset({"atlas", "kovan", "talos", "vera", "veyra"})
+CODEX_NAMESPACE = Path("olympus-contracts/codex")
+OUTPUT_NAMESPACES = {
+    "opencode": OPENCODE_OUTPUT_NAMESPACES,
+    "codex": {CODEX_NAMESPACE: {".json"}},
+}
+CHILD_COUNT_WORDS = {
+    1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
+    6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten",
+    11: "eleven", 12: "twelve", 13: "thirteen", 14: "fourteen",
+    15: "fifteen", 16: "sixteen", 17: "seventeen", 18: "eighteen",
+    19: "nineteen", 20: "twenty",
 }
 
 
@@ -57,8 +74,16 @@ def read_text(path: Path) -> str:
         raise RenderError(f"cannot read {path}: {error}") from error
 
 
-def read_toml(path: Path) -> dict:
+@lru_cache(maxsize=4)
+def _parse_registry(raw: bytes) -> dict:
+    return tomllib.loads(raw.decode("utf-8"))
+
+
+def read_toml(path: Path, *, registry: bool = False) -> dict:
     try:
+        if registry:
+            # Re-read every input. Never share mutable dictionaries or cache host data.
+            return deepcopy(_parse_registry(path.read_bytes()))
         with path.open("rb") as stream:
             return tomllib.load(stream)
     except (OSError, tomllib.TOMLDecodeError) as error:
@@ -74,12 +99,14 @@ def role_ids(root: Path) -> set[str]:
 
 
 def checked_sources(root: Path) -> tuple[dict, dict, dict, dict[str, str], set[str]]:
-    models = read_toml(root / "olympus" / "core" / "models.toml")
-    identity_source = read_toml(root / "olympus" / "core" / "identities.toml")
-    policies = read_toml(root / "olympus" / "policies" / "orchestration.toml")
-    capabilities = read_toml(root / "olympus" / "harnesses" / "capabilities.toml")
+    models = read_toml(root / "olympus" / "core" / "models.toml", registry=True)
+    identity_source = read_toml(root / "olympus" / "core" / "identities.toml", registry=True)
+    policies = read_toml(root / "olympus" / "policies" / "orchestration.toml", registry=True)
+    capabilities = read_toml(root / "olympus" / "harnesses" / "capabilities.toml", registry=True)
     roles = role_ids(root)
-    model_roles = set(models.get("roles", {}))
+    if not isinstance(models.get("roles"), dict):
+        raise RenderError("missing canonical model roles")
+    model_roles = set(models["roles"])
     if roles != model_roles:
         raise RenderError(
             "canonical role roster differs between olympus/roles and olympus/core/models.toml: "
@@ -96,40 +123,78 @@ def checked_sources(root: Path) -> tuple[dict, dict, dict, dict[str, str], set[s
     for role, display in identities.items():
         if display.split(" — ", 1)[0].casefold() != role.casefold() or " — " not in display:
             raise RenderError(f"canonical display identity for {role!r} must preserve its technical ID")
-    for family, info in models.get("families", {}).items():
-        if isinstance(info, dict) and "codex" in info:
-            raise RenderError(f"Codex model mapping is unsupported in family {family!r}")
-        if not isinstance(info, dict) or set(info) != {"opencode"} or not info["opencode"]:
-            raise RenderError(f"model family {family!r} needs one OpenCode identifier")
-    for role, info in models["roles"].items():
-        if info.get("family") not in models["families"] or not info.get("effort"):
-            raise RenderError(f"incomplete canonical model intent for role {role!r}")
-    if not isinstance(policies.get("max_children"), int) or policies["max_children"] < 1:
-        raise RenderError("olympus/policies/orchestration.toml must define positive integer max_children")
-    if "codex" in capabilities:
-        raise RenderError("Codex capability table is unsupported; declare only the OpenCode adapter")
-    if set(capabilities) != {"opencode"}:
-        raise RenderError("capability contract must declare exactly the OpenCode adapter")
+    if "opencode" not in capabilities or not set(capabilities) <= OUTPUT_NAMESPACES.keys():
+        raise RenderError("unknown adapter or missing OpenCode capability table")
+    validate_models(models, capabilities, roles)
+    if type(policies.get("max_children")) is not int or not 1 <= policies["max_children"] <= 20:
+        raise RenderError("olympus/policies/orchestration.toml max_children must be an integer from 1 to 20")
     for harness, values in capabilities.items():
+        if not isinstance(values, dict):
+            raise RenderError(f"invalid {harness} capability table")
         if set(values) != set(CAPABILITIES):
             raise RenderError(
                 f"{harness} capability IDs differ: missing={sorted(set(CAPABILITIES) - set(values))}, "
                 f"unexpected={sorted(set(values) - set(CAPABILITIES))}"
             )
-        invalid = {name: state for name, state in values.items() if state not in VALID_STATES}
+        invalid = {name: state for name, state in values.items() if not isinstance(state, str) or state not in VALID_STATES}
         if invalid:
             raise RenderError(f"invalid {harness} capability state(s): {invalid}")
     return models, policies, capabilities, identities, roles
 
 
-def role_model(models: dict, role: str) -> tuple[str, str]:
+def validate_models(models: dict, capabilities: dict, roles: set[str]) -> None:
+    families = models.get("families")
+    if not isinstance(families, dict) or not families:
+        raise RenderError("missing model families")
+    for family, info in families.items():
+        if not isinstance(info, dict) or not {"opencode"} <= set(info) <= set(capabilities):
+            raise RenderError(f"model family {family!r} must map OpenCode and only declared adapters")
+        for harness, model in info.items():
+            pattern = (r"[A-Za-z0-9][A-Za-z0-9._:/-]*" if harness == "opencode"
+                       else r"[A-Za-z0-9][A-Za-z0-9._-]*")
+            if not isinstance(model, str) or not re.fullmatch(pattern, model):
+                raise RenderError(f"invalid {harness} model ID in family {family!r}")
+    efforts = models.get("efforts", {})
+    if not isinstance(efforts, dict) or not set(efforts) <= set(capabilities):
+        raise RenderError("unknown adapter in effort catalog")
+    for harness, catalog in efforts.items():
+        if not isinstance(catalog, dict):
+            raise RenderError(f"invalid {harness} effort catalog")
+        for model, levels in catalog.items():
+            if (not isinstance(levels, list) or not levels
+                    or not all(isinstance(level, str) and re.fullmatch(r"[a-z0-9_-]+", level) for level in levels)
+                    or len(set(levels)) != len(levels)):
+                raise RenderError(f"invalid {harness} efforts for {model!r}")
+    if "codex" in capabilities:
+        catalog = efforts.get("codex", {})
+        for family, info in families.items():
+            if "codex" in info and info["codex"] not in catalog:
+                raise RenderError(f"missing codex efforts for family {family!r}")
+        if set(models.get("adapter_roles", {}).get("codex", {})) != CODEX_ADVISORS:
+            raise RenderError("invalid Codex advisor inventory")
+    for harness in capabilities:
+        for role in sorted(CODEX_ADVISORS if harness == "codex" else roles):
+            role_model(models, role, harness)
+
+
+def role_model(models: dict, role: str, selected: str = "opencode") -> tuple[str, str]:
+    if selected not in OUTPUT_NAMESPACES:
+        raise RenderError(f"unsupported harness selector: {selected!r}")
     try:
         role_intent = models["roles"][role]
+        if selected != "opencode":
+            role_intent = models["adapter_roles"][selected][role]
         family = models["families"][role_intent["family"]]
-        model = family["opencode"]
+        model = family[selected]
         effort = role_intent["effort"]
-    except KeyError as error:
-        raise RenderError(f"missing OpenCode model intent for {role}: {error}") from error
+    except (KeyError, TypeError) as error:
+        raise RenderError(f"missing {selected} model intent for {role}: {error}") from error
+    if not isinstance(effort, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", effort):
+        raise RenderError(f"invalid effort for {role}")
+    # Legacy OpenCode sources allow custom providers without a local catalog.
+    catalog = models.get("efforts", {}).get(selected, {})
+    if (selected != "opencode" or model in catalog) and effort not in catalog.get(model, []):
+        raise RenderError(f"unsupported {selected} model/effort for {role}: {model} / {effort}")
     return model, effort
 
 
@@ -211,65 +276,28 @@ def prefix_yaml_description(text: str, identity: str, source: Path) -> str:
     return text[: match.start()] + rendered + text[match.end() :]
 
 
-def _parallel_guidance(children: int) -> str:
-    word = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}[children]
-    if children == 1:
-        return (
-            "NORMAL is cost/context-aware: adapt from zero to one child, preferring the\n"
-            "minimum useful parallelism. Use zero for direct answers and one for\n"
-            "ordinary delegated work; keep child work sequential rather than splitting\n"
-            "independent work across concurrently active children."
-        )
-    if children == 2:
-        return (
-            "NORMAL is cost/context-aware: adapt from zero to two children, preferring the\n"
-            "minimum useful parallelism. Use zero for direct answers, one for ordinary\n"
-            "delegated work, and two for common independent work only where both are useful."
-        )
-    if children == 4:
-        return (
-            "NORMAL is cost/context-aware: adapt from zero to four children, preferring the\n"
-            "minimum useful parallelism. Use zero for direct answers, one for ordinary\n"
-            "delegated work, two for common independent work, and three or four only where\n"
-            "genuinely independent workstreams justify them. Before adding a concurrent child,\n"
-            "check that its distinct responsibility or independent batch partition can progress\n"
-            "without waiting, does not needlessly duplicate work, has clear result/integration\n"
-            "ownership, and yields meaningful latency or context benefit. Do not narrate this\n"
-            "check verbosely to the user."
-    )
-    if children > 4:
-        values = [
-            {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}[count]
-            for count in range(3, children + 1)
-        ]
-        upper = ", ".join(values[:-1]) + ", or " + values[-1]
-    else:
-        upper = "three"
-    return (
-        f"NORMAL is cost/context-aware: adapt from zero to {word} children, preferring the\n"
-        "minimum useful parallelism. Use zero for direct answers, one for ordinary\n"
-        f"delegated work, two for common independent work, and {upper} only where\n"
-        "genuinely independent workstreams justify them. Before adding a concurrent child,\n"
-        "check that its distinct responsibility or independent batch partition can progress\n"
-        "without waiting, does not needlessly duplicate work, has clear result/integration\n"
-        "ownership, and yields meaningful latency or context benefit. Do not narrate this\n"
-        "check verbosely to the user."
-    )
-
-
 def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[str, str],
                      roles: set[str], max_children: int | None = None) -> dict[Path, str]:
     adapter = root / "olympus" / "harnesses" / "opencode"
     maintenance_policy_path = root / "olympus" / "policies" / "maintenance-context.md"
-    maintenance_policy = read_text(maintenance_policy_path).strip()
+    # Only the cross-project safeguards belong in every Kael session.
+    maintenance_policy = read_text(maintenance_policy_path)
+    kael_maintenance = markdown_section(
+        maintenance_policy, "## Maintenance boundaries", maintenance_policy_path,
+    )
     tfr_policy = focused_testing_policy(root)
     coding_policy = coding_behavior_policy(root)
-    kael_sections = {"maintenance_context_policy": maintenance_policy}
+    kael_sections = {"maintenance_context_policy": kael_maintenance}
     # Linux CLI packages carry a fixed, verified source inventory. Keep these
     # renderer inputs in the already-packaged canonical routing policy.
     routing_path = maintenance_policy_path.with_name("routing.md")
     routing = read_text(routing_path)
-    ultra_policy = markdown_section(routing, "## Ultra admission and writer ownership", routing_path)
+    adaptive_dispatch_policy = markdown_section(
+        routing, "## Adaptive latency-first dispatch", routing_path,
+    )
+    kovan_task_contract = markdown_section(
+        routing, "## Kovan delegation contract", routing_path,
+    )
     shared_prompt_sections = {
         "mission_readiness_policy": "## Mission Readiness",
         "initial_mission_authority_policy": "## Initial mission authority",
@@ -294,11 +322,9 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
         )
 
     children = policies["max_children"] if max_children is None else max_children
-    if type(children) is not int or not 1 <= children <= 8:
-        raise RenderError("effective max_children must be an integer from 1 to 8")
-    word = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}.get(children)
-    if word is None:
-        raise RenderError("max_children outside supported word mapping (1..8)")
+    if type(children) is not int or not 1 <= children <= 20:
+        raise RenderError("effective max_children must be an integer from 1 to 20")
+    word = CHILD_COUNT_WORDS[children]
     output: dict[Path, str] = {}
     config_path = adapter / "config.jsonc"
     config = replace_tokens(
@@ -310,7 +336,7 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
 
     display_names = "\n".join(f'  {role}: {json.dumps(identities[role], ensure_ascii=False)},' for role in sorted(roles))
     delegation_identities = "\n".join(
-        f"- `{role}` → {identities[role]}" for role in sorted(roles - {"kael", "atlas"})
+        f"- `{role}` → {identities[role]}" for role in sorted(roles - {"kael"})
     )
     for source_name, output_path, comment in (
         ("activity.ts", root / ".opencode" / "plugins" / "olympus-activity" / "activity.ts", f"// {GENERATED}\n"),
@@ -330,14 +356,6 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
     output[root / ".opencode" / "scripts" / "olympus-shell-deadline" / "index.ts"] = (
         f"// {GENERATED}\n" + read_text(deadline_source)
     )
-    commands_dir = adapter / "commands"
-    for command in ("olympus.ultra", "olympus.performance", "olympus.performance-ultra"):
-        source_path = commands_dir / f"{command}.md"
-        command_text = read_text(source_path)
-        if not command_text.startswith("---\n"):
-            raise RenderError(f"OpenCode command metadata must be a YAML frontmatter block: {source_path}")
-        output[root / ".opencode" / "commands" / f"{command}.md"] = add_markdown_comment(command_text, GENERATED)
-
     # Plan the entire inventory before rendering agents so Kovan's exact deny
     # rules include all built-ins, including Kovan itself.
     agent_paths = {role: root / ".opencode" / "agents" / f"{role}.md" for role in sorted(roles)}
@@ -360,10 +378,10 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
         prompt_sections = {}
         if role == "kael":
             prompt_sections = {**kael_sections, "tfr_policy": tfr_policy}
-        if role in {"kael", "atlas"}:
-            prompt_sections["ultra_policy"] = "##" + ultra_policy if role == "kael" else ultra_policy
+            prompt_sections["adaptive_dispatch_policy"] = adaptive_dispatch_policy
         if role in coding_roles:
             prompt_sections["coding_behavior_policy"] = coding_policy
+            prompt_sections["kovan_task_contract"] = kovan_task_contract
         if role == "kovan":
             prompt_sections["ownership_and_render_policy"] = ownership_and_render
         for token in prompt_sections:
@@ -377,7 +395,6 @@ def opencode_outputs(root: Path, models: dict, policies: dict, identities: dict[
                 "max_children_plural": "" if children == 1 else "ren",
                 "max_children_s": "" if children == 1 else "s",
                 "max_children_title": word.title(),
-                "normal_parallelism_guidance": _parallel_guidance(children),
                 "display_identity": display,
                 "delegation_identities": delegation_identities,
                 **prompt_sections,
@@ -411,11 +428,55 @@ def capability_doc(capabilities: dict) -> str:
     return "\n".join(lines)
 
 
-def outputs_for(root: Path, selected: str, max_children: int | None = None) -> dict[Path, str]:
-    if selected != "opencode":
-        raise RenderError(f"unsupported harness selector: {selected!r}; only 'opencode' is supported")
-    models, policies, _, identities, roles = checked_sources(root)
-    return opencode_outputs(root, models, policies, identities, roles, max_children)
+def codex_profiles(root: Path) -> dict[str, str]:
+    """Build the global profile without assigning a model or tools to the main thread."""
+    models, _, capabilities, _, _ = checked_sources(root)
+    if "codex" not in capabilities:
+        raise RenderError("missing Codex adapter")
+    adapter = root / "olympus/harnesses/codex"
+    guide = read_text(adapter / "coordinator.md")
+    result = {"AGENTS.md": guide}
+    for role in sorted(CODEX_ADVISORS):
+        name = f"codex-{role}"
+        raw = read_text(adapter / f"{name}.toml")
+        profile = tomllib.loads(raw)
+        model, effort = role_model(models, role, "codex")
+        if (set(profile) != {"name", "description", "model", "model_reasoning_effort",
+                             "developer_instructions", "features", "skills"}
+                or profile.get("name") != name or name not in guide
+                or not profile.get("description") or not profile.get("developer_instructions")
+                or profile.get("model") != model or profile.get("model_reasoning_effort") != effort):
+            raise RenderError(f"inconsistent Codex advisor: {name}")
+        result[f"agents/{name}.toml"] = raw
+    return result
+
+
+def outputs_for(root: Path, selected: str, max_children: int | None = None,
+                *, include_docs: bool = False) -> dict[Path, str]:
+    if selected not in OUTPUT_NAMESPACES:
+        raise RenderError(f"unsupported harness selector: {selected!r}")
+    models, policies, capabilities, identities, roles = checked_sources(root)
+    if selected not in capabilities:
+        raise RenderError(f"adapter not declared: {selected}")
+    if selected == "opencode":
+        outputs = opencode_outputs(root, models, policies, identities, roles, max_children)
+        if include_docs:
+            outputs[root / CAPABILITY_DOC_PATH] = capability_doc(capabilities)
+        return outputs
+    if max_children is not None:
+        raise RenderError("Codex contract does not accept a runtime ceiling override")
+    contract = {
+        "generated": GENERATED,
+        "adapter": selected,
+        "capabilities": capabilities[selected],
+        "max_children": policies["max_children"],
+        "roles": {},
+    }
+    contract["primary"] = "inherited"
+    for role in sorted(CODEX_ADVISORS):
+        model, effort = role_model(models, role, selected)
+        contract["roles"][f"codex-{role}"] = {"display": identities[role], "model": model, "effort": effort}
+    return {root / CODEX_NAMESPACE / "contract.json": json.dumps(contract, indent=2, sort_keys=True) + "\n"}
 
 
 def rendered_kael(root: Path, max_children: int) -> str:
@@ -514,6 +575,13 @@ def _has_generated_header(path: Path, namespace: Path) -> bool:
     lines = path.read_bytes().decode("utf-8", errors="replace").splitlines()
     if not lines:
         return False
+    if namespace == CODEX_NAMESPACE:
+        try:
+            contract = json.loads("\n".join(lines))
+        except (ValueError, RecursionError):
+            return False
+        return (isinstance(contract, dict) and contract.get("generated") == GENERATED
+                and contract.get("adapter") == "codex")
     if namespace.name == "agents":
         if len(lines) < 3 or lines[0] != "---":
             return False
@@ -530,9 +598,9 @@ def _has_generated_header(path: Path, namespace: Path) -> bool:
     return lines[0] == f"{prefix} {GENERATED}"
 
 
-def _obsolete_outputs(root: Path, output: dict[Path, str]) -> dict[Path, Path]:
+def _obsolete_outputs(root: Path, output: dict[Path, str], selected: str) -> dict[Path, Path]:
     obsolete = {}
-    for namespace, suffixes in OPENCODE_OUTPUT_NAMESPACES.items():
+    for namespace, suffixes in OUTPUT_NAMESPACES[selected].items():
         directory = root / namespace
         _validate_output_path(directory, directory=True, boundary=root)
         try:
@@ -557,6 +625,8 @@ def _obsolete_outputs(root: Path, output: dict[Path, str]) -> dict[Path, Path]:
 
 
 def run(root: Path, action: str, selected: str, output_root: Path | None = None) -> int:
+    if selected == "codex" and output_root is None:
+        raise RenderError("Codex contracts require an isolated --output-root")
     if output_root is None:
         source_root = root
         destination_root = root
@@ -572,17 +642,17 @@ def run(root: Path, action: str, selected: str, output_root: Path | None = None)
         if _paths_overlap(source_root, resolved_destination):
             raise RenderError("--output-root must not overlap the source root")
 
-    output = outputs_for(source_root, selected)
-    capabilities = checked_sources(source_root)[2]
-    output[source_root / CAPABILITY_DOC_PATH] = capability_doc(capabilities)
+    output = outputs_for(source_root, selected, include_docs=True)
     output = _candidate_output_paths(source_root, destination_root, resolved_destination, output)
-    obsolete = _obsolete_outputs(destination_root, output)
+    obsolete = _obsolete_outputs(destination_root, output, selected)
 
     changes = []
     for path in sorted(output, key=lambda item: item.relative_to(destination_root).as_posix().casefold()):
         rel = path.relative_to(destination_root).as_posix()
         expected = output[path]
         exists = path.is_file()
+        if exists and selected == "codex" and not _has_generated_header(path, CODEX_NAMESPACE):
+            raise RenderError(f"refusing unowned contract: {path}")
         actual = read_text(path) if exists else None
         if actual != expected:
             changes.append((path, rel, "drift" if exists else "missing", expected))
@@ -601,7 +671,8 @@ def run(root: Path, action: str, selected: str, output_root: Path | None = None)
     # All sources and expected content were validated before the first write.
     for path, _, _, expected in changes:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(expected, encoding="utf-8", newline="\n")
+        with path.open("w", encoding="utf-8", newline="\n") as stream:
+            stream.write(expected)
     for path, namespace in sorted(obsolete.items()):
         try:
             _validate_output_path(path, directory=False, boundary=destination_root)
@@ -619,15 +690,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("render", "check", "kael", "primaries"),
                         help="render managed output, check drift, or print cap-specific primary prompt(s)")
-    parser.add_argument("--harness", choices=("opencode",), default="opencode")
+    parser.add_argument("--harness", choices=tuple(OUTPUT_NAMESPACES), default="opencode")
     parser.add_argument("--root", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--output-root", type=Path,
                         help="use an isolated candidate destination for render/check")
-    parser.add_argument("--max-children", type=int, choices=range(1, 9), help=argparse.SUPPRESS)
+    parser.add_argument("--max-children", type=int, choices=range(1, 21), help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     root = (args.root or Path(__file__).resolve().parents[1]).resolve()
     try:
         if args.action in {"kael", "primaries"}:
+            if args.harness != "opencode":
+                parser.error("primary prompts require --harness opencode")
             if args.output_root is not None:
                 parser.error("--output-root is only supported with render/check")
             if args.max_children is None:
@@ -637,10 +710,12 @@ def main(argv: list[str] | None = None) -> int:
             if args.action == "kael":
                 sys.stdout.write(rendered_kael(root, args.max_children))
             else:
-                sys.stdout.write(json.dumps(rendered_primaries(root, args.max_children), ensure_ascii=False))
+                # PowerShell's native pipeline may decode stdout using an OEM code page.
+                # ASCII-safe JSON preserves the Unicode prompts across that boundary.
+                sys.stdout.write(json.dumps(rendered_primaries(root, args.max_children), ensure_ascii=True))
             return 0
         return run(root, args.action, args.harness, args.output_root)
-    except RenderError as error:
+    except (RenderError, OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
         print(f"HARNESS_RENDER: ERROR: {error}", file=sys.stderr)
         return 2
 

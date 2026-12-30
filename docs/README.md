@@ -1,13 +1,13 @@
 # Documentation index
 
-Start with the quick guide in [English](../README.md) or [Español](../README.ES.md) for examples, installation, and the current nine-role team: Kael and Atlas as separate primaries, plus Kael's seven specialists. Orin and Argus are retired. Then open the guide for the subject you need.
+Start with the quick guide in [English](../README.md) or [Español](../README.ES.md) for examples, installation, and the current six-role team: Kael and Atlas as separate primaries, plus Kael's four specialists. Then open the guide for the subject you need.
 
 ## Sources of truth
 
 | Subject | Canonical source | Use |
 | --- | --- | --- |
 | First install and removal | [README](../README.md) and [installation guide](INSTALLATION.md) | The README has the two first-run commands; the guide explains supported platforms, parameters, safeguards, and troubleshooting. |
-| Team, commands, and prompt examples | [README](../README.md#the-team) and [workflow guide](WORKFLOWS.md) | The README introduces both primaries and Kael's seven specialists; the workflow guide explains `/olympus.ultra`, `/olympus.performance`, and `/olympus.performance-ultra`. Canonical behavior stays in Core. |
+| Team and prompt examples | [README](../README.md#the-team) and [workflow guide](WORKFLOWS.md) | The README introduces both primaries and Kael's four specialists; the workflow guide explains ordinary natural-language tasks, adaptive concurrency, and role boundaries. Canonical behavior stays in Core. |
 | Olympus roles, routing, authority, and policies | [Olympus Core](../olympus/README.md) | Edit the canonical Core or adapter source when behavior changes. Generated harness files are outputs. |
 | Harness capabilities and support status | [Capability source](../olympus/harnesses/capabilities.toml) and [OpenCode capability contract](HARNESS-CAPABILITIES.md) | OpenCode is the only currently supported Olympus runtime. |
 | Feature requirements and evidence | [`specs/`](../specs/README.md) | Keep implemented and retrospective contracts there. `specs/future/` is a proposal register, not implementation authority. |
@@ -20,6 +20,10 @@ Issue #91 keeps documentation versioned in this repository. Enabling or publishi
 ## User guides
 
 - [Installation](INSTALLATION.md) — install and remove Olympus, check requirements, and troubleshoot.
+- 🎛️ [Model profiles](guide/model-profiles.md) ·
+  [Perfiles de modelos](guide/perfiles-de-modelos.md)
+- 🧪 [Try Codex](guide/codex.md) · [Prueba Codex](guide/codex-es.md) ·
+  [Historical support decision](../specs/009-shared-olympus-core-for-opencode-and-codex/support-412.md)
 - [Workflows](WORKFLOWS.md) — use Olympus commands and follow task examples.
 - [Worktrees](WORKTREES.md) — set up Olympus in an OpenCode Git worktree.
 
@@ -27,8 +31,11 @@ Issue #91 keeps documentation versioned in this repository. Enabling or publishi
 
 - [Harnesses](HARNESSES.md) — source layout, renderer, generated outputs, and managed installation contract.
 - [Harness capabilities](HARNESS-CAPABILITIES.md) — generated support matrix; edit the [capability source](../olympus/harnesses/capabilities.toml), not the generated page.
+- [Declarative OpenCode extensions](reference/extensions.md) — global opt-in, Engram permission denials, EvoSpec prompt metadata and measurements.
 
 ## Contributing and project status
+
+- [Selección de modelos por rol](guide/seleccion-de-modelos-por-rol.md) — reusable OpenCode model and reasoning benchmark in Spanish.
 
 - [Development](DEVELOPMENT.md) — architecture, qualification, the manual promotion path, and opt-in immutable Release gates.
 - [Roadmap](ROADMAP.md) — shipped, in-validation, and proposed work; not a release promise or implementation authorization.

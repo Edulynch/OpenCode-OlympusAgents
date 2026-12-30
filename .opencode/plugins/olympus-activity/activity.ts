@@ -20,6 +20,7 @@ export type InboxEvent = {
   type?: unknown
   data?: {
     sessionID?: unknown
+    info?: Job
     inboxID?: unknown
     item?: { type?: unknown } | null
   } | null
@@ -33,6 +34,10 @@ export type ActivityEventSource = {
   listen?: unknown
   session: { list: () => readonly Session[] }
 }
+export type ActivityObservationSource = ActivityEventSource & {
+  session: { status: (id: string) => string }
+  job?: { list: (id: string) => readonly Job[] }
+}
 type PendingInboxObservation = {
   sequence: number
   itemType: unknown
@@ -43,21 +48,18 @@ const jobKinds = new Set(["shell", "subagent", "image", "video", "codemode"])
 
 const names: Record<string, string> = {
   atlas: "Atlas — The Planner",
-  helios: "Helios — The Optimizer",
   kael: "Kael — The Orchestrator",
-  kovan: "Kovan — The Coder",
-  nox: "Nox — The Tester",
+  kovan: "Kovan — The Developer",
   talos: "Talos — The Sentinel",
-  thales: "Thales — The Sage",
   vera: "Vera — The Reviewer",
   veyra: "Veyra — The Explorer",
 }
 
 type DisplayNames = Readonly<Record<string, string>>
 
-export function isRootSession(currentID: string, sessions: readonly Session[]): boolean {
+export function isOlympusRootSession(currentID: string, sessions: readonly Session[]): boolean {
   const current = sessions.find((session) => session.id === currentID)
-  return current !== undefined && current.parentID == null
+  return current !== undefined && current.parentID == null && current.agent === "kael"
 }
 
 export function emptyInboxBoundaryState(): InboxBoundaryState {
@@ -175,18 +177,44 @@ export function subscribeActivityBoundary(
       if (disposed || !details || typeof details !== "object") return
       const event = details as InboxEvent
       const sessions = source.session.list()
+      if (event.type === "session.agent.selected" && event.data?.sessionID === sessionID) {
+        // A selection can be batched with the next input. Do not carry a
+        // previous agent's inbox correlation or peak into another agent.
+        const next = observeInboxEvent(boundaryState, sessionID, event)
+        boundaryState = { ...next.state, pendingInbox: new Map() }
+        setState(markActivityViewLocal(emptyActivityState()))
+        onChange()
+        return
+      }
       if (event.type === "server.connected") {
         const result = observeInboxEvent(boundaryState, sessionID, event)
         boundaryState = result.state
         if (!result.connectionGap) return
-        const previous = isRootSession(sessionID, sessions) ? snapshot(sessions).state : getState()
+        const previous = isOlympusRootSession(sessionID, sessions) ? snapshot(sessions).state : getState()
         setState(markActivityViewLocal(previous))
         onChange()
         return
       }
-      if (!isRootSession(sessionID, sessions)) return
+      if (!isOlympusRootSession(sessionID, sessions)) {
+        // Events skipped while the root is unavailable cannot safely complete
+        // an input correlation that started before that gap.
+        const skipped = observeInboxEvent(boundaryState, sessionID, event)
+        boundaryState = { ...skipped.state, pendingInbox: new Map() }
+        return
+      }
       const result = observeInboxEvent(boundaryState, sessionID, event)
       boundaryState = result.state
+      // OpenCode batches events before Solid effects run. Sample the native
+      // store now so a short execution can finish before the next render.
+      const job = event.type === "experimental.job.updated" ? event.data?.info : undefined
+      const childID = job?.kind === "subagent" ? job.childSessionID : job?.sessionID
+      const execution = typeof event.type === "string" && event.type.startsWith("session.execution.")
+      const changedID = execution ? event.data?.sessionID : childID
+      if (changedID && sessions.some((row) => row.id === changedID && row.parentID === sessionID)) {
+        setState(snapshot(sessions).state)
+        onChange()
+        return
+      }
       if (!result.deliveredUserInput) return
       setState(snapshot(sessions, true).state)
       onChange()
@@ -203,6 +231,31 @@ export function markActivityViewLocal(previous: ActivityState): ActivityState {
   return { ...previous, attribution: "view-local" }
 }
 
+function emptyActivityState(): ActivityState {
+  return { observedChildren: new Set(), peakActive: 0, attribution: "initial" }
+}
+
+// The observer belongs to the current native route, not to a composer slot.
+// A presentation remount must neither reset observations nor miss input events.
+export function createActivityObserver(
+  sessionID: string,
+  source: ActivityObservationSource,
+  onChange: () => void,
+) {
+  let state = emptyActivityState()
+  const readSnapshot = (sessions = source.session.list(), deliveredUserInput = false) =>
+    activitySnapshot(sessionID, sessions, (id) => source.session.status(id),
+      source.job?.list(sessionID) ?? [], state, deliveredUserInput)
+  const dispose = subscribeActivityBoundary(sessionID, source, () => state, readSnapshot,
+    (next) => { state = next }, onChange)
+  const snapshot = () => {
+    const next = readSnapshot()
+    state = next.state
+    return next
+  }
+  return { snapshot, dispose }
+}
+
 function label(agent: string | undefined, displayNames: DisplayNames): string {
   const id = agent?.trim() || ""
   return displayNames[id.toLowerCase()] ?? (id || "Subagent")
@@ -215,12 +268,15 @@ function taskTitle(session: Session, displayNames: DisplayNames): string {
   if (isGeneric(value)) return "Subagent task"
   const identity = displayNames[session.agent?.trim().toLowerCase() ?? ""]
   if (identity) {
-    // Remove only this child's presentation prefix, not another agent's task text.
-    const prefix = `${identity} ·`
-    while (value.startsWith(`${prefix} `)) {
-      value = value.slice(prefix.length).trim()
+    // OpenCode titles use either a middle dot or a colon after the identity.
+    // Strip only this child's exact leading presentation prefix, before truncation.
+    while (value.startsWith(identity)) {
+      const suffix = value.slice(identity.length)
+      const delimiter = /^\s*[:·]\s*/.exec(suffix)
+      if (!delimiter) break
+      value = suffix.slice(delimiter[0].length).trim()
     }
-    if (value === identity || value === prefix) return "Subagent task"
+    if (value === identity) return "Subagent task"
   }
   if (isGeneric(value)) return "Subagent task"
   return value.length > 64 ? value.slice(0, 61) + "…" : value
@@ -246,7 +302,7 @@ export function activeChildren(
   displayNames: DisplayNames = names,
 ): Row[] {
   const current = sessions.find((session) => session.id === currentID)
-  if (!current || current.parentID != null) return []
+  if (!current || current.parentID != null || current.agent !== "kael") return []
   const children = new Set(sessions.filter((session) => session.parentID === currentID).map((session) => session.id))
   const sessionByID = new Map(sessions.map((session) => [session.id, session] as const))
   const jobOwners = new Set(jobs.map((job) => jobOwner(job, children, sessionByID))
@@ -265,12 +321,26 @@ export function activitySnapshot(
   sessions: readonly Session[],
   status: (id: string) => string,
   jobs: readonly Job[] = [],
-  previous: ActivityState = { observedChildren: new Set(), peakActive: 0, attribution: "initial" },
+  previous: ActivityState = emptyActivityState(),
   deliveredUserInput = false,
 ): ActivitySnapshot {
   const current = sessions.find((session) => session.id === currentID)
-  if (!current || current.parentID != null) {
-    const state = { observedChildren: new Set<string>(), peakActive: 0, attribution: "initial" as const }
+  if (!current) {
+    // Incomplete native data is not a new view or a delivered user input.
+    // Hide the HUD until root evidence returns; retain its observed history,
+    // but no longer claim trusted turn attribution across the gap.
+    const state = previous.attribution === "initial" && previous.observedChildren.size === 0
+      ? previous : markActivityViewLocal(previous)
+    return { observed: 0, active: 0, peak: 0, visibleRows: [], state }
+  }
+  if (current.parentID != null) {
+    const state = emptyActivityState()
+    return { observed: 0, active: 0, peak: 0, visibleRows: [], state }
+  }
+  if (current.agent !== "kael") {
+    // A native Plan/Build/Atlas root is not an Olympus orchestration view.
+    // Discard attribution so switching agents cannot show a previous Kael peak.
+    const state = markActivityViewLocal(emptyActivityState())
     return { observed: 0, active: 0, peak: 0, visibleRows: [], state }
   }
   const activeRows = activeChildren(currentID, sessions, status, jobs)

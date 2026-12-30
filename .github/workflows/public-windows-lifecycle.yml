@@ -2,7 +2,7 @@ name: Release / public Windows lifecycle
 
 on:
   pull_request:
-    branches: [develop]
+    branches: [develop, master]
     paths:
       - '.github/workflows/public-windows-lifecycle.yml'
       - 'tests/release/verify-windows-public-lifecycle.ps1'
@@ -30,7 +30,15 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Public v0.12.8 Windows lifecycle (ephemeral hosted account; mocked OpenCode)
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.12.18"
+          enable-cache: false
+
+      - name: Public latest Windows lifecycle (ephemeral account, mocked OpenCode)
+        env:
+          OLYMPUS_LIFECYCLE_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           pwsh -NoProfile -File ./tests/release/verify-windows-public-lifecycle.ps1

@@ -8,12 +8,13 @@ Olympus Linux installer
 
 Usage: sh install-olympus.sh [install|update [vX.Y.Z]|uninstall|vX.Y.Z] [--force] [--dry-run] [--execute] [--json]
 
-Uses Python 3.11 or newer and official immutable GitHub release metadata.
+Uses Python 3.11 or newer, uv, and official immutable GitHub release metadata.
 Install is the default action. Uninstall is safe to repeat after an interrupted cleanup.
 An optional stable vX.Y.Z tag selects that exact release for installation.
 Update acquires the verified launcher for latest or an explicitly selected release.
 --force explicitly updates to latest and repairs only receipt-owned managed files.
-No administrator privileges, Bash, PowerShell, curl, or package installation is used.
+The CLI uses uv; Olympus does not modify shell profiles or PATH configuration.
+No administrator privileges, Bash, PowerShell, or curl is required.
 HELP
     exit 0
     ;;

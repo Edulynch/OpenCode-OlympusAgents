@@ -9,14 +9,15 @@ weaken or redefine Core policy.
 
 | Source | Owns |
 |---|---|
-| `olympus/roles/<role>.md` | One conceptual definition and responsibility boundary for each of the nine canonical roles. Kael is the root orchestrator; Atlas is a separate read-only primary. |
+| `olympus/roles/<role>.md` | One conceptual definition and responsibility boundary for each of the six canonical roles. Kael is the execution orchestrator; Atlas is a separate primary and direct read-only advisor. |
 | `olympus/core/identities.toml` | The single canonical full display identity for each technical role ID; the renderer derives OpenCode descriptions and HUD labels from it. |
-| `olympus/core/models.toml` | The only role → model family / reasoning effort map and OpenCode identifiers. A family upgrade is one edit followed by rendering and qualification. |
-| `olympus/policies/routing.md` and `orchestration.toml` | Specialist suppression, trivial fast path, direct-root ownership, bounded parallelism, a default ceiling of four children, and a user-selected prompt ceiling of 1–8 per primary session. |
+| Stable role IDs | `kael`, `atlas`, `veyra`, `kovan`, `vera`, and `talos` are the stable identifiers. Exact captions in OpenCode's native selector have not been verified. |
+| `olympus/core/models.toml` | The only role → model family / reasoning effort map, adapter IDs and canonical effort catalogs. A family upgrade is one edit followed by rendering and qualification. |
+| `olympus/policies/routing.md` and `orchestration.toml` | Specialist suppression, trivial fast path, direct-root ownership, adaptive parallelism, a default prompt ceiling of 10 direct children, and a configurable range of 1–20. |
 | `olympus/policies/result-lifecycle.md` | Question barrier, completion barrier, original-result reconciliation, and no-blind-retry semantics. |
 | `olympus/policies/authority.md` | Canonical ALLOW / ASK / DENY meaning. |
 | `olympus/policies/maintenance-context.md` | Repository identity, contextual maintenance routing, goal-first execution, and the external-project ownership boundary. |
-| `olympus/harnesses/capabilities.toml` | The OpenCode capability contract (`SUPPORTED`, `ADAPTABLE`, `PARTIAL`, `GAP`, `NOT_NEEDED`). |
+| `olympus/harnesses/capabilities.toml` | Per-adapter capability declarations (`SUPPORTED`, `ADAPTABLE`, `PARTIAL`, `GAP`, `NOT_NEEDED`). |
 | `olympus/harnesses/opencode/` | OpenCode permission/frontmatter, native role-prompt representation, default config, Activity plugin sources, and the opt-in direct-shell deadline source. |
 
 Adapter prompt files intentionally contain runtime-specific instructions, not
@@ -59,22 +60,70 @@ inactive or prevent concurrent replacement; keep it operator-owned. `check`
 remains read-only, and candidate files are not activated or installed.
 `--output-root` applies only to `render` and `check`, not to `kael` or `primaries`.
 
+## Inspect the offline Codex contract
+
+OpenCode remains the default and the only supported global runtime. To inspect
+the shared role mapping, select Codex explicitly and supply an isolated
+output directory outside the source checkout.
+
+```powershell
+python -B scripts/render_harnesses.py render --harness codex --output-root D:\staging\olympus-candidate
+python -B scripts/render_harnesses.py check --harness codex --output-root D:\staging\olympus-candidate
+```
+
+The renderer writes only `olympus-contracts/codex/contract.json` for this
+selection. It contains canonical role intent, model identifiers, effort,
+capacity and capability declarations. It cannot activate Codex, install
+agents or apply a user profile. Never load this inventory as a client config.
+
+Every declared adapter needs a complete capability table and a mapping
+for every family. The renderer checks the shared role effort against the
+selected model's declared levels before writing. Codex requires a catalog
+entry. Existing OpenCode-only sources and custom OpenCode providers without
+catalog entries still work. Runtime profile precedence remains unchanged.
+
+Both selections may share a staging directory. Each checks and prunes only
+its own namespaces. The Codex directory reserves immediate JSON files with
+the renderer's ownership marker and adapter ID. An unmarked contract blocks
+replacement. Keep the staging directory under exclusive control.
+
+## Native Codex coordinator
+
+The [CLI guide](guide/codex.md) covers global discovery, exact adoption, rollback and removal.
+The main Codex thread inherits model, effort and tool policy. It delegates by objective using
+the [coordinator instructions](../olympus/harnesses/codex/coordinator.md) and receives advice from
+five prefixed agents. Only those agents declare feature and skill reductions. The host still
+governs permissions and actual tool availability. The Core Codex mapping covers those five
+advisors. OpenCode keeps its own primary roles and presets.
+
+The [lifecycle](../olympus/harnesses/codex/project.py) bounds discovery, checks the combined
+instruction budget, rejects conflicting names and path redirection, and validates ownership
+before publishing files under a writer lock. Its manifest binds the root, records digests of
+the managed block and agents, and retains one previous inventory. A failed reversal keeps
+the lock for inspection. Preserve the manifest and any changed files when investigating conflicts.
+
+Use an isolated Codex home and an unrelated disposable repository for a live check. Start a fresh
+session without a role prefix. Verify task-specific dispatch and inspect command exits, the actual
+diff and the final review. A successful file check or a child reporting a restriction is distinct
+from a runtime permissions audit. A client with a different tool inventory needs its own evidence.
+
 ## Generated outputs
 
 | Adapter | Managed/generated outputs |
 |---|---|
-| OpenCode | The nine canonical `.opencode/agents/<role>.md` files, `.opencode/commands/olympus.ultra.md`, `.opencode/commands/olympus.performance.md`, `.opencode/commands/olympus.performance-ultra.md`, the two files under `.opencode/plugins/olympus-activity/`, `.opencode/scripts/worktree-setup.ps1`, `.opencode/scripts/olympus-shell-deadline/index.ts`, `opencode.jsonc` |
+| OpenCode | The six canonical `.opencode/agents/<role>.md` files, the two files under `.opencode/plugins/olympus-activity/`, `.opencode/scripts/worktree-setup.ps1`, `.opencode/scripts/olympus-shell-deadline/index.ts`, `opencode.jsonc` |
 | Shared contract presentation | `docs/HARNESS-CAPABILITIES.md` |
 
-The renderer currently emits 17 OpenCode runtime outputs: nine role agents,
-three commands, two Activity plugin files, the worktree setup and shell-deadline
-scripts, and `opencode.jsonc`. It renders the capability matrix separately. Verify the
-current generated inventory with the read-only
+The current OpenCode output contract contains 11 runtime outputs: six role
+agents, two Activity plugin files, the worktree setup and shell-deadline scripts,
+and `opencode.jsonc`. The renderer publishes the capability matrix separately.
+Verify the generated inventory with the read-only
 `python -B scripts/render_harnesses.py check --harness opencode`; renderer
 output membership is not itself an installer ownership declaration. Staged
 renderer outputs and manifest-owned installation resources are distinct
 inventories. A custom agent, skill, plugin or command in a consumer project
 is not an Olympus resource merely because it lives under `.opencode`.
+Olympus provides no task slash commands.
 
 ### Optional direct native shell deadline
 
@@ -167,13 +216,19 @@ behavior not covered by those explicit substitutions—must be kept manually in
 sync with Core. A rendered prompt or a `SUPPORTED` status is not proof that
 OpenCode enforces every instruction.
 
-Public install/update/uninstall supports **global OpenCode only**, without
-project/harness menus or CWD target selection. Kael is selected through a
-reversible root `default_agent` receipt. Project-scoped OpenCode configuration,
-model overrides, apply/recovery, status, and read-only doctor are separate CLI
-operations; managed installation ownership is manifest/hash based and
-`VerifyOnly` remains read-only. See [installation](INSTALLATION.md) for current
-command scopes and effects.
+Public bootstrap install/update/uninstall supports **global OpenCode only**,
+without project/harness menus or CWD target selection. In the uv distribution
+(v0.16.1 onward), installed `olympus install/update/uninstall` commands manage only
+manifest-owned OpenCode resources; `uv tool install`/`uninstall` operate on the
+CLI package only. The CLI package and resources share one canonical product
+version but are applied independently; `doctor` can report a mismatch without
+repairing it. Public Fast Install selects the uv distribution only when the
+selected immutable release is v0.16.1 or later. Kael is
+selected through a reversible root `default_agent` receipt. Project-scoped
+OpenCode configuration, model overrides, apply/recovery, status, and read-only
+doctor are separate CLI operations; managed installation ownership is
+manifest/hash based and `VerifyOnly` remains read-only. See
+[installation](INSTALLATION.md) for current command scopes and effects.
 
 ## Current managed installation contract
 
@@ -183,28 +238,36 @@ are separate CLI operations; they do not install a project. Current manifests
 use `schema_version=1`, explicit scope, and hash-own only declared resources.
 An existing current-format project manifest requires `scope=project`,
 `installed_harnesses=["opencode"]`, nonempty `installed_version` and
-`installed_from_commit`, and the current 14-path managed inventory. A current
+`installed_from_commit`, and the current 11-path managed inventory (six
+agents, two Activity files, two generated scripts, and `opencode.jsonc`). A current
 global manifest requires `scope=global`, exactly OpenCode,
 `installed_version=local` or a release tag, nonempty `installed_from_commit`,
 and a valid `default_agent_receipt`.
 
-When an existing user-owned global config passes the permission guard, the 14
-base resources (nine agents, three commands, and two Activity files) are
+When an existing user-owned global config passes the permission guard, the eight
+base resources (six agents and two Activity files) are
 managed and the config itself remains unowned; its
 `default_agent` field is reconciled using the receipt while preserving other
 bytes. If neither config file exists, Olympus creates a managed config and
-manages 15 resources. The global manifest excludes the generated worktree
-setup and shell-deadline scripts. Both counts are current formats. All three command files
-are global-only and excluded from the 14-path project inventory; project
-`config apply` does not create duplicate command files. The exact v0.12.10
-historical global inventory is supported only through the explicit
-[global migration procedure](INSTALLATION.md#migrate-a-v01210-installation).
-Other old role/command inventories, unsupported legacy manifests, and receipt-less global manifests
-are rejected rather than migrated or adopted. `--force` does not bypass those
+manages nine resources. The global manifest excludes the generated worktree
+setup and shell-deadline scripts. There are no current task-command files.
+Do not infer from the current inventory that an arbitrary older manifest can be
+migrated or adopted. Role consolidation supports only the exact v0.16.5
+inventory with recorded ownership and hashes; it preserves user configuration
+and unrelated resources, and retries reconciliation after interruption without
+restoring retired files. Global-installer and CLI fixtures cover the exact
+inventory, preservation, drift refusal, and interrupted retry; they do not
+establish live OpenCode behavior. Other unsupported or incomplete manifests
+remain fail-closed. Preserve manifests and resource state; do not manually
+restore, delete, or adopt files, and do not use `--force` to bypass ownership
 checks. Read-only `olympus doctor` explains the reported state; it does not
-migrate or repair it. For an unsupported older installation, uninstall with the
-Olympus version that created it, then install the current version. Do not
-manually delete files or receipts.
+migrate or repair it.
+The documented
+[v0.15.5 CLI transition](INSTALLATION.md#one-time-linux-cli-transition-from-v0155)
+changes CLI managers side by side; it does not migrate resource manifests and
+requires no v0.11.1-or-older CLI release. For an unsupported resource inventory,
+use the matching release to remove an unsupported older installation. Preserve
+files and receipts; never force or manually delete managed files.
 
 An existing `opencode.json` or `opencode.jsonc` must have a valid ordered V2
 `permissions` array with an effective `external_directory * ASK` or `DENY`
@@ -212,8 +275,7 @@ fallback. Unsafe, malformed, or ambiguous config blocks before writes; Olympus
 does not patch or replace a user-owned config to bypass the guard.
 `VerifyOnly` remains read-only; updates and uninstall preserve user changes,
 drift, and unowned files. Unsupported or incomplete formats fail closed without
-conversion, adoption, or deletion. Use the matching release to remove an
-unsupported older installation. No other project is scanned or modified.
+conversion, adoption, or deletion. No other project is scanned or modified.
 
 The default-agent receipt records actual prior field presence/value and
 reconciles `pending_set`, `committed`, and `pending_uninstall` under the existing
@@ -235,7 +297,7 @@ historical facts do not describe current public routes.
 OpenCode V2.0.26 global discovery was observed on isolated Windows with the
 v0.4.6 installer: 15 resources, read-only `VerifyOnly`, loader active, 12/12
 then-current agents plus two controls, and configuration-level Kael selection.
-The current nine-role candidate was not included; no model-backed conversation
+The then-current nine-role candidate was not included; no model-backed conversation
 or universal runtime compatibility is implied.
 
 **Permission precedence limit:** V2 resolves the **last matching rule**, not
@@ -267,12 +329,16 @@ See the official
 OpenCode's official config docs confirm global agents under
 `~/.config/opencode/agents/`, `OPENCODE_CONFIG_DIR` as a custom config directory,
 and later project-local config/`.opencode` sources taking precedence.
+The [current Olympus profile](INSTALLATION.md#isolated-opencode-profile) selects
+its own configuration directory for the child process. An ordinary `opencode`
+launch retains the original user configuration.
 
-The current generated capability contract applies only to OpenCode.
+The published Markdown capability matrix applies only to OpenCode.
 V2.0.26 qualification established agent registration and configuration-level
 Kael selection on that dated v0.4.6 installation, **not** a model-backed
-conversation, universal V2 compatibility, or behavior of the current nine-role
-candidate. The current installer selects global Kael through the reversible
+conversation, universal V2 compatibility, or behavior of that then-current
+nine-role candidate. The current six-role candidate still needs its own runtime
+evidence. The current installer selects global Kael through the reversible
 receipt described above; existing sessions and project preferences are not
 replaced. No interactive keybind or live permission-UI behavior is inferred
 from static evidence.
@@ -309,7 +375,7 @@ The OpenCode adapter represents Kael, normal specialists, native ASK,
 hard DENY, Activity HUD, models, permissions, and installer-managed resources
 through the mechanisms and evidence limits in the [capability table](#capability-evidence).
 Contextual Olympus maintenance uses the same Kael workflow; the current
-nine-role roster requires its own runtime evidence. The OpenCode adapter does not
+six-role roster requires its own runtime evidence. The OpenCode adapter does not
 register any MCP server. MCP is optional user/host configuration: Olympus does
 not require an MCP CLI on `PATH`, install Serena, or manage the user's MCP
 settings. If a user or host separately makes Serena tools available, the
@@ -322,14 +388,18 @@ no model-backed prompt is implied.
 
 ### Kael and Atlas native permission boundaries
 
-Kael's metadata denies direct repository reads/searches, shell/Git, tests,
-research, and edits; Kael owns decisions, routing, reconciliation, and
-completion, not direct technical execution. Its seven child roles are Veyra,
-Kovan, Nox, Vera, Helios, Talos, and Thales. Atlas is a separate read-only
-primary: its metadata permits scoped repository reads and declares shell and
-execute as native ASK. Atlas's prompt limits shell to bounded inspection and
-diagnostics; it never authorizes mutation, Git writes, tests, or external
-actions. Atlas may delegate only to Veyra, Helios, Talos, and Thales.
+Kael inherits native `read`, `glob`, `grep` and `list` permissions. An
+agent-level wildcard grant could override more specific project or user
+restrictions. The external-directory ASK stays in the shared configuration.
+Use the tools the host exposes, including Read for directories where available.
+Kael still denies shell, execute, edit, write, LSP, web search and web fetch.
+All six roles deny the alternate `apply_patch` action. Kovan keeps scoped native edits.
+Atlas is a separate read-only primary and advisor. Its metadata permits scoped
+repository reads and denies shell and execute without a consent prompt.
+Its role does not authorize
+mutation, Git writes, tests, delegation, or acceptance. Exact native selector
+captions have not been verified; use the stable role IDs. Atlas does not spawn
+children.
 
 Native ASK is the consent point, not prior approval or a sandbox. Shell retains
 host authority and is not an OS sandbox. Effective access still depends on
@@ -439,7 +509,7 @@ followed by
 `HARNESS_RENDER_CHECK: PASS (opencode; 18 managed output(s); read-only)`. This
 supplied transcript, not an independent rerun or a separately supplied exit
 code, supersedes the earlier stale-output note for that historical candidate
-only. It does not qualify the current nine-role renderer inventory.
+only. It does not qualify the current six-role renderer inventory.
 
 **USER_REPORTED — separate manual TUI trace; exact runtime version not
 supplied.** A screenshot showed the Activity HUD `1 active` with `Nox — The
@@ -516,13 +586,13 @@ are limited to their stated OpenCode version, platform, and scenario.
 | `PER_ROLE_MODEL` | Canonical role-to-family mappings render an OpenCode model identifier into each role's metadata. | [`models.toml`](../olympus/core/models.toml) and deterministic per-role checks in [`tests/harness-core/qualify.py`](../tests/harness-core/qualify.py). | No general provider access, model availability, or live per-role model selection is established. |
 | `PER_ROLE_REASONING` | Canonical effort values render as OpenCode `#variant` metadata for each role. | [`models.toml`](../olympus/core/models.toml) and deterministic per-role metadata checks in [`tests/harness-core/qualify.py`](../tests/harness-core/qualify.py). | A rendered variant does not establish that a provider supports or honors it. |
 | `MULTI_AGENT` | Kael's instructions use OpenCode native direct child sessions; Olympus does not supply a separate scheduler. | Two concurrent direct Nox children were observed on Windows OpenCode V2.3.0 in [the dated case](#dated-follow-up-2026-11-14). | This scoped observation is not universal evidence for execution, fan-out, cancellation, or service availability. |
-| `BOUNDED_PARALLELISM` | Core `max_children=4` is injected into Kael's prompt as a per-root-session ceiling with adaptive guidance. | [`orchestration.toml`](../olympus/policies/orchestration.toml), [`render_harnesses.py`](../scripts/render_harnesses.py), and the static [`adaptive-concurrency` qualification](../tests/adaptive-concurrency/qualify.ps1); two concurrent children were observed in [the V2.3.0 case](#dated-follow-up-2026-11-14). | The ceiling is prompt guidance, not scheduler enforcement, a cross-root quota, or an OS mutex; observing two children did not test ceiling enforcement. |
-| `QUESTION_CENTRALIZATION` | Core result-lifecycle policy and Kael's prompt centralize user questions through the root orchestrator. | Static/synthetic [`question-barrier` qualification](../tests/question-barrier/qualify.ps1) and the [qualification limits](DEVELOPMENT.md#question-barrier). | A live question race has not been demonstrated. |
-| `COMPLETION_BARRIER` | Core completion policy and Kael's prompt require original child results to be reconciled before completion. | Static/synthetic [`completion-gates` qualification](../tests/completion-gates/qualify.ps1); a pending original child was awaited through its terminal report in [the V2.3.0 case](#dated-follow-up-2026-11-14). | The dated case does not establish behavior for every child crash or cancellation. |
+| `BOUNDED_PARALLELISM` | Core defaults `max_children` to 10 and permits a configured range of 1–20; the renderer supplies Kael's prompt ceiling. | [`orchestration.toml`](../olympus/policies/orchestration.toml), the range checks in [`test_cli.py`](../tests/harness-core/test_cli.py), and rendered-value checks in [`test_renderer.py`](../tests/harness-core/test_renderer.py); two concurrent direct children were observed in [the V2.3.0 case](#dated-follow-up-2026-11-14). | The ceiling is prompt guidance, not scheduler enforcement, a cross-root quota, or an OS mutex; the dated observation did not test the configured ceiling. |
+| `QUESTION_CENTRALIZATION` | Core result-lifecycle policy and Kael's adapter describe routing user questions through the root orchestrator. | [Canonical result-lifecycle policy](../olympus/policies/result-lifecycle.md) and the [qualification limits](DEVELOPMENT.md#question-barrier). | A live question race has not been demonstrated; source guidance is not runtime enforcement. |
+| `COMPLETION_BARRIER` | Core result-lifecycle policy and Kael's adapter require original child results to be reconciled before completion. | The policy and the pending-child observation in [the V2.3.0 case](#dated-follow-up-2026-11-14). | The dated case does not establish behavior for every child crash or cancellation. |
 | `RESULT_DELIVERY` | OpenCode provides native child-result reports; Kael's prompt consumes the original child result. | A partial report followed by a terminal report from the same child was observed on Windows OpenCode V2.3.0 in [the dated case](#dated-follow-up-2026-11-14). | One observed delivery path is not a universal native delivery guarantee. |
-| `RESULT_RECONCILIATION` | Core result-lifecycle policy and Kael's prompt retain the original child and prohibit blind retry on missing output. | Deterministic [`result-reconciliation` fixture](../tests/result-reconciliation/qualify.ps1) and [documented Issue #1 ordering](DEVELOPMENT.md#result-correlation-safety-issue-1). | The intermittent trigger was not reproduced; there is no exactly-once runtime enforcement. |
-| `ALLOW` | Core task authority is combined with the effective native OpenCode permission rule for the exact operation. | Static scope and effective-rule assertions in [`tests/authority/qualify.ps1`](../tests/authority/qualify.ps1). | Configuration and fixture evidence are not blanket live API or permission-UI proof for arbitrary operations. |
-| `ASK` | An applicable native OpenCode ASK rule requests permission; Core instructions require an exact scoped attempt and separate reporting of permission observation. | Static/synthetic authority checks and the isolated [permission API smoke](../tests/global-installer/native-permission-api-smoke.ps1), which programmatically rejects its ASK case. | Programmatic rejection is not human approval, interactive TUI visibility, or evidence that a notice appeared to a user. |
+| `RESULT_RECONCILIATION` | Core result-lifecycle policy and Kael's prompt retain the original child and prohibit blind retry on missing output. | [Documented Issue #1 ordering](DEVELOPMENT.md#result-correlation-safety-issue-1). | The intermittent trigger was not reproduced; there is no exactly-once runtime enforcement. |
+| `ALLOW` | Core task authority is combined with the effective native OpenCode permission rule for the exact operation. | Native metadata and effective-rule assertions in [`tests/authority/qualify.ps1`](../tests/authority/qualify.ps1). | Configuration and fixture evidence are not blanket live API or permission-UI proof for arbitrary operations. |
+| `ASK` | An applicable native OpenCode ASK rule requests permission; Core instructions require an exact scoped attempt and separate reporting of permission observation. | Native configuration checks and the isolated [permission API smoke](../tests/global-installer/native-permission-api-smoke.ps1), which programmatically rejects its ASK case. | Programmatic rejection is not human approval, interactive TUI visibility, or evidence that a notice appeared to a user. |
 | `DENY` | Native rules refuse the exact operation, while Core DENY remains a non-elevatable policy boundary. | Effective-rule assertions in [`tests/authority/qualify.ps1`](../tests/authority/qualify.ps1) and the specific automatic-denial case in the isolated [permission API smoke](../tests/global-installer/native-permission-api-smoke.ps1). | This is not general shell/filesystem isolation; shell retains host authority and the fixtures do not establish a universal sandbox. |
 | `CONTEXTUAL_OLYMPUS_MAINTENANCE` | The renderer transcludes canonical maintenance policy into Kael's prompt, which routes by target identity and task intent. | Static [`maintenance-scope` qualification](../tests/maintenance-scope/qualify.py) and the [canonical policy](../olympus/policies/maintenance-context.md). | Static coverage does not establish live, universal routing behavior. |
 | `ACTIVITY_VISIBILITY` | The passive Activity plugin reads native session status and, when available, the reactive root-tree job list to show a direct child while its session or supported child-tree work is active. | Plugin source and the Node [presentation test](../tests/activity-hud/activity.test.mjs), [qualification](../tests/activity-hud/qualify.ps1), and user-reported before/after captures above. | Static/source evidence does not establish TUI rendering. The before-change captures show the HUD missing while native Subagents listed an idle child; the post-change captures show one Windows scenario where the row remained during a yielded child’s pending job and cleared after completion. The screenshots do not show a Shell pane while running, an exact runtime version, or the native shell exit status; this is not broader runtime qualification. |
@@ -538,7 +608,7 @@ source now expresses this lifecycle without assuming a background input field.
 
 | Surface | State | Evidence and limit |
 |---|---|---|
-| Native child lifecycle | **ADAPT** | The adaptation is in `olympus/harnesses/opencode/agent-prompts/kael.md`; static fixtures are in `tests/completion-gates/qualify.ps1`. The earlier maintainer-reported Esc smoke below remains separate from the dated concurrent case. |
+| Native child lifecycle | **ADAPT** | The adaptation is in `olympus/harnesses/opencode/agent-prompts/kael.md`; its instructions are not runtime enforcement. The earlier maintainer-reported Esc smoke below remains separate from the dated concurrent case. |
 | Code Mode | **NOT_APPLICABLE** | No consumer or changed-result parser was found in the inspected Olympus adapter/role sources; Kovan's prompt and metadata also forbid `execute`. This is not a host-wide claim about Code Mode. |
 | MCP OAuth / localhost | **NO_CHANGE** | The adapter does not register or manage MCP; optional host Serena access remains read-only. No authentication or provider access was tested. |
 | MCP events | **NOT_APPLICABLE** | No Olympus consumer was found. |

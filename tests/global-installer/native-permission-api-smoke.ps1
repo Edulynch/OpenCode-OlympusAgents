@@ -21,7 +21,7 @@ $configRoot = Join-Path $run 'xdg-config/opencode'
 $appRoot = Join-Path $run 'app'
 $allowedRoot = Join-Path $run 'allowed'
 $forbiddenRoot = Join-Path $run 'forbidden'
-$envNames = @('OPENCODE_CONFIG_DIR', 'OPENCODE_CONFIG_CONTENT', 'OPENCODE_CONFIG',
+$envNames = @('OLYMPUS_OPENCODE_CONFIG_DIR', 'OPENCODE_CONFIG_DIR', 'OPENCODE_CONFIG_CONTENT', 'OPENCODE_CONFIG',
     'OPENCODE_SERVER_PASSWORD', 'OPENCODE_SERVER_USERNAME',
     'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME')
 $previous = @{}
@@ -266,8 +266,11 @@ function Invoke-CleanupRegressions {
             & $fixture.Stop $Process
         }
     }.GetNewClosure()
-    $result = Invoke-OwnedProcessTreeCleanup $ownedRoot 400 `
-        $ownedSnapshot $fixture.Open $ownedStop $fixture.Wait
+    # This first cold invocation checks identity retention. Use the normal cleanup
+    # budget here. The separate unresponsive descendant fixture tests expiry.
+    $result = Invoke-OwnedProcessTreeCleanup -RootProcess $ownedRoot `
+        -SnapshotProvider $ownedSnapshot -OpenProcessProvider $fixture.Open `
+        -StopProcessProvider $ownedStop -WaitProcessProvider $fixture.Wait
     $ownedChild = $fixture.Processes["36:$childStartTicks"]
     $finalOwnedIdentity = Get-ProcessIdentity $ownedRoot
     $oldPropertyFailure = ''
@@ -281,7 +284,7 @@ function Invoke-CleanupRegressions {
         $ownedChild.HasExited -and $ownedChild.StopCalls -eq 1 -and
         -not $finalOwnedIdentity.ExitTimeKnown -and
         -not [string]::IsNullOrWhiteSpace($oldPropertyFailure)) `
-        'a child proven while its exact parent was live remains safely cleanable after parent ExitTime becomes unavailable'
+        "tracked child cleanup after parent ExitTime loss (success=$($result.Success), count=$($result.ProcessCount), reason=$($result.Reason))"
     $passed.Add('tracked child cleaned after exited parent loses ExitTime') | Out-Null
 
     $unknownRoot = New-ExitTimeGetterFixture 37 1 $rootStart $true $null
@@ -374,12 +377,82 @@ function Invoke-CleanupRegressions {
 
     $fixture = New-CleanupTestFixture @(
         $system,
+        @{ Id=75; ParentId=1; StartTicks=100; HasExited=$false; ExitTicks=0 },
+        @{ Id=76; ParentId=75; StartTicks=150; HasExited=$false; ExitTicks=0 },
+        @{ Id=77; ParentId=99; StartTicks=250; HasExited=$false; ExitTicks=0 },
+        @{ Id=99; ParentId=1; StartTicks=260; HasExited=$false; ExitTicks=0 }
+    )
+    $scan = @{ Count=0; PrematureStop=$false }
+    $transient = {
+        $scan.Count++
+        if ($scan.Count -in 2,3) {
+            $scan.PrematureStop = $scan.PrematureStop -or $fixture.Processes['75:100'].StopCalls -gt 0 -or
+                $fixture.Processes['76:150'].StopCalls -gt 0
+        }
+        # A newer generation of the missing parent cannot account for the earlier child.
+        @(& $fixture.Snapshot) | Where-Object {
+            -not (($scan.Count -eq 1 -and $_.Id -eq 99) -or ($scan.Count -ge 3 -and $_.Id -eq 77))
+        }
+    }.GetNewClosure()
+    $result = Invoke-OwnedProcessTreeCleanup $fixture.Processes['75:100'] 5000 $transient $fixture.Open $fixture.Stop $fixture.Wait
+    Assert-CleanupRegression ($result.Success -and -not $scan.PrematureStop -and
+        $fixture.Processes['75:100'].StopCalls -eq 1 -and $fixture.Processes['76:150'].StopCalls -eq 1 -and
+        $fixture.Processes['77:250'].StopCalls -eq 0 -and $fixture.Processes['99:260'].StopCalls -eq 0) `
+        "transient ambiguity must clear before signaling verified processes ($($result.Reason))"
+    $passed.Add('transient orphan and reused parent delay termination') | Out-Null
+
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=86; ParentId=1; StartTicks=205; HasExited=$false; ExitTicks=0 },
+        @{ Id=87; ParentId=86; StartTicks=200; HasExited=$false; ExitTicks=0 }
+    )
+    $result = Invoke-OwnedProcessTreeCleanup $fixture.Processes['86:205'] 5000 $fixture.Snapshot $fixture.Open $fixture.Stop $fixture.Wait
+    Assert-CleanupRegression (-not $result.Success -and $fixture.Processes['86:205'].StopCalls -eq 0 -and
+        $fixture.Processes['87:200'].StopCalls -eq 0) 'an exact child handle cannot predate its parent'
+    $passed.Add('close PID reuse cannot authorize termination') | Out-Null
+
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=78; ParentId=1; StartTicks=100; HasExited=$true; ExitTicks=200 },
+        @{ Id=79; ParentId=99; StartTicks=250; HasExited=$false; ExitTicks=0 }
+    )
+    $scan = @{ Count=0 }
+    $interrupted = {
+        $scan.Count++
+        @(& $fixture.Snapshot) | Where-Object { $_.Id -ne 79 -or $scan.Count -eq 2 }
+    }.GetNewClosure()
+    $result = Invoke-OwnedProcessTreeCleanup $fixture.Processes['78:100'] 5000 $interrupted $fixture.Open $fixture.Stop $fixture.Wait
+    Assert-CleanupRegression ($result.Success -and $scan.Count -eq 4 -and $fixture.Processes['79:250'].StopCalls -eq 0) `
+        'an inconclusive scan must reset the two consecutive clean scans'
+    $passed.Add('ambiguity resets clean scans') | Out-Null
+
+    $fixture = New-CleanupTestFixture @(
+        $system,
+        @{ Id=83; ParentId=1; StartTicks=100; HasExited=$false; ExitTicks=0 },
+        @{ Id=84; ParentId=99; StartTicks=250; HasExited=$false; ExitTicks=0 }
+    )
+    $scan = @{ Count=0 }
+    $missingTime = {
+        $scan.Count++
+        & $fixture.Snapshot
+        [pscustomobject]@{ Id=85; ParentId=98; CreationTicks=$null }
+    }.GetNewClosure()
+    $result = Invoke-OwnedProcessTreeCleanup $fixture.Processes['83:100'] 5000 $missingTime $fixture.Open $fixture.Stop $fixture.Wait
+    Assert-CleanupRegression (-not $result.Success -and $scan.Count -eq 1 -and
+        $fixture.Processes['83:100'].StopCalls -eq 0 -and $result.Reason -match 'no creation time') `
+        'a retryable orphan cannot hide a later row with missing identity evidence'
+    $passed.Add('missing creation time fails immediately') | Out-Null
+
+    $fixture = New-CleanupTestFixture @(
+        $system,
         @{ Id=80; ParentId=1; StartTicks=100; HasExited=$true; ExitTicks=200 },
         @{ Id=81; ParentId=99; StartTicks=250; HasExited=$false; ExitTicks=0 }
     )
     $result = Invoke-OwnedProcessTreeCleanup $fixture.Processes['80:100'] 400 $fixture.Snapshot $fixture.Open $fixture.Stop $fixture.Wait
     Assert-CleanupRegression (-not $result.Success -and -not $fixture.Processes['81:250'].HasExited -and
-        $fixture.Processes['81:250'].StopCalls -eq 0) 'orphaned process with ambiguous ownership is untouched'
+        $fixture.Processes['81:250'].StopCalls -eq 0 -and $fixture.Processes['80:100'].StopCalls -eq 0 -and
+        $result.Reason -match 'pid=81 parent=99 created=250 cause=missing-parent') `
+        "persistent ambiguity must preserve the fixture and identify the row ($($result.Reason))"
     $passed.Add('ambiguous orphan ancestry retains fixture') | Out-Null
 
     $fixture = New-CleanupTestFixture @(
@@ -854,6 +927,12 @@ Write-Output '__CASE___DONE'
                 $fixtureConfig.plugins = @(@{ package=$oaDeadlinePlugin; options=$pluginOptions })
             }
         }
+        if ($NativeToolRead) {
+            $fixtureConfig.permissions = @(
+                @{ action='read'; resource='private.txt'; effect='deny' }
+                @{ action='webfetch'; resource='*'; effect='deny' }
+            )
+        }
         $env:OPENCODE_CONFIG_CONTENT = ($fixtureConfig | ConvertTo-Json -Depth 15 -Compress)
     }
 
@@ -880,12 +959,12 @@ Write-Output '__CASE___DONE'
     $installer = Join-Path $SourceRoot 'scripts/global-install.ps1'
     # The installer override pins the already-verified root only for the copy.
     # The server itself runs WITHOUT this override to exercise true global mode.
-    $env:OPENCODE_CONFIG_DIR = $configRoot
+    $env:OLYMPUS_OPENCODE_CONFIG_DIR = $configRoot
     $installText = (& pwsh -NoProfile -File $installer -Harness opencode -SourceVersion local -ProjectTarget $appRoot 2>&1 | Out-String)
-    Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue
+    Remove-Item Env:OLYMPUS_OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue
     if ($LASTEXITCODE -ne 0) { Fail "Isolated global installation failed: $installText" }
     $manifest = Get-Content -LiteralPath (Join-Path $configRoot 'olympus/orchestrator-install.json') -Raw | ConvertFrom-Json
-    if (@($manifest.managed_files).Count -ne 15) { Fail 'Global-only manifest does not own 15 expected resources.' }
+    if (@($manifest.managed_files).Count -ne 9) { Fail 'Global-only manifest does not own 9 expected resources.' }
     if (@($manifest.managed_files | Where-Object { $_.path -ceq 'scripts/olympus-shell-deadline/index.ts' }).Count -ne 0 -or
         (Test-Path -LiteralPath (Join-Path $configRoot 'scripts/olympus-shell-deadline/index.ts'))) {
         Fail 'Project-only deadline artifact was installed in the global runtime.'
@@ -981,6 +1060,36 @@ Write-Output '__CASE___DONE'
     }
     $sessionId = [string]$sessionObject.id
     if (-not $sessionId) { Fail 'Session creation returned a blank ID.' }
+
+    if ($NativeToolRead) {
+        foreach ($role in @('atlas','kael','kovan','vera','veyra')) {
+            if (@($registeredAgentIds | Where-Object { $_ -ceq $role }).Count -ne 1) {
+                Fail "Expected one installed $role agent."
+            }
+            $checks = @(
+                @{ action='read'; resource='private.txt'; expected='deny' }
+                @{ action='read'; resource='ordinary.txt'; expected='allow' }
+                @{ action='webfetch'; resource='*'; expected='deny' }
+            )
+            if ($role -in @('kael','atlas')) {
+                foreach ($action in @('opencode_worktree_create','opencode_session_create','patch','shell','execute','edit')) {
+                    $checks += @{ action=$action; resource='ordinary.txt'; expected='deny' }
+                }
+            }
+            if ($role -eq 'atlas') {
+                $checks += @{ action='subagent'; resource='kovan'; expected='deny' }
+            }
+            foreach ($check in $checks) {
+                $outcome = PermissionOutcome (Post-Json $client "$base/api/session/$sessionId/permission" @{
+                    agent=$role; action=$check.action; resources=@($check.resource); save=@($check.resource)
+                }) "$role $($check.action)"
+                if ($outcome.effect -cne $check.expected) {
+                    Fail "$role $($check.action) $($check.resource) expected $($check.expected), got $($outcome.effect)."
+                }
+            }
+        }
+        Write-Output 'NATIVE_INSTALLED_READ_POLICY: PASS'
+    }
 
     $allowedPattern = $allowedRoot.Replace('\', '/').TrimEnd('/') + '/*'
     $forbiddenPattern = $forbiddenRoot.Replace('\', '/').TrimEnd('/') + '/*'

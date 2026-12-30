@@ -33,7 +33,16 @@ _OPEN_CODE_FOREIGN_CONFIGS = (
 _RETIRED_OPEN_CODE_AGENTS = (
     ".opencode/agents/sorin.md",
     ".opencode/agents/maintenance.md",
+    ".opencode/agents/helios.md",
+    ".opencode/agents/nox.md",
+    ".opencode/agents/thales.md",
 )
+_PROJECT_ROSTER_MIGRATION_VERSION = "v0.16.5"
+_RETIRED_PROJECT_AGENTS = frozenset({
+    ".opencode/agents/helios.md",
+    ".opencode/agents/nox.md",
+    ".opencode/agents/thales.md",
+})
 _LEGACY_PROJECT_MANIFEST_VERSIONS = frozenset({"v0.10.0"})
 _GLOBAL_ONLY_OPENCODE_OUTPUTS = frozenset({
     ".opencode/commands/olympus.ultra.md",
@@ -238,7 +247,7 @@ def _render_managed_outputs(source: Path, renderer, installed: tuple[str, ...]) 
     from . import user_config
 
     children = user_config.max_children(source)
-    rendered = (renderer.outputs_for(source, "opencode") if children == 4
+    rendered = (renderer.outputs_for(source, "opencode") if children == 10
                 else renderer.outputs_for(source, "opencode", children))
     by_harness: dict[str, dict[str, bytes]] = {name: {} for name in installed}
     for path, content in rendered.items():
@@ -270,6 +279,10 @@ def _manifest_entries(record: ProjectManifest, expected: set[str]) -> tuple[dict
     entries: dict[str, str] = {}
     blockers: list[dict[str, str]] = []
     seen: set[str] = set()
+    allowed = expected | (
+        _RETIRED_PROJECT_AGENTS
+        if record.installed_version == _PROJECT_ROSTER_MIGRATION_VERSION else set()
+    )
     for entry in record.data["managed_files"]:
         if not isinstance(entry, dict):
             blockers.append({"code": "invalid_manifest_entry", "message": "Manifest managed_files contains a non-object entry."})
@@ -285,7 +298,7 @@ def _manifest_entries(record: ProjectManifest, expected: set[str]) -> tuple[dict
             blockers.append({"code": "duplicate_manifest_path", "message": f"Manifest contains a duplicate managed path: {relative}", "path": relative})
             continue
         seen.add(folded)
-        if relative not in expected:
+        if relative not in allowed:
             blockers.append({"code": "unsupported_manifest_inventory", "message": f"Manifest contains a path outside the current renderer inventory: {relative}", "path": relative})
             continue
         if not isinstance(digest, str) or _SHA256.fullmatch(digest) is None:
@@ -297,6 +310,14 @@ def _manifest_entries(record: ProjectManifest, expected: set[str]) -> tuple[dict
         blockers.append({
             "code": "incomplete_manifest_inventory",
             "message": "Manifest does not own every resource in the current renderer inventory: " + ", ".join(missing),
+        })
+    retired = set(entries) - expected
+    if retired and (
+            record.installed_version != _PROJECT_ROSTER_MIGRATION_VERSION
+            or retired != _RETIRED_PROJECT_AGENTS):
+        blockers.append({
+            "code": "unsupported_manifest_inventory",
+            "message": "Manifest does not match the exact trusted v0.16.5 OpenCode inventory.",
         })
     return entries, blockers
 
@@ -501,6 +522,9 @@ def _updated_manifest_bytes(record: ProjectManifest, raw: bytes, selected: tuple
             raise PreviewFault(3, "unsupported_manifest_inventory", f"Unsupported manifest resource: {relative}")
         if "opencode" in selected:
             content = expected_by_harness["opencode"].get(relative)
+            if (content is None and relative in _RETIRED_PROJECT_AGENTS
+                    and record.installed_version == _PROJECT_ROSTER_MIGRATION_VERSION):
+                continue
             if content is None:
                 raise PreviewFault(3, "unsupported_manifest_inventory", f"Renderer omitted owned resource: {relative}")
             entry["sha256"] = _digest(content)
@@ -614,7 +638,7 @@ def preview(source: Path, args, response: dict, *, source_query: Callable, load_
 
         conflicts: list[dict[str, str]] = []
         current: dict[str, bytes] = {}
-        for relative in sorted(expected_paths):
+        for relative in sorted(entries):
             raw, issue = _read_target_file(target, relative)
             if issue:
                 conflicts.append({"code": "unsafe_or_unreadable_managed_file", "message": issue, "path": relative})
@@ -633,6 +657,8 @@ def preview(source: Path, args, response: dict, *, source_query: Callable, load_
 
         if "opencode" in selected:
             for relative in (*_OPEN_CODE_FOREIGN_CONFIGS, *_RETIRED_OPEN_CODE_AGENTS):
+                if relative in entries and relative in _RETIRED_OPEN_CODE_AGENTS:
+                    continue
                 exists, issue = _existing_path_issue(target, relative)
                 if issue:
                     conflicts.append({"code": "unsafe_or_conflicting_destination", "message": issue, "path": relative})
@@ -678,6 +704,14 @@ def preview(source: Path, args, response: dict, *, source_query: Callable, load_
                         "current_sha256": _digest(raw),
                         "proposed_sha256": _digest(desired),
                     })
+        for relative in sorted(set(entries) - expected_paths):
+            raw = current[relative]
+            changes.append({
+                "path": relative,
+                "action": "remove",
+                "current_sha256": _digest(raw),
+                "proposed_sha256": None,
+            })
 
         source_commit = "unknown"
         metadata_differences = []
@@ -758,6 +792,9 @@ def _execution_plan(source: Path, args, response: dict, *, load_renderer: Callab
         raise PreviewFault(1, "source_invalid", f"Cannot prepare project apply from the selected source: {error}") from error
 
     resource_changes = []
+    expected_paths = {
+        path for resources in by_harness.values() for path in resources
+    }
     for harness in record.installed_harnesses:
         if harness not in selected:
             continue
@@ -772,6 +809,18 @@ def _execution_plan(source: Path, args, response: dict, *, load_renderer: Callab
                 raise PreviewFault(3, "target_changed", path_issue or f"Cannot inspect managed resource: {relative}")
             resource_changes.append(Change(relative, old, desired, stat.S_IMODE(metadata.st_mode)))
 
+    entries, entry_blockers = _manifest_entries(record, expected_paths)
+    if entry_blockers:
+        raise PreviewFault(3, "target_changed", "Project inventory changed after preview; no writes were made.")
+    for relative in sorted(set(entries) - expected_paths):
+        old, issue = _read_target_file(target, relative)
+        path, metadata, path_issue = _lstat_target_path(target, relative)
+        if (issue or old is None or path_issue or metadata is None or path is None
+                or _digest(old) != entries[relative]):
+            raise PreviewFault(3, "target_changed", issue or path_issue or
+                               f"Retired manifest-owned resource changed after preview: {relative}")
+        resource_changes.append(Change(relative, old, None, stat.S_IMODE(metadata.st_mode)))
+
     source_commit = "unknown"
     manifest_new = _updated_manifest_bytes(record, manifest_raw, selected, by_harness, source_commit)
     manifest_path = record.relative_path
@@ -784,7 +833,8 @@ def _execution_plan(source: Path, args, response: dict, *, load_renderer: Callab
         resource_changes.append(Change(manifest_path, old, manifest_new, stat.S_IMODE(metadata.st_mode)))
 
     planned = {item["path"]: item for item in response["data"].get("changes", [])}
-    actual = {item.path: {"current_sha256": _digest(item.old), "proposed_sha256": _digest(item.new)}
+    actual = {item.path: {"current_sha256": _digest(item.old),
+                          "proposed_sha256": _digest(item.new) if item.new is not None else None}
               for item in resource_changes if item.path != manifest_path}
     if (set(planned) != set(actual)
             or any(planned[path].get("current_sha256") != values["current_sha256"]

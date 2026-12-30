@@ -81,6 +81,9 @@ const privateOpen = "evospec --client opencode session olympus"
 const evoOpen = /^evospec --client opencode session open(?: --json)?$/
 // Installation diagnostics must never receive the private workflow locator.
 const evoCall = /^(?:'[^'\r\n]*' *\| *)?evospec --client opencode --session OLYMPUS_SESSION (?!doctor\b)[a-z][a-z0-9-]*(?: +[a-zA-Z0-9_.,:/-]+)*$/
+// Strict session decisions can pass one literal JSON argument directly.
+// Printable ASCII except the single quote. No shell suffix or extra flags.
+const strictData = /^evospec --client opencode --session OLYMPUS_SESSION delegation --revision (\d+) --data '([ -&(-~]+)' --json$/
 const evoError = "EvoSpec session unavailable or ambiguous. Stop without reopening or retrying."
 const evoFormatError = "Invalid EvoSpec command format. Use one direct foreground call with no shell suffix. Stop without reopening or retrying."
 
@@ -88,7 +91,7 @@ const policyError = "EvoSpec review policy missing, stale or incompatible. Stop 
 
 // The private marker is shared by all workers. A policy snapshot is not.
 // Consume one successful inspection for each decision preview or apply.
-function checkDelegation(binding, command, id) {
+function checkDelegation(binding, command, id, direct) {
   const suffix = command.slice(command.lastIndexOf(evoMarker) + evoMarker.length).trim()
   if (suffix === "delegation --json") {
     delete binding.policy
@@ -96,16 +99,20 @@ function checkDelegation(binding, command, id) {
     return
   }
   if (!/^delegation\b/.test(suffix) || !suffix.includes("--data")) return
-  const match = /^'([^']+)' *\|/.exec(command)
-  if (!match) throw new Error(policyError)
+  const payload = direct?.[2] ?? /^'([^']+)' *\|/.exec(command)?.[1]
+  if (!payload) throw new Error(evoFormatError)
   let data
-  try { data = JSON.parse(match[1]) } catch { throw new Error(policyError) }
-  if (!["review", "accept", "close"].includes(data?.action)) return
+  try { data = JSON.parse(payload) } catch { throw new Error(evoFormatError) }
+  if (!["review", "accept", "close"].includes(data?.action)) {
+    if (direct) throw new Error(evoFormatError)
+    return
+  }
   const policy = binding.policy
   delete binding.policy
-  const revision = /^delegation --revision (\d+) --data - --json$/.exec(suffix)?.[1]
+  const revision = direct?.[1] ?? /^delegation --revision (\d+) --data - --json$/.exec(suffix)?.[1]
   if (!policy || policy.revision !== Number(revision) ||
       !policy.permissions.includes(data.action)) throw new Error(policyError)
+  if (direct && (policy.signed || policy.advisor)) throw new Error(policyError)
   if (policy.signed) {
     if ("advisor" in data) throw new Error(policyError)
     return
@@ -166,6 +173,8 @@ function capturePolicy(binding, event) {
       advisor: !signed && grant.review_policy === "INDEPENDENT_ADVISOR" }
     if (!signed) {
       const flag = binding.policy.advisor ? ',"advisor":true' : ""
+      const payload = `'{"phase":"preview","action":"ACTION","feature_id":"F-ID","assessment":"FAVORABLE","reason":"REASON"${flag}}'`
+      const prefix = `evospec --client opencode --session OLYMPUS_SESSION delegation --revision ${revision} --data`
       event.result.content.push({ type: "text", text:
         "Delegated decision syntax only. This is not permission or a verdict. " +
         "Never use review --propose or --advisor. If authorized and evidence supports the action, " +
@@ -173,8 +182,7 @@ function capturePolicy(binding, event) {
         'For review only add ,"evidence_refs":"all" before } when every report was checked and requested, ' +
         "or use the exact selected list. For apply reuse the exact preview data with phase apply and proposal_id " +
         "only after the required independent review. One foreground command:\n" +
-        `'{"phase":"preview","action":"ACTION","feature_id":"F-ID","assessment":"FAVORABLE","reason":"REASON"${flag}}' | ` +
-        `evospec --client opencode --session OLYMPUS_SESSION delegation --revision ${revision} --data - --json` })
+        (binding.policy.advisor ? `${payload} | ${prefix} - --json` : `${prefix} ${payload} --json`) })
     }
   } catch { /* Unreadable output cannot select a review route. */ }
 }
@@ -213,11 +221,12 @@ async function installEvoSpecSession(ctx) {
   async function bindSession(event) {
     const { input, sessionID, id } = event
     const cmd = input.command.trim()
+    const direct = strictData.exec(cmd)
     const opening = cmd === privateOpen || evoOpen.test(cmd)
     if (!opening && !cmd.includes("--session " + evoMarker) && !cmd.startsWith(privateOpen) &&
         !cmd.startsWith("evospec --client opencode session open")) return
     if (event.codemode !== false || input.background || input.workdir != null ||
-        (!opening && (!evoCall.test(cmd) || cmd.split(evoMarker).length !== 2 || / --(?:client|session)\b/.test(cmd.split(evoMarker)[1])))) {
+        (!opening && ((!direct && !evoCall.test(cmd)) || cmd.split(evoMarker).length !== 2 || / --(?:client|session)\b/.test(cmd.split(evoMarker)[1])))) {
       throw new Error(evoFormatError)
     }
     if (!id || !sessionID) throw new Error(evoError)
@@ -235,7 +244,7 @@ async function installEvoSpecSession(ctx) {
       return
     }
     if (!binding?.handle || binding.parent !== child.parentID) throw new Error(evoError)
-    checkDelegation(binding, cmd, id)
+    checkDelegation(binding, cmd, id, direct)
     const pos = input.command.lastIndexOf(evoMarker)
     input.command = input.command.slice(0, pos) + binding.handle + input.command.slice(pos + evoMarker.length)
   }

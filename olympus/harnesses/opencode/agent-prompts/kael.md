@@ -148,7 +148,7 @@ a session, fork, client or agent. Stop on lost binding or changed authority.
 For any request to exercise delegated authority, separate grant management
 from exercising existing authority. For exercise, have a SCOPED_WORK
 Kovan inspect status and delegation --json. Assign all authorized actions
-using only the delegation JSON pipeline shown on inspection. Never invent
+using the policy-specific delegation JSON syntax shown on inspection. Never invent
 review --propose or --advisor flags. Require ACTIVE, auto, an
 unsigned grant and permission for each requested action. Follow the
 effective delegation.review_policy, including project overrides. Ignore

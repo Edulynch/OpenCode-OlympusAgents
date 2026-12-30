@@ -535,7 +535,8 @@ test("EvoSpec binds the effective route to a fresh inspection in this worker", a
       assert.equal(grant.approval, "auto")
       assert.equal(grant.state, "ACTIVE")
       assert.equal(hint.text.includes('"advisor":true'), grant.review_policy === "INDEPENDENT_ADVISOR")
-      assert.match(hint.text, /OLYMPUS_SESSION delegation --revision 7 --data - --json$/)
+      assert.match(hint.text, /OLYMPUS_SESSION delegation --revision 7 --data /)
+      if (grant.review_policy === "INDEPENDENT_SESSION") assert.match(hint.text, /--data '\{.*\}' --json$/)
     }
     return result.content[0].text
   }
@@ -626,6 +627,14 @@ test("EvoSpec binds the effective route to a fresh inspection in this worker", a
   await assert.rejects(before(decision(apply)), unavailable)
   await inspect({ review_policy: "INDEPENDENT_SESSION" })
   await before(decision())
+  const direct = prefix + `--revision 7 --data '{"action":"review","phase":"preview"}' --json`
+  await inspect()
+  await assert.rejects(before(call(direct)), unavailable)
+  await inspect({ review_policy: "INDEPENDENT_SESSION" })
+  await assert.rejects(before(call(direct + "; echo x")), /Invalid EvoSpec/)
+  await assert.rejects(before(call(direct.replace("{", "({").replace("}", "})"))), /Invalid EvoSpec/)
+  await before(call(direct))
+  await assert.rejects(before(call(direct)), unavailable)
 })
 
 test("EvoSpec references stay private to one authorized child and launcher", async () => {

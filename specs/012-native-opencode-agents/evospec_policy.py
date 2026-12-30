@@ -81,6 +81,8 @@ def exercise(api, sink, work, env, author, fid, advisor):
             data["advisor"] = True
 
         def request():
+            if not advisor:
+                return step(f"{prefix}delegation --revision {revision} --data '{json.dumps(data)}' --json")
             return step(f"'{json.dumps(data)}' | {prefix}delegation --revision {revision} --data - --json")
 
         preview = request()

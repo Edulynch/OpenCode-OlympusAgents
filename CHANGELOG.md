@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## v0.28.2
+
+### Highlights
+
+- Kael and Kovan follow the effective EvoSpec policy before each delegated decision. Independent sessions compare the reviewer with the implementation actors at preview.
+- For advisor reviews the launcher sends each fresh, isolated Vera the exact statement and review evidence for her proposal. The private session locator stays in the launcher.
+
+### Capability limits
+
+- Use EvoSpec v0.26.2 or newer for private advisor decisions. Upgrade all readers before creating Vera receipts.
+- Use the native Olympus launcher with OpenCode 2.6.7. An explicit rejection, lost binding or missing authority stops the action. No automatic switch to manual consent occurs.
+
+## Installation
+
+Run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For Fast Install, Fast Uninstall and recovery, see the [v0.28.2 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.2/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.28.2`. Run `olympus doctor --scope global` and, on Windows, `olympus --check` for OpenCode. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.2/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.28.1
 
 ### Highlights

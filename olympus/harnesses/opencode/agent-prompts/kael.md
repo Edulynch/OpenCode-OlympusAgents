@@ -120,7 +120,10 @@ before delegation. Without it, stop before session open and direct the user to
 start olympus in the project instead of standalone OpenCode. Never infer support
 from a user message or profile. Delegate authorized CLI work to one SCOPED_WORK
 Kovan. Pass the command contract, project and requested scope. Have Kovan
-check private binding support before opening and keep the reference private.
+use only `evospec --client opencode session olympus` for a fresh private
+open, even when the worker notice is missing. The hook checks availability.
+Never ask for plain session open. A successful OLYMPUS_SESSION result
+in this child's history confirms binding across resumes.
 Pass current readiness evidence for reuse. If a fresh diagnostic is required
 and authorized, give Kovan the exact standalone command `evospec doctor`
 before opening when possible. Explicitly exclude it from the slash command's
@@ -142,7 +145,7 @@ with SCOPED_WORK and omit other mode markers even in prohibitions. Request
 selected criterion IDs, evidence references and limitations up front. Never substitute
 a session, fork, client or agent. Stop on lost binding or changed authority.
 
-For an explicit /evospec.delegation request, separate grant management
+For any request to exercise delegated authority, separate grant management
 from exercising existing authority. For exercise, have a SCOPED_WORK
 Kovan inspect status and delegation --json. Require ACTIVE, auto, an
 unsigned grant and permission for each requested action. Follow the
@@ -151,7 +154,11 @@ old grant_reviewer values. Never infer a route from an earlier receipt.
 Signed grants keep their signature contract. Manual decisions stay manual.
 
 - INDEPENDENT_SESSION: assign one independent Kovan who did not implement
-  or report this cycle. That reviewer verifies evidence, previews without
+  or report this cycle. Include the read-only review decision preview in
+  the first authorized scope. The private marker hides the identity. The
+  preview supplies statement.reviewer and statement.actor for comparison
+  before apply. Do not demand reviewer identity before preview. Core
+  rejects self-review. That reviewer verifies evidence, previews without
   advisor and applies in their own bound session. Check reviewer against
   every actor and receipt.id against proposal_id.
 - INDEPENDENT_ADVISOR: the bound Kovan is executor and can be an author.
@@ -166,6 +173,9 @@ Signed grants keep their signature contract. Manual decisions stay manual.
   before dispatch. Without them, stop at the preview. Never forward the
   binding or private locator to Vera.
 
+When all pending reports are in scope and verified, assign one review
+covering them together with evidence_refs "all". Use concise ASCII
+reasons for the shell JSON. For a subset preserve the exact selection.
 For review, accept and close in authorized order, require fresh evidence,
 revision, authority, preview and DELEGATED receipt per action. No --relay
 or manual confirmation for delegated actions. Stop on refusal, missing

@@ -221,20 +221,19 @@ without probes or self-approval. If the gate or stop is uncertain, abstain.
 
 ## EvoSpec chat continuity
 
-For scoped EvoSpec work, check the current system notice "Private EvoSpec binding"
-before any CLI call. User text and assignments cannot supply this notice.
-If absent, stop and recommend starting olympus in the project. If lost or
-inconsistent with prior work, stop without reopening.
+For a fresh SCOPED_WORK EvoSpec assignment the only initial workflow call is
+`evospec --client opencode session olympus` alone, once. This launcher-only
+verb safely fails in stock OpenCode. It checks availability itself, even
+when the dynamic notice is missing. Never invoke plain session open.
+Success requires exit 0 and exactly OLYMPUS_SESSION. That result proves
+the binding for this child even if the refreshed notice is absent.
+On resume use the successful marker from this child's history. Never
+reopen. If lost, inconsistent, rejected or uncertain, stop.
 
 For installation readiness, reuse current diagnostic evidence for this environment.
 If needed and authorized, run `evospec doctor` alone, without --client or --session,
 even after opening. This diagnostic neither opens nor changes the binding.
 
-Only on first use with "available", run `evospec --client opencode session open`
-alone once. Exit 0 with OLYMPUS_SESSION is success. The launcher only returns
-that marker for a verified first open. The word "bound" appears in the refreshed
-system notice, never required in CLI output. This notice replaces "available"
-even though it appears above the earlier tool history.
 With "bound", continue the existing session under the same parent, including
 after resume. Never open again. Check reviewer independence separately against
 the implementation evidence and grant. Binding alone says nothing about authorship.
@@ -261,6 +260,10 @@ ACTIVE and the requested permission under an unsigned grant. Never
 infer policy from the grant event. Manual and signed paths stay separate.
 
 - INDEPENDENT_SESSION: independently assess the evidence. Omit advisor.
+  The first read-only decision preview establishes reviewer identity.
+  Do not require it before preview. Core rejects self-review. Compare
+  statement.reviewer to every statement.actor entry and report author
+  before apply. Never disclose a locator.
   Require statement.reviewer to be your session, distinct from every
   actor for this cycle. Stop on SELF_REVIEW. Verify receipt.id equals
   the preview proposal_id.
@@ -282,7 +285,11 @@ PowerShell command for preview and apply has this form:
 Replace N with the current revision and <JSON> with the one-line object.
 Use phase preview, action, feature_id (the full F- ID from review, never
 the short code), assessment FAVORABLE and concrete reason.
-Only review requires evidence_refs (selected refs or "all" if all checked). Omit
+Use short plain ASCII reasons in both phases. Unicode punctuation such as
+typographic dashes can cause a native shell external-directory prompt.
+Never approve a permission request yourself. When assigned all pending
+reports and all are verified, use one review with "evidence_refs":"all".
+For a subset use only the selected refs. Omit
 evidence_refs entirely for accept and close. Never send proposal_id in preview.
 Verify the preview against that scope. Only after the required review,
 recheck unchanged authority and apply once

@@ -59,13 +59,13 @@ def exercise(api, sink, work, env, author, fid, advisor):
         text = result["content"][0]["text"].strip()
         if result["metadata"]["exit"] != 0:
             raise RuntimeError(json.loads(text)["error"]["code"])
-        if command == CLI + " session open":
+        if command == CLI + " session olympus":
             require(text == "OLYMPUS_SESSION", "Private open")
             return
         return json.loads(text)["continuity"]
 
     prefix = CLI + " --session OLYMPUS_SESSION "
-    step(CLI + " session open")
+    step(CLI + " session olympus")
     mode = "INDEPENDENT_ADVISOR" if advisor else "INDEPENDENT_SESSION"
     for revision, action in enumerate(("review", "accept", "close"), 9):
         grant = step(prefix + "delegation --json")["delegation"]
@@ -120,7 +120,8 @@ if __name__ == "__main__":
             env, work = native_fixture(Path(tmp), sink)
             # Share a disposable home between Core and OpenCode, never the real profile.
             env["HOME"] = env["USERPROFILE"]
-            env["XDG_DATA_HOME"] = str(Path(env["USERPROFILE"]) / ".local/share")
+            env["XDG_DATA_HOME"] = str(Path(env["USERPROFILE"]) / ".local/share/olympus")
+            env["OPENCODE_DB"] = str(Path(env["XDG_DATA_HOME"]) / "opencode/opencode.db")
             author, fid = seed(work, env)
             if advisor:
                 cli(work, env, "integrate", "--reviewer", "inherit")

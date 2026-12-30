@@ -74,6 +74,9 @@ export default {
 // Only expand the session argument of a direct foreground invocation. Keep
 // project data, proposal IDs and the command reviewed by checkEffect intact.
 const evoMarker = "OLYMPUS_SESSION"
+// This launcher-only verb is invalid in the stock CLI. Without the hook
+// it cannot open a session or print a private locator.
+const privateOpen = "evospec --client opencode session olympus"
 const evoOpen = /^evospec --client opencode session open(?: --json)?$/
 // Installation diagnostics must never receive the private workflow locator.
 const evoCall = /^(?:'[^'\r\n]*' *\| *)?evospec --client opencode --session OLYMPUS_SESSION (?!doctor\b)[a-z][a-z0-9-]*(?: +[a-zA-Z0-9_.,:/-]+)*$/
@@ -135,7 +138,9 @@ function bindPreview(binding, event) {
     preview.olympus_binding = createHash("sha256")
       .update(["olympus-v1", binding.parent, event.sessionID, nonce, preview.proposal_id].join(":"))
       .digest("hex")
-    part.text = JSON.stringify(response)
+    // Replace the result part as for session open. A host may share or
+    // freeze the original text part between shell and plugin hooks.
+    event.result.content = [{ ...part, text: JSON.stringify(response) }, ...event.result.content.slice(1)]
     binding.proposal = preview.proposal_id
   } catch { /* Only a complete, compatible preview can be applied. */ }
 }
@@ -189,8 +194,9 @@ async function installEvoSpecSession(ctx) {
   async function bindSession(event) {
     const { input, sessionID, id } = event
     const cmd = input.command.trim()
-    const opening = evoOpen.test(cmd)
-    if (!opening && !cmd.includes("--session " + evoMarker) && !cmd.startsWith("evospec --client opencode session open")) return
+    const opening = cmd === privateOpen || evoOpen.test(cmd)
+    if (!opening && !cmd.includes("--session " + evoMarker) && !cmd.startsWith(privateOpen) &&
+        !cmd.startsWith("evospec --client opencode session open")) return
     if (event.codemode !== false || input.background || input.workdir != null ||
         (!opening && (!evoCall.test(cmd) || cmd.split(evoMarker).length !== 2 || / --(?:client|session)\b/.test(cmd.split(evoMarker)[1])))) {
       throw new Error(evoFormatError)
@@ -204,6 +210,7 @@ async function installEvoSpecSession(ctx) {
     if (opening) {
       if (sessionState(child) !== "available") throw new Error(evoError)
       bindings.set(sessionID, { parent: child.parentID, opening: id, json: cmd.endsWith(" --json") })
+      if (cmd === privateOpen) input.command = "evospec --client opencode session open"
       // Persist only the attempt, so a restarted launcher cannot silently reopen.
       await ctx.session.update({ sessionID, metadata: { ...child.metadata, olympusEvoOpened: true } })
       return

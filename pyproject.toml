@@ -38,6 +38,7 @@ olympus = [
     "harnesses/opencode/*",
     "harnesses/opencode/**/*",
     "harnesses/opencode/native/index.ts",
+    "harnesses/opencode/native/evospec.ts",
 ]
 "olympus.source" = [
     "studio/package.json",

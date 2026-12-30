@@ -571,7 +571,7 @@ test("EvoSpec binds the effective route to a fresh inspection in this worker", a
   await assert.rejects(before(decision(flag, "a", 8)), unavailable)
   await inspect()
   await assert.rejects(before(decision({ ...flag, action: "close" })), unavailable)
-  for (const change of [{ approval: "manual" }, { state: "REVOKED" }, { review_policy: "unknown" },
+  for (const change of [{ decision_transport: "unknown" }, { approval: "manual" }, { state: "REVOKED" }, { review_policy: "unknown" },
     { authorization: "OWNER_SIGNED" }, { review_policy: "INDEPENDENT_SESSION" }]) {
     await inspect(change)
     await assert.rejects(before(decision(flag)), unavailable)
@@ -630,6 +630,13 @@ test("EvoSpec binds the effective route to a fresh inspection in this worker", a
   const direct = prefix + `--revision 7 --data '{"action":"review","phase":"preview"}' --json`
   await inspect()
   await assert.rejects(before(call(direct)), unavailable)
+  const inline = { decision_transport: "inline-json-v1" }
+  await inspect(inline)
+  await assert.rejects(before(decision(flag)), unavailable)
+  await inspect(inline)
+  const advisorInline = direct.replace('"phase"', '"advisor":true,"phase"')
+  await before(call(advisorInline))
+  await assert.rejects(before(call(advisorInline)), unavailable)
   await inspect({ review_policy: "INDEPENDENT_SESSION" })
   await assert.rejects(before(call(direct + "; echo x")), /Invalid EvoSpec/)
   await assert.rejects(before(call(direct.replace("{", "({").replace("}", "})"))), /Invalid EvoSpec/)

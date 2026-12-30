@@ -300,6 +300,10 @@ function Add-VerifiedProcessDescendants(
                     throw "PROCESS_IDENTITY_MISMATCH: PID $($row.Id) was reused or its creation identity disagrees with the snapshot"
                 }
                 $parentIdentity = Update-ProcessNode $parent
+                # The CIM-to-handle tolerance cannot override two exact process start times.
+                if ($identity.StartTicks -lt $parentIdentity.StartTicks) {
+                    throw "PROCESS_IDENTITY_MISMATCH: PID $($row.Id) predates parent PID $($parent.Id)"
+                }
                 if (-not (Test-ProcessCreationWithinLifetime $row.CreationTicks $parentIdentity)) {
                     if ($process -is [IDisposable]) { $process.Dispose() }
                     continue
@@ -315,6 +319,7 @@ function Add-VerifiedProcessDescendants(
         }
     }
 
+    $ambiguity = $null
     foreach ($row in $rows) {
         if ($row.ParentId -eq 0) { continue }
         if ($AbsentPids.Contains([int]$row.Id)) { continue }
@@ -327,9 +332,10 @@ function Add-VerifiedProcessDescendants(
         $parentMissing = $parentRows.Count -eq 0 -or $AbsentPids.Contains([int]$row.ParentId)
         $parentGenerationUnclear = $false
         if ($parentRows.Count -eq 1) {
+            # Both rows use the same CIM precision. A later generation is never this parent.
             $parentGenerationUnclear = $null -eq $parentRows[0].CreationTicks -or
                 ($null -ne $row.CreationTicks -and
-                    [decimal]$parentRows[0].CreationTicks -gt ([decimal]$row.CreationTicks + 10))
+                    $parentRows[0].CreationTicks -gt $row.CreationTicks)
         }
         if (-not $parentMissing -and -not $parentGenerationUnclear) { continue }
         if ($null -eq $row.CreationTicks) {
@@ -338,9 +344,19 @@ function Add-VerifiedProcessDescendants(
         # A child may outlive the server and create another process afterward.
         # Without an intact parent chain, only pre-server processes can be ruled out.
         if ([decimal]$row.CreationTicks -ge ([decimal]$root.StartTicks - 10)) {
-            throw 'an orphaned process may descend from an exited owned process; ancestry is unprovable'
+            $cause = if ($parentMissing) { 'missing-parent' } else { 'uncertain-parent-generation' }
+            $detail = "pid=$($row.Id) parent=$($row.ParentId) created=$($row.CreationTicks) cause=$cause"
+            if ($AbsentPids.Contains([int]$row.ParentId)) {
+                throw "a live descendant has a confirmed absent intermediary: $detail"
+            }
+            if (-not $parentMissing -and $null -eq $parentRows[0].CreationTicks) {
+                throw "parent creation time is unavailable: $detail"
+            }
+            # Keep scanning so an inconclusive row cannot hide a hard identity failure.
+            if ($null -eq $ambiguity) { $ambiguity = $detail }
         }
     }
+    return $ambiguity
 }
 
 function Open-ProcessById([int]$Id) {
@@ -371,14 +387,25 @@ function Invoke-OwnedProcessTreeCleanup(
         $null = $nodes.Add($rootNode)
         $stopRequested = @{}
         $cleanScans = 0
+        $ambiguity = $null
 
         while ($watch.ElapsedMilliseconds -lt $TimeoutMilliseconds) {
             $snapshot = @(& $SnapshotProvider)
             if ($watch.ElapsedMilliseconds -ge $TimeoutMilliseconds) {
+                if ($null -ne $ambiguity) { break }
                 throw 'process enumeration exceeded the cleanup deadline'
             }
             $absentPids = [System.Collections.Generic.List[int]]::new()
-            Add-VerifiedProcessDescendants $nodes $snapshot $OpenProcessProvider $absentPids
+            $ambiguity = Add-VerifiedProcessDescendants $nodes $snapshot $OpenProcessProvider $absentPids
+            if ($null -ne $ambiguity) {
+                # A fresh snapshot can resolve missing ancestry. Never signal from this scan.
+                Write-Verbose "Rechecking orphan ancestry: $ambiguity"
+                $cleanScans = 0
+                $remaining = [int]($TimeoutMilliseconds - $watch.ElapsedMilliseconds)
+                if ($remaining -gt 0) { Start-Sleep -Milliseconds ([Math]::Min(75, $remaining)) }
+                continue
+            }
+            if ($watch.ElapsedMilliseconds -ge $TimeoutMilliseconds) { break }
 
             $active = @()
             foreach ($node in $nodes) {
@@ -422,6 +449,9 @@ function Invoke-OwnedProcessTreeCleanup(
             }
             $remaining = [int]($TimeoutMilliseconds - $watch.ElapsedMilliseconds)
             if ($remaining -gt 0) { Start-Sleep -Milliseconds ([Math]::Min(25, $remaining)) }
+        }
+        if ($null -ne $ambiguity) {
+            throw "orphan ancestry remained unprovable at the cleanup deadline: $ambiguity"
         }
         return [pscustomobject]@{
             Success = $false

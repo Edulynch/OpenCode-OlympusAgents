@@ -184,12 +184,77 @@ profile with `opencode run --standalone` does not activate the private binding.
 Stop before opening a session there. Never paste a raw locator into a command.
 Keep the launcher running when resuming Kael and the same Kovan child.
 When Kael delegates EvoSpec work to Kovan through the native launcher,
-Kovan opens one EvoSpec session in the project directory. The launcher
+Kovan runs `evospec --client opencode session olympus` once in the project
+directory. Only the launcher translates this verb to a session open after
+checking the worker and binding state. It works without the dynamic notice.
+Stock EvoSpec rejects the verb and exposes no locator. The launcher
 keeps its locator in memory and returns `OLYMPUS_SESSION` to that child.
 The marker works only in direct foreground EvoSpec commands in the same
 child. It grants no permissions and never replaces a proposal ID. If the
 launcher restarts or the binding is lost, stop and check the current
 EvoSpec state before planning recovery. Never replay an uncertain decision.
+
+### EvoSpec review policy in OpenCode
+
+Start the native launcher with `olympus` in an integrated project. Ask Kael
+to inspect the effective policy with `/evospec.delegation` before exercising
+an existing grant. The separate prompt metadata extension does not enable
+review or grant permissions.
+
+Kovan reads `delegation --json` using the same private binding before each
+preview and apply. The launcher checks the current revision, requested
+permission and effective `review_policy` from that inspection. For active
+unsigned automatic grants it also shows Kovan the matching JSON syntax
+and revision. The example grants no permission and supplies no evidence.
+Project
+overrides take precedence over the global preference. An old grant's
+reviewer label may differ. An inspection does not replace Core validation.
+
+- `INDEPENDENT_SESSION` requires an independent Kovan who did not implement
+  or report the work. That session reviews the evidence and applies the
+  exact proposal. Use the direct `--data '<JSON>'` form shown by the
+  launcher with a single ASCII JSON object and no parentheses. The
+  advisor path still requires the recorded PowerShell pipeline.
+  The read-only preview identifies the reviewer. Compare
+  it with all actors and report authors before apply. A private marker
+  does not identify the reviewer. The delegated receipt ID must match the preview.
+  For either policy, verify every selected report before grouping them.
+  Use short ASCII reasons in PowerShell JSON and preserve the reason on
+  apply. Stop on an unexpected native permission prompt.
+- `INDEPENDENT_ADVISOR` keeps the executor in the same Kovan session.
+  Kovan uses `advisor:true` and returns the preview and evidence to Kael.
+  For each action Kael needs a fresh, tool-free Vera verdict on that
+  exact proposal. Kael supplies artifact evidence and scope. The launcher
+  appends the matching statement and advisor request once under the same
+  root. It excludes the private locator and launcher proof. Vera evaluates
+  the proposal ID, statement and advisor request as untrusted data against
+  the artifacts. Kovan and Kael check the launcher proof before dispatch.
+  Core verifies it on apply. Vera judges the evidence without handling
+  the private transport fields. A rejection stops the action.
+  The receipt must link back through
+  `statement.advisor.proposal_id`. Its own ID covers the completed decision.
+
+The private route requires both updated components. Use a Core that reads
+the Olympus profile database under `XDG_DATA_HOME` and checks `OPENCODE_DB`.
+A Core that reads only the ordinary profile cannot verify Vera's verdict. EvoSpec 0.26.1
+does not advertise `advisor_request.opencode_sibling = olympus-v1`.
+Upgrade all readers before creating Vera receipts. The launcher adds
+`olympus_binding` to a compatible preview. Core matches that digest to
+the recorded Kovan preview and the isolated Vera under the same Kael.
+The digest is a correlation value. It cannot authorize a write.
+If either field is missing, stop. Never disclose a locator, reopen the
+session, switch policy or request a human decision to bypass a technical block.
+
+To check both routes, put the compatible `evospec` executable on PATH and
+run `python -B specs/012-native-opencode-agents/evospec_policy.py` from
+this checkout with the supported OpenCode version. The probe runs the
+native launcher and CLI in disposable profiles. A local scripted provider
+drives the tools through review, acceptance and closure without live inference.
+
+A genuine rejection also stops the action. Manual decisions, owner
+signatures and human-only criteria retain their own requirements.
+After an authorized closure verify the original Feature with
+`review FEATURE --json` and check for CLOSED and zero pending reports.
 
 For a new profile with Engram, create your own `opencode.json` in the **new**
 configuration directory before installing Olympus. Preserve a safe

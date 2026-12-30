@@ -30,6 +30,7 @@ def call(work, env, host, *args, data=None, error=None):
 def seed(work, env, permissions="review,accept,close"):
     """Prepare synthetic chat authority and independent implementation via the CLI."""
     cli(work, env, "init", "--agent", "opencode")
+    cli(work, env, "integrate", "--reviewer", "INDEPENDENT_SESSION")
     author = session(work, env)
 
     def write(operation, revision, **data):
@@ -148,6 +149,7 @@ def exercise(work, env, limited):
         require(
             state["revision"] == revision
             and state["delegation"]["state"] == "ACTIVE"
+            and state["delegation"]["review_policy"] == "INDEPENDENT_SESSION"
             and action in state["delegation"]["permissions"],
             "authority",
         )

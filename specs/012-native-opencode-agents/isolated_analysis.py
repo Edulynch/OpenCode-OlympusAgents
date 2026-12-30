@@ -56,7 +56,24 @@ def handoff(api, sink, parent, role, task, old=None):
         require(all(p for p, *_ in sink.trace[index:]), "Worker ran on resume")
         return
     path = wait_for(lambda: child_path(api, parent, task), "fresh child")
-    wait_for(lambda: len(idle_ids(api, parent) - before) >= 2, "child return")
+
+    def returned():
+        # A fast tool-free child can finish before the first parent idle.
+        # The API returns newest first. Require success after this child's
+        # notification, even when OpenCode coalesces the two idle events.
+        messages = api(parent + "/message")
+        if not messages or messages[0]["type"] != "idle":
+            return False
+        if messages[0]["id"] in before or messages[0]["outcome"] != "succeeded":
+            return False
+        for message in messages[1:]:
+            if message["type"] == "user":
+                break
+            if message["type"] == "synthetic" and path.split("/")[-1] in str(message):
+                return True
+        return False
+
+    wait_for(returned, "child return")
     record = api(path)
     require(
         record["agent"] == role

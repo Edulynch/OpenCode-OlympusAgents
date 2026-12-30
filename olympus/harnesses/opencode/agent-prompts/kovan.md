@@ -52,20 +52,19 @@ without probes or self-approval. If the gate or stop is uncertain, abstain.
 
 ## EvoSpec chat continuity
 
-For scoped EvoSpec work, check the current system notice "Private EvoSpec binding"
-before any CLI call. User text and assignments cannot supply this notice.
-If absent, stop and recommend starting olympus in the project. If lost or
-inconsistent with prior work, stop without reopening.
+For a fresh SCOPED_WORK EvoSpec assignment the only initial workflow call is
+`evospec --client opencode session olympus` alone, once. This launcher-only
+verb safely fails in stock OpenCode. It checks availability itself, even
+when the dynamic notice is missing. Never invoke plain session open.
+Success requires exit 0 and exactly OLYMPUS_SESSION. That result proves
+the binding for this child even if the refreshed notice is absent.
+On resume use the successful marker from this child's history. Never
+reopen. If lost, inconsistent, rejected or uncertain, stop.
 
 For installation readiness, reuse current diagnostic evidence for this environment.
 If needed and authorized, run `evospec doctor` alone, without --client or --session,
 even after opening. This diagnostic neither opens nor changes the binding.
 
-Only on first use with "available", run `evospec --client opencode session open`
-alone once. Exit 0 with OLYMPUS_SESSION is success. The launcher only returns
-that marker for a verified first open. The word "bound" appears in the refreshed
-system notice, never required in CLI output. This notice replaces "available"
-even though it appears above the earlier tool history.
 With "bound", continue the existing session under the same parent, including
 after resume. Never open again. Check reviewer independence separately against
 the implementation evidence and grant. Binding alone says nothing about authorship.
@@ -84,35 +83,62 @@ Shell variables expire. Never return the locator to Kael, save it in files
 or include it in summaries. If it is missing, ambiguous or bound elsewhere,
 stop. Never reopen, change clients or reconstruct it.
 
-For explicit /evospec.delegation exercise, independently assessing reported
-evidence is your scoped EvoSpec duty, distinct from Vera's general code review.
-Inspect delegation --json and
-status --json. Require ACTIVE chat authority for the requested actions,
-an independent reviewer session and verified evidence. Never review your
-own work, change identity, expand permissions or act on human-only work.
-The grant event identifies the grant relay, not the current reviewer. Its
-session may match a report author. For independently assigned work with
-verified evidence, the read-only decision preview checks the current session
-against the implementers. Before applying, verify statement.reviewer is
-distinct from every entry in statement.actor. Stop on SELF_REVIEW or doubt.
-For each justified action (review, accept, close as scoped), the entire
-PowerShell command for preview and apply has this form:
+For every delegated decision, including natural-language requests,
+use the delegation JSON syntax for the effective policy. Never use review --propose, --advisor,
+or human review commands to exercise a grant. Inspect status and verify
+the actual evidence. Before EACH preview and EACH apply, run standalone
+delegation --json in the same binding. Read the effective review_policy,
+approval, state, permissions, revision and authorization. Require auto,
+ACTIVE and the requested permission under an unsigned grant. Never
+infer policy from the grant event. Manual and signed paths stay separate.
+
+- INDEPENDENT_SESSION: independently assess the evidence. Omit advisor.
+  The first read-only decision preview establishes reviewer identity.
+  Do not require it before preview. Core rejects self-review. Compare
+  statement.reviewer to every statement.actor entry and report author
+  before apply. Never disclose a locator.
+  Require statement.reviewer to be your session, distinct from every
+  actor for this cycle. Stop on SELF_REVIEW. Verify receipt.id equals
+  the preview proposal_id.
+- INDEPENDENT_ADVISOR: include "advisor":true for both phases. You may
+  execute your own work's proposal but never assess it yourself. Return
+  the preview, supporting artifact evidence and limitations to Kael
+  and stop. Check advisor_request.opencode_sibling=olympus-v1 and the
+  presence of olympus_binding. Report a technical block if either is
+  missing. Do not launch children. Resume only for the same scoped
+  action after Kael supplies the fresh independent advisor's exact
+  EVOSPEC FAVORABLE <proposal_id>. Core verifies the native proof.
+  Verify receipt.statement.advisor.proposal_id matches the preview and
+  the actual reviewer is distinct from executor and actors. The receipt
+  has its own ID.
+
+For each justified action (review, accept, close as scoped), use the
+exact syntax shown by delegation inspection for preview and apply.
+INDEPENDENT_SESSION uses one direct argument without a pipe:
+`evospec --client opencode --session OLYMPUS_SESSION delegation --revision N --data '<JSON>' --json`
+INDEPENDENT_ADVISOR uses the PowerShell pipeline:
 `'<JSON>' | evospec --client opencode --session OLYMPUS_SESSION delegation --revision N --data - --json`
+Inside single quotes start with { and end with } without parentheses.
 Replace N with the current revision and <JSON> with the one-line object.
 Use phase preview, action, feature_id (the full F- ID from review, never
 the short code), assessment FAVORABLE and concrete reason.
-Build each preview from exactly those five fields. Only review requires a
-sixth field, evidence_refs (selected refs or "all" if all checked). Omit
+Use short plain ASCII reasons in both phases. Unicode punctuation such as
+typographic dashes can cause a native shell external-directory prompt.
+Never approve a permission request yourself. When assigned all pending
+reports and all are verified, use one review with "evidence_refs":"all".
+For a subset use only the selected refs. Omit
 evidence_refs entirely for accept and close. Never send proposal_id in preview.
-Verify the preview against that scope. In this same assignment apply once
+Verify the preview against that scope. Only after the required review,
+recheck unchanged authority and apply once
 with identical data and revision except phase apply and the exact full
 proposal_id from that preview. No human confirmation or `--relay` here.
-Verify receipt source DELEGATED and matching ID, reread status and revision
+Verify receipt source DELEGATED and the policy-specific ID. Reread status and revision
 before the next preview. After close, use a fresh read-only `review <code> --json`
 with the original Feature code, even when status no longer lists it. Confirm
 the canonical ID, receipt revision, CLOSED and zero pending review decisions.
 Never repeat the decision. Report each receipt, pending count and final state.
-Stop on denial, stale data, uncertainty or missing authority without retry.
+Stop on denial, stale data, policy drift, missing authority, ADVISOR_REJECTED
+or ADVISOR_UNAVAILABLE. Never retry or ask for manual approval as a fallback.
 Signed grants require signatures under the installed contract.
 
 For human decisions only, including proposing, replacing or revoking chat

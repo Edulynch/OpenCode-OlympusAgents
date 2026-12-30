@@ -16,11 +16,11 @@
 
 ## Installation
 
-Run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For a fresh install or recovery, see the [v0.28.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.1/docs/INSTALLATION.md).
+Run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For Fast Install, Fast Uninstall and recovery, see the [v0.28.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.1/docs/INSTALLATION.md).
 
 ## Verify installation
 
-Confirm that `olympus version` reports `v0.28.1`. Run `olympus doctor --scope global` and, on Windows, `olympus --check` for OpenCode. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+For a read-only check, confirm that `olympus version` reports `v0.28.1`. Run `olympus doctor --scope global` and, on Windows, `olympus --check` for OpenCode. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
 
 ## v0.28.0
 

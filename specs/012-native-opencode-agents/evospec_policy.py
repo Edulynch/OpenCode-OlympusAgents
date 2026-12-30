@@ -81,7 +81,7 @@ def exercise(api, sink, work, env, author, fid, advisor):
             data["advisor"] = True
 
         def request():
-            if not advisor:
+            if not advisor or grant.get("decision_transport") == "inline-json-v1":
                 return step(f"{prefix}delegation --revision {revision} --data '{json.dumps(data)}' --json")
             return step(f"'{json.dumps(data)}' | {prefix}delegation --revision {revision} --data - --json")
 

@@ -73,7 +73,7 @@ only for subsequent workflow commands. The native launcher supplies the private
 locator. Run all calls, including open, in the foreground. Omit `workdir`
 even for the current directory. For PowerShell stdin use single-quoted
 one-line JSON piped to that prefix.
-Submit each EvoSpec command alone, including reads and JSON pipelines.
+Submit each EvoSpec command alone, including reads and decisions.
 Use the native `Olympus shell exit` result. Never append a semicolon,
 $LASTEXITCODE, output commands or an exit handler. Stop on a format error
 without retrying, reopening or inferring loss of the binding.
@@ -114,9 +114,9 @@ infer policy from the grant event. Manual and signed paths stay separate.
 
 For each justified action (review, accept, close as scoped), use the
 exact syntax shown by delegation inspection for preview and apply.
-INDEPENDENT_SESSION uses one direct argument without a pipe:
+INDEPENDENT_SESSION and INDEPENDENT_ADVISOR with decision_transport inline-json-v1 use one direct argument without a pipe:
 `evospec --client opencode --session OLYMPUS_SESSION delegation --revision N --data '<JSON>' --json`
-INDEPENDENT_ADVISOR uses the PowerShell pipeline:
+Only older advisor installations without decision_transport use the PowerShell pipeline:
 `'<JSON>' | evospec --client opencode --session OLYMPUS_SESSION delegation --revision N --data - --json`
 Inside single quotes start with { and end with } without parentheses.
 Replace N with the current revision and <JSON> with the one-line object.

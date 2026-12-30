@@ -206,15 +206,13 @@ preview and apply. The launcher checks the current revision, requested
 permission and effective `review_policy` from that inspection. For active
 unsigned automatic grants it also shows Kovan the matching JSON syntax
 and revision. The example grants no permission and supplies no evidence.
-Project
-overrides take precedence over the global preference. An old grant's
+Project overrides take precedence over the global preference. An old grant's
 reviewer label may differ. An inspection does not replace Core validation.
 
 - `INDEPENDENT_SESSION` requires an independent Kovan who did not implement
   or report the work. That session reviews the evidence and applies the
   exact proposal. Use the direct `--data '<JSON>'` form shown by the
-  launcher with a single ASCII JSON object and no parentheses. The
-  advisor path still requires the recorded PowerShell pipeline.
+  launcher with a single ASCII JSON object and no parentheses.
   The read-only preview identifies the reviewer. Compare
   it with all actors and report authors before apply. A private marker
   does not identify the reviewer. The delegated receipt ID must match the preview.
@@ -233,6 +231,16 @@ reviewer label may differ. An inspection does not replace Core validation.
   the private transport fields. A rejection stops the action.
   The receipt must link back through
   `statement.advisor.proposal_id`. Its own ID covers the completed decision.
+
+EvoSpec is optional. Ordinary Olympus work requires no EvoSpec executable. The native
+adapter handles the private session only for explicit workflow calls. It reads the
+transport capability on each policy inspection. With `decision_transport: inline-json-v1`
+both unsigned routes take a single quoted JSON argument. Keep reasons short and ASCII,
+without literal apostrophes. Older advisor deployments use their recorded pipeline.
+Never switch syntax after a failed decision, grant directory access, retry a rejection
+or ask the user to accept a technical failure. Report `ADVISOR_FORMAT` separately from
+missing proof. The report source can remain `REPORTED` after approval. Inspect the
+current review decisions and acceptance in the packet when available.
 
 The private route requires both updated components. Use a Core that reads
 the Olympus profile database under `XDG_DATA_HOME` and checks `OPENCODE_DB`.

@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## v0.28.3
+
+### Highlights
+
+- The native launcher isolates optional EvoSpec integration and reads the active transport capability before each delegated decision. Compatible clients pass a single JSON argument for both review policies.
+- Vera distinguishes an acceptance proposal from a closure check. Kael preserves rejection findings and the private session stays with the launcher.
+
+### Capability limits
+
+- Use OpenCode 2.6.7 and EvoSpec v0.27.0 for the direct advisor transport. Older compatible advisor installations use the recorded pipeline. Unknown transport versions block the decision.
+- Existing host permissions remain in force. Stop on missing evidence, rejection, lost binding or an unexpected directory request.
+
+## Installation
+
+Run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For Fast Install, Fast Uninstall and recovery, see the [v0.28.3 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.3/docs/INSTALLATION.md).
+
+## Verify installation
+
+For a read-only check, confirm that `olympus version` reports `v0.28.3`. Run `olympus doctor --scope global` and, on Windows, `olympus --check` for OpenCode. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.3/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.28.2
 
 ### Highlights

@@ -7,7 +7,7 @@ include scripts/render_harnesses.py scripts/olympus_cli.py scripts/olympus
 include scripts/launch-latest.ps1 scripts/launch-latest.py
 recursive-include olympus *.md *.toml *.json *.jsonc *.ts *.tsx *.ps1
 include olympus/harnesses/opencode/inventory.py olympus/harnesses/opencode/native_session.py
-include olympus/harnesses/opencode/native/index.ts olympus/harnesses/opencode/transition.py
+include olympus/harnesses/opencode/native/index.ts olympus/harnesses/opencode/native/evospec.ts olympus/harnesses/opencode/transition.py
 include olympus/harnesses/codex/project.py
 include opencode.jsonc
 include .opencode/agents/atlas.md .opencode/agents/kael.md

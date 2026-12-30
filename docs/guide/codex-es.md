@@ -21,16 +21,21 @@ los nombres de perfiles y el presupuesto de instrucciones. Comprueba la activaci
 el diagnóstico indica `ownership=unmanaged` hasta que decidas adoptarlos.
 
 Olympus agrega un bloque delimitado a `AGENTS.md` y cinco TOML en `agents/`. Respeta las
-instrucciones externas al bloque, los perfiles con otros nombres y `config.toml`. El hilo principal
-usa las herramientas de la sesión, conserva la decisión final y ejecuta los cambios y las pruebas.
-Los asesores trabajan con la evidencia que les entrega el hilo principal. Sus límites de herramientas
-y las reglas de solo lectura dependen de las capacidades efectivas de cada cliente.
+instrucciones externas al bloque, los perfiles con otros nombres y `config.toml`. El hilo principal decide y comprueba el resultado.
 
-## Prueba en una sesión nueva
+## Cómo se reparte el trabajo
 
-Abre `codex` en un repositorio de prueba. Pide corregir una función con un fallo conocido, ejecutar
-sus pruebas y revisar el diff final. Comprueba que el hilo principal puede editar y ejecutar comandos.
-Consulta los resultados de los asesores. El objetivo de cada tarea determina a quién se consulta.
+Resuelve directamente las tareas sencillas. Para localizar código usa `explorer`, para un plan
+ordinario usa `default` y para implementar en paralelo asigna a cada `worker` archivos distintos.
+Prueba en una sesión nueva con dos archivos de pruebas independientes. Comprueba el diff
+conjunto y ejecuta ambas pruebas. El cliente controla los permisos y la disponibilidad.
+
+Los asesores de Olympus reciben evidencia del coordinador y trabajan en solo lectura.
+Reserva Atlas para decisiones complejas, Vera para revisión independiente y Talos para
+seguridad. Pide Kovan o Veyra explícitamente si quieres su propuesta. Con EvoSpec, respeta
+la política efectiva. Un asesor nuevo sin herramientas puede evaluar el expediente en
+`INDEPENDENT_ADVISOR`. `INDEPENDENT_SESSION` requiere una sesión separada.
+OpenCode conserva su propio flujo.
 
 | Asesor | Objetivo | Esfuerzo |
 | --- | --- | --- |

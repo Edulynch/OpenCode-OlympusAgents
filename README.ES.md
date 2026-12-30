@@ -117,8 +117,8 @@ Plus es el [equipo predeterminado](olympus/core/models.toml). Los ajustes explí
 
 ## Codex CLI · coordinación nativa
 
-El hilo principal de Codex conserva el modelo, las herramientas y los permisos de la sesión.
-Aplica tus instrucciones globales para consultar a cinco asesores y se encarga de los cambios y las pruebas.
+El hilo principal resuelve tareas breves y prioriza los agentes nativos de Codex para explorar,
+planificar e implementar. Los cinco asesores de Olympus son opcionales.
 
 ```powershell
 olympus codex install --global

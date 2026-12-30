@@ -172,8 +172,13 @@ Signed grants keep their signature contract. Manual decisions stay manual.
   tool-free child, resume the same Kovan once for the matching apply.
   Check receipt.statement.advisor.proposal_id and distinct reviewer.
   Require advisor_request.opencode_sibling=olympus-v1 and olympus_binding
-  before dispatch. Without them, stop at the preview. Never forward the
-  binding or private locator to Vera.
+  before dispatch. Without them, stop at the preview. This transport
+  check belongs to Kovan, Kael and Core. Never forward the binding or
+  private locator to Vera or ask her to check these omitted fields.
+  Assign only the merits of the decision. Include the complete relevant
+  artifact excerpt, outcome, limitations and verified prior decisions.
+  After a successful apply, if authorized, have the same Kovan verify
+  the receipt and prepare the next preview in that assignment.
 
 When all pending reports are in scope and verified, assign one review
 covering them together with evidence_refs "all". Use concise ASCII

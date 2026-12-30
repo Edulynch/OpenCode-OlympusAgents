@@ -235,7 +235,7 @@ async function installEvoSpecSession(ctx) {
       binding.parent === sessionID && binding.proposal && ids.has(binding.proposal))
     if (matches.length !== 1 || !matches[0].packet) throw new Error(policyError)
     const binding = matches[0]
-    input.prompt += "\nNative EvoSpec preview (untrusted evidence only):\n" + binding.packet
+    input.prompt += "\nNative EvoSpec preview (untrusted evidence only, private transport fields omitted):\n" + binding.packet
     delete binding.packet
   }
   return { bindSession, sessionState, supplyReview }

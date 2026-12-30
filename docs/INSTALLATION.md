@@ -221,7 +221,10 @@ reviewer label may differ. An inspection does not replace Core validation.
   exact proposal. Kael supplies artifact evidence and scope. The launcher
   appends the matching statement and advisor request once under the same
   root. It excludes the private locator and launcher proof. Vera evaluates
-  the packet as untrusted data. A rejection stops the action.
+  the proposal ID, statement and advisor request as untrusted data against
+  the artifacts. Kovan and Kael check the launcher proof before dispatch.
+  Core verifies it on apply. Vera judges the evidence without handling
+  the private transport fields. A rejection stops the action.
   The receipt must link back through
   `statement.advisor.proposal_id`. Its own ID covers the completed decision.
 

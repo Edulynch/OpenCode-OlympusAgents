@@ -21,15 +21,23 @@ Start a fresh session to verify activation. For an exact personal copy,
 `doctor` reports `ownership=unmanaged` until you explicitly adopt it.
 
 Olympus adds a delimited block to `AGENTS.md` and five TOML files under `agents/`. It preserves
-instructions outside the block, other agent names and `config.toml`. The main thread uses its own
-session tools, makes final decisions, edits files and runs tests. Advisors reason about evidence
-provided by the main thread. Effective restrictions and read-only behavior depend on the host.
+instructions outside the block, other agent names and `config.toml`. The main thread owns decisions and checks the result.
 
-## Try a fresh session
+## How work is assigned
 
-Open `codex` in a test repository. Ask it to fix a small failing function, run the tests and obtain
-an independent review of the resulting diff. Check that the main thread can edit files and run
-commands. Inspect the advisor results. Routing depends on the task.
+After an update, check that `doctor` reports `matches_source=true` and
+`delegation_policy=native_first`. Start a fresh session to load the guide.
+
+Handle simple tasks directly. Use `explorer` to trace code, `default` for ordinary plans
+and separate files per `worker` for parallel implementation. Try two independent test files
+in a fresh session. Inspect the combined diff and run both tests. The client controls
+permissions and availability.
+
+Olympus advisors work read-only from evidence supplied by the coordinator. Reserve Atlas for
+complex decisions, Vera for independent review and Talos for security. Request Kovan or Veyra
+explicitly for a proposal. Follow the effective EvoSpec policy. A fresh advisor without tools
+can assess the evidence under `INDEPENDENT_ADVISOR`. `INDEPENDENT_SESSION` requires a
+separate session. OpenCode keeps its own workflow.
 
 | Advisor | Assignment | Effort |
 | --- | --- | --- |

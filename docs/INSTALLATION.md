@@ -203,7 +203,10 @@ review or grant permissions.
 
 Kovan reads `delegation --json` using the same private binding before each
 preview and apply. The launcher checks the current revision, requested
-permission and effective `review_policy` from that inspection. Project
+permission and effective `review_policy` from that inspection. For active
+unsigned automatic grants it also shows Kovan the matching JSON syntax
+and revision. The example grants no permission and supplies no evidence.
+Project
 overrides take precedence over the global preference. An old grant's
 reviewer label may differ. An inspection does not replace Core validation.
 

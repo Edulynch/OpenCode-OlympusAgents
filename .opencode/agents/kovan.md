@@ -252,7 +252,9 @@ Shell variables expire. Never return the locator to Kael, save it in files
 or include it in summaries. If it is missing, ambiguous or bound elsewhere,
 stop. Never reopen, change clients or reconstruct it.
 
-For an explicit /evospec.delegation exercise inspect status and verify
+For every delegated decision, including natural-language requests,
+use the delegation JSON pipeline. Never use review --propose, --advisor,
+or human review commands to exercise a grant. Inspect status and verify
 the actual evidence. Before EACH preview and EACH apply, run standalone
 delegation --json in the same binding. Read the effective review_policy,
 approval, state, permissions, revision and authorization. Require auto,

@@ -523,10 +523,20 @@ test("EvoSpec binds the effective route to a fresh inspection in this worker", a
     sessionID, agent: "kovan", id: String(++serial), tool: "shell", codemode: false, input: { command },
   })
   const prefix = "evospec --client opencode --session OLYMPUS_SESSION delegation "
+  let hints = 0
   const finish = (event, text, truncated = false) => {
     const result = { content: [{ type: "text", text }], output: { exitCode: 0 }, metadata: { exit: 0, truncated } }
     Object.freeze(result.content[0])
     hooks["execute.after"]({ ...event, status: "completed", result })
+    const hint = result.content.find(part => part.text.startsWith("Delegated decision syntax"))
+    if (hint) {
+      hints++
+      const grant = JSON.parse(text).continuity.delegation
+      assert.equal(grant.approval, "auto")
+      assert.equal(grant.state, "ACTIVE")
+      assert.equal(hint.text.includes('"advisor":true'), grant.review_policy === "INDEPENDENT_ADVISOR")
+      assert.match(hint.text, /OLYMPUS_SESSION delegation --revision 7 --data - --json$/)
+    }
     return result.content[0].text
   }
   const before = hooks["execute.before"]
@@ -550,6 +560,7 @@ test("EvoSpec binds the effective route to a fresh inspection in this worker", a
   const flag = { advisor: true }
   await assert.rejects(before(decision(flag)), unavailable)
   await inspect()
+  assert.equal(hints, 1)
   await assert.rejects(before(decision(flag, "b")), unavailable)
   await before(decision(flag))
   await assert.rejects(before(decision(flag)), unavailable)
@@ -564,7 +575,9 @@ test("EvoSpec binds the effective route to a fresh inspection in this worker", a
     await inspect(change)
     await assert.rejects(before(decision(flag)), unavailable)
   }
+  const beforeInvalid = hints
   await inspect({}, true)
+  assert.equal(hints, beforeInvalid)
   await assert.rejects(before(decision(flag)), unavailable)
   const proposal_id = "e".repeat(64)
   const nonce = "a".repeat(32)

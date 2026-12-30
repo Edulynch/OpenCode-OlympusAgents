@@ -164,6 +164,18 @@ function capturePolicy(binding, event) {
         !["INDEPENDENT_ADVISOR", "INDEPENDENT_SESSION"].includes(grant.review_policy))) return
     binding.policy = { revision, permissions: grant.permissions, signed,
       advisor: !signed && grant.review_policy === "INDEPENDENT_ADVISOR" }
+    if (!signed) {
+      const flag = binding.policy.advisor ? ',"advisor":true' : ""
+      event.result.content.push({ type: "text", text:
+        "Delegated decision syntax only. This is not permission or a verdict. " +
+        "Never use review --propose or --advisor. If authorized and evidence supports the action, " +
+        "replace placeholders with the full Feature ID, action (review, accept or close) and ASCII reason. " +
+        'For review only add ,"evidence_refs":"all" before } when every report was checked and requested, ' +
+        "or use the exact selected list. For apply reuse the exact preview data with phase apply and proposal_id " +
+        "only after the required independent review. One foreground command:\n" +
+        `'{"phase":"preview","action":"ACTION","feature_id":"F-ID","assessment":"FAVORABLE","reason":"REASON"${flag}}' | ` +
+        `evospec --client opencode --session OLYMPUS_SESSION delegation --revision ${revision} --data - --json` })
+    }
   } catch { /* Unreadable output cannot select a review route. */ }
 }
 

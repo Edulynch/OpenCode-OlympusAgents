@@ -191,6 +191,48 @@ child. It grants no permissions and never replaces a proposal ID. If the
 launcher restarts or the binding is lost, stop and check the current
 EvoSpec state before planning recovery. Never replay an uncertain decision.
 
+### EvoSpec review policy in OpenCode
+
+Start the native launcher with `olympus` in an integrated project. Ask Kael
+to inspect the effective policy with `/evospec.delegation` before exercising
+an existing grant. The separate prompt metadata extension does not enable
+review or grant permissions.
+
+Kovan reads `delegation --json` using the same private binding before each
+preview and apply. The launcher checks the current revision, requested
+permission and effective `review_policy` from that inspection. Project
+overrides take precedence over the global preference. An old grant's
+reviewer label may differ. An inspection does not replace Core validation.
+
+- `INDEPENDENT_SESSION` requires an independent Kovan who did not implement
+  or report the work. That session reviews the evidence and applies the
+  exact proposal. The delegated receipt ID must match the preview.
+- `INDEPENDENT_ADVISOR` keeps the executor in the same Kovan session.
+  Kovan uses `advisor:true` and returns the preview and evidence to Kael.
+  For each action Kael needs a fresh, tool-free Vera verdict on that
+  exact proposal. The receipt must link back through
+  `statement.advisor.proposal_id`. Its own ID covers the completed decision.
+
+The private route requires both updated components. EvoSpec 0.26.1
+does not advertise `advisor_request.opencode_sibling = olympus-v1`.
+Upgrade all readers before creating Vera receipts. The launcher adds
+`olympus_binding` to a compatible preview. Core matches that digest to
+the recorded Kovan preview and the isolated Vera under the same Kael.
+The digest is a correlation value. It cannot authorize a write.
+If either field is missing, stop. Never disclose a locator, reopen the
+session, switch policy or request a human decision to bypass a technical block.
+
+To check both routes, put the compatible `evospec` executable on PATH and
+run `python -B specs/012-native-opencode-agents/evospec_policy.py` from
+this checkout with the supported OpenCode version. The probe runs the
+native launcher and CLI in disposable profiles. A local scripted provider
+drives the tools through review, acceptance and closure without live inference.
+
+A genuine rejection also stops the action. Manual decisions, owner
+signatures and human-only criteria retain their own requirements.
+After an authorized closure verify the original Feature with
+`review FEATURE --json` and check for CLOSED and zero pending reports.
+
 For a new profile with Engram, create your own `opencode.json` in the **new**
 configuration directory before installing Olympus. Preserve a safe
 `external_directory` fallback. This minimal example leaves room for the

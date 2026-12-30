@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
@@ -509,6 +510,94 @@ test("a denied native request reports no start without losing other shell result
   assert.match(text, /blocked before execution.*: 1/)
   assert.doesNotMatch(text, /private/)
   assert.equal(JSON.parse(text.split("Olympus Kovan shell report ")[1]).calls[0].exit, 7)
+})
+
+test("EvoSpec binds the effective route to a fresh inspection in this worker", async () => {
+  const records = new Map([["root", { id: "root", agent: "kael" }]])
+  for (const id of ["a", "b"]) records.set(id, {
+    id, agent: "kovan", parentID: "root", metadata: { olympusScopedKovan: id },
+  })
+  const hooks = await nativeHooks(records)
+  let serial = 0
+  const call = (command, sessionID = "a") => ({
+    sessionID, agent: "kovan", id: String(++serial), tool: "shell", codemode: false, input: { command },
+  })
+  const prefix = "evospec --client opencode --session OLYMPUS_SESSION delegation "
+  const finish = (event, text, truncated = false) => {
+    const result = { content: [{ type: "text", text }], output: { exitCode: 0 }, metadata: { exit: 0, truncated } }
+    hooks["execute.after"]({ ...event, status: "completed", result })
+    return result.content[0].text
+  }
+  const before = hooks["execute.before"]
+  for (const child of ["a", "b"]) {
+    const open = call("evospec --client opencode session open", child)
+    await before(open)
+    finish(open, "oc1." + child.repeat(32) + "." + "c".repeat(64))
+  }
+  async function inspect(overrides = {}, truncated = false) {
+    const event = call(prefix + "--json")
+    await before(event)
+    finish(event, JSON.stringify({ continuity: { revision: 7, delegation: {
+      state: "ACTIVE", permissions: ["review"], approval: "auto", authorization: "INTEGRATION_AUTO",
+      review_policy: "INDEPENDENT_ADVISOR", grant_reviewer: "INDEPENDENT_SESSION", ...overrides,
+    } } }), truncated)
+  }
+  const decision = (data = {}, child = "a", revision = 7) => call(
+    "'" + JSON.stringify({ phase: "preview", action: "review", ...data }) + "' | " +
+    prefix + "--revision " + revision + " --data - --json", child)
+  const unavailable = /EvoSpec review policy/
+  const flag = { advisor: true }
+  await assert.rejects(before(decision(flag)), unavailable)
+  await inspect()
+  await assert.rejects(before(decision(flag, "b")), unavailable)
+  await before(decision(flag))
+  await assert.rejects(before(decision(flag)), unavailable)
+  await inspect()
+  await assert.rejects(before(decision()), unavailable)
+  await inspect()
+  await assert.rejects(before(decision(flag, "a", 8)), unavailable)
+  await inspect()
+  await assert.rejects(before(decision({ ...flag, action: "close" })), unavailable)
+  for (const change of [{ approval: "manual" }, { state: "REVOKED" }, { review_policy: "unknown" },
+    { authorization: "OWNER_SIGNED" }, { review_policy: "INDEPENDENT_SESSION" }]) {
+    await inspect(change)
+    await assert.rejects(before(decision(flag)), unavailable)
+  }
+  await inspect({}, true)
+  await assert.rejects(before(decision(flag)), unavailable)
+  const proposal_id = "e".repeat(64)
+  const nonce = "a".repeat(32)
+  const apply = { ...flag, phase: "apply", proposal_id }
+  async function preview(version, truncated = false) {
+    await inspect()
+    const event = decision(flag)
+    await before(event)
+    const response = finish(event, JSON.stringify({ continuity: {
+      proposal_id, advisor_request: { opencode_sibling: version },
+      statement: { reviewer: "INDEPENDENT_ADVISOR", session_id: "cli:opencode:" + nonce },
+    } }), truncated)
+    assert.ok(!response.includes("oc1."))
+    return JSON.parse(response).continuity.olympus_binding
+  }
+  for (const args of [[undefined], ["olympus-v1", true]]) {
+    assert.equal(await preview(...args), undefined)
+    await inspect()
+    await assert.rejects(before(decision(apply)), unavailable)
+  }
+  assert.equal(await preview("olympus-v1"), createHash("sha256")
+    .update(["olympus-v1", "root", "a", nonce, proposal_id].join(":")).digest("hex"))
+  await inspect()
+  await assert.rejects(before(decision({ ...apply, proposal_id: "f".repeat(64) })), unavailable)
+  await preview("olympus-v1")
+  await inspect()
+  await before(decision(apply))
+  await inspect()
+  await assert.rejects(before(decision(apply)), unavailable)
+  await preview("olympus-v1")
+  await inspect({ review_policy: "INDEPENDENT_SESSION" })
+  await assert.rejects(before(decision(apply)), unavailable)
+  await inspect({ review_policy: "INDEPENDENT_SESSION" })
+  await before(decision())
 })
 
 test("EvoSpec references stay private to one authorized child and launcher", async () => {

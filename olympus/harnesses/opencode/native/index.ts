@@ -80,13 +80,91 @@ const evoCall = /^(?:'[^'\r\n]*' *\| *)?evospec --client opencode --session OLYM
 const evoError = "EvoSpec session unavailable or ambiguous. Stop without reopening or retrying."
 const evoFormatError = "Invalid EvoSpec command format. Use one direct foreground call with no shell suffix. Stop without reopening or retrying."
 
+const policyError = "EvoSpec review policy missing, stale or incompatible. Stop and report the block without switching routes."
+
+// The private marker is shared by all workers. A policy snapshot is not.
+// Consume one successful inspection for each decision preview or apply.
+function checkDelegation(binding, command, id) {
+  const suffix = command.slice(command.lastIndexOf(evoMarker) + evoMarker.length).trim()
+  if (suffix === "delegation --json") {
+    delete binding.policy
+    binding.inspect = id
+    return
+  }
+  if (!/^delegation\b/.test(suffix) || !suffix.includes("--data")) return
+  const match = /^'([^']+)' *\|/.exec(command)
+  if (!match) throw new Error(policyError)
+  let data
+  try { data = JSON.parse(match[1]) } catch { throw new Error(policyError) }
+  if (!["review", "accept", "close"].includes(data?.action)) return
+  const policy = binding.policy
+  delete binding.policy
+  const revision = /^delegation --revision (\d+) --data - --json$/.exec(suffix)?.[1]
+  if (!policy || policy.revision !== Number(revision) ||
+      !policy.permissions.includes(data.action)) throw new Error(policyError)
+  if (policy.signed) {
+    if ("advisor" in data) throw new Error(policyError)
+    return
+  }
+  if (policy.advisor ? data.advisor !== true : "advisor" in data) throw new Error(policyError)
+  if (data.phase === "preview") {
+    delete binding.proposal
+    if (policy.advisor) binding.preview = id
+  } else if (policy.advisor) {
+    const proposal = binding.proposal
+    delete binding.proposal
+    if (!proposal || data.phase !== "apply" || data.proposal_id !== proposal) throw new Error(policyError)
+  }
+}
+
+// Bind the native preview to this executor and root without publishing the
+// private locator. Only Core can admit a matching isolated advisor record.
+function bindPreview(binding, event) {
+  delete binding.preview
+  delete binding.proposal
+  if (outcome(event) !== 0 || event.result?.metadata?.truncated) return
+  try {
+    const part = event.result.content[0]
+    const response = JSON.parse(part.text)
+    const preview = response.continuity
+    const nonce = binding.handle.split(".")[1]
+    if (preview.advisor_request?.opencode_sibling !== "olympus-v1" ||
+        preview.statement?.session_id !== "cli:opencode:" + nonce ||
+        preview.statement?.reviewer !== "INDEPENDENT_ADVISOR" ||
+        !/^[0-9a-f]{64}$/.test(preview.proposal_id)) return
+    preview.olympus_binding = createHash("sha256")
+      .update(["olympus-v1", binding.parent, event.sessionID, nonce, preview.proposal_id].join(":"))
+      .digest("hex")
+    part.text = JSON.stringify(response)
+    binding.proposal = preview.proposal_id
+  } catch { /* Only a complete, compatible preview can be applied. */ }
+}
+
+function capturePolicy(binding, event) {
+  delete binding.inspect
+  if (outcome(event) !== 0 || event.result?.metadata?.truncated) return
+  try {
+    const { revision, delegation: grant } = JSON.parse(event.result.content[0].text).continuity
+    if (!Number.isSafeInteger(revision) || grant.state !== "ACTIVE" || !Array.isArray(grant.permissions)) return
+    const signed = grant.authorization === "OWNER_SIGNED"
+    if (!signed && (grant.approval !== "auto" ||
+        !["AGENT_RELAYED", "INTEGRATION_AUTO"].includes(grant.authorization) ||
+        !["INDEPENDENT_ADVISOR", "INDEPENDENT_SESSION"].includes(grant.review_policy))) return
+    binding.policy = { revision, permissions: grant.permissions, signed,
+      advisor: !signed && grant.review_policy === "INDEPENDENT_ADVISOR" }
+  } catch { /* Unreadable output cannot select a review route. */ }
+}
+
 async function installEvoSpecSession(ctx) {
   // This map belongs to this launcher instance, never to disk or session metadata.
   const bindings = new Map()
   await ctx.tool.hook("execute.after", event => {
     if (event.agent !== "kovan" || event.tool !== "shell") return
     const binding = bindings.get(event.sessionID)
-    if (!binding || binding.opening !== event.id || !event.id) return
+    if (!binding || !event.id) return
+    if (binding.inspect === event.id) return capturePolicy(binding, event)
+    if (binding.preview === event.id) return bindPreview(binding, event)
+    if (binding.opening !== event.id) return
     delete binding.opening
     const result = event.result
     if (!result) return
@@ -131,6 +209,7 @@ async function installEvoSpecSession(ctx) {
       return
     }
     if (!binding?.handle || binding.parent !== child.parentID) throw new Error(evoError)
+    checkDelegation(binding, cmd, id)
     const pos = input.command.lastIndexOf(evoMarker)
     input.command = input.command.slice(0, pos) + binding.handle + input.command.slice(pos + evoMarker.length)
   }

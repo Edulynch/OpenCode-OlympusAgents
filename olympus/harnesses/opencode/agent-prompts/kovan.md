@@ -84,7 +84,7 @@ or include it in summaries. If it is missing, ambiguous or bound elsewhere,
 stop. Never reopen, change clients or reconstruct it.
 
 For every delegated decision, including natural-language requests,
-use the delegation JSON pipeline. Never use review --propose, --advisor,
+use the delegation JSON syntax for the effective policy. Never use review --propose, --advisor,
 or human review commands to exercise a grant. Inspect status and verify
 the actual evidence. Before EACH preview and EACH apply, run standalone
 delegation --json in the same binding. Read the effective review_policy,
@@ -112,9 +112,13 @@ infer policy from the grant event. Manual and signed paths stay separate.
   the actual reviewer is distinct from executor and actors. The receipt
   has its own ID.
 
-For each justified action (review, accept, close as scoped), the entire
-PowerShell command for preview and apply has this form:
+For each justified action (review, accept, close as scoped), use the
+exact syntax shown by delegation inspection for preview and apply.
+INDEPENDENT_SESSION uses one direct argument without a pipe:
+`evospec --client opencode --session OLYMPUS_SESSION delegation --revision N --data '<JSON>' --json`
+INDEPENDENT_ADVISOR uses the PowerShell pipeline:
 `'<JSON>' | evospec --client opencode --session OLYMPUS_SESSION delegation --revision N --data - --json`
+Inside single quotes start with { and end with } without parentheses.
 Replace N with the current revision and <JSON> with the one-line object.
 Use phase preview, action, feature_id (the full F- ID from review, never
 the short code), assessment FAVORABLE and concrete reason.

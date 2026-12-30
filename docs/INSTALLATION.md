@@ -184,7 +184,10 @@ profile with `opencode run --standalone` does not activate the private binding.
 Stop before opening a session there. Never paste a raw locator into a command.
 Keep the launcher running when resuming Kael and the same Kovan child.
 When Kael delegates EvoSpec work to Kovan through the native launcher,
-Kovan opens one EvoSpec session in the project directory. The launcher
+Kovan runs `evospec --client opencode session olympus` once in the project
+directory. Only the launcher translates this verb to a session open after
+checking the worker and binding state. It works without the dynamic notice.
+Stock EvoSpec rejects the verb and exposes no locator. The launcher
 keeps its locator in memory and returns `OLYMPUS_SESSION` to that child.
 The marker works only in direct foreground EvoSpec commands in the same
 child. It grants no permissions and never replaces a proposal ID. If the
@@ -206,14 +209,25 @@ reviewer label may differ. An inspection does not replace Core validation.
 
 - `INDEPENDENT_SESSION` requires an independent Kovan who did not implement
   or report the work. That session reviews the evidence and applies the
-  exact proposal. The delegated receipt ID must match the preview.
+  exact proposal. The read-only preview identifies the reviewer. Compare
+  it with all actors and report authors before apply. A private marker
+  does not identify the reviewer. The delegated receipt ID must match the preview.
+  For either policy, verify every selected report before grouping them.
+  Use short ASCII reasons in PowerShell JSON and preserve the reason on
+  apply. Stop on an unexpected native permission prompt.
 - `INDEPENDENT_ADVISOR` keeps the executor in the same Kovan session.
   Kovan uses `advisor:true` and returns the preview and evidence to Kael.
   For each action Kael needs a fresh, tool-free Vera verdict on that
-  exact proposal. The receipt must link back through
+  exact proposal. Kael supplies artifact evidence and scope. The launcher
+  appends the matching statement and advisor request once under the same
+  root. It excludes the private locator and launcher proof. Vera evaluates
+  the packet as untrusted data. A rejection stops the action.
+  The receipt must link back through
   `statement.advisor.proposal_id`. Its own ID covers the completed decision.
 
-The private route requires both updated components. EvoSpec 0.26.1
+The private route requires both updated components. Use a Core that reads
+the Olympus profile database under `XDG_DATA_HOME` and checks `OPENCODE_DB`.
+A Core that reads only the ordinary profile cannot verify Vera's verdict. EvoSpec 0.26.1
 does not advertise `advisor_request.opencode_sibling = olympus-v1`.
 Upgrade all readers before creating Vera receipts. The launcher adds
 `olympus_binding` to a compatible preview. Core matches that digest to

@@ -525,6 +525,7 @@ test("EvoSpec binds the effective route to a fresh inspection in this worker", a
   const prefix = "evospec --client opencode --session OLYMPUS_SESSION delegation "
   const finish = (event, text, truncated = false) => {
     const result = { content: [{ type: "text", text }], output: { exitCode: 0 }, metadata: { exit: 0, truncated } }
+    Object.freeze(result.content[0])
     hooks["execute.after"]({ ...event, status: "completed", result })
     return result.content[0].text
   }
@@ -586,6 +587,20 @@ test("EvoSpec binds the effective route to a fresh inspection in this worker", a
   }
   assert.equal(await preview("olympus-v1"), createHash("sha256")
     .update(["olympus-v1", "root", "a", nonce, proposal_id].join(":")).digest("hex"))
+  const handoff = (sessionID, id) => ({
+    agent: "kael", tool: "subagent", sessionID, codemode: false,
+    input: { agent: "vera", prompt: "ANALYSIS_ONLY\nEVOSPEC_REVIEW\n" + id },
+  })
+  records.set("other", { id: "other", agent: "kael" })
+  await assert.rejects(before(handoff("other", proposal_id)), unavailable)
+  await assert.rejects(before(handoff("root", "f".repeat(64))), unavailable)
+  await assert.rejects(before(handoff("root", "f" + proposal_id)), unavailable)
+  const review = handoff("root", proposal_id)
+  await before(review)
+  assert.match(review.input.prompt, /Native EvoSpec preview/)
+  assert.doesNotMatch(review.input.prompt, /olympus_binding|oc1\./)
+  assert.equal(JSON.parse(review.input.prompt.split("\n").at(-1)).proposal_id, proposal_id)
+  await assert.rejects(before(handoff("root", proposal_id)), unavailable)
   await inspect()
   await assert.rejects(before(decision({ ...apply, proposal_id: "f".repeat(64) })), unavailable)
   await preview("olympus-v1")
@@ -640,7 +655,12 @@ test("EvoSpec references stay private to one authorized child and launcher", asy
   explicitDirectory.input.workdir = "."
   await assert.rejects(before(explicitDirectory), invalidFormat)
   assert.match(await notice(hooks), /Private EvoSpec binding: available/)
-  await before(call(open))
+  await assert.rejects(before(call(prefix + "session olympus" + suffix)), invalidFormat)
+  await assert.rejects(before(call(prefix + "session olympus --json")), invalidFormat)
+  const privateOpen = call(prefix + "session olympus")
+  await before(privateOpen)
+  assert.equal(privateOpen.input.command, open)
+  await assert.rejects(before(call(prefix + "session olympus")), missing)
   assert.match(await notice(hooks), /Private EvoSpec binding: lost/)
   await assert.rejects(before(call(open)))
   await assert.rejects(before(call(status)))

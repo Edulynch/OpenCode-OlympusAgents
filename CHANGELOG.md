@@ -9,7 +9,7 @@
 - Codex handles short tasks directly and prioritizes native agents for code exploration, planning and parallel implementation. Atlas, Vera and Talos remain available for specialist work. Request Kovan and Veyra explicitly when needed.
 - Codex diagnostics report `native_first`. The five advisor files remain available. OpenCode keeps its existing agents, permissions and workflow.
 
-### Validation and limits
+### Capability limits
 
 - In 72 isolated Codex Desktop trials with explicit routing, native and native-first routes each met 24 of 24 functional objectives on first delivery. The previous route met 21 of 24 and passed the other three after correction. Two analysis responses per Olympus route required a separate formatting check.
 - EvoSpec 0.27.1 recorded all 27 independent decisions and closed nine disposable features. This measures explicit role selection in one Desktop session. Automatic selection in a fresh personal session remains unverified.

@@ -212,7 +212,10 @@ reviewer label may differ. An inspection does not replace Core validation.
 
 - `INDEPENDENT_SESSION` requires an independent Kovan who did not implement
   or report the work. That session reviews the evidence and applies the
-  exact proposal. The read-only preview identifies the reviewer. Compare
+  exact proposal. Use the direct `--data '<JSON>'` form shown by the
+  launcher with a single ASCII JSON object and no parentheses. The
+  advisor path still requires the recorded PowerShell pipeline.
+  The read-only preview identifies the reviewer. Compare
   it with all actors and report authors before apply. A private marker
   does not identify the reviewer. The delegated receipt ID must match the preview.
   For either policy, verify every selected report before grouping them.

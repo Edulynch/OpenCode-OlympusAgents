@@ -2,19 +2,34 @@
 
 Maintainer-facing, directional, evidence-driven and subject to validation. This is not a release promise, an implementation specification, a commitment to every proposed command, or permission to implement later phases automatically. **SHIPPED** describes delivered capabilities; **IN VALIDATION** identifies work with qualification still in progress; **PLANNED** is future work; **EXPLORATION** is an uncommitted UX idea. Qualification and review precede any promotion of status.
 
-## Support direction — 2026-12-19
+## Support direction — v0.28.1
 
-- **OpenCode — the only currently supported Olympus runtime.** Prioritize it for every new feature, agent, command, architectural improvement, and runtime capability.
-- **Codex — global native coordination.** The [current setup](guide/codex.md) uses the
-  main thread and five advisors. Previous qualification records apply to their dated adapters.
+- **OpenCode** is the only supported Olympus runtime. Its six roles use the
+  [team profiles](guide/model-profiles.md). Plus is the default.
+- **Codex** uses [global native coordination](guide/codex.md). The main thread
+  selects advisors, makes decisions, edits files and runs checks. Five advisors
+  reason over evidence supplied by that thread. The host controls their tools
+  and permissions. The offline doctor checks configuration and ownership.
+- **Installation and recovery** remain priorities for the global OpenCode
+  lifecycle. [v0.28.1](https://github.com/Edulynch/OpenCode-OlympusAgents/releases/tag/v0.28.1)
+  improves Linux journal recovery and checks file identity before removal.
+  See the [installer evidence](DEVELOPMENT.md#public-installer-evidence) for
+  the tested platforms and limits.
 
 ## Current foundation — SHIPPED
 
 - The current supported adapter is OpenCode. Project-scoped configuration, overrides, apply/recovery, status, and doctor remain separate CLI operations; public install/update/uninstall is global/OpenCode-only.
 - Historical project/global dual-harness installation, Codex adapter behavior, and their dated qualifications are not current product routes. The earlier Codex contract is retained only at the [immutable clean-break baseline](https://github.com/Edulynch/OpenCode-OlympusAgents/tree/8534e94337797f0c734d5abcf91b10a13b013c62).
 - Completion/reconciliation, external-work ownership, authority, and contextual maintenance through the same Kael workflow remain current Core behavior. OpenCode capability limits and evidence are stated in the [current capability contract](HARNESS-CAPABILITIES.md).
-- Upstream OpenCode result-correlation issue #1 remains OPEN; Olympus keeps no-blind-retry/result reconciliation. Historical Aegis and explicit-command qualification records remain historical only and do not define the current product route. Global discovery #7 has a Windows V2.0.26 real-install and Kael-selection acceptance PASS; historical early roster results remain in the issue thread.
-- Historical result-handoff issues [#2](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/2) and [#10](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/10) are CLOSED. Those resolutions do not close upstream issue #1 or imply broader runtime support.
+- Olympus [closed local issue #1 as not planned](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/1#issuecomment-6843201004).
+  [OpenCode #43648](https://github.com/anomalyco/opencode/issues/43648) remained
+  open on 2026-12-30. Missing output leaves execution uncertain. Keep the
+  original child identity, reconcile its terminal result and consume it once.
+  Avoid blind retries while the outcome is unknown.
+- Historical handoff issues [#2](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/2)
+  and [#10](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/10) are closed.
+  Their scope was separate from the upstream correlation problem.
+
 - Release history: the v0.4.0 validation tag records the integrated foundation; its release validation failed because documentation still named beta.5 as the active baseline and contradicted the established integration/tag state, and no GitHub Release was created.
 - The v0.4.1 validation tag also failed release validation because documentation treated that version as upcoming and advised against publishing it; no GitHub Release was created.
 - Both validation tags are immutable historical records.
@@ -25,7 +40,9 @@ Maintainer-facing, directional, evidence-driven and subject to validation. This 
 - The v0.4.0 foundation introduced one canonical Full Agent Display Identity source and derived adapters, plus the then-existing global OpenCode/Codex/All installer foundation, manifests, verification, update, safe uninstall, and non-destructive project→global migration. These are dated release facts, not current routes or migration promises; current public installation is global/OpenCode-only.
 - Historical OpenCode V2.0.20 global-runtime runs returned empty rosters; the old diagnostic used the wrong location query and lacked loader-activation confirmation. The original cause remains unknown (Issue #7), so the results are preserved as historical investigation rather than an active unsupported-capability verdict.
 - OpenCode V2.0.26 `GLOBAL_RUNTIME_DISCOVERY = SUPPORTED` on isolated Windows with the actual v0.4.6 global installer (15 resources), verified loader, 12/12 agents, 2/2 controls, and configuration-level selection of primary Kael; no LLM prompt. [Acceptance evidence](https://github.com/Edulynch/OpenCode-OlympusAgents/issues/7#issuecomment-6106396436). This is dated, scoped evidence, not a universal runtime guarantee.
-- Historical Codex GAP/SUPPORTED labels describe the earlier adapter and evidence only; Codex is not currently supported and those labels are not current capability claims.
+- Historical Codex GAP/SUPPORTED labels apply only to the retired adapter.
+  The current global coordinator and five advisors require separate evidence.
+
 - The Phase 12 cross-harness evaluation is a closed historical record: [3 matched pairs and 6/6 verified executions](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/5e9bec1a5eb51d9bfcac93931f0d165a48b4a53c/docs/history/PHASE12-CROSS-HARNESS-RESULTS.md), with PASS for the tested functional, routing, completion, and scope invariants at that time. It does not establish current Codex support, total parity, superiority, or a harness/model winner.
 
 ## Scope and backlog reconciliation — Issues #73 and #75
@@ -79,16 +96,20 @@ pilot was started here.
 
 ## Target conceptual roster
 
-The table describes the current six-role candidate. Historical role names in the phase history below record earlier releases, not current dispatch rules. Native behavior of the new topology requires separate qualification.
+OpenCode has two primary agents and four specialists. The
+[profile matrix](guide/model-profiles.md) lists model and reasoning effort
+for Lite, Plus, Pro, Premium and Ultra. Changing the preset leaves each role's
+responsibilities and permissions in place. Earlier phase records below use
+the role names and models of their time.
 
-| Agent | Target model | Responsibility | Status |
-|---|---|---|---|
-| `kael` — Kael — The Orchestrator | GPT-6.2 Sol High | Execution orchestration and acceptance | Primary |
-| `atlas` — Atlas — The Planner | GPT-6.2 Sol High | Direct read-only advisory analysis and planning | Primary |
-| `veyra` — Veyra — The Explorer | GPT-6 Luna Max | Research/discovery | SHIPPED; evolving |
-| `kovan` — Kovan — The Developer | GPT-6 Luna Max | Scoped implementation and focused checks | SHIPPED; evolving |
-| `vera` — Vera — The Reviewer | GPT-6 Luna Max | Independent review | SHIPPED; evolving |
-| `talos` — Talos — The Sentinel | GPT-6.2 Sol High | Security defect and trust-boundary reasoning | Required for established or strongly evidenced material security-boundary defects under diagnosis |
+| Agent | Responsibility | Role |
+|---|---|---|
+| `kael` — Kael | Orchestrate execution and check acceptance | Primary |
+| `atlas` — Atlas | Provide read-only analysis and planning | Primary |
+| `veyra` — Veyra | Gather evidence and explore the project | Specialist |
+| `kovan` — Kovan | Implement scoped changes and run focused checks | Specialist |
+| `vera` — Vera | Review changes independently | Specialist |
+| `talos` — Talos | Diagnose security and trust-boundary defects | Specialist |
 
 The stable IDs shown in the table are the role identifiers. Exact captions in
 OpenCode's native agent selector have not been verified.

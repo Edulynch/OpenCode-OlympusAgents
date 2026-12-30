@@ -353,6 +353,37 @@ used an OpenCode stub. The manifest reported `installed_from_commit: "unknown"`.
 The verifier independently matched the annotated tag to
 [`ce429ca`](https://github.com/Edulynch/OpenCode-OlympusAgents/commit/ce429cadca37c9aeabd63f31f9fac514bc31330d).
 
+### Upgrade and removal evidence for v0.28.1
+
+On 2026-12-30, a separate local check completed the public upgrade and
+removal sequence on Windows with temporary profile and uv directories
+(OpenCode stub) and as an unprivileged user in an Ubuntu 24.04 container
+without host mounts. The first attempt had stopped at GitHub's anonymous API limit.
+Both reruns completed after the quota reset.
+
+1. Start with a user-owned OpenCode configuration and a binary sentinel.
+   [Install the exact v0.28.0 tag](INSTALLATION.md#install-a-specific-version)
+   and check both the CLI and manifest versions.
+2. Check the public latest installer against the published digest and tagged
+   bytes. Run `.\install-olympus.ps1 -Update` on Windows or
+   `sh install-olympus.sh update` on Linux. Both reported v0.28.1 in the CLI
+   and manifest, preserved the user marker and passed
+   `olympus doctor --scope global`. On Windows the tagged `.\install.ps1 -VerifyOnly`
+   also passed with an unchanged fixture snapshot and no OpenCode calls.
+3. Run the tagged `.\uninstall-olympus.ps1` on Windows or
+   `sh install-olympus.sh uninstall` on Linux. Both removed the launcher,
+   uv package environment, manifest and all eight managed files tracked across
+   both versions. Both restored the original configuration and preserved the
+   binary sentinel byte for byte. Windows user and machine PATH stayed unchanged.
+   The public latest release ID remained `503623789` throughout both checks.
+
+The post-uninstall file inventory covered the OpenCode configuration, uv tool
+and launcher directories. Both platforms retained the shared writer lock file
+`.olympus-cli-edit.lock`. On Linux, uv also left `.lock` and `.gitignore` in
+its tool directory. An empty uv uninstall in a separate container directory
+produced those same two files. These checks cover the installer lifecycle
+without provider calls or model inference.
+
 ### Hosted Windows lifecycle procedure
 
 The [`public Windows lifecycle workflow`](../.github/workflows/public-windows-lifecycle.yml)
@@ -370,7 +401,7 @@ without credentials. Authenticated release clients and writers also refuse
 redirects, including those to another path on the same host.
 
 The test installs into isolated uv directories, checks `olympus version`,
-runs the tagged `install.ps1 -VerifyOnly` and verifies that uninstall removes
+runs the tagged `.\install.ps1 -VerifyOnly` and verifies that uninstall removes
 the CLI and managed files while preserving user data and PATH. Look for
 `PUBLIC_WINDOWS_LIFECYCLE: PASS` in the hosted log. All other
 profile/config/CLI roots and an OpenCode config sentinel are fixture-isolated;

@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## v0.28.1
+
+### Highlights
+
+- On Linux, Olympus now publishes the recovery journal only when it is complete and retires it before cleanup. An interruption during either step can no longer expose a partially built or partially deleted journal as an active one.
+- Before deleting a managed file on Linux, Olympus moves it into the private journal and checks its identity, contents and permissions. If another process replaced the file, Olympus tries to restore it without overwriting a newer file.
+
+### Capability limits
+
+- Linux global changes require atomic moves without replacement (`renameat2` with `RENAME_NOREPLACE`). File removal also requires `O_PATH`.
+- Avoid concurrent edits by other processes running as your user. If restoration conflicts, preserve both the destination and the reported journal for inspection.
+
+## Installation
+
+Run `olympus update --execute` to update the uv-managed CLI and global OpenCode resources. For a fresh install or recovery, see the [v0.28.1 installation guide](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.1/docs/INSTALLATION.md).
+
+## Verify installation
+
+Confirm that `olympus version` reports `v0.28.1`. Run `olympus doctor --scope global` and, on Windows, `olympus --check` for OpenCode. See [release identity and executable source](https://github.com/Edulynch/OpenCode-OlympusAgents/blob/v0.28.1/docs/INSTALLATION.md#release-selection-identity-and-executable-source).
+
 ## v0.28.0
 
 ### Highlights

@@ -85,7 +85,7 @@ OpenCode databases are outside this operation. Use a new session after updating.
 ## Requirements and platform limits
 
 - **Windows:** PowerShell 7 (`pwsh`) on `PATH`. Windows PowerShell 5.1 alone is insufficient. Tag-archive operations other than uninstall—including install/update, `-DryRun`, and `-VerifyOnly`—also require Python 3.11+ on `PATH` to render and check generated OpenCode resources before target changes; trusted `-SourceRoot` checkout mode is not rendered. The uv-managed CLI requires uv for CLI package operations.
-- **Linux:** POSIX `sh` and `curl` for the one-line command. The uv-managed CLI requires Python 3.11+ and uv. Real uv package lifecycle checks passed on hosted Windows and Linux. Historical runtime discovery evidence on Ubuntu 24.04 in WSL 2 with OpenCode V2.3.2 is separate and does not establish universal native Linux runtime discovery.
+- **Linux:** POSIX `sh` and `curl` for the one-line command. The uv-managed CLI requires Python 3.11+ and uv. Global changes require private, user-owned journal directories and support for atomic moves without replacement (`renameat2` with `RENAME_NOREPLACE` in libc, the kernel and the target filesystem). File removal also requires `O_PATH`. If a required move is unavailable, Olympus stops the operation. Real uv package lifecycle checks passed on hosted Windows and Linux. Historical runtime discovery evidence on Ubuntu 24.04 in WSL 2 with OpenCode V2.3.2 is separate and does not establish universal native Linux runtime discovery.
 - **macOS:** no CI coverage and not qualified.
 - **All supported installs:** OpenCode V2 and Python 3.11+. Runtime discovery on every OpenCode version is not implied.
 

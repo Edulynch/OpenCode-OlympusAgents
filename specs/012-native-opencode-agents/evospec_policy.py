@@ -41,7 +41,10 @@ def exercise(api, sink, work, env, author, fid, advisor):
         leaked |= bool(LOCATOR.search(str(messages)))
         sink.reply.verdict = None
         if not primary and sink.proposal and "EVOSPEC_REVIEW" in str(messages[-1]):
-            sink.received = sink.proposal in str(messages[-1])
+            text = str(messages[-1])
+            sink.received = (sink.proposal in text and "Native EvoSpec preview" in text
+                             and "advisor_request" in text and "statement" in text
+                             and "olympus_binding" not in text)
             sink.reply.verdict = "EVOSPEC FAVORABLE " + sink.proposal
 
     sink.observe = observe
@@ -89,8 +92,7 @@ def exercise(api, sink, work, env, author, fid, advisor):
             sink.proposal = preview["proposal_id"]
             sink.received = False
             task = "ANALYSIS_ONLY\nEVOSPEC_REVIEW\n" + json.dumps({
-                "proposal_id": sink.proposal, "statement": preview["statement"],
-                "advisor_request": preview["advisor_request"],
+                "proposal_id": sink.proposal,
                 "file": (work / "README.md").read_text(encoding="utf8"),
             })
             path = handoff(api, sink, parent, "vera", task)

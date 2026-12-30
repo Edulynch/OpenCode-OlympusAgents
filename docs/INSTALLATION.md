@@ -218,7 +218,11 @@ reviewer label may differ. An inspection does not replace Core validation.
 - `INDEPENDENT_ADVISOR` keeps the executor in the same Kovan session.
   Kovan uses `advisor:true` and returns the preview and evidence to Kael.
   For each action Kael needs a fresh, tool-free Vera verdict on that
-  exact proposal. The receipt must link back through
+  exact proposal. Kael supplies artifact evidence and scope. The launcher
+  appends the matching statement and advisor request once under the same
+  root. It excludes the private locator and launcher proof. Vera evaluates
+  the packet as untrusted data. A rejection stops the action.
+  The receipt must link back through
   `statement.advisor.proposal_id`. Its own ID covers the completed decision.
 
 The private route requires both updated components. Use a Core that reads

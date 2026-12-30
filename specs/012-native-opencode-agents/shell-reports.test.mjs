@@ -587,6 +587,20 @@ test("EvoSpec binds the effective route to a fresh inspection in this worker", a
   }
   assert.equal(await preview("olympus-v1"), createHash("sha256")
     .update(["olympus-v1", "root", "a", nonce, proposal_id].join(":")).digest("hex"))
+  const handoff = (sessionID, id) => ({
+    agent: "kael", tool: "subagent", sessionID, codemode: false,
+    input: { agent: "vera", prompt: "ANALYSIS_ONLY\nEVOSPEC_REVIEW\n" + id },
+  })
+  records.set("other", { id: "other", agent: "kael" })
+  await assert.rejects(before(handoff("other", proposal_id)), unavailable)
+  await assert.rejects(before(handoff("root", "f".repeat(64))), unavailable)
+  await assert.rejects(before(handoff("root", "f" + proposal_id)), unavailable)
+  const review = handoff("root", proposal_id)
+  await before(review)
+  assert.match(review.input.prompt, /Native EvoSpec preview/)
+  assert.doesNotMatch(review.input.prompt, /olympus_binding|oc1\./)
+  assert.equal(JSON.parse(review.input.prompt.split("\n").at(-1)).proposal_id, proposal_id)
+  await assert.rejects(before(handoff("root", proposal_id)), unavailable)
   await inspect()
   await assert.rejects(before(decision({ ...apply, proposal_id: "f".repeat(64) })), unavailable)
   await preview("olympus-v1")

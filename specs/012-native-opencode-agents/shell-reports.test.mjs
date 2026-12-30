@@ -632,7 +632,8 @@ test("EvoSpec binds the effective route to a fresh inspection in this worker", a
   await assert.rejects(before(call(direct)), unavailable)
   await inspect({ review_policy: "INDEPENDENT_SESSION" })
   await assert.rejects(before(call(direct + "; echo x")), /Invalid EvoSpec/)
-  await assert.rejects(before(call(direct.replace("{", "({").replace("}", "})"))), /Invalid EvoSpec/)
+  const malformed = prefix + `--revision 7 --data '({"action":"review","phase":"preview"})' --json`
+  await assert.rejects(before(call(malformed)), /Invalid EvoSpec/)
   await before(call(direct))
   await assert.rejects(before(call(direct)), unavailable)
 })

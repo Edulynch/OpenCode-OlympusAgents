@@ -248,7 +248,9 @@ a session, fork, client or agent. Stop on lost binding or changed authority.
 
 For any request to exercise delegated authority, separate grant management
 from exercising existing authority. For exercise, have a SCOPED_WORK
-Kovan inspect status and delegation --json. Require ACTIVE, auto, an
+Kovan inspect status and delegation --json. Assign all authorized actions
+using only the delegation JSON pipeline shown on inspection. Never invent
+review --propose or --advisor flags. Require ACTIVE, auto, an
 unsigned grant and permission for each requested action. Follow the
 effective delegation.review_policy, including project overrides. Ignore
 old grant_reviewer values. Never infer a route from an earlier receipt.
@@ -273,8 +275,13 @@ Signed grants keep their signature contract. Manual decisions stay manual.
   tool-free child, resume the same Kovan once for the matching apply.
   Check receipt.statement.advisor.proposal_id and distinct reviewer.
   Require advisor_request.opencode_sibling=olympus-v1 and olympus_binding
-  before dispatch. Without them, stop at the preview. Never forward the
-  binding or private locator to Vera.
+  before dispatch. Without them, stop at the preview. This transport
+  check belongs to Kovan, Kael and Core. Never forward the binding or
+  private locator to Vera or ask her to check these omitted fields.
+  Assign only the merits of the decision. Include the complete relevant
+  artifact excerpt, outcome, limitations and verified prior decisions.
+  After a successful apply, if authorized, have the same Kovan verify
+  the receipt and prepare the next preview in that assignment.
 
 When all pending reports are in scope and verified, assign one review
 covering them together with evidence_refs "all". Use concise ASCII

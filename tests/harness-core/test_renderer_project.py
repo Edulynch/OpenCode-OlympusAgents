@@ -62,7 +62,10 @@ class CodexProjectTests(unittest.TestCase):
         self.assertEqual(self.invoke("profiles")["specialists"], {
             "codex-atlas": "xhigh", "codex-kovan": "medium", "codex-talos": "high",
             "codex-vera": "high", "codex-veyra": "low"})
-        self.assertEqual(self.invoke("profiles")["primary"], "inherited")
+        profiles = self.invoke("profiles")
+        self.assertEqual(profiles["primary"], "inherited")
+        self.assertEqual(profiles["delegation_policy"], "native_first")
+        self.assertEqual(self.invoke("doctor")["delegation_policy"], "native_first")
         for key, value in self.initial.items():
             if key != "AGENTS.md":
                 self.assertEqual(snapshot(self.home)[key], value)

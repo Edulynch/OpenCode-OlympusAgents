@@ -25,6 +25,9 @@ instructions outside the block, other agent names and `config.toml`. The main th
 
 ## How work is assigned
 
+After an update, check that `doctor` reports `matches_source=true` and
+`delegation_policy=native_first`. Start a fresh session to load the guide.
+
 Handle simple tasks directly. Use `explorer` to trace code, `default` for ordinary plans
 and separate files per `worker` for parallel implementation. Try two independent test files
 in a fresh session. Inspect the combined diff and run both tests. The client controls

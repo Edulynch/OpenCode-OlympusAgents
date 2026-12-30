@@ -222,7 +222,7 @@ def plan(args, source, renderer, report, *, sandbox=False):
     output = renderer.codex_profiles(source)
     desired = {name: value.encode() for name, value in output.items()}
     advisors = [tomllib.loads(body) for name, body in output.items() if name != GUIDE]
-    report.update(primary="inherited", scope="global", delegation_policy="mandatory",
+    report.update(primary="inherited", scope="global", delegation_policy="native_first",
                   settings_changed=[], model=advisors[0]["model"],
                   specialists={doc["name"]: doc["model_reasoning_effort"] for doc in advisors})
     if args.action == "profiles":

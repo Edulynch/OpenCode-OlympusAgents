@@ -25,6 +25,9 @@ instrucciones externas al bloque, los perfiles con otros nombres y `config.toml`
 
 ## Cómo se reparte el trabajo
 
+Tras actualizar, comprueba que `doctor` indique `matches_source=true` y
+`delegation_policy=native_first`. Abre una sesión nueva para cargar la guía.
+
 Resuelve directamente las tareas sencillas. Para localizar código usa `explorer`, para un plan
 ordinario usa `default` y para implementar en paralelo asigna a cada `worker` archivos distintos.
 Prueba en una sesión nueva con dos archivos de pruebas independientes. Comprueba el diff
